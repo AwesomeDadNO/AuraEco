@@ -1,0 +1,308 @@
+package no.aura.launcher
+
+import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import android.net.Uri
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.datasource.BaseDataSource
+import androidx.media3.datasource.DataSource
+import androidx.media3.datasource.DataSpec
+import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import java.io.IOException
+import no.aura.os.v2.mediaserver.ConfinedMediaDataSource
+import no.aura.os.v2.mediaserver.ServerPlayback
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.ui.PlayerView
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import no.aura.corelink.*
+import no.aura.os.v2.tmdb.MediaType
+import no.aura.os.v2.tmdb.TmdbResult
+import no.aura.os.v2.tmdb.TitleRef
+import no.aura.os.v2.ultramax.*
+
+internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null) {
+    private val prefs = context.getSharedPreferences("aura_playback", 0)
+    private val store = KeystoreUltraCodeStore(prefs)
+    var initialized by mutableStateOf(false)
+        private set
+    var connected by mutableStateOf(false)
+        private set
+    val videoSourceConnected get() = connected || auraCore?.server != null
+    val client = UltraMaxClient(UrlConnectionUltraHttp())
+
+    suspend fun refresh() {
+        connected = withContext(Dispatchers.IO) { store.load() != null }
+        initialized = true
+    }
+
+    suspend fun connect(raw: String): String {
+        val code = UltraCode.parse(raw) ?: return "Skriv inn en gyldig UltraMax-kode."
+        if (client.verify(code) !is UltraResult.Ok) return "Kunne ikke bekrefte UltraMax-koden."
+        val saved = withContext(Dispatchers.IO) { store.save(code) }
+        if (saved) connected = true
+        return if (saved) "UltraMax er tilkoblet." else "Kunne ikke lagre forbindelsen."
+    }
+
+    suspend fun disconnect() {
+        withContext(Dispatchers.IO) { store.clear() }
+        connected = false
+    }
+
+    suspend fun sources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
+        if (auraCore?.server != null) {
+            val mediaId = coreMediaId(ref.key, season, episode)
+            if (mediaId != null) {
+                val imdbId = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
+                val streams = auraCore.resolve(mediaId, profileId = "p_admin", imdbId = imdbId).directStreams()
+                if (streams.isNotEmpty()) return streams.map { UltraStream(it.label, "AuraCore", Quality.detect(it.quality), it.url) }
+            }
+        }
+        val code = withContext(Dispatchers.IO) { store.load() } ?: return emptyList()
+        val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
+            ?.takeIf { UltraRoute.IMDB.matches(it) } ?: return emptyList()
+        val route = if (ref.type == MediaType.MOVIE) UltraRoute.Movie(imdb)
+        else UltraRoute.Episode(imdb, season?.takeIf { it in 1..999 } ?: return emptyList(),
+            episode?.takeIf { it in 1..9999 } ?: return emptyList())
+        return (client.streams(code, route) as? UltraResult.Ok)?.value.orEmpty()
+    }
+}
+
+internal data class PlaySelection(
+    val ref: TitleRef, val title: String, val season: Int?, val episode: Int?,
+    val artwork: String? = null, val startMs: Long = 0, val startFraction: Float = 0f,
+)
+
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+@Composable
+internal fun AuraBoxPlayer(
+    selection: PlaySelection, settings: PlaybackSettings,
+    serverSource: Pair<ServerMatch, ServerPlayback>?, nextEpisode: (() -> Unit)? = null, close: () -> Unit,
+) {
+    val context = LocalContext.current
+    val history = LocalViewingHistory.current
+    val rating by produceState<no.aura.os.v2.tmdb.TmdbDetails?>(null, selection.ref) {
+        value = (Catalog.details(selection.ref) as? no.aura.os.v2.tmdb.TmdbResult.Ok)?.value
+    }
+    val serverPlayback = LocalMediaServers.current?.service?.libraryPlayback
+    var useServer by remember(serverSource) { mutableStateOf(serverSource != null && serverPlayback != null) }
+    var streams by remember(selection) { mutableStateOf<List<UltraStream>?>(null) }
+    var sourceIndex by remember(selection) { mutableIntStateOf(0) }
+    var reloadSource by remember(selection) { mutableIntStateOf(0) }
+    var playOnSwitch by remember(selection) { mutableStateOf(true) }
+    val player = remember { ExoPlayer.Builder(context).setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true).build() }
+    var resumePosition by remember { mutableLongStateOf(selection.startMs) }
+    var fractionPending by remember { mutableStateOf(selection.startMs == 0L && selection.startFraction > 0f) }
+    val empty = !useServer && streams?.let { sourceIndex >= it.size } == true
+    fun switchSource(index: Int) {
+        if (player.currentPosition > 0) resumePosition = player.currentPosition
+        playOnSwitch = player.playWhenReady
+        sourceIndex = index
+        reloadSource++
+    }
+    LaunchedEffect(selection, useServer) {
+        if (useServer && serverSource != null && serverPlayback != null) {
+            val (match, handle) = serverSource
+            val factory = DataSource.Factory {
+                ConfinedPlayerSource(handle) {
+                    ConfinedMediaDataSource(handle) {
+                        serverPlayback.streamHeaders(ServerProfile, match.account, handle)
+                    }
+                }
+            }
+            player.setMediaSource(ProgressiveMediaSource.Factory(factory)
+                .createMediaSource(MediaItem.fromUri(handle.url)), if (fractionPending) 0L else resumePosition.takeIf { it > 0 } ?: handle.entry.resumeMs ?: 0L)
+            player.prepare()
+            player.play()
+        } else streams = settings.sources(selection.ref, selection.season, selection.episode)
+    }
+    // Ambient mode must never start over a film or episode.
+    DisposableEffect(Unit) {
+        no.aura.box.VideoActivity.begin()
+        onDispose { no.aura.box.VideoActivity.end() }
+    }
+    DisposableEffect(player) {
+        val listener = object : Player.Listener {
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                if (playbackState == Player.STATE_READY && fractionPending && player.duration > 0) {
+                    fractionPending = false
+                    player.seekTo((player.duration * selection.startFraction.coerceIn(0f, .95f)).toLong())
+                }
+                if (playbackState == Player.STATE_ENDED) {
+                    history?.save(selection, player.currentPosition, player.duration, complete = true)
+                }
+            }
+            override fun onIsPlayingChanged(isPlaying: Boolean) {
+                if (!isPlaying) history?.save(selection, player.currentPosition, player.duration)
+            }
+            override fun onPlayerError(error: PlaybackException) {
+                if (player.currentPosition > 0) resumePosition = player.currentPosition
+                if (useServer) useServer = false else {
+                    playOnSwitch = true
+                    sourceIndex++
+                }
+            }
+        }
+        player.addListener(listener)
+        onDispose {
+            player.removeListener(listener)
+            history?.save(selection, player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED)
+            player.release()
+        }
+    }
+    LaunchedEffect(streams, sourceIndex, reloadSource) {
+        val url = streams?.getOrNull(sourceIndex)?.playUrl() ?: return@LaunchedEffect
+        val item = MediaItem.Builder().setUri(url)
+        val path = android.net.Uri.parse(url).path.orEmpty()
+        when {
+            path.endsWith(".m3u8", ignoreCase = true) -> item.setMimeType(MimeTypes.APPLICATION_M3U8)
+            path.endsWith(".mpd", ignoreCase = true) -> item.setMimeType(MimeTypes.APPLICATION_MPD)
+        }
+        player.setMediaItem(item.build(), resumePosition)
+        player.playWhenReady = playOnSwitch
+        player.prepare()
+    }
+    val auraCore = settings.auraCore
+    val coreMediaId = coreMediaId(selection.ref.key, selection.season, selection.episode)
+    LaunchedEffect(player, auraCore?.server, coreMediaId) {
+        if (auraCore?.server == null || coreMediaId == null) return@LaunchedEffect
+        var savedProgress: Pair<Long, Boolean>? = null
+        var lastSavedAt = 0L
+        var lastPlaying: Boolean? = null
+        var previousPublished = 0L
+        while (true) {
+            val now = System.currentTimeMillis()
+            val position = player.currentPosition.coerceAtLeast(0)
+            val duration = player.duration.coerceAtLeast(0)
+            val playing = player.isPlaying
+            if (playing != lastPlaying || now - previousPublished >= 15_000) {
+                auraCore.publishRemoteState(mapOf("media_id" to coreMediaId, "title" to selection.title,
+                    "season" to selection.season, "episode" to selection.episode, "position_ms" to position,
+                    "duration_ms" to duration, "is_playing" to playing, "hlc_timestamp" to now))
+                lastPlaying = playing
+                previousPublished = now
+            }
+            val completed = player.playbackState == Player.STATE_ENDED
+            val progress = position to completed
+            if (duration > 0 && (completed || position >= 5_000) && savedProgress != progress &&
+                (completed || !playing || now - lastSavedAt >= 30_000)) {
+                if (auraCore.progress(coreMediaId, if (completed) "COMPLETED" else "WATCHING", position, duration, now) is CoreResult.Ok) {
+                    savedProgress = progress
+                    lastSavedAt = now
+                }
+            }
+            kotlinx.coroutines.delay(5_000)
+        }
+    }
+    LaunchedEffect(player, auraCore?.server) {
+        if (auraCore?.server == null) return@LaunchedEffect
+        while (true) {
+            val status = auraCore.remoteEvents { command ->
+                if (auraCore.isOurDevice(command["target_device_id"])) withContext(Dispatchers.Main) {
+                    when (command["action"]) {
+                        "PAUSE" -> player.pause()
+                        "RESUME" -> player.play()
+                        "SEEK" -> {
+                            val position = ((command["payload"] as? Map<*, *>)?.get("position_ms") as? Number)?.toLong()
+                            if (position != null && player.duration > 0) player.seekTo(position.coerceIn(0, player.duration))
+                        }
+                    }
+                }
+            }
+            if (status == 401 || status == 403) break
+            kotlinx.coroutines.delay(2_000)
+        }
+    }
+    LaunchedEffect(player) {
+        while (true) {
+            kotlinx.coroutines.delay(15_000)
+            if (player.isPlaying) history?.save(selection, player.currentPosition, player.duration)
+        }
+    }
+    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        TvViewport {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+            AndroidView(factory = {
+                PlayerView(it).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    this.player = player
+                    useController = false
+                    isFocusable = false
+                }
+            }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
+            if (!useServer && (streams == null || empty)) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (empty) "AuraBox fant ingen kilde som kunne spilles." else "Henter avspillingskilde …")
+                }
+            }
+            VideoControls(player, selection, streams.orEmpty(), sourceIndex,
+                selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification,
+                descriptors = rating?.certificationDescriptors.orEmpty())
+        }
+        }
+    }
+}
+
+
+// Media3 requests ranges through the same confined reader used by the legacy TV app.
+@androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
+internal class ConfinedPlayerSource(
+    private val handle: ServerPlayback, private val createReader: () -> ConfinedMediaDataSource,
+) : BaseDataSource(true) {
+    private var reader: ConfinedMediaDataSource? = null
+    private var opened: DataSpec? = null
+    private var position = 0L
+    private var remaining = C.LENGTH_UNSET.toLong()
+
+    override fun open(dataSpec: DataSpec): Long {
+        if (dataSpec.uri != Uri.parse(handle.url)) throw IOException("Unexpected stream address")
+        transferInitializing(dataSpec)
+        reader = createReader()
+        opened = dataSpec
+        position = dataSpec.position
+        remaining = dataSpec.length
+        transferStarted(dataSpec)
+        return remaining
+    }
+
+    override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
+        if (length == 0) return 0
+        if (remaining == 0L) return C.RESULT_END_OF_INPUT
+        val limit = if (remaining == C.LENGTH_UNSET.toLong()) length else minOf(remaining, length.toLong()).toInt()
+        val count = (reader ?: throw IOException("Source is closed")).readAt(position, buffer, offset, limit)
+        if (count > 0) {
+            position += count
+            if (remaining != C.LENGTH_UNSET.toLong()) remaining -= count
+            bytesTransferred(count)
+        }
+        return count
+    }
+
+    override fun getUri(): Uri? = opened?.uri
+
+    override fun close() {
+        reader?.close()
+        reader = null
+        if (opened != null) {
+            opened = null
+            transferEnded()
+        }
+    }
+}

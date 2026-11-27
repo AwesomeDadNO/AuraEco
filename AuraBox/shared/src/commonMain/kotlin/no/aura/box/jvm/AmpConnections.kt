@@ -1,0 +1,410 @@
+package no.aura.box.jvm
+
+import kotlinx.coroutines.IO
+
+import no.aura.compat.System
+
+import no.aura.box.t
+import androidx.compose.runtime.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import no.aura.cortex.*
+import no.aura.compat.JSONArray
+import no.aura.compat.JSONObject
+import no.aura.compat.URI
+import kotlin.time.Duration.Companion.minutes
+
+/** AuraConnect receiver and AuraAmp playlists, from the TV app. AuraBox has one profile, "main". */
+internal class AmpConnections(private val env: JvmEnv) {
+    private val profiles = object { val active = "main" }
+    private val vault = env.vault("aura_amp")
+    private val prefs = env.prefs("aura_amp_playlists")
+    private val connect get() = AuraCortex.connect
+    var playlists by mutableStateOf(readPlaylists())
+        private set
+    var arlConfigured by mutableStateOf(vault.get("deezer") != null)
+        private set
+    var pairing by mutableStateOf<AuraConnect.PairingSession?>(null)
+        private set
+    var message by mutableStateOf<String?>(null)
+        private set
+    var devices by mutableStateOf<List<AuraConnect.PairedDevice>>(emptyList())
+        private set
+    var player: AmpPlayer? = null
+    /** The "Play on" picker is open. */
+    var showPlayOn by mutableStateOf(false)
+    private var pendingDevice: String? = null
+    var credentialDevice by mutableStateOf<String?>(null)
+        private set
+    private var approval: ((Approval) -> Unit)? = null
+    val wasEnabled get() = prefs.getBoolean("enabled", false)
+    private fun elapsed() = System.nanoTime() / 1_000_000
+    private var started = false
+    var request by mutableStateOf<String?>(null)
+        private set
+    var sas by mutableStateOf<String?>(null)
+        private set
+    private var credentialDeadline = 0L
+
+    private fun readPlaylists(): List<AuraPlaylistReference> = runCatching {
+        val rows = JSONArray(prefs.getString("playlists") ?: "[]")
+        (0 until rows.length()).map { i ->
+            val row = rows.getJSONObject(i)
+            val tracks = row.getJSONArray("tracks")
+            AuraPlaylistReference(row.getString("id"), row.getString("title"), "", (0 until tracks.length()).mapNotNull { j ->
+                val item = tracks.getJSONObject(j)
+                AuraTrackReference.fromWire(item.keys().asSequence().associateWith { key -> item.opt(key) })
+            })
+        }
+    }.getOrDefault(emptyList())
+
+    fun importPlaylist(list: AuraPlaylistReference) {
+        val updated = (listOf(list) + playlists.filterNot { it.id == list.id }).take(50)
+        val serialized = JSONArray(updated.map { JSONObject(it.toWire()) }).toString()
+        require(serialized.length <= 2_000_000) { "Spillelistelagringen er full" }
+        require(prefs.putString("playlists", serialized)) { "Kunne ikke lagre spillelisten" }
+        playlists = updated
+    }
+
+    fun arl(): String? = if (profiles.active == "main") vault.get("deezer") else null
+
+    fun saveArl(value: String): Boolean {
+        val clean = value.trim()
+        if (profiles.active != "main" || !clean.matches(Regex("[a-fA-F0-9]{100,256}"))) return false
+        return runCatching { vault.put("deezer", clean); arlConfigured = true; true }.getOrDefault(false)
+    }
+
+    fun clearArl() {
+        if (profiles.active == "main") { vault.remove("deezer"); arlConfigured = false }
+    }
+
+    private val startLock = Mutex()
+
+    suspend fun start(showCode: Boolean) = startLock.withLock {
+        if (profiles.active != "main") return@withLock
+        if (!started) {
+            val ok = withContext(Dispatchers.IO) {
+                runCatching {
+                    AuraCortex.start(AuraCortex.Config(env.vault("aura_cortex"), env.deviceName, env.deviceType,
+                        policy = AuraGuard.GuardPolicy(pairingCodeLifetime = 2.minutes),
+                        callbackExecutor = env.callbackExecutor))
+                }.isSuccess
+            }
+            if (!ok) { message = t("AuraConnect needs a local network connection."); return@withLock }
+            started = true
+            installHandlers()
+            // Visible to devices on this network: paired ones reconnect, new ones can ask for one-tap pairing.
+            connect.startAdvertisingForPairedDevices()
+        }
+        devices = connect.devicesForProfile("main")
+        if (showCode) {
+            prefs.putBoolean("enabled", true)
+            message = null
+            var session = connect.startAdvertisingAsReceiver()
+            if (URI(session.qrData).rawQuery?.contains("host=") != true) {
+                withContext(Dispatchers.IO) { AuraCortex.restartNetwork() }
+                session = connect.startAdvertisingAsReceiver()
+            }
+            if (URI(session.qrData).rawQuery?.contains("host=") != true) {
+                closePairing()
+                message = t("AuraConnect found no local address.")
+            } else pairing = session
+        }
+    }
+
+    private fun installHandlers() {
+        val importer = AuraPlaylistPushHandler {
+            object : AuraPlaylistSink {
+                override fun canReceive() = profiles.active == "main"
+                override fun importOne(playlist: AuraPlaylistReference) = importPlaylist(playlist)
+            }
+        }
+        connect.registerSimpleCommand(AuraConnectContract.PLAYLIST_PUSH, Permission.PLAYLIST_SYNC) { ctx ->
+            if (ctx.profileId != "main") throw AuraConnectCommandException(CallError.NOT_ALLOWED, "Feil profil")
+            importer.execute(ctx)
+        }
+        connect.registerSimpleCommand(AuraConnectContract.CREDENTIAL_OFFER, null) { ctx ->
+            val kind = ctx.args["kind"] as? String
+            val value = ctx.args["value"] as? String
+            if (ctx.profileId != "main" || ctx.device.deviceId != credentialDevice || elapsed() >= credentialDeadline || kind !in setOf("deezer.arl", "deezer-arl") ||
+                value == null || !saveArl(value)) throw AuraConnectCommandException(CallError.NOT_ALLOWED, "Deezer ARL ble ikke mottatt")
+            credentialDeadline = 0L
+            credentialDevice = null
+            message = t("Deezer ARL received and saved.")
+            mapOf("stored" to true)
+        }
+        // AuraPlay v2: the full playback / queue command set from the shared core, around this device's player.
+        val playback = AuraPlaybackCommandHandler { if (profiles.active == "main" && player != null) playbackTarget else null }
+        AuraPlaybackCommandHandler.PLAYBACK_OPERATIONS.forEach { op ->
+            connect.registerSimpleCommand(op, AuraConnectContract.permissionFor(op)) { ctx ->
+                if (ctx.profileId != "main" || profiles.active != "main")
+                    throw AuraConnectCommandException(CallError.NOT_ALLOWED, "AuraAmp er ikke tilgjengelig")
+                commandSender = ctx.device.deviceId
+                try { playback.execute(ctx) } finally { commandSender = null }
+            }
+        }
+        events.register { ctx -> ctx.profileId == "main" && profiles.active == "main" }
+        startWatching()
+        connect.onApprovePairing = { req, decide ->
+            // A codeless (same-network, one-tap) request may arrive any time; a code request needs the pairing screen open.
+            if (profiles.active != "main" || (pairing == null && !req.codeless) || approval != null) decide(Approval.Deny)
+            else {
+                approval = decide
+                pendingDevice = req.deviceId
+                request = "${req.name.take(48)} · ${req.shortFingerprint}"
+                requestName = req.name.take(48)
+                requestSas = req.sas
+                // AuraConnect gives up after 60 s without an answer; drop the prompt too, or every later request
+                // would be refused as "already pending".
+                watchScope.launch {
+                    delay(60_000)
+                    env.callbackExecutor.execute { if (approval === decide) this@AmpConnections.decide(false) }
+                }
+            }
+        }
+        remote.register()
+        connect.onShowSas = { code -> if (pairing != null) sas = code }
+        connect.onDeviceUnpaired = { devices = connect.devicesForProfile("main") }
+    }
+
+    // ---- One-tap pairing on the same network (codeless, numeric comparison) -----------------------------------
+
+    /** Incoming request: who asks, and the check number to compare with their screen. */
+    var requestName by mutableStateOf<String?>(null)
+        private set
+    var requestSas by mutableStateOf<String?>(null)
+        private set
+    /** Outgoing pairing: the check number to confirm here, while [pairingWith] waits for approval there. */
+    var outgoingSas by mutableStateOf<String?>(null)
+        private set
+    var pairingWith by mutableStateOf<String?>(null)
+        private set
+    private var outgoingDecide: ((Boolean) -> Unit)? = null
+    /** AuraConnect devices on this network that aren't paired yet. */
+    var nearby by mutableStateOf<List<AuraConnect.DiscoveredDevice>>(emptyList())
+        private set
+
+    fun scanNearby() {
+        if (!started) return
+        nearby = emptyList()
+        val paired = connect.pairedDevices().map { it.deviceId }.toSet()
+        connect.scanForAuraDevices { d ->
+            env.callbackExecutor.execute {
+                if (d.deviceId !in paired && nearby.none { it.deviceId == d.deviceId }) nearby = nearby + d
+            }
+        }
+        watchScope.launch { delay(20_000); connect.stopScanning() }
+    }
+
+    /** Pair with [device] without a code: confirm the check number here, approve on the other screen. */
+    fun pairWith(device: AuraConnect.DiscoveredDevice) {
+        if (!started || pairingWith != null) return
+        pairingWith = device.name
+        message = t("Approve on %s …", device.name)
+        connect.onConfirmSas = { sas, decide -> env.callbackExecutor.execute { outgoingDecide = decide; outgoingSas = sas } }
+        connect.pairCodeless(device) { result ->
+            env.callbackExecutor.execute {
+                pairingWith = null
+                outgoingSas = null
+                outgoingDecide = null
+                message = if (result.isSuccess) t("Paired with %s.", device.name) else t("Pairing with %s didn't complete.", device.name)
+                nearby = nearby.filterNot { it.deviceId == device.deviceId }
+                refreshDevicesSoon()
+            }
+        }
+    }
+
+    fun confirmOutgoing(matches: Boolean) {
+        val decide = outgoingDecide ?: return
+        outgoingDecide = null
+        outgoingSas = null
+        decide(matches)
+    }
+
+    private fun refreshDevicesSoon() { if (started) devices = connect.devicesForProfile("main") + connect.pairedDevices().filter { it.profileId != "main" } }
+
+    // ---- AuraPlay controller: play on another device -------------------------------------------------------
+
+    /** Controls the device we play on; its state is mirrored into [player]. */
+    val remote = AuraPlayRemote(AuraCortex.connect) { state -> env.callbackExecutor.execute { player?.applyRemote(state) } }
+
+    /** Every paired device we could play on (phones, pads, desktops, TVs — AuraPlay is any-to-any). */
+    val playTargets: List<AuraConnect.PairedDevice> get() = if (started) connect.pairedDevices() else emptyList()
+
+    /** Move the music to [device]: our queue continues there from the same second, this device goes quiet. */
+    fun playOn(device: AuraConnect.PairedDevice) {
+        val p = player ?: return
+        if (p.remote != null && remote.target == device.deviceId) return
+        if (p.remote != null) remote.release()
+        val upNext = p.queue.drop(p.index.coerceAtLeast(0))
+        val positionMs = p.position()
+        val wasPlaying = p.playing
+        remote.select(device.deviceId)
+        p.attachRemote(remote, device.name)
+        if (upNext.isNotEmpty() && (wasPlaying || positionMs > 0)) remote.handoff(upNext.map { it.toReference() }, positionMs)
+    }
+
+    /** Move the music back here: the other device pauses, its queue continues on this one from the same second. */
+    fun playHere() {
+        val p = player ?: return
+        if (p.remote == null) return
+        val state = remote.state
+        val tracks = state?.queue?.map { AmpTrack(it.id.ifBlank { "remote:${it.title}|${it.artist}" }, it.title, it.artist, it.cover.takeIf { c -> c.startsWith("https://") }) }
+        remote.release(pause = true)
+        p.detachRemote(tracks, state?.positionNowMs() ?: 0L, play = state?.playing ?: true)
+    }
+
+    // ---- AuraPlay v2 receiver ------------------------------------------------------------------------------------
+
+    /** The paired device whose command is being handled (commands run one at a time on AuraConnect's callback thread). */
+    private var commandSender: String? = null
+
+    private val playbackTarget = object : AuraPlaybackTarget {
+        private fun p() = player ?: throw AuraConnectCommandException(CallError.FAILED, "AuraAmp er ikke tilgjengelig")
+        private fun AuraTrackReference.local() = toAmpTrack(commandSender)
+        override fun resume() = p().resume()
+        override fun pause() = p().pause()
+        override fun next() = p().next()
+        override fun previous() = p().previous()
+        override fun seek(positionMs: Long) = p().seekTo(positionMs)
+        override fun setShuffle(on: Boolean?) { val pl = p(); pl.shuffle = on ?: !pl.shuffle }
+        override fun setRepeat(on: Boolean?) { val pl = p(); pl.repeat = on ?: !pl.repeat }
+        override fun add(track: AuraTrackReference, position: String) =
+            if (position == "next") p().insertNext(track.local()) else p().add(track.local())
+        override fun removeFromQueue(index: Int) = p().removeAt(index)
+        override fun moveInQueue(from: Int, to: Int) = p().move(from, to)
+        override fun clearQueue() = p().clearUpcoming()
+        override fun handoff(track: AuraTrackReference, upcoming: List<AuraTrackReference>, positionMs: Long) {
+            // Someone cast here while this device was playing on another one: play here again.
+            if (p().remote != null) { remote.release(); p().detachRemote() }
+            p().play((listOf(track) + upcoming).map { it.local() }, 0, positionMs)
+        }
+        override fun snapshot() = p().remoteStatus()
+    }
+
+    /** Pushes the player's state to subscribed controllers (phones/pads following this device). */
+    private val events = AuraPlayEvents(AuraCortex.connect, { player?.remoteStatus() })
+    private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var watcher: Job? = null
+
+    /** Every 400 ms, on the player's thread: push when something visible changed, and every 5 s while playing. */
+    private fun startWatching() {
+        watcher?.cancel()
+        var last = ""
+        var lastPush = 0L
+        watcher = watchScope.launch {
+            while (isActive) {
+                delay(400)
+                if (!events.hasSubscribers) continue
+                env.callbackExecutor.execute {
+                    val p = player ?: return@execute
+                    val current = p.queue.getOrNull(p.index)
+                    val signature = "${p.index}|${p.queue.size}|${current?.id}|${p.playing}|${p.shuffle}|${p.repeat}|${p.message}"
+                    val now = System.currentTimeMillis()
+                    if (signature != last || (p.playing && now - lastPush > 5_000)) {
+                        last = signature
+                        lastPush = now
+                        events.changed(p.remoteStatus())
+                    }
+                }
+            }
+        }
+    }
+
+    /**
+     * A local file cast from [senderId]: ask that phone for a short-lived link. Accepted only as plain HTTP to a private
+     * LAN address that is the sender's own address, so a paired device can't point this player anywhere else.
+     */
+    suspend fun openCastMedia(senderId: String, ref: String): String? {
+        val senderHost = connect.pairedDevice(senderId)?.ipAddress?.substringBeforeLast(':')?.trim('[', ']') ?: return null
+        val reply = kotlinx.coroutines.CompletableDeferred<CommandResult>()
+        connect.call(senderId, AuraConnectContract.MEDIA_OPEN, mapOf("sourceRef" to ref)) { reply.complete(it) }
+        val result = kotlinx.coroutines.withTimeoutOrNull(8_000) { reply.await() } ?: return null
+        val url = (result.data["url"] as? String)?.takeIf { result.ok } ?: return null
+        val uri = runCatching { URI(url) }.getOrNull() ?: return null
+        val host = uri.host ?: return null
+        return url.takeIf {
+            uri.scheme == "http" && uri.userInfo == null && host == senderHost &&
+                no.aura.os.v2.mediaserver.ServerAddress.isPrivateLan(host) && it.length <= 512
+        }
+    }
+
+    fun decide(approved: Boolean, receiveArl: Boolean = false) {
+        val callback = approval ?: return
+        approval = null
+        request = null
+        requestName = null
+        requestSas = null
+        pairing = null
+        sas = null
+        credentialDevice = pendingDevice.takeIf { approved && receiveArl }
+        pendingDevice = null
+        credentialDeadline = if (approved && receiveArl) elapsed() + 30_000 else 0L
+        val permissions = Permission.DEFAULT_CONTROLLER +
+            if (receiveArl) setOf(Permission.CREDENTIAL_RECEIVE) else emptySet()
+        callback(if (approved && profiles.active == "main") Approval.Approve("main", permissions) else Approval.Deny)
+        message = null
+        if (approved) refreshDevicesSoon()
+    }
+
+    fun closePairing() {
+        decide(false)
+        if (started) connect.closePairing()
+        pairing = null
+        sas = null
+        credentialDeadline = 0L
+        credentialDevice = null
+    }
+
+    fun allowArlFrom(device: AuraConnect.PairedDevice) {
+        if (!started || profiles.active != "main" || device.profileId != "main" ||
+            devices.none { it.deviceId == device.deviceId }) return
+        credentialDevice = device.deviceId
+        credentialDeadline = elapsed() + 120_000
+        message = t("Send the Deezer ARL from %s within two minutes.", device.name)
+    }
+
+    fun expireArlWindow() {
+        if (credentialDevice != null && elapsed() >= credentialDeadline) {
+            credentialDevice = null
+            message = t("The window for receiving the Deezer ARL is closed.")
+        }
+    }
+
+    fun sendArlTo(device: AuraConnect.PairedDevice) {
+        if (!started || profiles.active != "main" || device.profileId != "main" ||
+            devices.none { it.deviceId == device.deviceId }) return
+        val token = arl() ?: return
+        message = t("Sending the Deezer ARL to %s …", device.name)
+        connect.call(device.deviceId, AuraConnectContract.CREDENTIAL_OFFER,
+            mapOf("kind" to "deezer.arl", "value" to token)) { result ->
+            message = if (result.ok) t("Deezer ARL sent.") else t("The phone did not accept the Deezer ARL.")
+        }
+    }
+
+    fun refreshDevices() { if (started) devices = connect.devicesForProfile("main") }
+
+    fun forget(id: String) { if (profiles.active == "main" && started) connect.unpair(id) }
+
+    fun stop() {
+        closePairing()
+        if (started) {
+            connect.unregisterCommand(AuraConnectContract.PLAYLIST_PUSH)
+            connect.unregisterCommand(AuraConnectContract.CREDENTIAL_OFFER)
+            AuraPlaybackCommandHandler.PLAYBACK_OPERATIONS.forEach(connect::unregisterCommand)
+            events.unregister()
+            watcher?.cancel()
+            watcher = null
+            AuraCortex.stop()
+            started = false
+        }
+    }
+}

@@ -1,0 +1,3206 @@
+{
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/build.gradle": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871914,
+    "ast_hash": "16e461d805ddd93d6e7401c20d32435d",
+    "semantic_hash": "16e461d805ddd93d6e7401c20d32435d"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraCast.java": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8719192,
+    "ast_hash": "94992c605bcaf3fb8d2362b95bf2c6b5",
+    "semantic_hash": "94992c605bcaf3fb8d2362b95bf2c6b5"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraCastOptionsProvider.java": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.87192,
+    "ast_hash": "38bccb518bdcd66db88dd362b3447c26",
+    "semantic_hash": "38bccb518bdcd66db88dd362b3447c26"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraConnectClient.kt": {
+    "mtime": 1794917024.0,
+    "seen": 1795718133.8719208,
+    "ast_hash": "0adb33752e46d0b063e891da9bb18926",
+    "semantic_hash": "0adb33752e46d0b063e891da9bb18926"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraConnectManager.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871922,
+    "ast_hash": "58999404736461b7eef284ffdfa6133e",
+    "semantic_hash": "58999404736461b7eef284ffdfa6133e"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraConnectMobile.java": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871922,
+    "ast_hash": "b42abaefaa0f02055e24d0c34a33d68a",
+    "semantic_hash": "b42abaefaa0f02055e24d0c34a33d68a"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraConnectWire.java": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871923,
+    "ast_hash": "0282ea156237673b2fd8928576bce714",
+    "semantic_hash": "0282ea156237673b2fd8928576bce714"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraCredentialVault.java": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.871924,
+    "ast_hash": "00e47486a3c681a64d696524712dd4e0",
+    "semantic_hash": "00e47486a3c681a64d696524712dd4e0"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraMediaService.java": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871924,
+    "ast_hash": "a43525ff27a071e25edea28e53a3dffd",
+    "semantic_hash": "a43525ff27a071e25edea28e53a3dffd"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraUpdateAgent.java": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8719249,
+    "ast_hash": "22a19c5e30e2be8872494884f9edbfaa",
+    "semantic_hash": "22a19c5e30e2be8872494884f9edbfaa"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraWidget.java": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8719249,
+    "ast_hash": "89d579b1a8236be1a58adeb34cc8b24c",
+    "semantic_hash": "89d579b1a8236be1a58adeb34cc8b24c"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/MainActivity.kt": {
+    "mtime": 1795211971.0,
+    "seen": 1795718133.871926,
+    "ast_hash": "7514f64f1cbcb77e6857be4f1e2cac5f",
+    "semantic_hash": "7514f64f1cbcb77e6857be4f1e2cac5f"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/AndroidAutoSourceLoader.kt": {
+    "mtime": 1794948925.0,
+    "seen": 1795718133.871927,
+    "ast_hash": "adca2fabe92d18b7b435464c1205e1c3",
+    "semantic_hash": "adca2fabe92d18b7b435464c1205e1c3"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/ArtistModels.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871927,
+    "ast_hash": "0c2143e5f22080b31e991a3a7436e401",
+    "semantic_hash": "0c2143e5f22080b31e991a3a7436e401"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/ArtistNavigator.kt": {
+    "mtime": 1794952316.0,
+    "seen": 1795718133.871928,
+    "ast_hash": "eee37a7a4011a34ca57c9190d8a50435",
+    "semantic_hash": "eee37a7a4011a34ca57c9190d8a50435"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/AuraNotificationManager.kt": {
+    "mtime": 1795211952.0,
+    "seen": 1795718133.8719292,
+    "ast_hash": "443a54b9d779028a038f086c3ecbe704",
+    "semantic_hash": "443a54b9d779028a038f086c3ecbe704"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/DownloadManager.kt": {
+    "mtime": 1794947458.0,
+    "seen": 1795718133.8719292,
+    "ast_hash": "8a6bc73bb7f1471d7175a057cd85a442",
+    "semantic_hash": "8a6bc73bb7f1471d7175a057cd85a442"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/DownloadService.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.8719301,
+    "ast_hash": "d5dee987c566d720f29548ab19808e3e",
+    "semantic_hash": "d5dee987c566d720f29548ab19808e3e"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/FollowManager.kt": {
+    "mtime": 1794952331.0,
+    "seen": 1795718133.8719301,
+    "ast_hash": "8646f3135370d1bafc6453777546efdf",
+    "semantic_hash": "8646f3135370d1bafc6453777546efdf"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/ListeningStatsManager.kt": {
+    "mtime": 1794945286.0,
+    "seen": 1795718133.8719308,
+    "ast_hash": "b04add0919f7f76c019ce74dcad68e31",
+    "semantic_hash": "b04add0919f7f76c019ce74dcad68e31"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/LocalAudioManager.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719308,
+    "ast_hash": "6a9fadeb071eb93b99606a0e7754dc60",
+    "semantic_hash": "6a9fadeb071eb93b99606a0e7754dc60"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/PlaylistManager.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719318,
+    "ast_hash": "2ae5f639bc1fa3c17995bc4da866d42b",
+    "semantic_hash": "2ae5f639bc1fa3c17995bc4da866d42b"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/UserPreferences.kt": {
+    "mtime": 1795187738.0,
+    "seen": 1795718133.871933,
+    "ast_hash": "f6c5d15ee06baf66a54f7d42c4aed326",
+    "semantic_hash": "f6c5d15ee06baf66a54f7d42c4aed326"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/player/AudioPlayerManager.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871933,
+    "ast_hash": "d63457bf83978e7fb222c1302e1c52b2",
+    "semantic_hash": "d63457bf83978e7fb222c1302e1c52b2"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/AmcManager.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871934,
+    "ast_hash": "6144b391c8afdd297fb69c43a307b7a4",
+    "semantic_hash": "6144b391c8afdd297fb69c43a307b7a4"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/ArtistExtrasApi.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871934,
+    "ast_hash": "591b4d266e070ad49954d18c7819edd7",
+    "semantic_hash": "591b4d266e070ad49954d18c7819edd7"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/ArtistRepository.kt": {
+    "mtime": 1794952348.0,
+    "seen": 1795718133.871935,
+    "ast_hash": "0822e2a0b27fca53e56a64a3a057423d",
+    "semantic_hash": "0822e2a0b27fca53e56a64a3a057423d"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/DeezerApi.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871935,
+    "ast_hash": "9293f5d5971007f6486453daf7ca6c7c",
+    "semantic_hash": "9293f5d5971007f6486453daf7ca6c7c"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/EclipseManager.kt": {
+    "mtime": 1794948152.0,
+    "seen": 1795718133.871936,
+    "ast_hash": "4940afd0bc834130e1999dfaec09b4e4",
+    "semantic_hash": "4940afd0bc834130e1999dfaec09b4e4"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/EmbyManager.kt": {
+    "mtime": 1794947777.0,
+    "seen": 1795718133.871936,
+    "ast_hash": "0d240b891b4e1158ba6b4559572000b2",
+    "semantic_hash": "0d240b891b4e1158ba6b4559572000b2"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/JellyfinManager.kt": {
+    "mtime": 1794947834.0,
+    "seen": 1795718133.871937,
+    "ast_hash": "50ade6b5b16d603f6e5a8bbc91281f40",
+    "semantic_hash": "50ade6b5b16d603f6e5a8bbc91281f40"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/MusicRepository.kt": {
+    "mtime": 1794945771.0,
+    "seen": 1795718133.871938,
+    "ast_hash": "70b8bd79cb9e484d209a91edad161423",
+    "semantic_hash": "70b8bd79cb9e484d209a91edad161423"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/PlexManager.kt": {
+    "mtime": 1794947472.0,
+    "seen": 1795718133.871938,
+    "ast_hash": "31af127c9846300328ca912a1ff18c08",
+    "semantic_hash": "31af127c9846300328ca912a1ff18c08"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/SpotifyAuthManager.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.8719392,
+    "ast_hash": "0e097a748e550360bab5d3859bb011b4",
+    "semantic_hash": "0e097a748e550360bab5d3859bb011b4"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/AuraConnectRemoteSheet.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719392,
+    "ast_hash": "9f4c52189a035c089a6eb7a28845cfaf",
+    "semantic_hash": "9f4c52189a035c089a6eb7a28845cfaf"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/ContextMenuNavigator.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719401,
+    "ast_hash": "bd2b60500e9d0b5b99852a62dd14de32",
+    "semantic_hash": "bd2b60500e9d0b5b99852a62dd14de32"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/CreatePlaylistDialog.kt": {
+    "mtime": 1794913295.0,
+    "seen": 1795718133.8719401,
+    "ast_hash": "b5366666bf1407fa185039a35a1b0865",
+    "semantic_hash": "b5366666bf1407fa185039a35a1b0865"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/DownloadUi.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871941,
+    "ast_hash": "eaddafefd335871c032199aaba324b55",
+    "semantic_hash": "eaddafefd335871c032199aaba324b55"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/LyricsBottomSheet.kt": {
+    "mtime": 1794942438.0,
+    "seen": 1795718133.8719418,
+    "ast_hash": "28dd3b490659667fd70a0b04837df22a",
+    "semantic_hash": "28dd3b490659667fd70a0b04837df22a"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/NotificationsSheet.kt": {
+    "mtime": 1795211962.0,
+    "seen": 1795718133.8719418,
+    "ast_hash": "344015f874d7ef40ab3507439b855463",
+    "semantic_hash": "344015f874d7ef40ab3507439b855463"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/ProfileSetupDialog.kt": {
+    "mtime": 1794913295.0,
+    "seen": 1795718133.871943,
+    "ast_hash": "ae2fea7e2da4069e29ee00123f087711",
+    "semantic_hash": "ae2fea7e2da4069e29ee00123f087711"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/QueueBottomSheet.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871943,
+    "ast_hash": "1e64d996a2093a61ed37dec6e8c5874b",
+    "semantic_hash": "1e64d996a2093a61ed37dec6e8c5874b"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/TrackContextMenuSheet.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871944,
+    "ast_hash": "bb934bf5b55e932045ec02077d48ff63",
+    "semantic_hash": "bb934bf5b55e932045ec02077d48ff63"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/model/Models.kt": {
+    "mtime": 1794913557.0,
+    "seen": 1795718133.871945,
+    "ast_hash": "5eabbb73e49682233eefdcc8d86ce6ba",
+    "semantic_hash": "5eabbb73e49682233eefdcc8d86ce6ba"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/AlbumDetailScreen.kt": {
+    "mtime": 1794941117.0,
+    "seen": 1795718133.871945,
+    "ast_hash": "23f85ba6b20b700e02127a8b6474fc01",
+    "semantic_hash": "23f85ba6b20b700e02127a8b6474fc01"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/AmcServerScreen.kt": {
+    "mtime": 1795215222.0,
+    "seen": 1795718133.871946,
+    "ast_hash": "2484d153d3dca7c4e67748d55c0967c1",
+    "semantic_hash": "2484d153d3dca7c4e67748d55c0967c1"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/ArtistDetailScreen.kt": {
+    "mtime": 1794952365.0,
+    "seen": 1795718133.871946,
+    "ast_hash": "e03a5848417d34af4c864458a1f3428b",
+    "semantic_hash": "e03a5848417d34af4c864458a1f3428b"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/BedsideScreen.kt": {
+    "mtime": 1795476357.0,
+    "seen": 1795718133.871947,
+    "ast_hash": "6ed67b83da141c70d7a11f14180b7de2",
+    "semantic_hash": "6ed67b83da141c70d7a11f14180b7de2"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/EmbyScreen.kt": {
+    "mtime": 1794947740.0,
+    "seen": 1795718133.871947,
+    "ast_hash": "1b8cd9b772a98fa7ed1d9d540b4efa04",
+    "semantic_hash": "1b8cd9b772a98fa7ed1d9d540b4efa04"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/HomeScreen.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871948,
+    "ast_hash": "9f69e5e552fc32fd64d58b2ca8cd6f20",
+    "semantic_hash": "9f69e5e552fc32fd64d58b2ca8cd6f20"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/JellyfinScreen.kt": {
+    "mtime": 1794947883.0,
+    "seen": 1795718133.871948,
+    "ast_hash": "bc5397613bc2dcedca88fcc428ac3701",
+    "semantic_hash": "bc5397613bc2dcedca88fcc428ac3701"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/LibraryScreen.kt": {
+    "mtime": 1795193023.0,
+    "seen": 1795718133.871949,
+    "ast_hash": "9d98b3d70c1be1512f23a05b957afaab",
+    "semantic_hash": "9d98b3d70c1be1512f23a05b957afaab"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/MainScreen.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719501,
+    "ast_hash": "36900bf92dac3be83da9d00a8bd030f1",
+    "semantic_hash": "36900bf92dac3be83da9d00a8bd030f1"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/PlayerScreen.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719501,
+    "ast_hash": "985af112e1d3973d4ad2e18ebefbf0c7",
+    "semantic_hash": "985af112e1d3973d4ad2e18ebefbf0c7"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/PlaylistDetailScreen.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871951,
+    "ast_hash": "2ac43acbf3754db0bd54beeee2df98b0",
+    "semantic_hash": "2ac43acbf3754db0bd54beeee2df98b0"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/ProfileScreen.kt": {
+    "mtime": 1794945325.0,
+    "seen": 1795718133.871951,
+    "ast_hash": "c8934a845735f6486cce701ff1d708cb",
+    "semantic_hash": "c8934a845735f6486cce701ff1d708cb"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/SearchScreen.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719518,
+    "ast_hash": "2e288a94a92d48dbb0457121105a68b0",
+    "semantic_hash": "2e288a94a92d48dbb0457121105a68b0"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/ServerDetailScreen.kt": {
+    "mtime": 1794947494.0,
+    "seen": 1795718133.8719518,
+    "ast_hash": "25209e63e9e77aab45ed954d28a2cafa",
+    "semantic_hash": "25209e63e9e77aab45ed954d28a2cafa"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/SettingsScreen.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871953,
+    "ast_hash": "654f67f96479c0542bcd3d6277310121",
+    "semantic_hash": "654f67f96479c0542bcd3d6277310121"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/WelcomeScreen.kt": {
+    "mtime": 1794944143.0,
+    "seen": 1795718133.871954,
+    "ast_hash": "6627c0eb56c1bb7155a244de82576315",
+    "semantic_hash": "6627c0eb56c1bb7155a244de82576315"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/theme/Color.kt": {
+    "mtime": 1794941293.0,
+    "seen": 1795718133.871954,
+    "ast_hash": "80a293011be4c7797bb8dc762290e1f0",
+    "semantic_hash": "80a293011be4c7797bb8dc762290e1f0"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/theme/Theme.kt": {
+    "mtime": 1794941203.0,
+    "seen": 1795718133.871955,
+    "ast_hash": "e17b0a78a395d52affe9383d7766c314",
+    "semantic_hash": "e17b0a78a395d52affe9383d7766c314"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/theme/Type.kt": {
+    "mtime": 1794913295.0,
+    "seen": 1795718133.871955,
+    "ast_hash": "a744b2fe0b858428f111abe2efcc93ee",
+    "semantic_hash": "a744b2fe0b858428f111abe2efcc93ee"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/util/GreetingUtils.kt": {
+    "mtime": 1794913295.0,
+    "seen": 1795718133.8719559,
+    "ast_hash": "a9b734db8e15691800594b2b3e14a16c",
+    "semantic_hash": "a9b734db8e15691800594b2b3e14a16c"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/no/aura/cortex/coretex.kt": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.8719559,
+    "ast_hash": "9e61546d97fd9e1c6b500b663fe675d2",
+    "semantic_hash": "9e61546d97fd9e1c6b500b663fe675d2"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/build.gradle": {
+    "mtime": 1794778773.0,
+    "seen": 1795718133.871957,
+    "ast_hash": "49f4eaa7d0b9c7d5e8e3419e1a8831ad",
+    "semantic_hash": "49f4eaa7d0b9c7d5e8e3419e1a8831ad"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/gradlew": {
+    "mtime": 1795473696.0,
+    "seen": 1795718133.871957,
+    "ast_hash": "266606e78242737ef3da02a80ea0564d",
+    "semantic_hash": "266606e78242737ef3da02a80ea0564d"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/settings.gradle": {
+    "mtime": 1795706456.0,
+    "seen": 1795718133.871958,
+    "ast_hash": "f705c195013ec29c1d6251119617ba26",
+    "semantic_hash": "f705c195013ec29c1d6251119617ba26"
+  },
+  "AuraAmp/desktop/.github/workflows/build.yml": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871958,
+    "ast_hash": "0b91f05648cbe2bd27025c46969867f3",
+    "semantic_hash": "0b91f05648cbe2bd27025c46969867f3"
+  },
+  "AuraAmp/desktop/electron-builder.yml": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871959,
+    "ast_hash": "43998a4424de2cf070678c3aff2c104b",
+    "semantic_hash": "43998a4424de2cf070678c3aff2c104b"
+  },
+  "AuraAmp/desktop/electron.vite.config.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719602,
+    "ast_hash": "58669a33357340de065da5ae425a445b",
+    "semantic_hash": "58669a33357340de065da5ae425a445b"
+  },
+  "AuraAmp/desktop/package.json": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719602,
+    "ast_hash": "90942cab89f663629dd5ec3104a0b7ab",
+    "semantic_hash": "90942cab89f663629dd5ec3104a0b7ab"
+  },
+  "AuraAmp/desktop/src/main/index.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871961,
+    "ast_hash": "f36d29998e00e8e23e03387b9de939f5",
+    "semantic_hash": "f36d29998e00e8e23e03387b9de939f5"
+  },
+  "AuraAmp/desktop/src/main/services/amc.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871961,
+    "ast_hash": "b362f215adfee08b92f5d877c0ee6b29",
+    "semantic_hash": "b362f215adfee08b92f5d877c0ee6b29"
+  },
+  "AuraAmp/desktop/src/main/services/auraconnect.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871962,
+    "ast_hash": "84fd282a438fc156577652e42a8b3af2",
+    "semantic_hash": "84fd282a438fc156577652e42a8b3af2"
+  },
+  "AuraAmp/desktop/src/main/services/deezer.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871962,
+    "ast_hash": "e1667bd7543169ae79f07d7dda6380d6",
+    "semantic_hash": "e1667bd7543169ae79f07d7dda6380d6"
+  },
+  "AuraAmp/desktop/src/main/services/downloads.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719628,
+    "ast_hash": "fdd15102c986fccf302e28bfebb08def",
+    "semantic_hash": "fdd15102c986fccf302e28bfebb08def"
+  },
+  "AuraAmp/desktop/src/main/services/eclipse.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871964,
+    "ast_hash": "f47c4071bf5ae3031adfe8410d9e1060",
+    "semantic_hash": "f47c4071bf5ae3031adfe8410d9e1060"
+  },
+  "AuraAmp/desktop/src/main/services/http.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871964,
+    "ast_hash": "15e51ca6db88fa6b82459a4cc910c28a",
+    "semantic_hash": "15e51ca6db88fa6b82459a4cc910c28a"
+  },
+  "AuraAmp/desktop/src/main/services/itunes.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871965,
+    "ast_hash": "4886c918782ea0373705a8b79bb7a802",
+    "semantic_hash": "4886c918782ea0373705a8b79bb7a802"
+  },
+  "AuraAmp/desktop/src/main/services/localmusic.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871965,
+    "ast_hash": "483075ce25df2c75114062abf997fa45",
+    "semantic_hash": "483075ce25df2c75114062abf997fa45"
+  },
+  "AuraAmp/desktop/src/main/services/lyrics.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871966,
+    "ast_hash": "cf100b087da65409580069c6f7553067",
+    "semantic_hash": "cf100b087da65409580069c6f7553067"
+  },
+  "AuraAmp/desktop/src/main/services/musicRepository.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871967,
+    "ast_hash": "4b0ca58ca31f77eede1dce30c5f23aab",
+    "semantic_hash": "4b0ca58ca31f77eede1dce30c5f23aab"
+  },
+  "AuraAmp/desktop/src/main/services/servers.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871967,
+    "ast_hash": "d9c742ddeaf9285f0eda4b41bcb7efd3",
+    "semantic_hash": "d9c742ddeaf9285f0eda4b41bcb7efd3"
+  },
+  "AuraAmp/desktop/src/main/services/store.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871968,
+    "ast_hash": "c284f8c457812a634c0bb4e324e932b5",
+    "semantic_hash": "c284f8c457812a634c0bb4e324e932b5"
+  },
+  "AuraAmp/desktop/src/preload/index.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871968,
+    "ast_hash": "681110eec4936c6e58a1e7be59e6ed14",
+    "semantic_hash": "681110eec4936c6e58a1e7be59e6ed14"
+  },
+  "AuraAmp/desktop/src/renderer/src/App.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871969,
+    "ast_hash": "826e8237db96c10a10ba6623249eb7c4",
+    "semantic_hash": "826e8237db96c10a10ba6623249eb7c4"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/BigScreenPlayer.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87197,
+    "ast_hash": "1d14c19b2465f21730c431d4ac35de51",
+    "semantic_hash": "1d14c19b2465f21730c431d4ac35de51"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/Icons.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87197,
+    "ast_hash": "522e39c4e4fcd88e2f89db48d961c85b",
+    "semantic_hash": "522e39c4e4fcd88e2f89db48d961c85b"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/PlayerBar.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719711,
+    "ast_hash": "ec4cbbf5ebbb211ce803c882b746c1e8",
+    "semantic_hash": "ec4cbbf5ebbb211ce803c882b746c1e8"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/RightRail.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719711,
+    "ast_hash": "b6b1c8ecf2f8a2fd168da73d3732a29c",
+    "semantic_hash": "b6b1c8ecf2f8a2fd168da73d3732a29c"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/Sidebar.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871972,
+    "ast_hash": "e1eee307ff9a638620dcc2aded23ae28",
+    "semantic_hash": "e1eee307ff9a638620dcc2aded23ae28"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/TopBar.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871973,
+    "ast_hash": "419f39181018fc49ee08f094719e5411",
+    "semantic_hash": "419f39181018fc49ee08f094719e5411"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/TrackMenu.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871973,
+    "ast_hash": "e566d65824ec5abf54a9df6b9a0e4a08",
+    "semantic_hash": "e566d65824ec5abf54a9df6b9a0e4a08"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/TrackRow.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871974,
+    "ast_hash": "912ed7d7c8f47c9f2c31d576cb43b22f",
+    "semantic_hash": "912ed7d7c8f47c9f2c31d576cb43b22f"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/menu.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871974,
+    "ast_hash": "ca3ffc3266de5f71bc4c94c003290a77",
+    "semantic_hash": "ca3ffc3266de5f71bc4c94c003290a77"
+  },
+  "AuraAmp/desktop/src/renderer/src/components/ui.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871975,
+    "ast_hash": "5eee616c2f0ebdec53556beb56b5c674",
+    "semantic_hash": "5eee616c2f0ebdec53556beb56b5c674"
+  },
+  "AuraAmp/desktop/src/renderer/src/devmock.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871975,
+    "ast_hash": "c7963eb906314979f471256baf6875c9",
+    "semantic_hash": "c7963eb906314979f471256baf6875c9"
+  },
+  "AuraAmp/desktop/src/renderer/src/global.d.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871976,
+    "ast_hash": "bcb2fe7c8d79e4b363f3fa4eedfa1c7a",
+    "semantic_hash": "bcb2fe7c8d79e4b363f3fa4eedfa1c7a"
+  },
+  "AuraAmp/desktop/src/renderer/src/hooks.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871976,
+    "ast_hash": "8774251d4afd1076751ff375639728df",
+    "semantic_hash": "8774251d4afd1076751ff375639728df"
+  },
+  "AuraAmp/desktop/src/renderer/src/main.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719769,
+    "ast_hash": "ca5a0f5bc9a8255fb2ee57fae416caef",
+    "semantic_hash": "ca5a0f5bc9a8255fb2ee57fae416caef"
+  },
+  "AuraAmp/desktop/src/renderer/src/store.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871978,
+    "ast_hash": "f3a1a20d455f1ea2d9f09a2581e110c2",
+    "semantic_hash": "f3a1a20d455f1ea2d9f09a2581e110c2"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/ArtistView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871978,
+    "ast_hash": "c19d60cfafdf587f64203af731c3e3c4",
+    "semantic_hash": "c19d60cfafdf587f64203af731c3e3c4"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/AuraConnectView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871979,
+    "ast_hash": "1b82e5a676af5ae9a5678de16332c684",
+    "semantic_hash": "1b82e5a676af5ae9a5678de16332c684"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/ChartsView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871979,
+    "ast_hash": "5aa1824e5967b227e4e99e5f3be1f644",
+    "semantic_hash": "5aa1824e5967b227e4e99e5f3be1f644"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/DetailViews.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87198,
+    "ast_hash": "edc7d6e8f772d278f86abc135655d1f4",
+    "semantic_hash": "edc7d6e8f772d278f86abc135655d1f4"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/HomeView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87198,
+    "ast_hash": "fdd5682c576a5a11f59b1ef6bfa1f472",
+    "semantic_hash": "fdd5682c576a5a11f59b1ef6bfa1f472"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/LibraryView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719811,
+    "ast_hash": "c987fe8c0621a1bf90ee36bdf953575c",
+    "semantic_hash": "c987fe8c0621a1bf90ee36bdf953575c"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/SearchView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719811,
+    "ast_hash": "da9d964269d2ee8e9a15b2d87ebc62b0",
+    "semantic_hash": "da9d964269d2ee8e9a15b2d87ebc62b0"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/ServerView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871982,
+    "ast_hash": "6c46be56770659f4874241425cfa4e18",
+    "semantic_hash": "6c46be56770659f4874241425cfa4e18"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/SettingsView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871982,
+    "ast_hash": "f025d0bcff7d6a89698790be2058e8ad",
+    "semantic_hash": "f025d0bcff7d6a89698790be2058e8ad"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/StatsView.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871983,
+    "ast_hash": "653e59bdb7848f3827cb0b97fb2eaeca",
+    "semantic_hash": "653e59bdb7848f3827cb0b97fb2eaeca"
+  },
+  "AuraAmp/desktop/src/renderer/src/views/TrackListPage.tsx": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719842,
+    "ast_hash": "7ea399e540411bcd3bce087307dfbb4e",
+    "semantic_hash": "7ea399e540411bcd3bce087307dfbb4e"
+  },
+  "AuraAmp/desktop/src/shared/types.ts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719842,
+    "ast_hash": "91eab76b5a7977ac3a74816fd578b18e",
+    "semantic_hash": "91eab76b5a7977ac3a74816fd578b18e"
+  },
+  "AuraAmp/desktop/tsconfig.json": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871985,
+    "ast_hash": "20340495003cb80714eef25962dbe17e",
+    "semantic_hash": "20340495003cb80714eef25962dbe17e"
+  },
+  "AuraAmp/desktop/tsconfig.node.json": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871985,
+    "ast_hash": "d32f7eda19272b3190f7b23242a1dd76",
+    "semantic_hash": "d32f7eda19272b3190f7b23242a1dd76"
+  },
+  "AuraAmp/desktop/tsconfig.web.json": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871986,
+    "ast_hash": "7be32ecf0ccfcb784618745ccd612da7",
+    "semantic_hash": "7be32ecf0ccfcb784618745ccd612da7"
+  },
+  "AuraAmp/ios/CarPlay/AuraCarPlaySceneDelegate.swift": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.871986,
+    "ast_hash": "8155909926a7c403cb9d372159bbd8cb",
+    "semantic_hash": "8155909926a7c403cb9d372159bbd8cb"
+  },
+  "AuraAmp/ios/Widget/AuraAmpWidget.swift": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8719869,
+    "ast_hash": "0a0830238adff73423215e11e6239607",
+    "semantic_hash": "0a0830238adff73423215e11e6239607"
+  },
+  "AuraAmp/tv/AuraAmpTV/app/build.gradle.kts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871988,
+    "ast_hash": "ce4916fae56840158345546e1adafe64",
+    "semantic_hash": "ce4916fae56840158345546e1adafe64"
+  },
+  "AuraAmp/tv/AuraAmpTV/app/src/main/java/com/aura/amp/tv/MainActivity.kt": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871988,
+    "ast_hash": "6e949e1ea6c18ff3f94a82cffff20f5c",
+    "semantic_hash": "6e949e1ea6c18ff3f94a82cffff20f5c"
+  },
+  "AuraAmp/tv/AuraAmpTV/build.gradle.kts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871989,
+    "ast_hash": "2656ee6b308ed433962e2114f1119086",
+    "semantic_hash": "2656ee6b308ed433962e2114f1119086"
+  },
+  "AuraAmp/tv/AuraAmpTV/settings.gradle.kts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871989,
+    "ast_hash": "e00722523e4dbfddfc1cec2780f439bf",
+    "semantic_hash": "e00722523e4dbfddfc1cec2780f439bf"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/build.gradle.kts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87199,
+    "ast_hash": "ffa418f26315011ab61dd7d8a5689690",
+    "semantic_hash": "ffa418f26315011ab61dd7d8a5689690"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/app.js": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87199,
+    "ast_hash": "dfe426b4a571afaa007e66b2be9eca31",
+    "semantic_hash": "dfe426b4a571afaa007e66b2be9eca31"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/java/com/aura/amp/tv/demo/LanSync.java": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719912,
+    "ast_hash": "c1629405becadb0a070c676ca0a0168a",
+    "semantic_hash": "c1629405becadb0a070c676ca0a0168a"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/java/com/aura/amp/tv/demo/MainActivity.java": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719912,
+    "ast_hash": "4cede5a3eec39fa1b01c866abb200714",
+    "semantic_hash": "4cede5a3eec39fa1b01c866abb200714"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/build.gradle.kts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871992,
+    "ast_hash": "b4c67691bed92b93006c6e87af7c8e86",
+    "semantic_hash": "b4c67691bed92b93006c6e87af7c8e86"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/settings.gradle.kts": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871992,
+    "ast_hash": "75514414b144b568f1b3fa5b78c8b891",
+    "semantic_hash": "75514414b144b568f1b3fa5b78c8b891"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/test-eclipse.py": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871993,
+    "ast_hash": "6046535b1a8c1c05a9b1069a9a4a2c86",
+    "semantic_hash": "6046535b1a8c1c05a9b1069a9a4a2c86"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/test-local.py": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871994,
+    "ast_hash": "fabcdacad42b913b5440c8ec69ffab02",
+    "semantic_hash": "fabcdacad42b913b5440c8ec69ffab02"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/test-v15.py": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871994,
+    "ast_hash": "70470fe9bb818905c7544e7852218a57",
+    "semantic_hash": "70470fe9bb818905c7544e7852218a57"
+  },
+  "AuraCompanion/AMC/.claude/launch.json": {
+    "mtime": 1795169899.0,
+    "seen": 1795718133.871995,
+    "ast_hash": "98e6b3ca1eea8044172331e8e6a6d137",
+    "semantic_hash": "98e6b3ca1eea8044172331e8e6a6d137"
+  },
+  "AuraCompanion/AMC/cmd/amc-torbox/main.go": {
+    "mtime": 1795168849.0,
+    "seen": 1795718133.871995,
+    "ast_hash": "c6ef780384862075a054eb5f8600fac8",
+    "semantic_hash": "c6ef780384862075a054eb5f8600fac8"
+  },
+  "AuraCompanion/AMC/cmd/amc/browser.go": {
+    "mtime": 1795252751.0,
+    "seen": 1795718133.871996,
+    "ast_hash": "317053c053e9e563a85598ad41a8ec05",
+    "semantic_hash": "317053c053e9e563a85598ad41a8ec05"
+  },
+  "AuraCompanion/AMC/cmd/amc/main.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719969,
+    "ast_hash": "d1dd6fdcabe3bcb75fe6a05553e3cc65",
+    "semantic_hash": "d1dd6fdcabe3bcb75fe6a05553e3cc65"
+  },
+  "AuraCompanion/AMC/go.mod": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8719969,
+    "ast_hash": "8f209fad1a69b7ed49b01ec2ab20663b",
+    "semantic_hash": "8f209fad1a69b7ed49b01ec2ab20663b"
+  },
+  "AuraCompanion/AMC/internal/auth/auth.go": {
+    "mtime": 1795170231.0,
+    "seen": 1795718133.8719978,
+    "ast_hash": "abcc8f77b44b2c360b23b6673885549c",
+    "semantic_hash": "abcc8f77b44b2c360b23b6673885549c"
+  },
+  "AuraCompanion/AMC/internal/auth/auth_test.go": {
+    "mtime": 1795170231.0,
+    "seen": 1795718133.8719978,
+    "ast_hash": "5f5acec6476640fee2b9ec7b7a6fe30b",
+    "semantic_hash": "5f5acec6476640fee2b9ec7b7a6fe30b"
+  },
+  "AuraCompanion/AMC/internal/config/config.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.871999,
+    "ast_hash": "3f708e62c4d614ca192b2791cc946583",
+    "semantic_hash": "3f708e62c4d614ca192b2791cc946583"
+  },
+  "AuraCompanion/AMC/internal/config/config_test.go": {
+    "mtime": 1795170231.0,
+    "seen": 1795718133.871999,
+    "ast_hash": "67a7766fb86f85362ea09b09a4de6b70",
+    "semantic_hash": "67a7766fb86f85362ea09b09a4de6b70"
+  },
+  "AuraCompanion/AMC/internal/debrid/alldebrid.go": {
+    "mtime": 1795170316.0,
+    "seen": 1795718133.872,
+    "ast_hash": "5acc29f90c551c3ee939f73bd6d0c9d2",
+    "semantic_hash": "5acc29f90c551c3ee939f73bd6d0c9d2"
+  },
+  "AuraCompanion/AMC/internal/debrid/debrid.go": {
+    "mtime": 1795170316.0,
+    "seen": 1795718133.872001,
+    "ast_hash": "2849d3faaa5fc77f3b1c5d2ffc509fbc",
+    "semantic_hash": "2849d3faaa5fc77f3b1c5d2ffc509fbc"
+  },
+  "AuraCompanion/AMC/internal/debrid/debrid_test.go": {
+    "mtime": 1795170316.0,
+    "seen": 1795718133.872001,
+    "ast_hash": "0c5fb4bcc7079c0c13506b2b15dd830d",
+    "semantic_hash": "0c5fb4bcc7079c0c13506b2b15dd830d"
+  },
+  "AuraCompanion/AMC/internal/debrid/realdebrid.go": {
+    "mtime": 1795170316.0,
+    "seen": 1795718133.8720021,
+    "ast_hash": "24a88baa2e8a6a233091279548e93adb",
+    "semantic_hash": "24a88baa2e8a6a233091279548e93adb"
+  },
+  "AuraCompanion/AMC/internal/debrid/torbox.go": {
+    "mtime": 1795170316.0,
+    "seen": 1795718133.8720021,
+    "ast_hash": "58d14fb6517a2af9d0f95097d5336626",
+    "semantic_hash": "58d14fb6517a2af9d0f95097d5336626"
+  },
+  "AuraCompanion/AMC/internal/debrid/transfer.go": {
+    "mtime": 1795189424.0,
+    "seen": 1795718133.872003,
+    "ast_hash": "0e3a9332281f9607bd5ff6755ad76101",
+    "semantic_hash": "0e3a9332281f9607bd5ff6755ad76101"
+  },
+  "AuraCompanion/AMC/internal/debrid/transfer_test.go": {
+    "mtime": 1795189988.0,
+    "seen": 1795718133.872004,
+    "ast_hash": "1ec2f5f9ff612fc5170b07919768dc25",
+    "semantic_hash": "1ec2f5f9ff612fc5170b07919768dc25"
+  },
+  "AuraCompanion/AMC/internal/downloads/manager.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872004,
+    "ast_hash": "9252e668efef8e3fddd9c31a6196d14e",
+    "semantic_hash": "9252e668efef8e3fddd9c31a6196d14e"
+  },
+  "AuraCompanion/AMC/internal/downloads/manager_test.go": {
+    "mtime": 1795189963.0,
+    "seen": 1795718133.8720052,
+    "ast_hash": "4c04f59611f696a628083b35cdce399c",
+    "semantic_hash": "4c04f59611f696a628083b35cdce399c"
+  },
+  "AuraCompanion/AMC/internal/indexer/indexer_test.go": {
+    "mtime": 1795190548.0,
+    "seen": 1795718133.8720052,
+    "ast_hash": "eca080d5a692645958dfaf2399b09bdf",
+    "semantic_hash": "eca080d5a692645958dfaf2399b09bdf"
+  },
+  "AuraCompanion/AMC/internal/indexer/knaben.go": {
+    "mtime": 1795190432.0,
+    "seen": 1795718133.872006,
+    "ast_hash": "3552fc8c4099fa93b33daa82b8f4d4b3",
+    "semantic_hash": "3552fc8c4099fa93b33daa82b8f4d4b3"
+  },
+  "AuraCompanion/AMC/internal/indexer/prowlarr.go": {
+    "mtime": 1795190444.0,
+    "seen": 1795718133.872006,
+    "ast_hash": "5d39bf37d19b945b6f39753d36ecbe0f",
+    "semantic_hash": "5d39bf37d19b945b6f39753d36ecbe0f"
+  },
+  "AuraCompanion/AMC/internal/indexer/rank.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872007,
+    "ast_hash": "88ebce302cdbc92e9c69dff192d6ff82",
+    "semantic_hash": "88ebce302cdbc92e9c69dff192d6ff82"
+  },
+  "AuraCompanion/AMC/internal/indexer/slsk_native.go": {
+    "mtime": 1795388850.0,
+    "seen": 1795718133.872007,
+    "ast_hash": "ea02c712e5b787921783fe0c39510d0c",
+    "semantic_hash": "ea02c712e5b787921783fe0c39510d0c"
+  },
+  "AuraCompanion/AMC/internal/indexer/slsk_native_test.go": {
+    "mtime": 1795388855.0,
+    "seen": 1795718133.8720078,
+    "ast_hash": "d80971612bb6a3a01ebca93993f38a38",
+    "semantic_hash": "d80971612bb6a3a01ebca93993f38a38"
+  },
+  "AuraCompanion/AMC/internal/indexer/slskd.go": {
+    "mtime": 1795385574.0,
+    "seen": 1795718133.872009,
+    "ast_hash": "d1992a4bf9a015dabc7f3dc31df56554",
+    "semantic_hash": "d1992a4bf9a015dabc7f3dc31df56554"
+  },
+  "AuraCompanion/AMC/internal/indexer/slskd_test.go": {
+    "mtime": 1795385155.0,
+    "seen": 1795718133.872009,
+    "ast_hash": "64adc15069c398a5ac43d139a38d616c",
+    "semantic_hash": "64adc15069c398a5ac43d139a38d616c"
+  },
+  "AuraCompanion/AMC/internal/indexer/source.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87201,
+    "ast_hash": "8a39abe173ffc861e951848a8a46584d",
+    "semantic_hash": "8a39abe173ffc861e951848a8a46584d"
+  },
+  "AuraCompanion/AMC/internal/indexer/torrent.go": {
+    "mtime": 1795189922.0,
+    "seen": 1795718133.87201,
+    "ast_hash": "d3d009ad3a4ff71bb52e98d926bae81e",
+    "semantic_hash": "d3d009ad3a4ff71bb52e98d926bae81e"
+  },
+  "AuraCompanion/AMC/internal/indexer/ytdlp.go": {
+    "mtime": 1795416508.0,
+    "seen": 1795718133.872011,
+    "ast_hash": "c4f8eb30e8f24a242b5dc3e637bd2f98",
+    "semantic_hash": "c4f8eb30e8f24a242b5dc3e637bd2f98"
+  },
+  "AuraCompanion/AMC/internal/indexer/ytdlp_test.go": {
+    "mtime": 1795416290.0,
+    "seen": 1795718133.872011,
+    "ast_hash": "9dcfdbd2d39d57cb94fa9acbc5178ea0",
+    "semantic_hash": "9dcfdbd2d39d57cb94fa9acbc5178ea0"
+  },
+  "AuraCompanion/AMC/internal/library/bench_test.go": {
+    "mtime": 1795204816.0,
+    "seen": 1795718133.8720121,
+    "ast_hash": "7cb881931a981e9c6ab5b4584b2171bc",
+    "semantic_hash": "7cb881931a981e9c6ab5b4584b2171bc"
+  },
+  "AuraCompanion/AMC/internal/library/cover.go": {
+    "mtime": 1795204611.0,
+    "seen": 1795718133.872013,
+    "ast_hash": "34bd03174daa407f8e40b62a3d7b1503",
+    "semantic_hash": "34bd03174daa407f8e40b62a3d7b1503"
+  },
+  "AuraCompanion/AMC/internal/library/duration.go": {
+    "mtime": 1795172194.0,
+    "seen": 1795718133.872013,
+    "ast_hash": "3c65aa5e8a6638cbbb306e95568a43e2",
+    "semantic_hash": "3c65aa5e8a6638cbbb306e95568a43e2"
+  },
+  "AuraCompanion/AMC/internal/library/index.go": {
+    "mtime": 1795204669.0,
+    "seen": 1795718133.872014,
+    "ast_hash": "6d297fb382ad6be31a9eb9f8867ce21b",
+    "semantic_hash": "6d297fb382ad6be31a9eb9f8867ce21b"
+  },
+  "AuraCompanion/AMC/internal/library/library.go": {
+    "mtime": 1795204620.0,
+    "seen": 1795718133.872014,
+    "ast_hash": "425b7aaeca11d5b9973b5d72f21e7999",
+    "semantic_hash": "425b7aaeca11d5b9973b5d72f21e7999"
+  },
+  "AuraCompanion/AMC/internal/library/library_test.go": {
+    "mtime": 1795171791.0,
+    "seen": 1795718133.872015,
+    "ast_hash": "dc01359ddadfa21f051003e7d0accfd1",
+    "semantic_hash": "dc01359ddadfa21f051003e7d0accfd1"
+  },
+  "AuraCompanion/AMC/internal/library/model.go": {
+    "mtime": 1795204413.0,
+    "seen": 1795718133.872015,
+    "ast_hash": "64f475eb33c18b1edc651f3030808e36",
+    "semantic_hash": "64f475eb33c18b1edc651f3030808e36"
+  },
+  "AuraCompanion/AMC/internal/library/scan.go": {
+    "mtime": 1795204635.0,
+    "seen": 1795718133.872016,
+    "ast_hash": "c2c5be1767866d5094f4789396706f3f",
+    "semantic_hash": "c2c5be1767866d5094f4789396706f3f"
+  },
+  "AuraCompanion/AMC/internal/library/scan_test.go": {
+    "mtime": 1795204602.0,
+    "seen": 1795718133.872016,
+    "ast_hash": "c77c94f522fe0efe5b892f005d8e0503",
+    "semantic_hash": "c77c94f522fe0efe5b892f005d8e0503"
+  },
+  "AuraCompanion/AMC/internal/link/discovery.go": {
+    "mtime": 1795171414.0,
+    "seen": 1795718133.8720179,
+    "ast_hash": "41db141e3d98c15af4c00dd0c5d81814",
+    "semantic_hash": "41db141e3d98c15af4c00dd0c5d81814"
+  },
+  "AuraCompanion/AMC/internal/link/link.go": {
+    "mtime": 1795172386.0,
+    "seen": 1795718133.8720179,
+    "ast_hash": "7b1a7de708b2b4b1727ccc6c2c8d8179",
+    "semantic_hash": "7b1a7de708b2b4b1727ccc6c2c8d8179"
+  },
+  "AuraCompanion/AMC/internal/link/link_test.go": {
+    "mtime": 1795171443.0,
+    "seen": 1795718133.872019,
+    "ast_hash": "cec65bcceb370e12a521e47f0911115a",
+    "semantic_hash": "cec65bcceb370e12a521e47f0911115a"
+  },
+  "AuraCompanion/AMC/internal/link/reuse_bsd.go": {
+    "mtime": 1795252924.0,
+    "seen": 1795718133.87202,
+    "ast_hash": "b11b654887b91f974757abc26c4cfece",
+    "semantic_hash": "b11b654887b91f974757abc26c4cfece"
+  },
+  "AuraCompanion/AMC/internal/link/reuse_linux.go": {
+    "mtime": 1795252924.0,
+    "seen": 1795718133.87202,
+    "ast_hash": "9653645be0214184ef69e392ad8df5a0",
+    "semantic_hash": "9653645be0214184ef69e392ad8df5a0"
+  },
+  "AuraCompanion/AMC/internal/link/reuse_other.go": {
+    "mtime": 1795171414.0,
+    "seen": 1795718133.872021,
+    "ast_hash": "4f2a7f024911ccaeda2c2aa51d3b9e5f",
+    "semantic_hash": "4f2a7f024911ccaeda2c2aa51d3b9e5f"
+  },
+  "AuraCompanion/AMC/internal/link/reuse_unix.go": {
+    "mtime": 1795252924.0,
+    "seen": 1795718133.872021,
+    "ast_hash": "453f59e571ea4ac143974c05b336c985",
+    "semantic_hash": "453f59e571ea4ac143974c05b336c985"
+  },
+  "AuraCompanion/AMC/internal/metadata/musicbrainz.go": {
+    "mtime": 1795192432.0,
+    "seen": 1795718133.872022,
+    "ast_hash": "5c37b1979f5922207bdf3c05f22aba02",
+    "semantic_hash": "5c37b1979f5922207bdf3c05f22aba02"
+  },
+  "AuraCompanion/AMC/internal/metadata/musicbrainz_test.go": {
+    "mtime": 1795192462.0,
+    "seen": 1795718133.872022,
+    "ast_hash": "a043959afd5f4f12b8b2a812c5e65317",
+    "semantic_hash": "a043959afd5f4f12b8b2a812c5e65317"
+  },
+  "AuraCompanion/AMC/internal/network/tailscale.go": {
+    "mtime": 1795431822.0,
+    "seen": 1795718133.872023,
+    "ast_hash": "4cac3361e56516793800ab364ea9e38b",
+    "semantic_hash": "4cac3361e56516793800ab364ea9e38b"
+  },
+  "AuraCompanion/AMC/internal/network/tailscale_test.go": {
+    "mtime": 1795426808.0,
+    "seen": 1795718133.872023,
+    "ast_hash": "28b85b413e00ff0f39d8f4e4e21565fb",
+    "semantic_hash": "28b85b413e00ff0f39d8f4e4e21565fb"
+  },
+  "AuraCompanion/AMC/internal/torbox/client.go": {
+    "mtime": 1795189388.0,
+    "seen": 1795718133.872024,
+    "ast_hash": "c916c0761fef4278d9f1d0757546aadf",
+    "semantic_hash": "c916c0761fef4278d9f1d0757546aadf"
+  },
+  "AuraCompanion/AMC/internal/torbox/client_test.go": {
+    "mtime": 1795168849.0,
+    "seen": 1795718133.872025,
+    "ast_hash": "202fc212ec5eb1cace2849ca8e593ee6",
+    "semantic_hash": "202fc212ec5eb1cace2849ca8e593ee6"
+  },
+  "AuraCompanion/AMC/internal/web/bench_test.go": {
+    "mtime": 1795204816.0,
+    "seen": 1795718133.872025,
+    "ast_hash": "3c58580dff922c2db7e85da66e59f298",
+    "semantic_hash": "3c58580dff922c2db7e85da66e59f298"
+  },
+  "AuraCompanion/AMC/internal/web/devices.go": {
+    "mtime": 1795252702.0,
+    "seen": 1795718133.8720262,
+    "ast_hash": "9fb24519e12669f6e2a0389edf9e73ad",
+    "semantic_hash": "9fb24519e12669f6e2a0389edf9e73ad"
+  },
+  "AuraCompanion/AMC/internal/web/devices_test.go": {
+    "mtime": 1795171542.0,
+    "seen": 1795718133.8720262,
+    "ast_hash": "2548a57fd2555dde3f57b785aadbe88f",
+    "semantic_hash": "2548a57fd2555dde3f57b785aadbe88f"
+  },
+  "AuraCompanion/AMC/internal/web/events.go": {
+    "mtime": 1795191073.0,
+    "seen": 1795718133.872027,
+    "ast_hash": "4da79b30f1da34ee4d674f5196783493",
+    "semantic_hash": "4da79b30f1da34ee4d674f5196783493"
+  },
+  "AuraCompanion/AMC/internal/web/gzip.go": {
+    "mtime": 1795204526.0,
+    "seen": 1795718133.872027,
+    "ast_hash": "67fcd9f002236c9fb003ab066bf6062f",
+    "semantic_hash": "67fcd9f002236c9fb003ab066bf6062f"
+  },
+  "AuraCompanion/AMC/internal/web/library.go": {
+    "mtime": 1795253329.0,
+    "seen": 1795718133.8720279,
+    "ast_hash": "11b0c352c601dd196daf6c8cb91d6122",
+    "semantic_hash": "11b0c352c601dd196daf6c8cb91d6122"
+  },
+  "AuraCompanion/AMC/internal/web/library_test.go": {
+    "mtime": 1795253458.0,
+    "seen": 1795718133.8720279,
+    "ast_hash": "be0b4198252014b28e56b85ca453e44c",
+    "semantic_hash": "be0b4198252014b28e56b85ca453e44c"
+  },
+  "AuraCompanion/AMC/internal/web/music.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720288,
+    "ast_hash": "9c3216859bf56b40ca92945b011bc26b",
+    "semantic_hash": "9c3216859bf56b40ca92945b011bc26b"
+  },
+  "AuraCompanion/AMC/internal/web/music_test.go": {
+    "mtime": 1795386345.0,
+    "seen": 1795718133.87203,
+    "ast_hash": "f4b37ee7cc8a77e07f95ac0fce2adb9f",
+    "semantic_hash": "f4b37ee7cc8a77e07f95ac0fce2adb9f"
+  },
+  "AuraCompanion/AMC/internal/web/server.go": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.87203,
+    "ast_hash": "d8b7ec5384d78052581c93851d0c0d04",
+    "semantic_hash": "d8b7ec5384d78052581c93851d0c0d04"
+  },
+  "AuraCompanion/AMC/internal/web/server_test.go": {
+    "mtime": 1795252774.0,
+    "seen": 1795718133.872031,
+    "ast_hash": "477f6b9dfe5946437db48be10ea49898",
+    "semantic_hash": "477f6b9dfe5946437db48be10ea49898"
+  },
+  "AuraCompanion/AMC/scripts/mkicon/main.go": {
+    "mtime": 1795253243.0,
+    "seen": 1795718133.872031,
+    "ast_hash": "67dd1a96774dc7f595d9c5d0bd314915",
+    "semantic_hash": "67dd1a96774dc7f595d9c5d0bd314915"
+  },
+  "AuraCompanion/AMC/scripts/release.sh": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872032,
+    "ast_hash": "1dce5425a4a38346caa8e9c55285b089",
+    "semantic_hash": "1dce5425a4a38346caa8e9c55285b089"
+  },
+  "AuraCompanion/AuraCore/cmd/auracore/main.go": {
+    "mtime": 1795513189.0,
+    "seen": 1795718133.872032,
+    "ast_hash": "cb8cf548e713b23118e44b72ba9fe5a2",
+    "semantic_hash": "cb8cf548e713b23118e44b72ba9fe5a2"
+  },
+  "AuraCompanion/AuraCore/go.mod": {
+    "mtime": 1795446561.0,
+    "seen": 1795718133.872033,
+    "ast_hash": "41069a154b3b48bbd846115bc490d6a6",
+    "semantic_hash": "41069a154b3b48bbd846115bc490d6a6"
+  },
+  "AuraCompanion/AuraCore/internal/auth/auth.go": {
+    "mtime": 1795446530.0,
+    "seen": 1795718133.872033,
+    "ast_hash": "22232917584b1690a8581f20573b490d",
+    "semantic_hash": "22232917584b1690a8581f20573b490d"
+  },
+  "AuraCompanion/AuraCore/internal/auth/auth_test.go": {
+    "mtime": 1795446535.0,
+    "seen": 1795718133.872034,
+    "ast_hash": "4ad82d0c36643d7ec95f316d2806a3ea",
+    "semantic_hash": "4ad82d0c36643d7ec95f316d2806a3ea"
+  },
+  "AuraCompanion/AuraCore/internal/auth/device.go": {
+    "mtime": 1795446497.0,
+    "seen": 1795718133.872035,
+    "ast_hash": "28366c5d9c4ee3b2b0ac1b2bac397da1",
+    "semantic_hash": "28366c5d9c4ee3b2b0ac1b2bac397da1"
+  },
+  "AuraCompanion/AuraCore/internal/config/config.go": {
+    "mtime": 1795446421.0,
+    "seen": 1795718133.872035,
+    "ast_hash": "d84e1475f1779ab3eb695537033057cc",
+    "semantic_hash": "d84e1475f1779ab3eb695537033057cc"
+  },
+  "AuraCompanion/AuraCore/internal/config/config_test.go": {
+    "mtime": 1795446427.0,
+    "seen": 1795718133.872036,
+    "ast_hash": "2b3bb73fc2d7958f39cf981ce2d26493",
+    "semantic_hash": "2b3bb73fc2d7958f39cf981ce2d26493"
+  },
+  "AuraCompanion/AuraCore/internal/database/db.go": {
+    "mtime": 1795462392.0,
+    "seen": 1795718133.872036,
+    "ast_hash": "fb9345d0b70e8e7ed16177b959a54ad2",
+    "semantic_hash": "fb9345d0b70e8e7ed16177b959a54ad2"
+  },
+  "AuraCompanion/AuraCore/internal/database/schema.go": {
+    "mtime": 1795475846.0,
+    "seen": 1795718133.8720372,
+    "ast_hash": "5dd390e1c69533622122cc1218316db0",
+    "semantic_hash": "5dd390e1c69533622122cc1218316db0"
+  },
+  "AuraCompanion/AuraCore/internal/database/sync.go": {
+    "mtime": 1795475850.0,
+    "seen": 1795718133.8720372,
+    "ast_hash": "ebeaf40ac7ea492bbb57724b397f8fb2",
+    "semantic_hash": "ebeaf40ac7ea492bbb57724b397f8fb2"
+  },
+  "AuraCompanion/AuraCore/internal/database/sync_test.go": {
+    "mtime": 1795446468.0,
+    "seen": 1795718133.872038,
+    "ast_hash": "c62b5d3d9a933b2846ca00c251aa2847",
+    "semantic_hash": "c62b5d3d9a933b2846ca00c251aa2847"
+  },
+  "AuraCompanion/AuraCore/internal/debrid/alldebrid.go": {
+    "mtime": 1795459643.0,
+    "seen": 1795718133.8720388,
+    "ast_hash": "eb9243013f66488a87d8ada57bf71f12",
+    "semantic_hash": "eb9243013f66488a87d8ada57bf71f12"
+  },
+  "AuraCompanion/AuraCore/internal/debrid/debrid.go": {
+    "mtime": 1795459652.0,
+    "seen": 1795718133.8720388,
+    "ast_hash": "57a504d234f6f9c00ace6d841557a16a",
+    "semantic_hash": "57a504d234f6f9c00ace6d841557a16a"
+  },
+  "AuraCompanion/AuraCore/internal/debrid/debrid_test.go": {
+    "mtime": 1795459658.0,
+    "seen": 1795718133.87204,
+    "ast_hash": "59ee8bf0b1166b82bc5564d930eb7ef3",
+    "semantic_hash": "59ee8bf0b1166b82bc5564d930eb7ef3"
+  },
+  "AuraCompanion/AuraCore/internal/debrid/premiumize.go": {
+    "mtime": 1795459670.0,
+    "seen": 1795718133.87204,
+    "ast_hash": "cd9d17ff68985b6ab20369e565bf2f89",
+    "semantic_hash": "cd9d17ff68985b6ab20369e565bf2f89"
+  },
+  "AuraCompanion/AuraCore/internal/debrid/realdebrid.go": {
+    "mtime": 1795446670.0,
+    "seen": 1795718133.872041,
+    "ast_hash": "32d0beef0dddccf20a3cc6fc72cf7aba",
+    "semantic_hash": "32d0beef0dddccf20a3cc6fc72cf7aba"
+  },
+  "AuraCompanion/AuraCore/internal/debrid/torbox.go": {
+    "mtime": 1795446677.0,
+    "seen": 1795718133.872041,
+    "ast_hash": "971130074caeefe7f6d7008afee48dae",
+    "semantic_hash": "971130074caeefe7f6d7008afee48dae"
+  },
+  "AuraCompanion/AuraCore/internal/network/discovery.go": {
+    "mtime": 1795446683.0,
+    "seen": 1795718133.872042,
+    "ast_hash": "1407cb74a1ae23fe2fd7d6600fb2ee9b",
+    "semantic_hash": "1407cb74a1ae23fe2fd7d6600fb2ee9b"
+  },
+  "AuraCompanion/AuraCore/internal/network/network_test.go": {
+    "mtime": 1795446582.0,
+    "seen": 1795718133.872042,
+    "ast_hash": "6f44d8723a1a74b7f1f5ab56104519da",
+    "semantic_hash": "6f44d8723a1a74b7f1f5ab56104519da"
+  },
+  "AuraCompanion/AuraCore/internal/network/tailscale.go": {
+    "mtime": 1795446570.0,
+    "seen": 1795718133.872043,
+    "ast_hash": "ff602b0f35e58724576222a77505081b",
+    "semantic_hash": "ff602b0f35e58724576222a77505081b"
+  },
+  "AuraCompanion/AuraCore/internal/remote/hub.go": {
+    "mtime": 1795446721.0,
+    "seen": 1795718133.872044,
+    "ast_hash": "3a87d9e55355baea9995ca9bdbcc765c",
+    "semantic_hash": "3a87d9e55355baea9995ca9bdbcc765c"
+  },
+  "AuraCompanion/AuraCore/internal/remote/remote_test.go": {
+    "mtime": 1795446712.0,
+    "seen": 1795718133.872044,
+    "ast_hash": "0afcbebe30524555d073f621a91dff2c",
+    "semantic_hash": "0afcbebe30524555d073f621a91dff2c"
+  },
+  "AuraCompanion/AuraCore/internal/stream/aiostreams.go": {
+    "mtime": 1795513318.0,
+    "seen": 1795718133.872045,
+    "ast_hash": "beb50f716d8c1d4abf8b682d9ea72461",
+    "semantic_hash": "beb50f716d8c1d4abf8b682d9ea72461"
+  },
+  "AuraCompanion/AuraCore/internal/stream/aiostreams_test.go": {
+    "mtime": 1795468381.0,
+    "seen": 1795718133.872045,
+    "ast_hash": "e0f9c15c6d0dfa695de1e0a076c68c2f",
+    "semantic_hash": "e0f9c15c6d0dfa695de1e0a076c68c2f"
+  },
+  "AuraCompanion/AuraCore/internal/stream/runtime.go": {
+    "mtime": 1795475481.0,
+    "seen": 1795718133.872046,
+    "ast_hash": "1b09eaf27bb78dbb163fadae2d73bd02",
+    "semantic_hash": "1b09eaf27bb78dbb163fadae2d73bd02"
+  },
+  "AuraCompanion/AuraCore/internal/web/server.go": {
+    "mtime": 1795513318.0,
+    "seen": 1795718133.872046,
+    "ast_hash": "14391823c45ee3378871946af8154865",
+    "semantic_hash": "14391823c45ee3378871946af8154865"
+  },
+  "AuraCompanion/AuraCore/mac/AuraCoreMenuBar.m": {
+    "mtime": 1795476719.0,
+    "seen": 1795718133.8720472,
+    "ast_hash": "229aca320eda2a8efb53c44e6b93ef9f",
+    "semantic_hash": "229aca320eda2a8efb53c44e6b93ef9f"
+  },
+  "AuraCompanion/AuraCore/mac/AuraCoreMenuBar.swift": {
+    "mtime": 1795473604.0,
+    "seen": 1795718133.8720472,
+    "ast_hash": "486406992414535e3b8122e9117f778e",
+    "semantic_hash": "486406992414535e3b8122e9117f778e"
+  },
+  "AuraCompanion/AuraCore/scripts/build-aiostreams-runtime.sh": {
+    "mtime": 1795476329.0,
+    "seen": 1795718133.8720481,
+    "ast_hash": "66c1ce1b3bfcbfd2f49e2bdef7b99046",
+    "semantic_hash": "66c1ce1b3bfcbfd2f49e2bdef7b99046"
+  },
+  "AuraCompanion/AuraCore/scripts/build-macos.sh": {
+    "mtime": 1795513189.0,
+    "seen": 1795718133.8720489,
+    "ast_hash": "3e94e82a819464835b40ee0d4da2bb41",
+    "semantic_hash": "3e94e82a819464835b40ee0d4da2bb41"
+  },
+  "AuraCompanion/AuraCore/scripts/release.sh": {
+    "mtime": 1795476479.0,
+    "seen": 1795718133.8720489,
+    "ast_hash": "4b271046e5b79a8db01f97a2b5fe36f5",
+    "semantic_hash": "4b271046e5b79a8db01f97a2b5fe36f5"
+  },
+  "AuraCompanion/AuraSync/cmd/aurasync/main.go": {
+    "mtime": 1795398401.0,
+    "seen": 1795718133.8720498,
+    "ast_hash": "ffbea086c084c9c1ea99cee39579141d",
+    "semantic_hash": "ffbea086c084c9c1ea99cee39579141d"
+  },
+  "AuraCompanion/AuraSync/go.mod": {
+    "mtime": 1795398443.0,
+    "seen": 1795718133.8720498,
+    "ast_hash": "9615507f3019c8af007b326c9eb4cf4e",
+    "semantic_hash": "9615507f3019c8af007b326c9eb4cf4e"
+  },
+  "AuraCompanion/AuraSync/internal/api/server.go": {
+    "mtime": 1795403963.0,
+    "seen": 1795718133.872051,
+    "ast_hash": "73db7d94ac0390517cd48cfaaa46aaf9",
+    "semantic_hash": "73db7d94ac0390517cd48cfaaa46aaf9"
+  },
+  "AuraCompanion/AuraSync/internal/store/store.go": {
+    "mtime": 1795398648.0,
+    "seen": 1795718133.872051,
+    "ast_hash": "15bbfbdb7276876f7bee6eca76069065",
+    "semantic_hash": "15bbfbdb7276876f7bee6eca76069065"
+  },
+  "AURA_ARCHITECTURE.md": {
+    "mtime": 1794859940.0,
+    "seen": 1795718133.872052,
+    "ast_hash": "6ebf161bbd8ec6c6aee8b27dfcefdb6f",
+    "semantic_hash": "6ebf161bbd8ec6c6aee8b27dfcefdb6f"
+  },
+  "AuraAmp/API.md": {
+    "mtime": 1795458714.0,
+    "seen": 1795718133.872052,
+    "ast_hash": "230e4eea18cf51500c01b7133023596b",
+    "semantic_hash": "230e4eea18cf51500c01b7133023596b"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/README.md": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872053,
+    "ast_hash": "d4a2b48ad6ee3bae81e9a4f8981d7acc",
+    "semantic_hash": "d4a2b48ad6ee3bae81e9a4f8981d7acc"
+  },
+  "AuraAmp/desktop/README.md": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872054,
+    "ast_hash": "8fc67ced7b85ac82a349fe2949ade28c",
+    "semantic_hash": "8fc67ced7b85ac82a349fe2949ade28c"
+  },
+  "AuraAmp/desktop/src/renderer/index.html": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872054,
+    "ast_hash": "b822882d0e0321d3a09c536454fb5605",
+    "semantic_hash": "b822882d0e0321d3a09c536454fb5605"
+  },
+  "AuraAmp/ios/CarPlay/README.md": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872055,
+    "ast_hash": "01490ae4884bd31158f1208f9562ce84",
+    "semantic_hash": "01490ae4884bd31158f1208f9562ce84"
+  },
+  "AuraAmp/ios/Widget/README.md": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872055,
+    "ast_hash": "ad0567c7cd2df0d3e66db33cc495a196",
+    "semantic_hash": "ad0567c7cd2df0d3e66db33cc495a196"
+  },
+  "AuraAmp/tv/AuraAmpTV/README.md": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872056,
+    "ast_hash": "c33cea53a3e5e1bc087830fd8991dab3",
+    "semantic_hash": "c33cea53a3e5e1bc087830fd8991dab3"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/README.md": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872056,
+    "ast_hash": "b479cf4e51fcd0b5e9d36fad0921ba77",
+    "semantic_hash": "b479cf4e51fcd0b5e9d36fad0921ba77"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/TEST_ECLIPSE.md": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720572,
+    "ast_hash": "729061a88c0c5ea74f0bbe7e5c3d1998",
+    "semantic_hash": "729061a88c0c5ea74f0bbe7e5c3d1998"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/TEST_V15.md": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720572,
+    "ast_hash": "3dc3ec7e6e45e5ad898c457de4d1541d",
+    "semantic_hash": "3dc3ec7e6e45e5ad898c457de4d1541d"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/TEST_V16.md": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720582,
+    "ast_hash": "2511ffd11c6c0c5c07e89e283e46851c",
+    "semantic_hash": "2511ffd11c6c0c5c07e89e283e46851c"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/index.html": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720589,
+    "ast_hash": "84e0acce67836b5cc3113ed883b1a6bc",
+    "semantic_hash": "84e0acce67836b5cc3113ed883b1a6bc"
+  },
+  "AuraCompanion/AMC/README.md": {
+    "mtime": 1795415787.0,
+    "seen": 1795718133.8720589,
+    "ast_hash": "8be9f73adde5d48ca14129b938043ec8",
+    "semantic_hash": "8be9f73adde5d48ca14129b938043ec8"
+  },
+  "AuraCompanion/AMC/docs/app-integration.md": {
+    "mtime": 1795204968.0,
+    "seen": 1795718133.8720598,
+    "ast_hash": "2468180f59a2babf14acd14d8f67c596",
+    "semantic_hash": "2468180f59a2babf14acd14d8f67c596"
+  },
+  "AuraCompanion/AMC/docs/download-api.md": {
+    "mtime": 1795191220.0,
+    "seen": 1795718133.8720598,
+    "ast_hash": "3ca10906a98fbd1b14571f128b500a3a",
+    "semantic_hash": "3ca10906a98fbd1b14571f128b500a3a"
+  },
+  "AuraCompanion/AMC/docs/install.md": {
+    "mtime": 1795252898.0,
+    "seen": 1795718133.872061,
+    "ast_hash": "c33af5bceea2fed1cf2e3923028489fb",
+    "semantic_hash": "c33af5bceea2fed1cf2e3923028489fb"
+  },
+  "AuraCompanion/AMC/docs/library-api.md": {
+    "mtime": 1795191220.0,
+    "seen": 1795718133.872061,
+    "ast_hash": "3165252440c757439141b2d3af967012",
+    "semantic_hash": "3165252440c757439141b2d3af967012"
+  },
+  "AuraCompanion/AMC/docs/pairing.md": {
+    "mtime": 1795171626.0,
+    "seen": 1795718133.872062,
+    "ast_hash": "0e02d0c6f1c992e85be51cfdbe42094f",
+    "semantic_hash": "0e02d0c6f1c992e85be51cfdbe42094f"
+  },
+  "AuraCompanion/AMC/internal/web/index.html": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872063,
+    "ast_hash": "548319baeb5b0801afde0f7f286b221f",
+    "semantic_hash": "548319baeb5b0801afde0f7f286b221f"
+  },
+  "AuraCompanion/AMC/internal/web/library.html": {
+    "mtime": 1795253549.0,
+    "seen": 1795718133.872063,
+    "ast_hash": "c7a10880a3a18021cf4bd0ae23549a8e",
+    "semantic_hash": "c7a10880a3a18021cf4bd0ae23549a8e"
+  },
+  "AuraCompanion/AuraCore/API.md": {
+    "mtime": 1795477963.0,
+    "seen": 1795718133.872064,
+    "ast_hash": "82b1f7da52f6ecd4677ee555c5a80196",
+    "semantic_hash": "82b1f7da52f6ecd4677ee555c5a80196"
+  },
+  "AuraCompanion/AuraCore/README.md": {
+    "mtime": 1795472942.0,
+    "seen": 1795718133.872064,
+    "ast_hash": "44637bbc601f659ff9c71315b590f9e0",
+    "semantic_hash": "44637bbc601f659ff9c71315b590f9e0"
+  },
+  "AuraCompanion/AuraCore/internal/web/index.html": {
+    "mtime": 1795475888.0,
+    "seen": 1795718133.872065,
+    "ast_hash": "2838bc4b32686c050353a7c1c1776719",
+    "semantic_hash": "2838bc4b32686c050353a7c1c1776719"
+  },
+  "AuraCompanion/AuraCore/internal/web/setup.html": {
+    "mtime": 1795446736.0,
+    "seen": 1795718133.872065,
+    "ast_hash": "fbba4b1b58d70b9d1f4c8e9d6d996c63",
+    "semantic_hash": "fbba4b1b58d70b9d1f4c8e9d6d996c63"
+  },
+  "AuraCompanion/AuraSync/README.md": {
+    "mtime": 1795398425.0,
+    "seen": 1795718133.872066,
+    "ast_hash": "a31c14545a9a006ad3fc303434a3bec6",
+    "semantic_hash": "a31c14545a9a006ad3fc303434a3bec6"
+  },
+  "Framework.md": {
+    "mtime": 1795458696.0,
+    "seen": 1795718133.872066,
+    "ast_hash": "1a2a94ed1ac5e1f91ae09291075e9764",
+    "semantic_hash": "1a2a94ed1ac5e1f91ae09291075e9764"
+  },
+  "aio.md": {
+    "mtime": 1795468741.0,
+    "seen": 1795718133.872067,
+    "ast_hash": "ba7b75cb39371d48ae68421901b6ae33",
+    "semantic_hash": "ba7b75cb39371d48ae68421901b6ae33"
+  },
+  "collected-api.md": {
+    "mtime": 1795468752.0,
+    "seen": 1795718133.8720682,
+    "ast_hash": "4c5e901ca525c286808403b937c7e4b3",
+    "semantic_hash": "4c5e901ca525c286808403b937c7e4b3"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/drawable/cover_headphones.png": {
+    "mtime": 1794913295.0,
+    "seen": 1795718133.8720682,
+    "ast_hash": "afbbc024600bd059c41de34c98f64086",
+    "semantic_hash": "afbbc024600bd059c41de34c98f64086"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/drawable/ic_aura_foreground.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8720691,
+    "ast_hash": "2cc368c36423d5f8af08efab9506065e",
+    "semantic_hash": "2cc368c36423d5f8af08efab9506065e"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-hdpi/ic_launcher.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8720691,
+    "ast_hash": "635e1f1d7087bf92d381c1e8f448a1bb",
+    "semantic_hash": "635e1f1d7087bf92d381c1e8f448a1bb"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-hdpi/ic_launcher_round.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8720698,
+    "ast_hash": "635e1f1d7087bf92d381c1e8f448a1bb",
+    "semantic_hash": "635e1f1d7087bf92d381c1e8f448a1bb"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-mdpi/ic_launcher.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.8720698,
+    "ast_hash": "e805c1bed574deb42ef2b5f78f0a9203",
+    "semantic_hash": "e805c1bed574deb42ef2b5f78f0a9203"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-mdpi/ic_launcher_round.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872071,
+    "ast_hash": "e805c1bed574deb42ef2b5f78f0a9203",
+    "semantic_hash": "e805c1bed574deb42ef2b5f78f0a9203"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-xhdpi/ic_launcher.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872072,
+    "ast_hash": "881ae737c1381e501d17426e3c2e6286",
+    "semantic_hash": "881ae737c1381e501d17426e3c2e6286"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-xhdpi/ic_launcher_round.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872072,
+    "ast_hash": "881ae737c1381e501d17426e3c2e6286",
+    "semantic_hash": "881ae737c1381e501d17426e3c2e6286"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872073,
+    "ast_hash": "caace43dfd24b6648cc6687ac9c29efd",
+    "semantic_hash": "caace43dfd24b6648cc6687ac9c29efd"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-xxhdpi/ic_launcher_round.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872073,
+    "ast_hash": "caace43dfd24b6648cc6687ac9c29efd",
+    "semantic_hash": "caace43dfd24b6648cc6687ac9c29efd"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872074,
+    "ast_hash": "96803097dba5b2b1d40de507455e29e9",
+    "semantic_hash": "96803097dba5b2b1d40de507455e29e9"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_round.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872074,
+    "ast_hash": "96803097dba5b2b1d40de507455e29e9",
+    "semantic_hash": "96803097dba5b2b1d40de507455e29e9"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/reference-dark.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872075,
+    "ast_hash": "24f566714abbe52cb6d2328f083874e5",
+    "semantic_hash": "24f566714abbe52cb6d2328f083874e5"
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/reference-light.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872075,
+    "ast_hash": "e49a7371413870fdd30725652833826c",
+    "semantic_hash": "e49a7371413870fdd30725652833826c"
+  },
+  "AuraAmp/reference-dark.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872076,
+    "ast_hash": "24f566714abbe52cb6d2328f083874e5",
+    "semantic_hash": "24f566714abbe52cb6d2328f083874e5"
+  },
+  "AuraAmp/reference-light.png": {
+    "mtime": 1794778707.0,
+    "seen": 1795718133.872077,
+    "ast_hash": "e49a7371413870fdd30725652833826c",
+    "semantic_hash": "e49a7371413870fdd30725652833826c"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/aurora.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872077,
+    "ast_hash": "a3f272496e3b2d96d640fd48e2859331",
+    "semantic_hash": "a3f272496e3b2d96d640fd48e2859331"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/cloud.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720782,
+    "ast_hash": "1d8971390eb69faad9af4418e363043a",
+    "semantic_hash": "1d8971390eb69faad9af4418e363043a"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/falling.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720782,
+    "ast_hash": "b4bdd95857ad42333ddf0965b46ad7d0",
+    "semantic_hash": "b4bdd95857ad42333ddf0965b46ad7d0"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/flower.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720791,
+    "ast_hash": "25c055b430de10ce8b940b8871ab9989",
+    "semantic_hash": "25c055b430de10ce8b940b8871ab9989"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/mountains.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720791,
+    "ast_hash": "1353df69d530d6029d63836975af4e8b",
+    "semantic_hash": "1353df69d530d6029d63836975af4e8b"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/portrait.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720798,
+    "ast_hash": "f99f97b6f692c572103c4a5b532184df",
+    "semantic_hash": "f99f97b6f692c572103c4a5b532184df"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/silhouette.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720808,
+    "ast_hash": "2d2ac4420f94d2ba38a5f2ff32d4cf62",
+    "semantic_hash": "2d2ac4420f94d2ba38a5f2ff32d4cf62"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/sun.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.8720808,
+    "ast_hash": "81416ac751e3d44fa25c334a39150232",
+    "semantic_hash": "81416ac751e3d44fa25c334a39150232"
+  },
+  "AuraAmp/tv/AuraAmpTVWebView/app/src/main/assets/assets/sunset.jpg": {
+    "mtime": 1795707060.0,
+    "seen": 1795718133.872082,
+    "ast_hash": "03ee275ec0a112cce4448490ede6b2f7",
+    "semantic_hash": "03ee275ec0a112cce4448490ede6b2f7"
+  },
+  "AuraBox/android-tablet/build.gradle.kts": {
+    "mtime": 1795718801.236491,
+    "seen": 1795783947.767176,
+    "ast_hash": "7c2f934d4b7d7d03d308ed71fe9b6c2c",
+    "semantic_hash": ""
+  },
+  "AuraBox/android-tablet/src/main/kotlin/no/aura/box/tablet/MainActivity.kt": {
+    "mtime": 1795718801.237651,
+    "seen": 1795783947.7671769,
+    "ast_hash": "af11ce21c5eb47ebc19e5df11f7d9ea8",
+    "semantic_hash": ""
+  },
+  "AuraBox/build.gradle.kts": {
+    "mtime": 1795718801.2399712,
+    "seen": 1795783947.767178,
+    "ast_hash": "b1a6084066acbb2b5c77130033550fcf",
+    "semantic_hash": ""
+  },
+  "AuraBox/corelink/src/no/aura/corelink/AuraCoreClient.kt": {
+    "mtime": 1795723340.4763176,
+    "seen": 1795783947.767179,
+    "ast_hash": "6c22a9d2cee1e0680ca73c283d3d7352",
+    "semantic_hash": ""
+  },
+  "AuraBox/corelink/src/no/aura/corelink/AuraCoreSettings.kt": {
+    "mtime": 1795723402.9889534,
+    "seen": 1795783947.76718,
+    "ast_hash": "423f3d24db50d1f102a7d1fa2d5ec75c",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/build.gradle.kts": {
+    "mtime": 1795718801.240235,
+    "seen": 1795783947.76718,
+    "ast_hash": "0ac404bccf9944fb8babeb7f0c25a284",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/packaging/bmp24.py": {
+    "mtime": 1795718801.2427557,
+    "seen": 1795783947.7671812,
+    "ast_hash": "564c6ddf1082e022a05ca296588fa622",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/packaging/build-deb.py": {
+    "mtime": 1795718801.2430673,
+    "seen": 1795783947.7671812,
+    "ast_hash": "01eaab62af1422506fe61a9fce93b633",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/packaging/build-installers.sh": {
+    "mtime": 1795718801.2432365,
+    "seen": 1795783947.767182,
+    "ast_hash": "90ebb92a46bb976dfa41d574cbc96871",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/scripts/AuraBox.sh": {
+    "mtime": 1795718801.2441168,
+    "seen": 1795783947.767183,
+    "ast_hash": "09472bf964b9f99be55d388cb8dded1e",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/src/main/kotlin/no/aura/box/desktop/DesktopEnv.kt": {
+    "mtime": 1795731942.6006284,
+    "seen": 1795783947.767183,
+    "ast_hash": "029b5cfe9b3f58f61cf1c408ca5382de",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/src/main/kotlin/no/aura/box/desktop/Main.kt": {
+    "mtime": 1795718801.2448797,
+    "seen": 1795783947.7671838,
+    "ast_hash": "7078fa7ba4458489549d4f92ae7a1cb6",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/src/main/kotlin/no/aura/box/desktop/VlcPlayer.kt": {
+    "mtime": 1795732675.716399,
+    "seen": 1795783947.767185,
+    "ast_hash": "dd4be8dc8428c2b691f161b3e728f443",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/src/test/kotlin/no/aura/box/desktop/Snapshot.kt": {
+    "mtime": 1795718801.2457063,
+    "seen": 1795783947.767186,
+    "ast_hash": "3b89d4dcffabfddfc66dcb552b61f92e",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/src/test/kotlin/no/aura/box/desktop/VideoSnapshot.kt": {
+    "mtime": 1795718801.24598,
+    "seen": 1795783947.767186,
+    "ast_hash": "6accb1be757ae83e7e8932b3ea55235b",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/src/test/kotlin/no/aura/box/desktop/VlcSmoke.kt": {
+    "mtime": 1795718801.2462332,
+    "seen": 1795783947.7671869,
+    "ast_hash": "9ab0f423007b3fe3f3bc9c52c6e1bcd2",
+    "semantic_hash": ""
+  },
+  "AuraBox/gradlew": {
+    "mtime": 1795718801.2498271,
+    "seen": 1795783947.767188,
+    "ast_hash": "266606e78242737ef3da02a80ea0564d",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/build-ipa.sh": {
+    "mtime": 1795718801.250375,
+    "seen": 1795783947.767188,
+    "ast_hash": "a42e76ba1f271c3aa8a8d399e3c5818b",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/build.gradle.kts": {
+    "mtime": 1795718801.2506185,
+    "seen": 1795783947.767189,
+    "ast_hash": "01e9f4f03dfff4a7c086ec5df6ed95ae",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/Contents.json": {
+    "mtime": 1795718801.2525072,
+    "seen": 1795783947.76719,
+    "ast_hash": "5a092d43c11289b1a2e93371ec775a62",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/iosApp/Assets.xcassets/Contents.json": {
+    "mtime": 1795718801.2527454,
+    "seen": 1795783947.76719,
+    "ast_hash": "6f266f38436c1b8465f1c0b241ffd07e",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/iosApp/ContentView.swift": {
+    "mtime": 1795718801.2529154,
+    "seen": 1795783947.767191,
+    "ast_hash": "835f567f7619d2e9db761b2ac2819f2e",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/iosApp/NativeBridge.swift": {
+    "mtime": 1795718801.2540183,
+    "seen": 1795783947.767191,
+    "ast_hash": "7b73837c95a78bfd31de295b639ac5fa",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/iosApp/iOSApp.swift": {
+    "mtime": 1795718801.2543328,
+    "seen": 1795783947.7671921,
+    "ast_hash": "8dd3e9f23909f6ea8396d1eb6360ba96",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/src/iosMain/kotlin/no/aura/box/ipad/IosEnv.kt": {
+    "mtime": 1795732270.1981606,
+    "seen": 1795783947.767193,
+    "ast_hash": "519f47748f6c1e37876728c6dbe2b2f6",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/src/iosMain/kotlin/no/aura/box/ipad/IpadVideo.kt": {
+    "mtime": 1795732675.7171693,
+    "seen": 1795783947.767193,
+    "ast_hash": "06de7adbb9831f112aced62aa6f93549",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/src/iosMain/kotlin/no/aura/box/ipad/MainViewController.kt": {
+    "mtime": 1795718801.2553751,
+    "seen": 1795783947.767194,
+    "ast_hash": "78eb9f7d5493d51c7cd88f8cb849ed80",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/src/iosMain/kotlin/no/aura/box/ipad/NativeBridge.kt": {
+    "mtime": 1795718801.2556221,
+    "seen": 1795783947.767194,
+    "ast_hash": "4b2071e115e3a9df15cd221742a64523",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/src/iosSimulatorArm64Test/kotlin/no/aura/box/ipad/StartupTest.kt": {
+    "mtime": 1795718801.2562244,
+    "seen": 1795783947.767195,
+    "ast_hash": "7acbacd45f11c4262a8bba8255161dd9",
+    "semantic_hash": ""
+  },
+  "AuraBox/settings.gradle.kts": {
+    "mtime": 1795718801.2564514,
+    "seen": 1795783947.767196,
+    "ast_hash": "67370820facab1707638260651979505",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/build.gradle.kts": {
+    "mtime": 1795723257.9944906,
+    "seen": 1795783947.767196,
+    "ast_hash": "82285e327993e201b335eb33f8b401f0",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/box/PlatformBack.android.kt": {
+    "mtime": 1795718801.257073,
+    "seen": 1795783947.767197,
+    "ast_hash": "89717560ba74818ace6f7d48b999dcee",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/box/TvMusicRuntime.kt": {
+    "mtime": 1795733262.523675,
+    "seen": 1795783947.7671978,
+    "ast_hash": "f661b535fc55a8d24e39d831cc5b6e6b",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/box/jvm/AndroidEnv.kt": {
+    "mtime": 1795731942.6017716,
+    "seen": 1795783947.7671978,
+    "ast_hash": "1edb1256e73f676a73bfd17084a7674e",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/box/jvm/Media3Video.kt": {
+    "mtime": 1795732675.716822,
+    "seen": 1795783947.767199,
+    "ast_hash": "229c3318126adc1fc5d55d93a610073e",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/cortex/AndroidKeystoreStorage.kt": {
+    "mtime": 1795718801.257863,
+    "seen": 1795783947.7672,
+    "ast_hash": "dcf088d760acd454f33d890dcb2123ce",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/os/v2/mediaserver/KeystoreMediaAccountStore.kt": {
+    "mtime": 1795718801.2582047,
+    "seen": 1795783947.7672,
+    "ast_hash": "64b921b5c6c0ae2b31e4ab89fdcd0f72",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/os/v2/mediaserver/KeystorePlexDeviceKeys.kt": {
+    "mtime": 1795718801.2584565,
+    "seen": 1795783947.767201,
+    "ast_hash": "3d82ef6bba250e3633a716e744d53709",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/os/v2/simkl/SimklProfileTokens.kt": {
+    "mtime": 1795718801.2587278,
+    "seen": 1795783947.767201,
+    "ast_hash": "951d57f151c37720b298a62de31d53bf",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/androidMain/kotlin/no/aura/os/v2/ultramax/KeystoreUltraCodeStore.kt": {
+    "mtime": 1795718801.2589796,
+    "seen": 1795783947.7672021,
+    "ast_hash": "5c844cf7b997797a3e3cb06a357f39d5",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/App.kt": {
+    "mtime": 1795776172.500757,
+    "seen": 1795783947.767203,
+    "ast_hash": "111b29cd0783fd5f4d664de0b89bc5fa",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Catalog.kt": {
+    "mtime": 1795730738.900339,
+    "seen": 1795783947.767203,
+    "ast_hash": "dfaf1c0971b3a0c75e5312bb6676be01",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/GenreFonts.kt": {
+    "mtime": 1795718801.262646,
+    "seen": 1795783947.767204,
+    "ast_hash": "4df78afd437028d7e4dadcf02199f3a7",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18n.kt": {
+    "mtime": 1795718801.263083,
+    "seen": 1795783947.767204,
+    "ast_hash": "e2a3ba69381ad15c4c502bba243a0ffd",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18nPart1.kt": {
+    "mtime": 1795718801.2636878,
+    "seen": 1795783947.7672052,
+    "ast_hash": "e1498407a10e660821aabcf78db6bcbc",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18nPart2.kt": {
+    "mtime": 1795718801.2641172,
+    "seen": 1795783947.767206,
+    "ast_hash": "fbb788ff538e306af66dc5b794f4e7a9",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18nPart3.kt": {
+    "mtime": 1795718801.2646232,
+    "seen": 1795783947.767206,
+    "ast_hash": "26ac903367954c6cdd8e9977009832ef",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18nPart4.kt": {
+    "mtime": 1795718801.2650712,
+    "seen": 1795783947.767207,
+    "ast_hash": "0a56d99ec0f9319a6e9d5161dd060ec3",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18nTables.kt": {
+    "mtime": 1795776852.5058458,
+    "seen": 1795783947.767207,
+    "ast_hash": "332a1357f0c1bae7477931a9c3132a16",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Library.kt": {
+    "mtime": 1795718801.2657452,
+    "seen": 1795783947.7672079,
+    "ast_hash": "21961837afe41ad74ee97c510e7f9f37",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Net.kt": {
+    "mtime": 1795718801.2659914,
+    "seen": 1795783947.767209,
+    "ast_hash": "cbd7f95ec4bc2d5d069f5fc16e9caaa4",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Notifications.kt": {
+    "mtime": 1795730141.1390312,
+    "seen": 1795783947.767209,
+    "ast_hash": "2fc340704774ccd11ba4984514b639ac",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Platform.kt": {
+    "mtime": 1795774991.2135282,
+    "seen": 1795783947.76721,
+    "ast_hash": "49ce9bb226accfa68d9984dbae48bbd4",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Sports.kt": {
+    "mtime": 1795721070.3556912,
+    "seen": 1795783947.76721,
+    "ast_hash": "dd271362d59fb91685ce604802f4dedf",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Weather.kt": {
+    "mtime": 1795718801.2668004,
+    "seen": 1795783947.767211,
+    "ast_hash": "4ad0ab7841e77bd70f1eda078c9bfe0f",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/Amc.kt": {
+    "mtime": 1795718801.2671287,
+    "seen": 1795783947.767212,
+    "ast_hash": "55ee943ef56e372811dccef8929f60fa",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AmpConnections.kt": {
+    "mtime": 1795734144.3253887,
+    "seen": 1795783947.767214,
+    "ast_hash": "ad1723c193bb3283d105bacac19addbc",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AmpMusic.kt": {
+    "mtime": 1795718801.2675838,
+    "seen": 1795783947.767215,
+    "ast_hash": "79e651d4481df75b3368fba7cc2bb7c2",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AmpPlayerUi.kt": {
+    "mtime": 1795776852.5012884,
+    "seen": 1795783947.7672162,
+    "ast_hash": "de7b329c5fb7495d11eed5a58f1ef975",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AmpUi.kt": {
+    "mtime": 1795776852.5004754,
+    "seen": 1795783947.7672162,
+    "ast_hash": "6efab0c8a0ec2014e0f8281cbdbe5ca8",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AuraCoreConnection.kt": {
+    "mtime": 1795723257.9961812,
+    "seen": 1795783947.767217,
+    "ast_hash": "114e3d811e68f6bfbf1bdcd049d38a6a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/JvmEnv.kt": {
+    "mtime": 1795732270.1971037,
+    "seen": 1795783947.767217,
+    "ast_hash": "3f9e8c31214b81a9269a80a21cc63737",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/JvmExtensions.kt": {
+    "mtime": 1795774991.214179,
+    "seen": 1795783947.7672179,
+    "ast_hash": "8a170d1f5282f695be11a6b71427fd77",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/MediaServers.kt": {
+    "mtime": 1795718801.268754,
+    "seen": 1795783947.7672188,
+    "ast_hash": "d1f4808465567ec9b005f9ecca0dba86",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/ServersUi.kt": {
+    "mtime": 1795718801.2690213,
+    "seen": 1795783947.7672188,
+    "ast_hash": "aad6ecbbc14e8b3cf03dee1255e35026",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/Simkl.kt": {
+    "mtime": 1795718801.2692397,
+    "seen": 1795783947.76722,
+    "ast_hash": "16b4166054453a2794050ca3f25ee2c6",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/Spotify.kt": {
+    "mtime": 1795718801.2694044,
+    "seen": 1795783947.76722,
+    "ast_hash": "18e82bce202ddcef64bfddbddb89a9ac",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/StreamProxyApi.kt": {
+    "mtime": 1795718801.2696621,
+    "seen": 1795783947.767221,
+    "ast_hash": "710fed9bb5c00fc1980ca1e549d9dfad",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/UltraMaxPlayback.kt": {
+    "mtime": 1795718801.2699244,
+    "seen": 1795783947.767221,
+    "ast_hash": "36b0e9db709c3b6df54c8775f5508a49",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/Video.kt": {
+    "mtime": 1795732675.7150173,
+    "seen": 1795783947.767222,
+    "ast_hash": "8a392d6e6ec2d335c3785664232bed02",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Components.kt": {
+    "mtime": 1795776852.5018866,
+    "seen": 1795783947.7672231,
+    "ast_hash": "77fcd65be4bcf6d5cc44054fd410b212",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Details.kt": {
+    "mtime": 1795732675.7145438,
+    "seen": 1795783947.7672231,
+    "ast_hash": "7dbe93f9ef932a9175f55478978dfbe2",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Hero.kt": {
+    "mtime": 1795732421.5090437,
+    "seen": 1795783947.767224,
+    "ast_hash": "a478e05a715fcf223e7f21255d2b1e74",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Logos.kt": {
+    "mtime": 1795718801.271336,
+    "seen": 1795783947.767225,
+    "ast_hash": "f0a3b1994c307f9017c4305ef53ffe80",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Pages.kt": {
+    "mtime": 1795733262.5166938,
+    "seen": 1795783947.767225,
+    "ast_hash": "5d4839f545b6bf3de15c29bac8596e81",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/VideoPlayerControls.kt": {
+    "mtime": 1795774065.8156,
+    "seen": 1795783947.7672262,
+    "ast_hash": "4945b8c35414988d936884f65982a953",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/compat/Concurrent.kt": {
+    "mtime": 1795718801.2722292,
+    "seen": 1795783947.7672262,
+    "ast_hash": "80bfe42a015b1bdb95935c2f0c140b42",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/compat/Http.kt": {
+    "mtime": 1795718801.27245,
+    "seen": 1795783947.767227,
+    "ast_hash": "40e0db3c3beccc345e0c96bfdeec2a6b",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/compat/Java.kt": {
+    "mtime": 1795718801.2727106,
+    "seen": 1795783947.767227,
+    "ast_hash": "d0a2a040f30df384f9ebe2c6b91e24b5",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/compat/Json.kt": {
+    "mtime": 1795718801.2731948,
+    "seen": 1795783947.767228,
+    "ast_hash": "ebabf44754dcf76fb5527cafafe6a161",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/cortex/Coretex.kt": {
+    "mtime": 1795718801.27388,
+    "seen": 1795783947.7672288,
+    "ast_hash": "d610051d8067342a50459f6c0e5a5b70",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/mediaserver/JellyfinEmbyClient.kt": {
+    "mtime": 1795718801.274511,
+    "seen": 1795783947.7672288,
+    "ast_hash": "8381b3903138b80a4aa076f0ddf81887",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/mediaserver/MediaServerCore.kt": {
+    "mtime": 1795718801.2749708,
+    "seen": 1795783947.76723,
+    "ast_hash": "3a2e4c34fadf2bda3b320b59ec615966",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/mediaserver/MediaServerService.kt": {
+    "mtime": 1795718801.2758317,
+    "seen": 1795783947.767231,
+    "ast_hash": "cc2f2459ba59f52b20cce9a5ae8ac144",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/mediaserver/PlexClient.kt": {
+    "mtime": 1795718801.2761862,
+    "seen": 1795783947.767231,
+    "ast_hash": "4f59e439449511b6212643f82db313eb",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/mediaserver/PlexDeviceJwt.kt": {
+    "mtime": 1795718801.2765,
+    "seen": 1795783947.767232,
+    "ast_hash": "3c1d735c59eebd56c3247dcf45c1a668",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/mediaserver/ServerLibraryPlayback.kt": {
+    "mtime": 1795718801.276671,
+    "seen": 1795783947.767232,
+    "ast_hash": "9a4726cbb61f705fdaad797d0fcd4a7a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/simkl/AndroidBase64.kt": {
+    "mtime": 1795718801.2769554,
+    "seen": 1795783947.7672331,
+    "ast_hash": "cc5a8bed6744700477a3947ca53b4c9a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/simkl/SimklV2Client.kt": {
+    "mtime": 1795722595.1171124,
+    "seen": 1795783947.767234,
+    "ast_hash": "bc540eab4139a70cd113689834ce90e0",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/CategoryQueries.kt": {
+    "mtime": 1795718801.2774763,
+    "seen": 1795783947.767234,
+    "ast_hash": "19258d2c004a2c0ac04fbe4315e9c527",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/Dedup.kt": {
+    "mtime": 1795718801.2777126,
+    "seen": 1795783947.767235,
+    "ast_hash": "243499c6c48aa884c2b2f2c8654e4a8e",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/Json.kt": {
+    "mtime": 1795718801.27795,
+    "seen": 1795783947.767235,
+    "ast_hash": "061a2350f21a9968baf31a7a3603740c",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/TmdbHttp.kt": {
+    "mtime": 1795718801.2781897,
+    "seen": 1795783947.767236,
+    "ast_hash": "72e300ce6e096706e679a1d2dc841c4f",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/TmdbModels.kt": {
+    "mtime": 1795732675.7125363,
+    "seen": 1795783947.7672372,
+    "ast_hash": "4c56465e94bc78a3d085f1ed2f0ad59a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/TmdbRepository.kt": {
+    "mtime": 1795732675.7129967,
+    "seen": 1795783947.7672372,
+    "ast_hash": "1c5d3475d6afb3d6ebd9ad8d1388afc7",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/tmdb/TtlCache.kt": {
+    "mtime": 1795718801.2789433,
+    "seen": 1795783947.767238,
+    "ast_hash": "6ff5d8b68a90f8ed8517db2600610727",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/ultramax/UltraCodeStore.kt": {
+    "mtime": 1795718801.279192,
+    "seen": 1795783947.767238,
+    "ast_hash": "8f5f071857de3fee57522847630ec37d",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/os/v2/ultramax/UltraMax.kt": {
+    "mtime": 1795718801.2794623,
+    "seen": 1795783947.7672389,
+    "ast_hash": "69642c7c1f1dfe29e8a83870cccf6b41",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonTest/kotlin/no/aura/compat/CompatTest.kt": {
+    "mtime": 1795718801.2799335,
+    "seen": 1795783947.76724,
+    "ast_hash": "110759653531f568417aa8779b7d1b80",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonTest/kotlin/no/aura/os/v2/tmdb/TmdbAiredEpisodeTest.kt": {
+    "mtime": 1795730257.032733,
+    "seen": 1795783947.76724,
+    "ast_hash": "7edd1e81ecfa86f7ba829d695133fe52",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/desktopMain/kotlin/no/aura/box/PlatformBack.desktop.kt": {
+    "mtime": 1795718801.2804213,
+    "seen": 1795783947.767241,
+    "ast_hash": "a6d0bcf7126f0d67e0263ed599563590",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/desktopTest/kotlin/no/aura/compat/NetworkSmokeTest.kt": {
+    "mtime": 1795718801.2809315,
+    "seen": 1795783947.767241,
+    "ast_hash": "3afb0fd70532690951e629262ce07566",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/desktopTest/kotlin/no/aura/cortex/TcpTransportTest.kt": {
+    "mtime": 1795734144.2719316,
+    "seen": 1795783947.767242,
+    "ast_hash": "ee5e6cf4e063a65f9ca520b50139fbae",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosMain/kotlin/no/aura/box/PlatformBack.ios.kt": {
+    "mtime": 1795718801.2812762,
+    "seen": 1795783947.767242,
+    "ast_hash": "a6d0bcf7126f0d67e0263ed599563590",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosMain/kotlin/no/aura/box/jvm/Net.ios.kt": {
+    "mtime": 1795718801.281613,
+    "seen": 1795783947.767243,
+    "ast_hash": "00e2a76be63119db37580d88b8d3cc03",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosMain/kotlin/no/aura/compat/Platform.ios.kt": {
+    "mtime": 1795718801.2818944,
+    "seen": 1795783947.767244,
+    "ast_hash": "861be214e661bb572d246f5079e094c9",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosMain/kotlin/no/aura/cortex/CoretexIos.kt": {
+    "mtime": 1795718801.28224,
+    "seen": 1795783947.767244,
+    "ast_hash": "adb8a65082563924ad22878274622679",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosSimulatorArm64Test/kotlin/no/aura/box/jvm/StreamProxyTest.kt": {
+    "mtime": 1795718801.2829065,
+    "seen": 1795783947.767245,
+    "ast_hash": "6f53f1dff0a838f84c43cbc32c1549f5",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosSimulatorArm64Test/kotlin/no/aura/cortex/CryptoInteropTest.kt": {
+    "mtime": 1795718801.2832189,
+    "seen": 1795783947.767245,
+    "ast_hash": "aa47f576be2b2f16463a306f1c7d075f",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/iosSimulatorArm64Test/kotlin/no/aura/cortex/TransportTest.kt": {
+    "mtime": 1795718801.2834735,
+    "seen": 1795783947.767246,
+    "ast_hash": "fc4580dc366556a79633eb586d060603",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/Lan.jvm.kt": {
+    "mtime": 1795718801.284117,
+    "seen": 1795783947.7672472,
+    "ast_hash": "30f83e43b9d39441fe9b6763d47640c1",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/StreamProxy.kt": {
+    "mtime": 1795718801.2843082,
+    "seen": 1795783947.7672472,
+    "ast_hash": "bb70d38adc9c19f98ba7dd98182304a2",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/compat/Platform.jvm.kt": {
+    "mtime": 1795718801.2846289,
+    "seen": 1795783947.767248,
+    "ast_hash": "307a93ff8baf138ffb26eda239f8f4d5",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/cortex/CoretexJvm.kt": {
+    "mtime": 1795734111.5102432,
+    "seen": 1795783947.767248,
+    "ast_hash": "de6c81cea265a50a49ca5d1eedcfd0ee",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/build.gradle.kts": {
+    "mtime": 1795733262.5152051,
+    "seen": 1795783947.7672489,
+    "ast_hash": "8af4761e269a9b06035ec0d37533841e",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/cortex/AndroidKeystoreStorage.kt": {
+    "mtime": 1795718801.2860916,
+    "seen": 1795783947.7672498,
+    "ast_hash": "dcf088d760acd454f33d890dcb2123ce",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/cortex/Coretex.kt": {
+    "mtime": 1795718801.2865896,
+    "seen": 1795783947.7672498,
+    "ast_hash": "beec663350bf54958659992412e56686",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmcClient.kt": {
+    "mtime": 1795718801.2869601,
+    "seen": 1795783947.767251,
+    "ast_hash": "5af9433aaaff38d5b48ec47242a17ee5",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmcSettings.kt": {
+    "mtime": 1795718801.2872512,
+    "seen": 1795783947.767251,
+    "ast_hash": "783da1a704c1a2b255edeff1e5407ceb",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmpAmbient.kt": {
+    "mtime": 1795732804.3793144,
+    "seen": 1795783947.767252,
+    "ast_hash": "4491ba054d97a1cce3db9d7fa290bf32",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmpConnectionSettings.kt": {
+    "mtime": 1795718801.2878747,
+    "seen": 1795783947.767252,
+    "ast_hash": "c184fcbdbf2665b0c61b42c9ea66402c",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmpConnections.kt": {
+    "mtime": 1795718801.2881527,
+    "seen": 1795783947.767253,
+    "ast_hash": "85eb98b9830c7ea9a3d7d22903973479",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmpMusic.kt": {
+    "mtime": 1795718801.2884133,
+    "seen": 1795783947.767254,
+    "ast_hash": "2c7c56f602799a919bbca9e6b72eab0c",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmpPage.kt": {
+    "mtime": 1795732323.7014728,
+    "seen": 1795783947.767254,
+    "ast_hash": "ab8ef253c202a37ae45e4d8237f5e1dd",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AmpPlayerUi.kt": {
+    "mtime": 1795718801.2889879,
+    "seen": 1795783947.767255,
+    "ast_hash": "0bbd2e62f8e977a38b035c9a31271427",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/AuraCoreConnection.kt": {
+    "mtime": 1795723257.9950168,
+    "seen": 1795783947.767255,
+    "ast_hash": "d2edd2474aee6f8dbf46a03ecd72cd18",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Catalog.kt": {
+    "mtime": 1795776852.5061064,
+    "seen": 1795783947.767256,
+    "ast_hash": "4e45c0189bfcff7d8de4d38621b277ec",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/CriticRatings.kt": {
+    "mtime": 1795718801.2894754,
+    "seen": 1795783947.767257,
+    "ast_hash": "96d20351bd6449885a91f39949d1d5e7",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/EditorialComponents.kt": {
+    "mtime": 1795718801.289722,
+    "seen": 1795783947.767257,
+    "ast_hash": "c6aeb1a00e041c1f574883631fda64e8",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/EditorialVideo.kt": {
+    "mtime": 1795718801.2900157,
+    "seen": 1795783947.7672582,
+    "ast_hash": "32fc4a4d6bf711b66f6a6bd66d3806d4",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/EntertainmentPages.kt": {
+    "mtime": 1795774991.2129228,
+    "seen": 1795783947.7672582,
+    "ast_hash": "977c21a81b057451de13750d548ec2f6",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/FavoriteApps.kt": {
+    "mtime": 1795776852.5373118,
+    "seen": 1795783947.767259,
+    "ast_hash": "cc3a0b4fb6b963def5141bb359805d83",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Football.kt": {
+    "mtime": 1795721745.2555058,
+    "seen": 1795783947.767259,
+    "ast_hash": "35d21201f6a6285a73c0ff9decd2e7e9",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/HomeSettings.kt": {
+    "mtime": 1795718801.2913983,
+    "seen": 1795783947.7672598,
+    "ast_hash": "d112979782e4ac074e6318367bbc8414",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/MainActivity.kt": {
+    "mtime": 1795776852.504508,
+    "seen": 1795783947.767261,
+    "ast_hash": "f5d13b2b267b43c1953a5226a0d084db",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/MediaServers.kt": {
+    "mtime": 1795718801.2919521,
+    "seen": 1795783947.767261,
+    "ast_hash": "a2aaf8e3e86c88ad2d000ea108e18d44",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/ModuleSettings.kt": {
+    "mtime": 1795718801.2921126,
+    "seen": 1795783947.767262,
+    "ast_hash": "3af85e390ea93f4f729d5d47345bbbc7",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/PageHero.kt": {
+    "mtime": 1795732421.5094714,
+    "seen": 1795783947.767262,
+    "ast_hash": "0b684b0b64236bc9e0a9667e7a470904",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Playback.kt": {
+    "mtime": 1795774065.816058,
+    "seen": 1795783947.767263,
+    "ast_hash": "bf994de215ec31221331cfd510392daf",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/PopularPage.kt": {
+    "mtime": 1795776852.507246,
+    "seen": 1795783947.767264,
+    "ast_hash": "ce98f3bb915d979874a72de0b9fa05a2",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Profiles.kt": {
+    "mtime": 1795718801.2931352,
+    "seen": 1795783947.767264,
+    "ast_hash": "441fb7eae726d7c93937580ef77fcf77",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/SettingsPage.kt": {
+    "mtime": 1795776852.5050797,
+    "seen": 1795783947.767265,
+    "ast_hash": "da288771fca1a2cae6733c9e922d87cf",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Simkl.kt": {
+    "mtime": 1795718801.2939332,
+    "seen": 1795783947.767265,
+    "ast_hash": "8d35d0ed6005d87c4b9f97fe9f4c0b31",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/TitleDetails.kt": {
+    "mtime": 1795776852.5070117,
+    "seen": 1795783947.767266,
+    "ast_hash": "9d34540cf08a92aee7e2f7cca0676254",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/TvApps.kt": {
+    "mtime": 1795776852.5366137,
+    "seen": 1795783947.767267,
+    "ast_hash": "813a440a97490bb2f72471efc2eba156",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/TvMusicPlatform.kt": {
+    "mtime": 1795776852.5025773,
+    "seen": 1795783947.767267,
+    "ast_hash": "95e66c7389416d31c5e9b1132d894f03",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/TvViewport.kt": {
+    "mtime": 1795773756.1574624,
+    "seen": 1795783947.7672682,
+    "ast_hash": "d6f4c3e1c9d69613ab610398bfd465de",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/VideoControls.kt": {
+    "mtime": 1795774065.7585175,
+    "seen": 1795783947.7672682,
+    "ast_hash": "999f5515ecb760176269f775a1d8983b",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/VideoLibrary.kt": {
+    "mtime": 1795720766.290529,
+    "seen": 1795783947.7672691,
+    "ast_hash": "3cc6d6c4f3170462815f2726612a451a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Viewing.kt": {
+    "mtime": 1795772415.5753598,
+    "seen": 1795783947.7672698,
+    "ast_hash": "e931d0008e03294efb39892fc91fb610",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/Weather.kt": {
+    "mtime": 1795718801.2963176,
+    "seen": 1795783947.7672698,
+    "ast_hash": "dfeffb86bd8e2e15a9fbc38dfbffbfd8",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/ConfinedMediaDataSource.kt": {
+    "mtime": 1795718801.2967763,
+    "seen": 1795783947.7672708,
+    "ast_hash": "8c86511b3eec2ab9009d800a3f7645a1",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/JellyfinEmbyClient.kt": {
+    "mtime": 1795718801.2972233,
+    "seen": 1795783947.7672708,
+    "ast_hash": "172f88887b9ceb1a5be5066985878d61",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/KeystoreMediaAccountStore.kt": {
+    "mtime": 1795718801.297354,
+    "seen": 1795783947.767272,
+    "ast_hash": "64b921b5c6c0ae2b31e4ab89fdcd0f72",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/MediaServerCore.kt": {
+    "mtime": 1795718801.2976954,
+    "seen": 1795783947.767273,
+    "ast_hash": "35bdf5c913dae7fb360e3161b2013909",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/MediaServerService.kt": {
+    "mtime": 1795718801.2981453,
+    "seen": 1795783947.767273,
+    "ast_hash": "f317efb61a6101d13764898ad95c14c8",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/PlexClient.kt": {
+    "mtime": 1795718801.298322,
+    "seen": 1795783947.767274,
+    "ast_hash": "15ac72bfdf7c69509b63d042541e8f5a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/PlexDeviceJwt.kt": {
+    "mtime": 1795718801.2986178,
+    "seen": 1795783947.767274,
+    "ast_hash": "e39db1c988137cdc973a9f6fbc3390c5",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/mediaserver/ServerLibraryPlayback.kt": {
+    "mtime": 1795718801.2987988,
+    "seen": 1795783947.767275,
+    "ast_hash": "d9f941fc54e252176c8168fc03f8f84a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/simkl/SimklProfileTokens.kt": {
+    "mtime": 1795718801.2989569,
+    "seen": 1795783947.767275,
+    "ast_hash": "951d57f151c37720b298a62de31d53bf",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/simkl/SimklV2Client.kt": {
+    "mtime": 1795718801.299382,
+    "seen": 1795783947.767276,
+    "ast_hash": "d960104b0643a36de739f9342b9afbc8",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/tmdb/CategoryQueries.kt": {
+    "mtime": 1795718801.2997208,
+    "seen": 1795783947.767277,
+    "ast_hash": "d6b87ddede5f10c72ea0ef429e9472a8",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/tmdb/Dedup.kt": {
+    "mtime": 1795718801.2999718,
+    "seen": 1795783947.767277,
+    "ast_hash": "18d1ef83383b3bdac4b07de9c214ba14",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/tmdb/Json.kt": {
+    "mtime": 1795718801.3001235,
+    "seen": 1795783947.7672782,
+    "ast_hash": "061a2350f21a9968baf31a7a3603740c",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/tmdb/TmdbHttp.kt": {
+    "mtime": 1795718801.3004324,
+    "seen": 1795783947.7672782,
+    "ast_hash": "1b913df55d4ca323afde07b3c696c358",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/tmdb/TmdbModels.kt": {
+    "mtime": 1795732675.713559,
+    "seen": 1795783947.7672791,
+    "ast_hash": "6bc0c3b7b3629be40a1358f8f25c8ee6",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/tmdb/TmdbRepository.kt": {
+    "mtime": 1795776852.5065844,
+    "seen": 1795783947.7672791,
+    "ast_hash": "5b347a08bc674d0daa7ab1c94434c26c",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/ultramax/UltraCodeStore.kt": {
+    "mtime": 1795718801.3011885,
+    "seen": 1795783947.76728,
+    "ast_hash": "3314531ededc36666ebe927fc31f0fa9",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/ultramax/UltraMax.kt": {
+    "mtime": 1795718801.3014188,
+    "seen": 1795783947.7672808,
+    "ast_hash": "5e26c244d50f52028c021fe9bbd0ffa2",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/os/v2/youtube/TtlCache.kt": {
+    "mtime": 1795718801.3016858,
+    "seen": 1795783947.7672808,
+    "ast_hash": "0e66b9d639d5670496399abb69bc9ebb",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/AmcClientTest.kt": {
+    "mtime": 1795718801.312362,
+    "seen": 1795783947.767282,
+    "ast_hash": "874ebccf07d85a00b0b2599cdf876a2a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/AmpNavigationModelTest.kt": {
+    "mtime": 1795776911.8794456,
+    "seen": 1795783947.767283,
+    "ast_hash": "79fa6def8b4ed2396b38187aeaa052f7",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/AuraCoreLinkTest.kt": {
+    "mtime": 1795723402.9891512,
+    "seen": 1795783947.767283,
+    "ast_hash": "3c4c4582b1de6d3abc6dd74e878640cd",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/EditorialFocusTest.kt": {
+    "mtime": 1795718801.3132257,
+    "seen": 1795783947.767284,
+    "ast_hash": "f97d53d3c6b2cd94aa6524277e6f2d7b",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/EditorialVideoTest.kt": {
+    "mtime": 1795718801.313691,
+    "seen": 1795783947.767284,
+    "ast_hash": "cb6c1f7feebb4894b456940dc46fb1d3",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/FavoriteAppsTest.kt": {
+    "mtime": 1795773756.166163,
+    "seen": 1795783947.767285,
+    "ast_hash": "8896f8360250f453b6174226921dbfcd",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/FootballFavoritesTest.kt": {
+    "mtime": 1795721116.2468257,
+    "seen": 1795783947.767286,
+    "ast_hash": "da3d2151a6d0bdd092e0c1d9ada13a69",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/FootballParsingTest.kt": {
+    "mtime": 1795718801.3145154,
+    "seen": 1795783947.767286,
+    "ast_hash": "69dbdbd4b31f5b161199fccb6424d8e4",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/HomeContentTest.kt": {
+    "mtime": 1795718801.3147976,
+    "seen": 1795783947.767287,
+    "ast_hash": "8a2759c14f392a8eccd57922e3f9132a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/MediaServerVisibilityTest.kt": {
+    "mtime": 1795718801.3150747,
+    "seen": 1795783947.767288,
+    "ast_hash": "948fd324c085c9c37abd99ef5f9087a7",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/ModuleSettingsTest.kt": {
+    "mtime": 1795718801.3153796,
+    "seen": 1795783947.767288,
+    "ast_hash": "0f63a1f9db182a5e08bd8904547d0780",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/NavigationFocusTest.kt": {
+    "mtime": 1795718801.315652,
+    "seen": 1795783947.7672892,
+    "ast_hash": "f8318285a59d4b81709976aefaa250a3",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/PageHeroTest.kt": {
+    "mtime": 1795718801.3159392,
+    "seen": 1795783947.7672892,
+    "ast_hash": "7ecf7c5b8e0a9fba6e034c720b7e58cb",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/PlayerControlsModelTest.kt": {
+    "mtime": 1795774065.764977,
+    "seen": 1795783947.76729,
+    "ast_hash": "9d49869d0f821510516ccc19108aa154",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/PopularPageModelTest.kt": {
+    "mtime": 1795718801.3164463,
+    "seen": 1795783947.7672908,
+    "ast_hash": "ac61c75b974d1ec55c974f6f7d91b61a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/SettingsInputModelTest.kt": {
+    "mtime": 1795718801.3169072,
+    "seen": 1795783947.7672908,
+    "ast_hash": "ae86e227ba5b8886e641178e9218eaf2",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/TvViewportTest.kt": {
+    "mtime": 1795773756.1580222,
+    "seen": 1795783947.767292,
+    "ast_hash": "fc82275b28158dcd4e8598c842c5e6ff",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/VideoControlsTest.kt": {
+    "mtime": 1795774065.7620635,
+    "seen": 1795783947.767292,
+    "ast_hash": "b2729dda9882ef99a7004ad958f41ea7",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/VideoLibraryModelTest.kt": {
+    "mtime": 1795718801.3177543,
+    "seen": 1795783947.767293,
+    "ast_hash": "a20f97a3743226284ae8b1ae8286848a",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/WatchlistFilterTest.kt": {
+    "mtime": 1795718801.3181655,
+    "seen": 1795783947.767294,
+    "ast_hash": "6cbd2c795c52d084391330d57a408e2b",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/test/java/no/aura/launcher/WeatherTest.kt": {
+    "mtime": 1795718801.3192024,
+    "seen": 1795783947.767294,
+    "ast_hash": "237035c6c6b865ac47efb01862334c16",
+    "semantic_hash": ""
+  },
+  "AuraBox/README.md": {
+    "mtime": 1795718801.2362156,
+    "seen": 1795783947.767413,
+    "ast_hash": "87d059bfe5841f686ad1f6a8addfbf33",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/resources/README.md": {
+    "mtime": 1795718801.2435565,
+    "seen": 1795783947.767415,
+    "ast_hash": "00c895d7c8504b63d8ef4a2744c15e99",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/design/Poppins-OFL.txt": {
+    "mtime": 1795719016.1692634,
+    "seen": 1795783947.767416,
+    "ast_hash": "481fed197dac47775fb62cefafa2555e",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/plans/2026-11-20-amc-entertainment-shell.md": {
+    "mtime": 1795718801.2465634,
+    "seen": 1795783947.767416,
+    "ast_hash": "6b882a1469af1e420af857bae9e804dd",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/plans/2026-11-20-home-sports-amp-consistency.md": {
+    "mtime": 1795718801.246846,
+    "seen": 1795783947.7674172,
+    "ast_hash": "02d2d5da64cd634d9c8f2da3448eba8d",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/plans/2026-11-20-navigation-sports.md": {
+    "mtime": 1795718801.2470942,
+    "seen": 1795783947.7674181,
+    "ast_hash": "c9cf0e5f26244e4276aca4133db4bd49",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/plans/2026-11-20-sports-library-amc-search.md": {
+    "mtime": 1795718801.2473376,
+    "seen": 1795783947.7674189,
+    "ast_hash": "0c8f4a44e259739f6773c2404b30c92a",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/specs/2026-11-20-amc-entertainment-shell-design.md": {
+    "mtime": 1795718801.2475855,
+    "seen": 1795783947.7674198,
+    "ast_hash": "3a234b0b1bc85931e977fe51d5355e3a",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/specs/2026-11-20-auraos-v2-0-1-design.md": {
+    "mtime": 1795718801.247839,
+    "seen": 1795783947.767421,
+    "ast_hash": "890ec92634f4907bf62f11c62372494a",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/specs/2026-11-20-home-sports-amp-consistency-design.md": {
+    "mtime": 1795718801.2480862,
+    "seen": 1795783947.767421,
+    "ast_hash": "bb79a3364ee0989e6528a35b4752407a",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/specs/2026-11-20-navigation-sports-design.md": {
+    "mtime": 1795718801.2483318,
+    "seen": 1795783947.767422,
+    "ast_hash": "304d53bccc2a103cca817fa46e10c0eb",
+    "semantic_hash": ""
+  },
+  "AuraBox/docs/superpowers/specs/2026-11-20-sports-library-amc-search-design.md": {
+    "mtime": 1795718801.2486262,
+    "seen": 1795783947.767423,
+    "ast_hash": "4cfc42d64641ccb95bdcd811c615210c",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/Vendor/MobileVLCKit-COPYING.txt": {
+    "mtime": 1795718801.250997,
+    "seen": 1795783947.767424,
+    "ast_hash": "4fbd65380cdd255951079008b364516c",
+    "semantic_hash": ""
+  },
+  "AuraBox/update-v2.0.1.md": {
+    "mtime": 1795718801.3196135,
+    "seen": 1795783947.767425,
+    "ast_hash": "7bed252c28ae8ba5d1a1f483fb1f99cf",
+    "semantic_hash": ""
+  },
+  "AuraBox/android-tablet/src/main/res/mipmap-hdpi/ic_launcher.png": {
+    "mtime": 1795730569.6530492,
+    "seen": 1795783947.767467,
+    "ast_hash": "4e62411b39d1bcd724ee0f5387d10579",
+    "semantic_hash": ""
+  },
+  "AuraBox/android-tablet/src/main/res/mipmap-mdpi/ic_launcher.png": {
+    "mtime": 1795730569.6505117,
+    "seen": 1795783947.767468,
+    "ast_hash": "c067c0b4d9bf47f0bedfe295d3b8798e",
+    "semantic_hash": ""
+  },
+  "AuraBox/android-tablet/src/main/res/mipmap-xhdpi/ic_launcher.png": {
+    "mtime": 1795730569.655387,
+    "seen": 1795783947.7674692,
+    "ast_hash": "f6ce58807e2dc5d9d6e69350418cb544",
+    "semantic_hash": ""
+  },
+  "AuraBox/android-tablet/src/main/res/mipmap-xxhdpi/ic_launcher.png": {
+    "mtime": 1795730569.6576188,
+    "seen": 1795783947.7674692,
+    "ast_hash": "c4fc71901fc9e3d1c63178addba97835",
+    "semantic_hash": ""
+  },
+  "AuraBox/android-tablet/src/main/res/mipmap-xxxhdpi/ic_launcher.png": {
+    "mtime": 1795730569.6600173,
+    "seen": 1795783947.7674701,
+    "ast_hash": "53e2a853d1efac31b4c693172a9a5b7b",
+    "semantic_hash": ""
+  },
+  "AuraBox/desktop/icons/AuraBox.png": {
+    "mtime": 1795730569.632217,
+    "seen": 1795783947.767471,
+    "ast_hash": "8bf21af5d3ba9b58025d03590cfb0617",
+    "semantic_hash": ""
+  },
+  "AuraBox/ipad/iosApp/iosApp/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png": {
+    "mtime": 1795730569.6356237,
+    "seen": 1795783947.767471,
+    "ast_hash": "8bf21af5d3ba9b58025d03590cfb0617",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/app_icon.png": {
+    "mtime": 1795730569.6392648,
+    "seen": 1795783947.767472,
+    "ast_hash": "18ef329dd8ba4b7116e28620d7f62a34",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/avatar.jpg": {
+    "mtime": 1795718801.2596283,
+    "seen": 1795783947.767472,
+    "ast_hash": "a66e42a34fc0f211ee6cd82ded6d17cd",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/cover_fjellvind.jpg": {
+    "mtime": 1795718801.2599344,
+    "seen": 1795783947.767473,
+    "ast_hash": "c22304bf20f000ffd541eac17b4845e7",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/cover_polarlys.jpg": {
+    "mtime": 1795718801.260226,
+    "seen": 1795783947.767474,
+    "ast_hash": "e03f6f953c5a12baf7cac0d5b8fb6291",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/cover_skumring.jpg": {
+    "mtime": 1795718801.2605097,
+    "seen": 1795783947.767474,
+    "ast_hash": "b016b7e7548a838ab34a1a81105538c1",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/hero_football.jpg": {
+    "mtime": 1795718801.2612696,
+    "seen": 1795783947.767475,
+    "ast_hash": "d6593ab382757d41a09f7d695903d614",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/drawable/hero_nattlys.jpg": {
+    "mtime": 1795718801.2617662,
+    "seen": 1795783947.767476,
+    "ast_hash": "0f16a4c47440a328434bbb31755f3481",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/alien.jpg": {
+    "mtime": 1795718801.3020494,
+    "seen": 1795783947.767476,
+    "ast_hash": "b0d34c86a04f4d83c98281e3a2b3312c",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/aurabox_launcher_icon.png": {
+    "mtime": 1795730569.647913,
+    "seen": 1795783947.767477,
+    "ast_hash": "53e2a853d1efac31b4c693172a9a5b7b",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/avatar.jpg": {
+    "mtime": 1795718801.3021708,
+    "seen": 1795783947.767477,
+    "ast_hash": "a66e42a34fc0f211ee6cd82ded6d17cd",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/cover_fjellvind.jpg": {
+    "mtime": 1795718801.30234,
+    "seen": 1795783947.767478,
+    "ast_hash": "c22304bf20f000ffd541eac17b4845e7",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/cover_nattlys.jpg": {
+    "mtime": 1795718801.3026319,
+    "seen": 1795783947.767479,
+    "ast_hash": "4fb5b4b8d58ee8e63864662579631797",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/cover_polarlys.jpg": {
+    "mtime": 1795718801.3028033,
+    "seen": 1795783947.767479,
+    "ast_hash": "e03f6f953c5a12baf7cac0d5b8fb6291",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/cover_skumring.jpg": {
+    "mtime": 1795718801.3030038,
+    "seen": 1795783947.7674801,
+    "ast_hash": "b016b7e7548a838ab34a1a81105538c1",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/endgame.jpg": {
+    "mtime": 1795718801.3032777,
+    "seen": 1795783947.767481,
+    "ast_hash": "2b1150f6031422a752a98af36c523263",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/hero_endgame.jpg": {
+    "mtime": 1795718801.3038,
+    "seen": 1795783947.767481,
+    "ast_hash": "e5e71ea3e7e0cd5a22f686f736723fa2",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/hero_football.jpg": {
+    "mtime": 1795718801.3042033,
+    "seen": 1795783947.767482,
+    "ast_hash": "d6593ab382757d41a09f7d695903d614",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/hero_nattlys.jpg": {
+    "mtime": 1795718801.3044713,
+    "seen": 1795783947.767482,
+    "ast_hash": "0f16a4c47440a328434bbb31755f3481",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/hero_rings.jpg": {
+    "mtime": 1795718801.3047936,
+    "seen": 1795783947.767483,
+    "ast_hash": "65e22f093fa94a21b8a78540c3f0c78b",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/drawable-nodpi/rings.jpg": {
+    "mtime": 1795718801.3051097,
+    "seen": 1795783947.767484,
+    "ast_hash": "53f7ae8c93c28bde42dcc5b988e99afc",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/anime-town-rainfall.mp4": {
+    "mtime": 1795732059.894805,
+    "seen": 1795783947.767484,
+    "ast_hash": "3024eac2c11b9cce8cd052079c5f2fa9",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/anime-train-at-sunset.mp4": {
+    "mtime": 1795732059.8996952,
+    "seen": 1795783947.767485,
+    "ast_hash": "b0e0204c052e7bb910748dd475a05d20",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/breath-of-the-wild.mp4": {
+    "mtime": 1795732059.9023907,
+    "seen": 1795783947.767485,
+    "ast_hash": "5d1cf48c2073b2e9cf893d1350e43da1",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/chasing-freedom-at-sunset.mp4": {
+    "mtime": 1795732059.9068878,
+    "seen": 1795783947.7674859,
+    "ast_hash": "a3037327eddb6b6aaaf2feb4b0e41b16",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/colorful-sunset-on-street.mp4": {
+    "mtime": 1795732059.912408,
+    "seen": 1795783947.7674859,
+    "ast_hash": "ac17ccc73c325065d4449cf0338cda8a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/cozy-bedroom-at-night.mp4": {
+    "mtime": 1795732059.9162905,
+    "seen": 1795783947.767487,
+    "ast_hash": "65c07d8ca07b15a8228e6adf0954e4d8",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/cyberpunk-bedroom.mp4": {
+    "mtime": 1795732059.919156,
+    "seen": 1795783947.767488,
+    "ast_hash": "2c6af7e6331eb2152b87ed64313ebf0a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/forgotten-gas-station.mp4": {
+    "mtime": 1795732059.9252222,
+    "seen": 1795783947.767488,
+    "ast_hash": "6dcf9bcad48a6205e3b60f6abaccb51d",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/great-deku-tree.mp4": {
+    "mtime": 1795732059.9300275,
+    "seen": 1795783947.767489,
+    "ast_hash": "d775f7b8da8da09cb61a950b497242cf",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/hydrangeas-rain.mp4": {
+    "mtime": 1795732059.935593,
+    "seen": 1795783947.767489,
+    "ast_hash": "53df09f5be831e6231c889aeddbbee33",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/orange-train-at-sunset.mp4": {
+    "mtime": 1795732059.9386036,
+    "seen": 1795783947.7674901,
+    "ast_hash": "7b0174221d2b52f260e2ba0c38a87cde",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/rooftop-anime-sunset.mp4": {
+    "mtime": 1795732059.9427648,
+    "seen": 1795783947.767491,
+    "ast_hash": "5914e9ad90b7821ded4c6d9d5e94a6fa",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/composeResources/files/screensaver/sunset-samurai.mp4": {
+    "mtime": 1795732059.9477777,
+    "seen": 1795783947.767491,
+    "ast_hash": "f88fd496615f12a8fe668cefeda6b5aa",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/raw/ambient_forest.mp4": {
+    "mtime": 1795718801.3076942,
+    "seen": 1795783947.767492,
+    "ast_hash": "73e92090faecc8e071c817dc06f28fdf",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/res/raw/ambient_train.mp4": {
+    "mtime": 1795718801.3097138,
+    "seen": 1795783947.767493,
+    "ast_hash": "68d261b1371891f3e3d0e7241d0c5db2",
+    "semantic_hash": ""
+  },
+  "AuraAmp/desktop/package-lock.json": {
+    "mtime": 1795707060.0,
+    "seen": 1795783947.767493,
+    "ast_hash": "99da30cacd413d215ebb5aea7b9f6ad9",
+    "semantic_hash": ""
+  }
+}

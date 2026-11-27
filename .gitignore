@@ -1,0 +1,59 @@
+# AuraSystems — keep the repo to source code. Built apps, installers, caches and secrets stay local.
+# (GitHub refuses files over 100 MB; build outputs and installers also bloat every clone.)
+
+# ---- Byggartefakter og installasjonspakker --------------------------------------------------------
+dist/
+*.dmg
+*.pkg
+*.zip
+*.tar.gz
+*.exe
+*.msi
+*.apk
+*.aab
+*.ipa
+*.app/
+release/
+out/
+
+# ---- Java / JVM heap dumps og crash-logger --------------------------------------------------------
+*.hprof
+hs_err_pid*.log
+*.log
+
+# ---- Gradle / Kotlin / Android / Xcode build output -----------------------------------------------
+**/build/
+.gradle/
+.kotlin/
+*.class
+*.dex
+captures/
+.cxx/
+.externalNativeBuild/
+DerivedData/
+xcuserdata/
+# …but the Gradle wrapper must stay, or nobody can build.
+!**/gradle/wrapper/gradle-wrapper.jar
+
+# ---- Node / web --------------------------------------------------------------------------------
+node_modules/
+.vite/
+
+# ---- Signing keys (API keys in local.properties are kept on purpose: private repo, public keys) ----
+keystore.properties
+*.jks
+*.keystore
+*.p8
+*.p12
+.env
+.env.*
+
+# ---- Local backups and tool caches -------------------------------------------------------------
+backups/
+graphify-out/cache/
+*.iml
+.idea/
+
+# ---- OS clutter --------------------------------------------------------------------------------
+.DS_Store
+Thumbs.db

@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "amc",
+      "runtimeExecutable": "go",
+      "runtimeArgs": ["run", "./cmd/amc"],
+      "port": 8484
+    }
+  ]
+}

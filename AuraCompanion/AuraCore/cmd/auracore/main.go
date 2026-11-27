@@ -1,0 +1,302 @@
+// auracore is the master Ecosystem Hub & Backend server for Aura.
+package main
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"flag"
+	"fmt"
+	"io"
+	"log"
+	"net"
+	"net/http"
+	"os"
+	"os/exec"
+	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"syscall"
+	"time"
+
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/debrid"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/stream"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/web"
+)
+
+var version = "1.0.6-alpha"
+
+func main() {
+	action := run()
+	if action != "restart" {
+		return
+	}
+	if os.Getenv("AURACORE_SUPERVISED") == "1" {
+		os.Exit(75)
+	}
+	if err := restartSelf(); err != nil {
+		log.Printf("AuraCore restart failed: %v", err)
+		os.Exit(1)
+	}
+}
+
+func run() string {
+	defaultCfg, _ := config.DefaultPath()
+	addr := flag.String("addr", ":8989", "address to listen on (default :8989)")
+	cfgPath := flag.String("config", defaultCfg, "path to config file")
+	discoveryPort := flag.Int("discovery-port", network.DiscoveryPort, "UDP port for AuraConnect discovery (default 47132, 0=off)")
+	openFlag := flag.String("open", "auto", "open admin page in browser: auto, always, or never")
+	showVersion := flag.Bool("version", false, "print version and exit")
+	flag.Parse()
+
+	if *showVersion {
+		fmt.Println("AuraCore", version)
+		return ""
+	}
+	if *cfgPath == "" {
+		fatal("Missing config path; specify -config <file>.")
+	}
+
+	closeLog := setupLog(filepath.Dir(*cfgPath))
+	defer closeLog()
+	log.Printf("AuraCore Master Hub %s", version)
+
+	store, err := config.Open(*cfgPath)
+	if err != nil {
+		fatal("Kunne ikke lese innstillingene: %v", err)
+	}
+
+	dbPath := filepath.Join(filepath.Dir(store.Path()), "auracore.db")
+	db, err := database.Open(dbPath)
+	if err != nil {
+		fatal("Kunne ikke åpne databasen: %v", err)
+	}
+	defer db.Close()
+
+	ln, err := net.Listen("tcp", *addr)
+	if err != nil {
+		if url, ok := runningCore(*addr); ok {
+			log.Printf("AuraCore kjører allerede: %s", url)
+			openBrowser(url, *openFlag)
+			return ""
+		}
+		fatal("Kan ikke bruke %s: %v", *addr, err)
+	}
+	port := ln.Addr().(*net.TCPAddr).Port
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	auraStreamsRuntime := stream.NewRuntime(log.Printf)
+	if err := auraStreamsRuntime.Start(ctx, filepath.Dir(store.Path())); err != nil {
+		log.Printf("AuraStreams kunne ikke startes: %v", err)
+	}
+	defer auraStreamsRuntime.Stop()
+
+	srv := web.New(store, db, debrid.All(nil), auraStreamsRuntime)
+	srv.Port = port
+	srv.Version = version
+	srv.OnShutdown = stop
+	serverAction := make(chan string, 1)
+	srv.OnServerAction = func(action string) {
+		select {
+		case serverAction <- action:
+		default:
+		}
+	}
+	ensureIdentity(store)
+
+	// Initialize embedded AuraSync module if enabled
+	if store.Get().AuraSync.Enabled {
+		syncDBPath := store.Get().AuraSync.DBPath
+		if syncDBPath == "" {
+			syncDBPath = filepath.Join(filepath.Dir(store.Path()), "aurasync.db")
+		}
+		syncSvc, err := aurasync.New(syncDBPath, func() aurasync.Config {
+			c := store.Get()
+			return aurasync.Config{
+				Enabled: c.AuraSync.Enabled,
+				Tokens:  c.AuraSync.Tokens,
+			}
+		}, func(token string) (string, bool) {
+			c := store.Get()
+			hash := auth.HashToken(token)
+			for _, d := range c.Devices {
+				if d.TokenHash == hash {
+					return "default", true
+				}
+			}
+			return "", false
+		})
+		if err != nil {
+			log.Printf("AuraSync kunne ikke startes: %v", err)
+		} else {
+			srv.AuraSync = syncSvc
+			defer syncSvc.Close()
+			log.Printf("AuraSync modul aktiv")
+		}
+	}
+
+	// Initialize embedded AMC module if enabled
+	if store.Get().AMC.Enabled {
+		amcSvc := amc.New(store, filepath.Dir(store.Path()), version)
+		amcSvc.Port = port
+		if err := amcSvc.Start(ctx); err != nil {
+			log.Printf("AMC kunne ikke startes: %v", err)
+		} else {
+			srv.AMC = amcSvc
+			defer amcSvc.Close()
+			log.Printf("AMC modul aktiv (Musikk: %s, Nedlastinger: %s)", store.Get().EffectiveMusicDir(), store.Get().EffectiveDownloadDir())
+		}
+	}
+
+	tsNode := network.NewTailscaleNode(store.Get().Tailscale, filepath.Dir(store.Path()))
+	srv.TailscaleNode = tsNode
+	if err := tsNode.Start(ctx, srv.Handler()); err != nil {
+		log.Printf("tailscale: %v", err)
+	}
+	defer tsNode.Stop()
+
+	if *discoveryPort > 0 {
+		d, err := network.ListenDiscovery(*discoveryPort, func() (string, string, int) {
+			c := store.Get()
+			return c.ServerID, c.ServerName, port
+		})
+		if err != nil {
+			log.Printf("discovery off: %v", err)
+		} else {
+			go d.Serve()
+			log.Printf("AuraConnect discovery aktiv på UDP %d", *discoveryPort)
+		}
+	}
+
+	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	local := fmt.Sprintf("http://localhost:%d", port)
+	banner(local, store.Path(), port)
+
+	if !store.Get().SetupComplete {
+		openBrowser(local+"/setup", *openFlag)
+	} else {
+		openBrowser(local, *openFlag)
+	}
+
+	serveErr := make(chan error, 1)
+	go func() { serveErr <- httpSrv.Serve(ln) }()
+
+	action := ""
+	select {
+	case err := <-serveErr:
+		if !errors.Is(err, http.ErrServerClosed) {
+			fatal("%v", err)
+		}
+	case <-ctx.Done():
+		log.Printf("AuraCore stopper …")
+	case action = <-serverAction:
+		log.Printf("AuraCore server action requested: %s", action)
+	}
+
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	httpSrv.Shutdown(shutdownCtx)
+	log.Printf("AuraCore er stoppet.")
+	return action
+}
+
+func restartSelf() error {
+	executable, err := os.Executable()
+	if err != nil {
+		return err
+	}
+	child := exec.Command(executable, os.Args[1:]...)
+	child.Env = os.Environ()
+	child.Stdout = os.Stdout
+	child.Stderr = os.Stderr
+	return child.Start()
+}
+
+func ensureIdentity(store *config.Store) {
+	cfg := store.Get()
+	if cfg.ServerID != "" && cfg.ServerName != "" {
+		return
+	}
+	store.Update(func(c *config.Config) error {
+		if c.ServerID == "" {
+			b := make([]byte, 8)
+			rand.Read(b)
+			c.ServerID = "core-" + fmt.Sprintf("%x", b)
+		}
+		if c.ServerName == "" {
+			host, _ := os.Hostname()
+			host, _, _ = strings.Cut(host, ".")
+			if host == "" {
+				c.ServerName = "AuraCore Hub"
+			} else {
+				c.ServerName = "AuraCore (" + host + ")"
+			}
+		}
+		return nil
+	})
+}
+
+func banner(local, cfg string, port int) {
+	log.Printf("AuraCore kjører. Admin GUI: %s", local)
+	log.Printf("Innstillinger: %s", cfg)
+}
+
+func setupLog(dir string) func() {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return func() {}
+	}
+	path := filepath.Join(dir, "auracore.log")
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_APPEND|os.O_WRONLY, 0o600)
+	if err != nil {
+		return func() {}
+	}
+	log.SetOutput(io.MultiWriter(os.Stderr, f))
+	return func() { f.Close() }
+}
+
+func fatal(format string, args ...any) {
+	log.Printf("FEIL: "+format, args...)
+	os.Exit(1)
+}
+
+func runningCore(addr string) (string, bool) {
+	_, port, err := net.SplitHostPort(addr)
+	if err != nil {
+		return "", false
+	}
+	url := "http://localhost:" + port
+	c := http.Client{Timeout: 2 * time.Second}
+	resp, err := c.Get(url + "/api/v1/link/info")
+	if err != nil {
+		return "", false
+	}
+	defer resp.Body.Close()
+	var buf [512]byte
+	n, _ := io.ReadFull(resp.Body, buf[:])
+	return url, resp.StatusCode == http.StatusOK && strings.Contains(string(buf[:n]), `"CORE"`)
+}
+
+func openBrowser(url, flag string) {
+	if flag == "never" {
+		return
+	}
+	var cmd *exec.Cmd
+	switch runtime.GOOS {
+	case "darwin":
+		cmd = exec.Command("open", url)
+	case "windows":
+		cmd = exec.Command("cmd", "/c", "start", url)
+	default:
+		cmd = exec.Command("xdg-open", url)
+	}
+	_ = cmd.Start()
+}

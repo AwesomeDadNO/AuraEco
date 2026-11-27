@@ -1,0 +1,155 @@
+package no.aura.box.tablet
+
+import no.aura.box.t
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Typeface
+import android.location.LocationManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.text.font.FontFamily
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
+import no.aura.box.*
+import no.aura.box.jvm.AndroidEnv
+import no.aura.box.jvm.AndroidSpotifyRedirect
+import no.aura.box.jvm.JvmExtensions
+import no.aura.cortex.AuraConnect
+import kotlin.coroutines.resume
+
+class MainActivity : ComponentActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        var platform: TabletPlatform? = null
+        val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            platform?.onLocationPermission(granted)
+        }
+        val activePlatform = TabletPlatform(applicationContext) { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+        platform = activePlatform
+        val prefs = getSharedPreferences("aurabox_location", MODE_PRIVATE)
+        if (!activePlatform.hasLocationPermission && !prefs.getBoolean("asked", false)) {
+            prefs.edit().putBoolean("asked", true).apply()
+            activePlatform.requestLocationPermission()
+        }
+        AndroidSpotifyRedirect.deliver(intent?.data)
+        setContent { AuraBoxApp(activePlatform) }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        AndroidSpotifyRedirect.deliver(intent.data)
+    }
+}
+
+/** Plain settings in SharedPreferences; secrets encrypted with a key held in the Android Keystore. */
+private class TabletStore(context: Context) : KeyValueStore {
+    private val prefs = context.getSharedPreferences("aurabox", Context.MODE_PRIVATE)
+    private val secure = no.aura.cortex.AndroidKeystoreStorage(context, "aurabox")
+    override fun get(key: String): String? = prefs.getString(key, null)
+    override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
+    override fun getSecret(key: String): String? = secure.get(key)
+    override fun putSecret(key: String, value: String?) { if (value == null) secure.remove(key) else secure.put(key, value) }
+}
+
+private class TabletApps(private val context: Context) : AppCatalog {
+    override suspend fun list(): List<AppEntry> = withContext(Dispatchers.IO) {
+        val pm = context.packageManager
+        val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+        pm.queryIntentActivities(intent, 0)
+            .filter { it.activityInfo.packageName != context.packageName }
+            .map { info ->
+                val icon = runCatching {
+                    val d = info.loadIcon(pm)
+                    val size = 144
+                    Bitmap.createBitmap(size, size, Bitmap.Config.ARGB_8888).also { b ->
+                        d.setBounds(0, 0, size, size); d.draw(Canvas(b))
+                    }.asImageBitmap()
+                }.getOrNull()
+                AppEntry(info.activityInfo.packageName, info.loadLabel(pm).toString(), icon)
+            }
+            .distinctBy { it.id }
+            .sortedBy { it.label.lowercase() }
+    }
+
+    override fun launch(id: String): Boolean {
+        val intent = context.packageManager.getLaunchIntentForPackage(id) ?: return false
+        return runCatching { context.startActivity(intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }.isSuccess
+    }
+}
+
+private class TabletPlatform(private val app: Context, private val requestLocation: () -> Unit) : AuraPlatform {
+    override val device = Device.TABLET
+    override val store: KeyValueStore = TabletStore(app)
+    // A tablet is touched; a Chromebook or a tablet with a mouse still works, rows just have no arrows.
+    override val hasMouse = app.packageManager.hasSystemFeature("android.hardware.type.pc")
+    override val apps: AppCatalog = TabletApps(app)
+    // The TV app's integrations: AuraAmp/AMC, AuraConnect (receiver for AuraAmp on a phone), SIMKL, Spotify, UltraMax.
+    override val extensions: AuraExtensions = JvmExtensions(AndroidEnv(app,
+        if (app.resources.configuration.smallestScreenWidthDp >= 600) "AuraBox tablet" else "AuraBox phone",
+        if (app.resources.configuration.smallestScreenWidthDp >= 600) AuraConnect.DeviceType.TABLET else AuraConnect.DeviceType.PHONE))
+    override val locationSupported = true
+    private var permissionResult by mutableStateOf<Boolean?>(null)
+    override val locationPermissionResult: Boolean? get() = permissionResult
+    override fun requestLocationPermission(): Boolean {
+        if (hasLocationPermission) { permissionResult = true; return true }
+        permissionResult = null
+        requestLocation()
+        return false
+    }
+    fun onLocationPermission(granted: Boolean) { permissionResult = granted }
+    override val notAvailable = listOf(
+        t("Live and TV channels (the Android TV program guide does not exist on tablets)."),
+        t("Multiple profiles (AuraBox has one profile)."),
+    )
+
+    val hasLocationPermission: Boolean
+        get() = app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+    @SuppressLint("MissingPermission")
+    override suspend fun deviceLocation(): Pair<Double, Double>? {
+        if (!hasLocationPermission) return null
+        val lm = app.getSystemService(LocationManager::class.java) ?: return null
+        val providers = runCatching { lm.getProviders(true) }.getOrDefault(emptyList())
+        providers.mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+            .maxByOrNull { it.time }?.let { return it.latitude to it.longitude }
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
+        val provider = providers.firstOrNull { it == LocationManager.NETWORK_PROVIDER || it == "fused" } ?: return null
+        return withTimeoutOrNull(8_000) {
+            suspendCancellableCoroutine { cont ->
+                val cancel = android.os.CancellationSignal()
+                cont.invokeOnCancellation { cancel.cancel() }
+                runCatching {
+                    lm.getCurrentLocation(provider, cancel, app.mainExecutor) { loc ->
+                        if (cont.isActive) cont.resume(loc?.let { it.latitude to it.longitude })
+                    }
+                }.onFailure { if (cont.isActive) cont.resume(null) }
+            }
+        }
+    }
+
+    // The same Android system fonts as on the TV.
+    override fun genreFont(typeface: String, bold: Boolean, italic: Boolean): FontFamily = FontFamily(
+        Typeface.create(typeface, when {
+            bold && italic -> Typeface.BOLD_ITALIC
+            bold -> Typeface.BOLD
+            italic -> Typeface.ITALIC
+            else -> Typeface.NORMAL
+        }),
+    )
+}

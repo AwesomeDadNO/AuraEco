@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="no">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AuraCore Setup</title>
+  <style>
+    :root { --bg: #0d0f12; --card: #161920; --border: #232834; --text: #e1e7f0; --accent: #4f46e5; --accent-h: #6366f1; --err: #ef4444; }
+    body { margin: 0; background: var(--bg); color: var(--text); font-family: system-ui, -apple-system, sans-serif; display: flex; align-items: center; justify-content: center; min-height: 100vh; }
+    .card { background: var(--card); border: 1px solid var(--border); border-radius: 16px; width: 100%; max-width: 440px; padding: 32px; box-shadow: 0 10px 25px rgba(0,0,0,0.5); }
+    h1 { font-size: 1.5rem; margin: 0 0 8px 0; color: #fff; text-align: center; }
+    p.sub { font-size: 0.9rem; color: #8a96a8; text-align: center; margin: 0 0 24px 0; }
+    .field { margin-bottom: 16px; }
+    label { display: block; font-size: 0.85rem; color: #a0aec0; margin-bottom: 6px; font-weight: 500; }
+    input { width: 100%; box-sizing: border-box; background: #0d0f12; border: 1px solid var(--border); color: #fff; padding: 10px 14px; border-radius: 8px; font-size: 0.95rem; }
+    input:focus { border-color: var(--accent); outline: none; }
+    button { width: 100%; background: var(--accent); color: #fff; border: none; padding: 12px; border-radius: 8px; font-size: 1rem; font-weight: 600; cursor: pointer; margin-top: 12px; }
+    button:hover { background: var(--accent-h); }
+    .err { color: var(--err); font-size: 0.85rem; margin-top: 12px; text-align: center; display: none; }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>AuraCore Setup</h1>
+    <p class="sub">Velkommen! Sett opp din kjerne-server for Aura-systemet.</p>
+    <form id="setup-form">
+      <div class="field">
+        <label for="server_name">Servernavn</label>
+        <input id="server_name" type="text" value="AuraCore" required>
+      </div>
+      <div class="field">
+        <label for="username">Admin Brukernavn</label>
+        <input id="username" type="text" value="admin" required>
+      </div>
+      <div class="field">
+        <label for="password">Admin Passord</label>
+        <input id="password" type="password" required>
+      </div>
+      <div class="field">
+        <label for="music_dir">Musikkmappe</label>
+        <input id="music_dir" type="text" placeholder="/Users/navn/Music">
+      </div>
+      <div class="field">
+        <label for="download_dir">Nedlastingsmappe</label>
+        <input id="download_dir" type="text" placeholder="/Users/navn/Downloads/AMC">
+      </div>
+      <button type="submit">Fullfør oppsett</button>
+      <div id="err" class="err"></div>
+    </form>
+  </div>
+  <script>
+    document.getElementById('setup-form').addEventListener('submit', async e => {
+      e.preventDefault();
+      const errDiv = document.getElementById('err');
+      errDiv.style.display = 'none';
+      try {
+        const res = await fetch('/api/v1/setup', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            server_name: document.getElementById('server_name').value,
+            username: document.getElementById('username').value,
+            password: document.getElementById('password').value,
+            music_dir: document.getElementById('music_dir').value,
+            download_dir: document.getElementById('download_dir').value
+          })
+        });
+        const data = await res.json();
+        if (res.ok && data.ok) {
+          window.location.href = '/';
+        } else {
+          errDiv.textContent = data.error || 'Setup feilet.';
+          errDiv.style.display = 'block';
+        }
+      } catch (err) {
+        errDiv.textContent = 'Nettverksfeil: ' + err.message;
+        errDiv.style.display = 'block';
+      }
+    });
+  </script>
+</body>
+</html>

@@ -1,0 +1,440 @@
+package no.aura.box
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.*
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowBack
+import androidx.compose.material.icons.outlined.*
+import androidx.compose.material.icons.rounded.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.hoverable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import org.jetbrains.compose.resources.Font
+import no.aura.box.resources.Res
+import no.aura.box.resources.poppins_regular
+import no.aura.box.resources.poppins_semibold
+import no.aura.box.resources.poppins_bold
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.crossfade
+import kotlinx.coroutines.delay
+import no.aura.box.ui.*
+import no.aura.box.resources.aurabox_film_mark
+import org.jetbrains.compose.resources.painterResource
+import no.aura.os.v2.tmdb.MediaType
+import no.aura.os.v2.tmdb.TmdbTitle
+
+val LocalPlatform = staticCompositionLocalOf<AuraPlatform> { error("AuraPlatform not provided") }
+
+internal enum class Destination(val labelEn: String, val shortEn: String, val icon: ImageVector) {
+    Home("Home", "Home", Icons.Rounded.Home),
+    Popular("New & Popular", "New", Icons.Rounded.LocalFireDepartment),
+    ComingSoon("Coming soon", "Coming soon", Icons.Rounded.CalendarToday),
+    Shows("TV Shows", "Shows", Icons.Rounded.Tv),
+    Movies("Movies", "Movies", Icons.Rounded.Movie),
+    Music("AuraAmp", "AuraAmp", AuraAmpGlyph),
+    Anime("Anime", "Anime", Icons.Rounded.Animation),
+    Servers("Media servers", "Servers", Icons.Rounded.Dns),
+    List("My List", "List", Icons.Rounded.Bookmark),
+    Likes("Liked", "Liked", Icons.Rounded.Favorite),
+    Sports("Sports", "Sports", Icons.Rounded.SportsSoccer),
+    Apps("All apps", "Apps", Icons.Rounded.Apps),
+    Settings("Settings", "Settings", Icons.Rounded.Settings),
+    More("More", "More", Icons.Rounded.Menu);
+    val label: String get() = t(labelEn)
+    val short: String get() = t(shortEn)
+}
+
+/** Pages this device has. t("All apps") only where the platform can list and start apps. */
+internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true): List<Destination> =
+    Destination.entries.filter {
+        it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
+            (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
+            (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled)
+    }
+
+/** On a phone-width screen the bottom bar holds five pages; the rest sit under t("More"). */
+internal fun compactBar(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true) = listOf(
+    Destination.Home, Destination.Popular, Destination.List,
+    when { platform.extensions != null && ampEnabled -> Destination.Music; sportsEnabled -> Destination.Sports; else -> Destination.Likes },
+    Destination.More)
+
+/** The whole AuraBox app. Each platform's entry point (window, activity, view controller) calls this. */
+@Composable
+fun AuraBoxApp(platform: AuraPlatform, startPage: String? = null) {
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+    }
+    CompositionLocalProvider(LocalPlatform provides platform, LocalContentColor provides Color.White) {
+        MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Night, surface = SurfaceColor),
+            typography = Typography().let { defaults ->
+                val family = FontFamily(
+                    Font(Res.font.poppins_regular, FontWeight.Normal),
+                    Font(Res.font.poppins_semibold, FontWeight.SemiBold),
+                    Font(Res.font.poppins_bold, FontWeight.Bold),
+                )
+                defaults.copy(bodyLarge = defaults.bodyLarge.copy(fontFamily = family))
+            }) {
+            CompositionLocalProvider(LocalContentColor provides Color.White) { Shell(platform, startPage) }
+        }
+    }
+}
+
+@Composable
+fun SharedAuraAmpSidebar(platform: AuraPlatform) {
+    CompositionLocalProvider(LocalPlatform provides platform) {
+        platform.extensions?.MusicSidebar()
+    }
+}
+
+/** Embeds the same AuraAmp page in the TV launcher, using the launcher's shell and focus targets. */
+@Composable
+fun SharedAuraAmp(platform: AuraPlatform, modifier: Modifier = Modifier, query: String = "",
+    openSettings: () -> Unit) {
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+    }
+    CompositionLocalProvider(LocalPlatform provides platform) {
+        BoxWithConstraints(modifier.fillMaxSize()) {
+            CompositionLocalProvider(LocalMetrics provides metricsFor(maxWidth, maxHeight)) {
+                platform.extensions?.MusicPage(openSettings, query)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Shell(platform: AuraPlatform, startPage: String?) {
+    remember(platform) {
+        I18n.language = platform.store.get("language")?.let { code -> Language.entries.firstOrNull { it.code == code } }
+            ?: Language.EN
+    }
+    val library = remember(platform) { Library(platform.store) }
+    val weather = remember(platform) { LocalWeather(platform) }
+    val sports = remember(platform) { Sports(platform) }
+    var sportsEnabled by remember(platform) { mutableStateOf(platform.store.get("module.sports") != "false") }
+    var ampEnabled by remember(platform) { mutableStateOf(platform.store.get("module.amp") != "false") }
+    var weatherReload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(platform.locationPermissionResult) { if (platform.locationPermissionResult == true) weatherReload++ }
+    LaunchedEffect(weather, weatherReload) {
+        while (true) { weather.refresh(); delay(30 * 60_000L) }
+    }
+    LaunchedEffect(sports, sportsEnabled) { if (sportsEnabled && sports.configured) sports.refresh() }
+    var catalog by remember { mutableStateOf<Sections?>(null) }
+    var reload by remember { mutableIntStateOf(0) }
+    LaunchedEffect(reload, I18n.language) { catalog = Catalog.load() }
+    var genres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    LaunchedEffect(I18n.language) { genres = Catalog.genres(MediaType.TV) + Catalog.genres(MediaType.MOVIE) }
+
+    val extensions = platform.extensions
+    val savedForAlerts = library.saved + extensions?.importedWatchlist.orEmpty() +
+        extensions?.seriesInProgress.orEmpty() + library.watchedEpisodes.map { it.substringBefore(":s") }
+    var page by remember { mutableStateOf(Destination.entries.firstOrNull { it.name == startPage } ?: Destination.Home) }
+    var search by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var genre by remember { mutableStateOf<Pair<WheelGenre, List<MediaType>>?>(null) }
+    val details = remember { mutableStateListOf<TmdbTitle>() }
+
+    val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled)
+    val compactBar = compactBar(platform, sportsEnabled, ampEnabled)
+    LaunchedEffect(destinations, page) { if (page !in destinations && page != Destination.Home) page = Destination.Home }
+    platform.extensions?.Startup(ampEnabled)
+    fun open(title: TmdbTitle) { details.add(title) }
+    fun navigate(to: Destination) { search = false; query = ""; genre = null; details.clear(); page = to }
+    fun back(): Boolean = when {
+        details.isNotEmpty() -> { details.removeAt(details.lastIndex); true }
+        search -> { search = false; query = ""; true }
+        genre != null -> { genre = null; true }
+        page != Destination.Home -> { page = Destination.Home; true }
+        else -> false
+    }
+    val musicExpanded = extensions?.musicExpanded == true
+    PlatformBackHandler(!musicExpanded && details.isEmpty() && (search || genre != null || page != Destination.Home)) { back() }
+    PlatformBackHandler(musicExpanded) { extensions?.closeExpandedMusic() }
+
+    BoxWithConstraints(Modifier.fillMaxSize().background(Backdrop).pointerInput(extensions) {
+        awaitPointerEventScope {
+            while (true) {
+                awaitPointerEvent()
+                extensions?.noteMusicInteraction()
+            }
+        }
+    }.onPreviewKeyEvent {
+        if (it.type == KeyEventType.KeyDown) extensions?.noteMusicInteraction()
+        // Esc is "back" with a keyboard (desktop, iPad with keyboard).
+        if (it.type != KeyEventType.KeyDown || it.key != Key.Escape) false
+        else if (musicExpanded) { extensions?.closeExpandedMusic(); true }
+        else if (extensions?.videoExpanded == true) false
+        else back()
+    }) {
+        val metrics = metricsFor(maxWidth, maxHeight)
+        CompositionLocalProvider(LocalMetrics provides metrics) {
+            val content: @Composable () -> Unit = {
+                Column(Modifier.fillMaxSize().padding(horizontal = metrics.gutter)) {
+                    // In AuraAmp the field searches music; elsewhere films and series.
+                    val musicSearch = page == Destination.Music && details.isEmpty()
+                    TopBar(page, ::navigate, query, { q ->
+                        query = q
+                        if (!musicSearch) { search = q.isNotBlank(); if (search) { genre = null; details.clear() } }
+                    }, if (musicSearch) t("Search by artists, songs or albums") else t("Search movies, series or music"), metrics.compact,
+                        platform, savedForAlerts, ampEnabled,
+                        onAlert = { alert ->
+                            alert.video?.let {
+                                search = false; query = ""; genre = null; details.clear()
+                                open(it)
+                            }
+                            alert.artistKey?.let {
+                                navigate(Destination.Music)
+                                extensions?.openMusicAlert(it)
+                            }
+                        })
+                    Box(Modifier.weight(1f).fillMaxWidth()) {
+                        val g = genre
+                        val shown = details.lastOrNull()
+                        when {
+                            // A title page opens inside the content area: the menu and top bar stay.
+                            shown != null -> key(shown.ref.key) {
+                                CompositionLocalProvider(LocalMetrics provides metrics.copy(gutter = 14.dp)) {
+                                    TitleDetails(shown, library, onRelated = ::open, onClose = { back() })
+                                }
+                            }
+                            search -> SearchPage(query, { query = it }, ::open)
+                            g != null -> GenreBrowse(g.first, g.second, { genre = null }, ::open)
+                            else -> when (page) {
+                                Destination.Home -> HomePage(catalog, genres, sports, sportsEnabled, ampEnabled, library, { catalog = null; reload++ }, ::open,
+                                    { w, t -> genre = w to t }) { navigate(Destination.Sports) }
+                                Destination.Popular -> PopularPage(genres, library, ::open) { w, t -> genre = w to t }
+                                Destination.ComingSoon -> ComingSoonPage(genres, library, ::open)
+                                Destination.Movies -> MediaPage(MediaType.MOVIE, genres, library, ::open) { w, t -> genre = w to t }
+                                Destination.Shows -> MediaPage(MediaType.TV, genres, library, ::open) { w, t -> genre = w to t }
+                                Destination.Music -> platform.extensions?.MusicPage({ navigate(Destination.Settings) }, query)
+                                Destination.Anime -> GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), { navigate(Destination.Home) }, ::open)
+                                Destination.Servers -> platform.extensions?.ServersPage(::open) { navigate(Destination.Settings) }
+                                Destination.List -> SavedPage(t("My List"), library.saved + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open)
+                                Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open)
+                                Destination.Sports -> SportsPage(sports) { navigate(Destination.Settings) }
+                                Destination.Apps -> platform.apps?.let { AppsPage(it) }
+                                Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled,
+                                    onSportsEnabled = { enabled -> sportsEnabled = enabled; platform.store.put("module.sports", enabled.toString()) },
+                                    onAmpEnabled = { enabled -> ampEnabled = enabled; platform.store.put("module.amp", enabled.toString()) }) { weatherReload++ }
+                                Destination.More -> MorePage(destinations.filter { it !in compactBar && it !in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, ::navigate)
+                            }
+                        }
+                    }
+                }
+            }
+            if (metrics.compact) {
+                Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.weight(1f).windowInsetsPadding(WindowInsets.safeDrawing.only(WindowInsetsSides.Top + WindowInsetsSides.Horizontal))) { content() }
+                    if (page == Destination.Music && details.isEmpty()) {
+                        Box(Modifier.padding(horizontal = metrics.gutter)) { platform.extensions?.MusicSidebar() }
+                    }
+                    NavigationBar(containerColor = PanelColor) {
+                        compactBar.forEach { d ->
+                            val selected = !search && details.isEmpty() && (page == d || d == Destination.More && page !in compactBar)
+                            val (interaction, lit) = rememberHighlight()
+                            val idle = if (lit) Brand else Muted
+                            NavigationBarItem(selected, { navigate(d) }, { Icon(d.icon, d.label) }, label = { Text(d.short) },
+                                modifier = Modifier.hoverable(interaction), interactionSource = interaction,
+                                colors = NavigationBarItemDefaults.colors(selectedIconColor = Brand, selectedTextColor = Brand,
+                                    indicatorColor = Color.Transparent, unselectedIconColor = idle, unselectedTextColor = idle))
+                        }
+                    }
+                }
+            } else {
+                Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    SideMenu(destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, if (!search && details.isEmpty()) page else null, ::navigate) {
+                        if (page == Destination.Music && details.isEmpty()) {
+                            platform.extensions?.MusicSidebar()
+                        } else if (page == Destination.Home && !search && details.isEmpty() && ampEnabled) {
+                            platform.extensions?.ContinueRow(vertical = true, open = ::open)
+                        }
+                    }
+                    Box(Modifier.weight(1f)) { content() }
+                }
+            }
+            // Video plays inside the window: over the content area next to the menu, or over everything in fullscreen.
+            // One place in the tree, so switching fullscreen does not restart the stream.
+            platform.extensions?.let { ext ->
+                val inset = if (ext.videoExpanded || ext.musicExpanded) Modifier else if (metrics.compact)
+                    Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 80.dp)
+                else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = SideMenuWidth)
+                Box(Modifier.fillMaxSize().then(inset)) { ext.Overlay() }
+                ext.ConnectPrompts()
+            }
+        }
+    }
+}
+
+internal val SideMenuWidth = 264.dp
+
+@Composable
+private fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, resume: @Composable () -> Unit) {
+    Column(Modifier.width(SideMenuWidth).fillMaxHeight()
+        .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(painterResource(Res.drawable.aurabox_film_mark), null, Modifier.size(32.dp), tint = Color.Unspecified)
+            Text("AuraBox", fontWeight = FontWeight.Bold, fontSize = 21.sp)
+        }
+        Spacer(Modifier.height(10.dp))
+        destinations.forEach { destination ->
+            val selected = current == destination
+            val (source, lit) = rememberHighlight()
+            val ink = if (selected || lit) Brand else Muted
+            Row(Modifier.fillMaxWidth().height(43.dp)
+                .hoverable(source).clickable(interactionSource = source, indication = null) { navigate(destination) }
+                .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(destination.icon, null, Modifier.size(19.dp), tint = ink)
+                Text(destination.label, color = ink, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+        Spacer(Modifier.height(16.dp))
+        resume()
+    }
+}
+
+/** The top bar: the search field (type straight into it), weather and clock. */
+@Composable
+private fun TopBar(
+    page: Destination, navigate: (Destination) -> Unit, query: String, onQuery: (String) -> Unit, placeholder: String, compact: Boolean,
+    platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, onAlert: (ReleaseAlert) -> Unit,
+) {
+    var categories by remember { mutableStateOf(false) }
+    var profile by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 72.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        if (compact) Icon(painterResource(Res.drawable.aurabox_film_mark), "AuraBox", Modifier.size(34.dp), tint = Color.Unspecified)
+        Box {
+            Surface(onClick = { categories = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
+                Row(Modifier.height(if (compact) 44.dp else 50.dp).padding(horizontal = if (compact) 10.dp else 16.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label)
+                    Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+                }
+            }
+            DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
+                listOf(Destination.Movies, Destination.Shows).forEach { destination ->
+                    DropdownMenuItem(text = { Text(destination.label) }, onClick = { categories = false; navigate(destination) })
+                }
+            }
+        }
+        Row(Modifier.weight(1f).height(if (compact) 44.dp else 50.dp).clip(RoundedCornerShape(14.dp)).background(PanelColor)
+            .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = Muted)
+            Box(Modifier.weight(1f)) {
+                if (query.isEmpty()) Text(placeholder, color = Muted, fontSize = 14.sp, maxLines = 1)
+                androidx.compose.foundation.text.BasicTextField(query, { onQuery(it.take(100)) }, Modifier.fillMaxWidth(), singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Orange))
+            }
+            if (query.isNotEmpty()) Icon(Icons.Outlined.Close, t("Clear"), Modifier.size(18.dp).clip(CircleShape).clickable { onQuery("") }, tint = Muted)
+        }
+        ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact, onAlert)
+        if (!compact) {
+            Box {
+                Surface(onClick = { profile = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
+                    Row(Modifier.height(50.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                        Icon(Icons.Outlined.AccountCircle, null, Modifier.size(25.dp))
+                        Text(t("Profile"), fontSize = 13.sp)
+                        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(16.dp))
+                    }
+                }
+                DropdownMenu(expanded = profile, onDismissRequest = { profile = false }) {
+                    DropdownMenuItem(text = { Text(Destination.Settings.label) }, onClick = { profile = false; navigate(Destination.Settings) })
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MorePage(items: List<Destination>, navigate: (Destination) -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(t("More"), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+        items.forEach { d -> Pill(d.label, d.icon, modifier = Modifier.fillMaxWidth()) { navigate(d) } }
+    }
+}
+
+@Composable
+fun ReleaseNotificationBell(
+    platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, compact: Boolean,
+    onAlert: (ReleaseAlert) -> Unit,
+) {
+    val extensions = platform.extensions
+    val followedForAlerts = if (ampEnabled) extensions?.followedMusicArtists.orEmpty() else emptySet()
+    var alerts by remember { mutableStateOf(emptyList<ReleaseAlert>()) }
+    var alertsLoading by remember { mutableStateOf(false) }
+    var readAlerts by remember(platform) {
+        mutableStateOf(platform.store.get("notifications.read")?.split(',')?.filter(String::isNotBlank)?.toSet().orEmpty())
+    }
+    LaunchedEffect(savedForAlerts, followedForAlerts, ampEnabled, I18n.language) {
+        while (true) {
+            alertsLoading = true
+            alerts = releaseAlerts(savedForAlerts, extensions.takeIf { ampEnabled && followedForAlerts.isNotEmpty() })
+            alertsLoading = false
+            delay(30 * 60_000L)
+        }
+    }
+    fun markRead(ids: List<String>) {
+        readAlerts = (readAlerts - ids.toSet() + ids).toList().takeLast(500).toSet()
+        platform.store.put("notifications.read", readAlerts.joinToString(","))
+    }
+
+    var open by remember { mutableStateOf(false) }
+    val unread = alerts.any { it.id !in readAlerts }
+    Box {
+        Surface(onClick = { open = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
+            Box(Modifier.size(if (compact) 40.dp else 50.dp), contentAlignment = Alignment.Center) {
+                BadgedBox(badge = { if (unread) Badge(containerColor = Brand) }) {
+                    Icon(Icons.Outlined.Notifications, t("Notifications"), Modifier.size(22.dp), tint = if (unread) Color.White else Muted)
+                }
+            }
+        }
+        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 246.dp, max = 330.dp).heightIn(max = 500.dp)) {
+            Text(t("Notifications"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontWeight = FontWeight.SemiBold)
+            if (alerts.isEmpty()) {
+                Text(if (alertsLoading) t("Loading …") else t("No new releases"), Modifier.padding(14.dp), color = Muted, fontSize = 13.sp)
+            } else {
+                if (unread) DropdownMenuItem(text = { Text(t("Mark all as read"), color = Brand, fontSize = 13.sp) }, onClick = { markRead(alerts.map { it.id }) })
+                alerts.forEach { alert ->
+                    DropdownMenuItem(text = {
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(alert.title, color = if (alert.id in readAlerts) Color.White else Brand, maxLines = 2, fontWeight = FontWeight.Medium)
+                            Text(alert.description, color = Muted, fontSize = 12.sp)
+                            Text(alert.date, color = Muted, fontSize = 11.sp)
+                        }
+                    }, onClick = { open = false; markRead(listOf(alert.id)); onAlert(alert) })
+                }
+            }
+        }
+    }
+}

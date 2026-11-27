@@ -1,0 +1,41 @@
+package no.aura.box.jvm
+
+import io.ktor.client.plugins.timeout
+import io.ktor.client.request.header
+import io.ktor.client.request.prepareGet
+import io.ktor.client.statement.bodyAsChannel
+import io.ktor.utils.io.readUTF8Line
+import kotlinx.coroutines.CancellationException
+import no.aura.compat.Http
+import no.aura.compat.UUID
+import no.aura.corelink.*
+import no.aura.os.v2.mediaserver.UrlConnectionMediaHttp
+
+internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
+    val vault = env.vault("aura_core_link")
+    return AuraCoreClient(UrlConnectionMediaHttp(), object : CoreEventStream {
+        override suspend fun read(url: String, headers: Map<String, String>, onEvent: suspend (CoreJson) -> Unit): Int {
+            return try {
+                Http.client.prepareGet(url) {
+                    headers.forEach { (name, value) -> header(name, value) }
+                    timeout { connectTimeoutMillis = 6_000; socketTimeoutMillis = 15_000; requestTimeoutMillis = Long.MAX_VALUE }
+                }.execute { response ->
+                    val status = response.status.value
+                    if (status in 200..299) {
+                        val channel = response.bodyAsChannel()
+                        while (true) {
+                            val line = channel.readUTF8Line(64 * 1024) ?: break
+                            if (line.startsWith("data:")) parseCoreJson(line.substringAfter(':').trim())?.let { onEvent(it) }
+                        }
+                    }
+                    status
+                }
+            } catch (e: CancellationException) { throw e } catch (_: Exception) { 0 }
+        }
+    }, vault, { vault.get("device-id") ?: UUID.randomUUID().toString().also { vault.put("device-id", it) } },
+        env.deviceName, env.deviceType.name)
+}
+
+internal suspend fun findAuraCore(): List<CoreDiscovery> =
+    lanBroadcastProbe("AURA-DISCOVER|1".encodeToByteArray(), 47132, 1500)
+        .mapNotNull { (reply, ip) -> coreDiscovery(reply, ip) }.distinctBy { it.address }

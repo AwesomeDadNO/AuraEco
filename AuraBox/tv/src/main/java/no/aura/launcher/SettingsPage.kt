@@ -1,0 +1,476 @@
+package no.aura.launcher
+
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+import no.aura.box.I18n
+import no.aura.box.Language
+import no.aura.box.t
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
+import no.aura.os.v2.mediaserver.*
+import no.aura.os.v2.ultramax.UltraCode
+
+internal data class SettingsInputModel(
+    val value: String,
+    val draft: String = value,
+    val editing: Boolean = false,
+    val secret: Boolean = false,
+) {
+    val displayValue: String get() = if (secret && value.isNotEmpty()) "••••••••" else value
+    fun begin() = copy(draft = value, editing = true)
+    fun type(text: String) = copy(draft = text)
+    fun cancel() = copy(draft = value, editing = false)
+    fun save() = copy(value = draft, editing = false)
+}
+
+private enum class SettingsSection(private val labelKey: String) {
+    Language("Language"), ContinueWatching("Continue watching"), Connections("Connections"), Modules("Modules"), Launcher("Home app"),
+    Sports("Sports"), Users("Users"), Status("Status"), About("About");
+
+    val label get() = t(labelKey)
+}
+
+@Composable
+internal fun SettingsPanel(
+    playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
+    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
+    ambientSettings: (@Composable () -> Unit)? = null, close: () -> Unit,
+) {
+    val servers = LocalMediaServers.current ?: return
+    val simkl = LocalSimkl.current
+    val auraCore = LocalAuraCore.current
+    val scope = rememberCoroutineScope()
+    var current by remember { mutableStateOf<ServerKind?>(null) }
+    var notice by remember { mutableStateOf<String?>(null) }
+    val profiles = LocalProfiles.current
+    val football = LocalFootball.current
+    var section by remember { mutableStateOf(if (openSports) SettingsSection.Sports else SettingsSection.Connections) }
+    val categories = remember { SettingsSection.entries.associateWith { FocusRequester() } }
+    val density = LocalDensity.current
+    Dialog(onDismissRequest = { if (current != null) current = null else close() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density * .82f, density.fontScale)) {
+            Row(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF101D22), Night)))) {
+                Column(Modifier.fillMaxHeight().width(184.dp).padding(horizontal = 19.dp, vertical = 24.dp),
+                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                    Text(t("Settings"), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
+                    Spacer(Modifier.height(9.dp))
+                    SettingsSection.entries.forEach { option ->
+                        var focused by remember { mutableStateOf(false) }
+                        Row(Modifier.fillMaxWidth().height(36.dp).focusRequester(categories.getValue(option))
+                            .onFocusChanged { focused = it.isFocused }
+                            .clickable(interactionSource = null, indication = null) { section = option; current = null },
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Box(Modifier.width(2.dp).height(16.dp).background(if (focused || section == option) Orange else Color.Transparent))
+                            Text(option.label, Modifier.padding(start = 10.dp),
+                                color = if (focused || section == option) Orange else Color.White, fontSize = 15.sp)
+                        }
+                    }
+                    Spacer(Modifier.weight(1f))
+                    Pill(t("Close"), onClick = close)
+                }
+                Box(Modifier.fillMaxHeight().width(1.dp).background(Color(0x20FFFFFF)))
+                key(section) {
+                    LazyColumn(Modifier.weight(1f).fillMaxHeight().focusProperties { left = categories.getValue(section) },
+                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                        item { Text(section.label, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold) }
+                        when (section) {
+                            SettingsSection.Language -> items(Language.entries.size) { index ->
+                                val language = Language.entries[index]
+                                FilterButton(language.native, selected = I18n.language == language) {
+                                    onLanguageChange(language)
+                                }
+                            }
+                            SettingsSection.ContinueWatching -> item {
+                                SettingsCard("Android TV") {
+                                    Text(when {
+                                        !canManageTvAccess -> "Delt seerhistorikk er tilgjengelig i hovedprofilen."
+                                        !tvEnabled -> "Viser historikk fra AuraBox og eventuelt SIMKL."
+                                        tvHistory.blocked -> "Android TV har ikke gitt tilgang til delt seerhistorikk."
+                                        tvHistory.items.isEmpty() -> "Ingen delte titler fra andre TV-apper akkurat nå."
+                                        else -> "%d titler tilgjengelig fra Android TV.".format(tvHistory.items.size)
+                                    }, color = Color.LightGray)
+                                    if (canManageTvAccess) {
+                                        SettingsToggle("Vis historikk fra Android TV", tvEnabled, setTvAccess)
+                                        if (tvEnabled && tvHistory.blocked) Pill("Be om tilgang") { setTvAccess(true) }
+                                    }
+                                }
+                            }
+                            SettingsSection.Modules -> item {
+                                SettingsCard("Innholdsmoduler") {
+                                    SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
+                                    SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
+                                    SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
+                                }
+                            }
+                            SettingsSection.Launcher -> item { SettingsCard("AuraOS som hjemapp") { HomeSettings() } }
+                            SettingsSection.Sports -> item { if (football != null) SettingsCard("AuraSports · Fotball") { FootballPreferences(football) } }
+                            SettingsSection.Users -> item {
+                                if (profiles != null) SettingsCard("Lokale profiler") { ProfileControls(profiles, manage = true) }
+                            }
+                            SettingsSection.About -> item {
+                                SettingsCard("AuraOS · Aura System") {
+                                    Text("AuraOS samler film, serier, musikk og live-innhold i én TV-opplevelse.")
+                                    Text("Versjon ${BuildConfig.VERSION_NAME} · Bygg ${BuildConfig.VERSION_CODE}")
+                                    Text("Oppdateringer installeres med et nytt AuraOS-bygg.", color = Color.LightGray)
+                                }
+                            }
+                            SettingsSection.Status -> {
+                                item {
+                                    SettingsCard("Tilkoblingsstatus") {
+                                        Text(if (tmdbConnected) "TMDB · Katalog lastet" else "TMDB · Katalogen er ikke lastet")
+                                        Text("AuraMax · " + if (playback.connected) "Tilkoblet" else "Frakoblet")
+                                        if (profiles?.active == "main") Pill("Se AuraAmp-tilkoblinger", onClick = openMusicSettings)
+                                        Text("SIMKL · " + if (simkl?.connected == true) "Tilkoblet" else "Frakoblet")
+                                        listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
+                                            val names = servers.accounts.filter { it.kind == kind }.joinToString { it.serverName }
+                                            Text("${kind.title} · " + names.ifEmpty { "Frakoblet" })
+                                        }
+                                    }
+                                }
+
+                            }
+                            SettingsSection.Connections -> if (current != null) item(key = current) {
+                                ConnectServer(current ?: return@item, servers) { current = null }
+                            } else {
+                                if (auraCore != null && profiles?.active == "main") item("aura-core") {
+                                    SettingsCard("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) }
+                                }
+                                item { UltraMaxSection(playback) }
+                                if (ambientSettings != null) item("ambient") { SettingsCard("Ambient-modus") { ambientSettings() } }
+                                if (profiles?.active == "main") item("amp-connect") {
+                                    SettingsCard("AuraAmp") { Pill("Åpne AuraAmp-innstillinger", onClick = openMusicSettings) }
+                                }
+                                if (simkl != null && profiles?.active == "main") item("simkl") { SettingsCard("SIMKL") { SimklSettings(simkl) } }
+                                listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
+                                    item(kind) {
+                                        SettingsCard(kind.title) {
+                                            val accounts = servers.accounts.filter { it.kind == kind }
+                                            if (accounts.isEmpty()) Text("Ingen tilkobling", color = Color.LightGray)
+                                            accounts.forEach { account ->
+                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                    Text("${account.serverName} · ${account.userName}", Modifier.weight(1f))
+                                                    Pill("Koble fra") {
+                                                        scope.launch {
+                                                            notice = if (servers.remove(account)) null else "Kunne ikke fjerne tilkoblingen."
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                            Pill(if (kind == ServerKind.PLEX) "Koble til med PIN" else "Koble til") {
+                                                notice = null
+                                                current = kind
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        notice?.let { status -> item { Text(status, color = Color.LightGray) } }
+                    }
+                }
+            }
+            LaunchedEffect(Unit) { withFrameNanos { }; categories.getValue(section).requestFocus() }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggle(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+        Text(label)
+        FilterButton(if (enabled) "På" else "Av", selected = enabled) { change(!enabled) }
+    }
+}
+
+@Composable
+private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(10.dp)
+    Column(Modifier.fillMaxWidth().background(SurfaceColor, shape)
+        .border(1.dp, Color(0x2FFFFFFF), shape).padding(15.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+        content()
+    }
+}
+
+@Composable
+private fun UltraMaxSection(playback: PlaybackSettings) {
+    var edit by remember { mutableStateOf(false) }
+    var value by remember { mutableStateOf("") }
+    var busy by remember { mutableStateOf(false) }
+    var message by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    val focus = remember { FocusRequester() }
+    SettingsCard("AuraMax · UltraMax") {
+        Text(if (playback.connected) "Tilkoblet" else "Ingen tilkobling", color = Color.LightGray)
+        if (edit) {
+            SettingsField("UltraMax-kode", value, { value = it.take(UltraCode.LENGTH) }, focus, secret = true)
+            LaunchedEffect(Unit) { focus.requestFocus() }
+            Pill(if (busy) "Kobler til …" else "Bekreft kode") {
+                if (!busy) scope.launch {
+                    busy = true
+                    message = playback.connect(value)
+                    busy = false
+                    if (playback.connected) { edit = false; value = "" }
+                }
+            }
+        } else if (playback.connected) {
+            Pill("Koble fra") { scope.launch { playback.disconnect(); message = null } }
+        } else Pill("Legg inn kode") { edit = true }
+        message?.let { Text(it, color = Color.LightGray) }
+    }
+}
+
+@Composable
+private fun ConnectServer(kind: ServerKind, servers: MediaServers, close: () -> Unit) {
+    val focus = remember { FocusRequester() }
+    SettingsCard("Koble til ${kind.title}") {
+        if (kind == ServerKind.PLEX) PlexConnect(servers, focus, close)
+        else ServerPasswordConnect(kind, servers, focus, close)
+        Pill("Avbryt", onClick = close)
+    }
+}
+
+@Composable
+private fun ServerPasswordConnect(kind: ServerKind, servers: MediaServers, focus: FocusRequester, close: () -> Unit) {
+    var address by remember { mutableStateOf("") }
+    var user by remember { mutableStateOf("") }
+    var password by remember { mutableStateOf("") }
+    var approval by remember(address) { mutableStateOf(false) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+    SettingsField("Serveradresse", address, { address = it.take(ServerAddress.MAX); status = null }, focus)
+    SettingsField("Brukernavn", user, { user = it.take(128) })
+    SettingsField("Passord", password, { password = it.take(256) }, secret = true)
+    LaunchedEffect(Unit) { withFrameNanos { }; focus.requestFocus() }
+    if (approval) {
+        Text("Serveren bruker HTTP på hjemmenettet. Innloggingen sendes ukryptert på dette nettverket.", color = Color.LightGray)
+    }
+    Pill(if (busy) "Kobler til …" else if (approval) "Godta HTTP og koble til" else "Koble til") {
+        if (!busy) when (val parsed = ServerAddress.parse(address, approval)) {
+            is ServerAddress.Parse.NeedsLanHttpApproval -> approval = true
+            is ServerAddress.Parse.Rejected -> status = parsed.reason
+            is ServerAddress.Parse.Ok -> scope.launch {
+                busy = true
+                when (val result = servers.signIn(kind, parsed.address, approval, user.trim(), password)) {
+                    is MediaResult.Failure -> status = result.error.message()
+                    is MediaResult.Ok -> if (servers.add(result.value)) close() else {
+                        status = "Kunne ikke lagre tilkoblingen."
+                    }
+                }
+                busy = false
+            }
+        }
+    }
+    status?.let { Text(it, color = Color.LightGray) }
+}
+
+@Composable
+internal fun SettingsField(
+    label: String, value: String, change: (String) -> Unit,
+    focus: FocusRequester? = null, secret: Boolean = false,
+) {
+    TvSettingsField(label, value, change, focus, secret)
+}
+
+@Composable
+internal fun TvSettingsField(
+    label: String,
+    value: String,
+    change: (String) -> Unit,
+    focus: FocusRequester? = null,
+    secret: Boolean = false,
+) {
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember(value, editing) { mutableStateOf(value) }
+    val rowFocus = focus ?: remember { FocusRequester() }
+    val inputFocus = remember { FocusRequester() }
+    val scope = rememberCoroutineScope()
+    val shape = RoundedCornerShape(10.dp)
+    Row(Modifier.fillMaxWidth().height(48.dp).background(Color(0x55172127), shape)
+        .border(1.dp, Color(0x45FFFFFF), shape).focusRequester(rowFocus)
+        .clickable { draft = value; editing = true }.padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
+        Text(label, color = Color.LightGray)
+        Text(if (secret && value.isNotEmpty()) "••••••••" else value.ifBlank { "Klikk for å skrive" },
+            color = if (value.isBlank()) Color(0xFF87939A) else Color.White, maxLines = 1)
+    }
+    if (editing) SettingsEditDialog(label, draft, { draft = it }, secret,
+        save = {
+            change(draft)
+            editing = false
+            scope.launch { withFrameNanos { }; rowFocus.requestFocus() }
+        }, cancel = {
+            editing = false
+            scope.launch { withFrameNanos { }; rowFocus.requestFocus() }
+        }, inputFocus = inputFocus)
+}
+
+@Composable
+internal fun SettingsEditDialog(
+    label: String,
+    value: String,
+    change: (String) -> Unit,
+    secret: Boolean,
+    save: () -> Unit,
+    cancel: () -> Unit,
+    inputFocus: FocusRequester = remember { FocusRequester() },
+) {
+    Dialog(onDismissRequest = cancel, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        Column(Modifier.width(560.dp).background(SurfaceColor, RoundedCornerShape(10.dp))
+            .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(10.dp)).padding(22.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Text(label, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+            OutlinedTextField(value, change, Modifier.fillMaxWidth().focusRequester(inputFocus),
+                singleLine = true, shape = RoundedCornerShape(10.dp),
+                visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Pill("Lagre", primary = true, onClick = save)
+                Pill("Avbryt", onClick = cancel)
+            }
+        }
+        LaunchedEffect(Unit) { withFrameNanos { }; inputFocus.requestFocus() }
+    }
+}
+
+@Composable
+private fun PlexConnect(servers: MediaServers, focus: FocusRequester, close: () -> Unit) {
+    val plex = servers.service.plex
+    val scope = rememberCoroutineScope()
+    var request by remember { mutableIntStateOf(0) }
+    var link by remember { mutableStateOf<PlexPin?>(null) }
+    var owner by remember { mutableStateOf<PlexUser?>(null) }
+    var selectedUser by remember { mutableStateOf<PlexUser?>(null) }
+    var homeUsers by remember { mutableStateOf<List<PlexHomeUser>>(emptyList()) }
+    var protectedUser by remember { mutableStateOf<PlexHomeUser?>(null) }
+    var profilePin by remember { mutableStateOf("") }
+    var available by remember { mutableStateOf<List<PlexServer>>(emptyList()) }
+    var status by remember { mutableStateOf("Henter koblingskode …") }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(request) {
+        link = null
+        val pin = when (val result = plex.createPin()) {
+            is MediaResult.Failure -> { status = result.error.message(); return@LaunchedEffect }
+            is MediaResult.Ok -> result.value
+        }
+        link = pin
+        status = "Venter på godkjenning i Plex"
+        while (true) {
+            delay(2_000)
+            when (val result = plex.checkPin(pin)) {
+                is MediaResult.Ok -> {
+                    owner = result.value
+                    homeUsers = plex.homeUsers(result.value)
+                    status = "Velg Plex-bruker"
+                    break
+                }
+                is MediaResult.Failure -> if (result.error != MediaError.PENDING) {
+                    link = null
+                    status = result.error.message()
+                    break
+                }
+            }
+        }
+    }
+    fun useUser(user: PlexUser) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            selectedUser = user
+            status = "Henter servere …"
+            when (val result = plex.servers(user)) {
+                is MediaResult.Failure -> status = result.error.message()
+                is MediaResult.Ok -> {
+                    available = result.value
+                    status = if (available.isEmpty()) "Ingen Plex-servere tilgjengelige for denne brukeren." else "Velg server"
+                }
+            }
+            busy = false
+        }
+    }
+    fun switch(user: PlexUser, member: PlexHomeUser, pin: String) {
+        if (busy) return
+        scope.launch {
+            busy = true
+            val result = plex.switchHomeUser(user, member, pin)
+            busy = false
+            when (result) {
+                is MediaResult.Failure -> status = result.error.message()
+                is MediaResult.Ok -> {
+                    protectedUser = null
+                    profilePin = ""
+                    useUser(result.value)
+                }
+            }
+        }
+    }
+    when {
+        selectedUser != null -> {
+            Text("Bruker · ${selectedUser?.name}")
+            available.forEach { server ->
+                Pill(server.name) {
+                    val user = selectedUser ?: return@Pill
+                    if (!busy) scope.launch {
+                        busy = true
+                        status = "Kobler til ${server.name} …"
+                        when (val result = plex.connect(user, server, allowLanHttp = false)) {
+                            is MediaResult.Failure -> status = result.error.message()
+                            is MediaResult.Ok -> if (servers.add(result.value)) close()
+                                else { status = "Kunne ikke lagre Plex-tilkoblingen." }
+                        }
+                        busy = false
+                    }
+                }
+            }
+            Pill("Velg annen bruker") { if (!busy) { selectedUser = null; available = emptyList(); status = "Velg Plex-bruker" } }
+        }
+        owner != null -> {
+            val account = owner ?: return
+            Pill(account.name, modifier = Modifier.focusRequester(focus)) { useUser(account) }
+            homeUsers.filterNot { it.id == account.id }.forEach { member ->
+                Pill(member.name) {
+                    if (member.protected) { protectedUser = member; profilePin = "" }
+                    else switch(account, member, "")
+                }
+            }
+            protectedUser?.let { member ->
+                SettingsField("PIN for ${member.name}", profilePin, { profilePin = it.filter(Char::isDigit).take(4) }, secret = true)
+                Pill("Bruk profil") { switch(account, member, profilePin) }
+            }
+        }
+        link != null -> {
+            Text("Gå til plex.tv/link på mobilen og skriv inn koden.")
+            Text(link?.code.orEmpty(), fontSize = 34.sp, fontWeight = FontWeight.Bold)
+        }
+        request >= 0 -> Pill("Be om ny kode") { request++ }
+    }
+    Text(status, color = Color.LightGray)
+}

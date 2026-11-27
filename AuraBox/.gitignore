@@ -1,0 +1,16 @@
+.gradle/
+.kotlin/
+.idea/
+**/build/
+local.properties
+*.iml
+*.hprof
+.DS_Store
+ipad/iosApp/build/
+ipad/iosApp/DerivedData/
+xcuserdata/
+desktop/resources/*/libvlc/
+desktop/runtimes/
+dist/
+ipad/iosApp/Vendor/MobileVLCKit.xcframework/
+tools/

@@ -1,0 +1,6 @@
+pluginManagement { repositories { google(); mavenCentral(); gradlePluginPortal() } }
+dependencyResolutionManagement { repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS); repositories { google(); mavenCentral() } }
+rootProject.name = 'AuraAmp'
+include ':app'
+// AuraConnect / AuraGuard / AuraPlay: the one core shared with AuraBox (no.aura.connect:auraconnect-core).
+includeBuild('../../../AuraConnect/core')

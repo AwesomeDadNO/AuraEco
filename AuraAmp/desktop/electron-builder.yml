@@ -1,0 +1,33 @@
+appId: com.aura.amp.desktop
+productName: AuraAmp
+copyright: Copyright © 2026 AURA Systems
+directories:
+  output: release
+  buildResources: build
+files:
+  - out/**/*
+  - package.json
+asarUnpack:
+  - resources/**
+win:
+  target:
+    - nsis
+    - portable
+  artifactName: ${productName}-${version}-win-${arch}.${ext}
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  perMachine: false
+mac:
+  category: public.app-category.music
+  target:
+    - dmg
+    - zip
+  artifactName: ${productName}-${version}-mac-${arch}.${ext}
+linux:
+  target:
+    - AppImage
+    - deb
+  category: Audio
+  maintainer: AURA Systems
+  artifactName: ${productName}-${version}-linux-${arch}.${ext}

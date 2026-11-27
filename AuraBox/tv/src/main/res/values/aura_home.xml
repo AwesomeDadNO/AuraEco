@@ -1,0 +1,4 @@
+<resources>
+    <string name="aura_home_accessibility">AuraOS Hjem-knapp</string>
+    <string name="aura_home_accessibility_description">Åpner AuraOS når enheten leverer et trykk på Hjem-knappen. Tjenesten leser ikke skjerminnhold.</string>
+</resources>

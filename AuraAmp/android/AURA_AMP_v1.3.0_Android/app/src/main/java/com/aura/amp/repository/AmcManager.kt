@@ -1,0 +1,659 @@
+package com.aura.amp.repository
+
+import android.content.Context
+import com.aura.amp.data.UserPreferences
+import com.aura.amp.ui.model.Track
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.HttpURLConnection
+import java.net.InetAddress
+import java.net.SocketTimeoutException
+import java.net.URL
+import java.net.URLEncoder
+
+data class AmcServerInfo(
+    val serverId: String,
+    val serverName: String,
+    val baseUrl: String,
+    val apiVersion: Int = 1
+)
+
+data class AmcPairResult(
+    val token: String,
+    val serverId: String,
+    val serverName: String,
+    val baseUrl: String
+)
+
+data class AmcLibrarySummary(
+    val version: String,
+    val artists: Int,
+    val albums: Int,
+    val tracks: Int,
+    val scannedAt: String = "",
+    val scanning: Boolean = false
+)
+
+data class AmcMusicStatus(
+    val discover: Boolean = false,
+    val sources: Boolean = false,
+    val download: Boolean = false,
+    val service: String = "",
+    val canDownload: Boolean = false
+)
+
+data class AmcDownloadJob(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String,
+    val state: String, // queued, searching, adding, remote, downloading, done, failed, cancelled
+    val status: String, // Norwegian text e.g. "Torbox henter (42 %)"
+    val progress: Float, // 0.0 to 1.0
+    val format: String = "",
+    val albumIds: List<String> = emptyList(),
+    val mine: Boolean = true,
+    val error: String = ""
+)
+
+data class AmcMusicSearchItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val album: String = "",
+    val year: String = "",
+    val type: String = "Album",
+    val coverUrl: String = "",
+    val releaseId: String = "",
+    val inLibraryAlbumId: String? = null,
+    val inLibraryTrackId: String? = null,
+    val isSong: Boolean = false,
+    val durationMs: Long = 0L,
+    val libraryTrack: Track? = null
+)
+
+data class AmcAlbumItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val artistId: String = "",
+    val year: Int = 0,
+    val genre: String = "",
+    val trackCount: Int = 0,
+    val coverUrl: String = "",
+    val hasCover: Boolean = false
+)
+
+data class AmcSearchResult(
+    val libraryTracks: List<Track> = emptyList(),
+    val discoverItems: List<AmcMusicSearchItem> = emptyList(),
+    val errorMessage: String? = null,
+    val superseded: Boolean = false
+)
+
+object AmcManager {
+    private const val DISCOVERY_PORT = 47132
+
+    /** Broadcasts AURA-DISCOVER|1 on UDP port 47132 to discover AMC (AuraMusic Companion) servers. */
+    suspend fun discoverServers(timeoutMs: Long = 3000): List<AmcServerInfo> = withContext(Dispatchers.IO) {
+        val servers = mutableListOf<AmcServerInfo>()
+        var socket: DatagramSocket? = null
+        try {
+            socket = DatagramSocket()
+            socket.broadcast = true
+            socket.soTimeout = 800
+
+            val probe = "AURA-DISCOVER|1".toByteArray(Charsets.UTF_8)
+            val packet = DatagramPacket(probe, probe.size, InetAddress.getByName("255.255.255.255"), DISCOVERY_PORT)
+            socket.send(packet)
+
+            val buffer = ByteArray(2048)
+            val startMs = System.currentTimeMillis()
+            while (System.currentTimeMillis() - startMs < timeoutMs) {
+                try {
+                    val recvPacket = DatagramPacket(buffer, buffer.size)
+                    socket.receive(recvPacket)
+                    val msg = String(recvPacket.data, 0, recvPacket.length, Charsets.UTF_8).trim()
+                    val parts = msg.split("|")
+                    if (parts.size >= 6 && parts[0] == "AURA-HERE" && parts[4] == "SERVER") {
+                        val apiVer = parts[1].toIntOrNull() ?: 1
+                        val serverId = parts[2]
+                        val serverName = parts[3]
+                        val port = parts[5].toIntOrNull() ?: 8484
+                        val ip = recvPacket.address.hostAddress ?: continue
+                        val baseUrl = "http://$ip:$port"
+                        if (servers.none { it.serverId == serverId || it.baseUrl == baseUrl }) {
+                            servers.add(AmcServerInfo(serverId, serverName, baseUrl, apiVer))
+                        }
+                    }
+                } catch (_: SocketTimeoutException) {
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { socket?.close() } catch (_: Exception) {}
+        }
+        servers
+    }
+
+    /** Claims a 6-digit pairing code from AMC via POST /api/link/claim. */
+    suspend fun claimCode(
+        baseUrl: String,
+        code: String,
+        deviceName: String = "AuraAmp Phone"
+    ): Result<AmcPairResult> = withContext(Dispatchers.IO) {
+        try {
+            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val cleanCode = code.trim().replace(Regex("[^0-9]"), "")
+            if (cleanCode.length != 6) return@withContext Result.failure(Exception("Paringskode må være 6 siffer."))
+
+            val body = JSONObject().apply {
+                put("code", cleanCode)
+                put("device_id", "auraamp_mobile_" + (System.currentTimeMillis() % 100000))
+                put("name", deviceName)
+                put("type", "PHONE")
+            }
+
+            val conn = (URL("$cleanUrl/api/link/claim").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                doOutput = true
+                outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+
+            val responseCode = conn.responseCode
+            val responseText = try {
+                (if (responseCode in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            } catch (_: Exception) { "" }
+
+            if (responseCode !in 200..299) {
+                val errObj = try { JSONObject(responseText) } catch (_: Exception) { null }
+                val errMsg = errObj?.optString("error") ?: "HTTP $responseCode"
+                val userMsg = when (errMsg) {
+                    "wrong_code" -> "Ugyldig eller utløpt paringskode."
+                    "too_many_attempts" -> "For mange feilaktige forsøk. Prøv igjen om litt."
+                    "bad_device" -> "Ugyldig enhets-ID."
+                    else -> "Feil under paring: $errMsg (HTTP $responseCode)"
+                }
+                return@withContext Result.failure(Exception(userMsg))
+            }
+
+            val json = JSONObject(responseText)
+            val token = json.optString("token")
+            val serverObj = json.optJSONObject("server")
+            val serverId = serverObj?.optString("server_id") ?: "amc_server"
+            val serverName = serverObj?.optString("server_name") ?: "AuraMusic Companion"
+
+            if (token.isBlank()) return@withContext Result.failure(Exception("Ingen enhetstoken mottatt fra AMC."))
+
+            Result.success(AmcPairResult(token, serverId, serverName, cleanUrl))
+        } catch (e: Exception) {
+            Result.failure(Exception("Kunne ikke koble til AMC server: ${e.message}"))
+        }
+    }
+
+    /** Fetches server status (download availability, debrid service, etc.). */
+    suspend fun fetchMusicStatus(context: Context): Result<AmcMusicStatus> = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Ikke tilkoblet AMC."))
+
+        try {
+            val jsonStr = httpGet(baseUrl, "/api/music/status", token) ?: return@withContext Result.failure(Exception("Ingen svar fra AMC."))
+            val json = JSONObject(jsonStr)
+            val status = AmcMusicStatus(
+                discover = json.optBoolean("discover", false),
+                sources = json.optBoolean("sources", false),
+                download = json.optBoolean("download", false),
+                service = json.optString("service", ""),
+                canDownload = json.optBoolean("can_download", false)
+            )
+            Result.success(status)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Fetches summary information from AMC library. */
+    suspend fun fetchLibrarySummary(context: Context): Result<AmcLibrarySummary> = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Ikke tilkoblet AMC."))
+
+        try {
+            val jsonStr = httpGet(baseUrl, "/api/library", token) ?: return@withContext Result.failure(Exception("Ingen svar fra AMC."))
+            val json = JSONObject(jsonStr)
+            val summary = AmcLibrarySummary(
+                version = json.optString("version", ""),
+                artists = json.optInt("artists", 0),
+                albums = json.optInt("albums", 0),
+                tracks = json.optInt("tracks", 0),
+                scannedAt = json.optString("scanned_at", ""),
+                scanning = json.optBoolean("scanning", false)
+            )
+            Result.success(summary)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Fetches music tracks from AMC library with pagination, sorting and filters. */
+    suspend fun fetchMusic(
+        context: Context,
+        sort: String = "added_desc",
+        genre: String = "",
+        source: String = "",
+        limit: Int = 500,
+        offset: Int = 0
+    ): List<Track> = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext emptyList()
+
+        try {
+            val q = StringBuilder("/api/library/tracks?limit=$limit&offset=$offset")
+            if (sort.isNotBlank()) q.append("&sort=$sort")
+            if (genre.isNotBlank()) q.append("&genre=" + URLEncoder.encode(genre, "UTF-8"))
+            if (source.isNotBlank()) q.append("&source=" + URLEncoder.encode(source, "UTF-8"))
+
+            val jsonStr = httpGet(baseUrl, q.toString(), token) ?: return@withContext emptyList()
+            val json = JSONObject(jsonStr)
+            val items = json.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<Track>()
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                parseAmcTrack(baseUrl, obj)?.let(list::add)
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Fetches albums from AMC library sorted by: recent, name, or year. */
+    suspend fun fetchAlbums(context: Context, sort: String = "recent"): List<AmcAlbumItem> = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext emptyList()
+
+        try {
+            val jsonStr = httpGet(baseUrl, "/api/library/albums?sort=$sort&limit=500", token) ?: return@withContext emptyList()
+            val json = JSONObject(jsonStr)
+            val items = json.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AmcAlbumItem>()
+            for (i in 0 until items.length()) {
+                val obj = items.optJSONObject(i) ?: continue
+                val id = obj.optString("id").takeIf { it.isNotBlank() } ?: continue
+                val title = obj.optString("title").ifBlank { "Untitled Album" }
+                val artist = obj.optString("artist").ifBlank { "Unknown Artist" }
+                val coverRel = obj.optString("cover_url", "")
+                val coverUrl = if (coverRel.isNotBlank()) "$baseUrl$coverRel&size=512" else ""
+
+                list.add(
+                    AmcAlbumItem(
+                        id = id,
+                        title = title,
+                        artist = artist,
+                        artistId = obj.optString("artist_id", ""),
+                        year = obj.optInt("year", 0),
+                        genre = obj.optString("genre", ""),
+                        trackCount = obj.optInt("track_count", 0),
+                        coverUrl = coverUrl,
+                        hasCover = obj.optBoolean("has_cover", false)
+                    )
+                )
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /**
+     * Unified music search (GET /api/music/search?q=...).
+     * Uses 25 second timeout for MusicBrainz lookups and handles "superseded" responses.
+     */
+    suspend fun searchMusic(
+        context: Context,
+        query: String
+    ): AmcSearchResult = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank() || query.isBlank()) {
+            return@withContext AmcSearchResult()
+        }
+
+        try {
+            val q = URLEncoder.encode(query.trim(), "UTF-8")
+            val jsonStr = httpGet(baseUrl, "/api/music/search?q=$q", token, readTimeoutMs = 25000)
+                ?: return@withContext AmcSearchResult(errorMessage = "Kunne ikke hente svar fra AMC server.")
+            val json = JSONObject(jsonStr)
+
+            // Check if superseded by a newer query from this device
+            if (json.optBoolean("superseded", false)) {
+                return@withContext AmcSearchResult(superseded = true)
+            }
+
+            val apiError = json.optString("error").takeIf { it.isNotBlank() }
+
+            // 1. Library tracks
+            val libTracks = mutableListOf<Track>()
+            val libObj = json.optJSONObject("library")
+            val tracksArr = libObj?.optJSONArray("tracks") ?: JSONArray()
+            for (i in 0 until tracksArr.length()) {
+                val obj = tracksArr.optJSONObject(i) ?: continue
+                parseAmcTrack(baseUrl, obj)?.let(libTracks::add)
+            }
+
+            // 2. Discoverable albums and songs from MusicBrainz
+            val discoverItems = mutableListOf<AmcMusicSearchItem>()
+
+            val albumsArr = json.optJSONArray("albums") ?: JSONArray()
+            for (i in 0 until albumsArr.length()) {
+                val obj = albumsArr.optJSONObject(i) ?: continue
+                val inLibAlbumId = obj.optString("in_library").takeIf { it.isNotBlank() }
+                discoverItems.add(
+                    AmcMusicSearchItem(
+                        id = obj.optString("id"),
+                        title = obj.optString("title", "Untitled Album"),
+                        artist = obj.optString("artist", "Unknown Artist"),
+                        year = obj.optString("year", ""),
+                        type = obj.optString("type", "Album"),
+                        coverUrl = obj.optString("cover_url", ""),
+                        releaseId = obj.optString("id"),
+                        inLibraryAlbumId = inLibAlbumId,
+                        isSong = false
+                    )
+                )
+            }
+
+            val songsArr = json.optJSONArray("songs") ?: JSONArray()
+            for (i in 0 until songsArr.length()) {
+                val obj = songsArr.optJSONObject(i) ?: continue
+                val inLibTrackId = obj.optString("in_library").takeIf { it.isNotBlank() }
+                discoverItems.add(
+                    AmcMusicSearchItem(
+                        id = obj.optString("id"),
+                        title = obj.optString("title", "Untitled Song"),
+                        artist = obj.optString("artist", "Unknown Artist"),
+                        album = obj.optString("album", ""),
+                        year = obj.optString("year", ""),
+                        coverUrl = obj.optString("cover_url", ""),
+                        releaseId = obj.optString("release_id", obj.optString("id")),
+                        inLibraryTrackId = inLibTrackId,
+                        isSong = true,
+                        durationMs = obj.optLong("duration_ms", 0L)
+                    )
+                )
+            }
+
+            AmcSearchResult(
+                libraryTracks = libTracks.distinctBy { it.id },
+                discoverItems = discoverItems,
+                errorMessage = apiError
+            )
+        } catch (e: Exception) {
+            AmcSearchResult(errorMessage = "Nettverksfeil mot AMC: ${e.message}")
+        }
+    }
+
+    /**
+     * Starts downloading an album or song's parent album to the AMC server.
+     * POST /api/music/downloads {"release_id": releaseId}
+     */
+    suspend fun startDownload(context: Context, releaseId: String): Result<AmcDownloadJob> = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Ikke tilkoblet AMC."))
+
+        try {
+            val body = JSONObject().apply {
+                put("release_id", releaseId.trim())
+            }
+
+            val conn = (URL("$baseUrl/api/music/downloads").openConnection() as HttpURLConnection).apply {
+                requestMethod = "POST"
+                connectTimeout = 8000
+                readTimeout = 8000
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Content-Type", "application/json")
+                setRequestProperty("Accept", "application/json")
+                doOutput = true
+                outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            }
+
+            val responseCode = conn.responseCode
+            val responseText = try {
+                (if (responseCode in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+            } catch (_: Exception) { "" }
+
+            if (responseCode !in 200..299) {
+                val errObj = try { JSONObject(responseText) } catch (_: Exception) { null }
+                val errMsg = errObj?.optString("error") ?: "HTTP $responseCode"
+                val userMsg = when (errMsg) {
+                    "not_allowed" -> "Denne enheten har ikke tillatelse til å laste ned."
+                    "too_many" -> "For mange aktive nedlastinger på enheten."
+                    else -> "Nedlasting feilet: $errMsg"
+                }
+                return@withContext Result.failure(Exception(userMsg))
+            }
+
+            val json = JSONObject(responseText)
+            val downloadObj = json.optJSONObject("download") ?: return@withContext Result.failure(Exception("Ugyldig svar fra AMC."))
+            val job = parseDownloadJob(downloadObj) ?: return@withContext Result.failure(Exception("Kunne ikke lese nedlastingsjobb."))
+
+            Result.success(job)
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    /** Fetches current downloads on the AMC server. */
+    suspend fun fetchDownloads(context: Context): List<AmcDownloadJob> = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext emptyList()
+
+        try {
+            val jsonStr = httpGet(baseUrl, "/api/music/downloads", token) ?: return@withContext emptyList()
+            val json = JSONObject(jsonStr)
+            val items = json.optJSONArray("items") ?: JSONArray()
+            val list = mutableListOf<AmcDownloadJob>()
+            for (i in 0 until items.length()) {
+                parseDownloadJob(items.optJSONObject(i))?.let(list::add)
+            }
+            list
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    /** Cancels or removes a download job on the AMC server. */
+    suspend fun cancelDownload(context: Context, downloadId: String): Boolean = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank() || downloadId.isBlank()) return@withContext false
+
+        try {
+            httpDelete(baseUrl, "/api/music/downloads/$downloadId", token)
+            true
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    /** Listens to live Server-Sent Events (GET /api/events) from AMC server. */
+    suspend fun listenToEvents(
+        context: Context,
+        onHello: (List<AmcDownloadJob>) -> Unit = {},
+        onLibraryUpdated: () -> Unit = {},
+        onDownloadUpdated: (AmcDownloadJob) -> Unit = {}
+    ) = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext
+
+        var conn: HttpURLConnection? = null
+        try {
+            val url = URL("$baseUrl/api/events")
+            conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 10_000
+                readTimeout = 0 // Infinite read timeout for long-lived SSE stream
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Accept", "text/event-stream")
+            }
+
+            if (conn.responseCode !in 200..299) return@withContext
+
+            val reader = conn.inputStream.bufferedReader()
+            var currentEvent = ""
+            var dataBuffer = StringBuilder()
+
+            while (true) {
+                val line = reader.readLine() ?: break
+                val trimmed = line.trim()
+                if (trimmed.startsWith("event:")) {
+                    currentEvent = trimmed.removePrefix("event:").trim()
+                } else if (trimmed.startsWith("data:")) {
+                    val dataContent = trimmed.removePrefix("data:").trim()
+                    if (dataBuffer.isNotEmpty()) dataBuffer.append("\n")
+                    dataBuffer.append(dataContent)
+                } else if (trimmed.isEmpty() && dataBuffer.isNotEmpty()) {
+                    val payload = dataBuffer.toString()
+                    dataBuffer = StringBuilder()
+
+                    when (currentEvent) {
+                        "hello" -> {
+                            try {
+                                val json = JSONObject(payload)
+                                val downloadsArr = json.optJSONArray("downloads") ?: JSONArray()
+                                val jobs = mutableListOf<AmcDownloadJob>()
+                                for (i in 0 until downloadsArr.length()) {
+                                    parseDownloadJob(downloadsArr.optJSONObject(i))?.let(jobs::add)
+                                }
+                                onHello(jobs)
+                            } catch (_: Exception) {}
+                        }
+                        "library" -> {
+                            onLibraryUpdated()
+                        }
+                        "download" -> {
+                            try {
+                                val json = JSONObject(payload)
+                                parseDownloadJob(json)?.let { job ->
+                                    onDownloadUpdated(job)
+                                    if (job.state == "done") {
+                                        com.aura.amp.data.AuraNotificationManager.postNotification(
+                                            context = context,
+                                            title = "Musikk klar på AMC! 🎵",
+                                            message = "«${job.title}»${if (job.artist.isNotBlank()) " av ${job.artist}" else ""} er ferdig nedlastet og klar i biblioteket ditt.",
+                                            iconEmoji = "☁️"
+                                        )
+                                    }
+                                }
+                            } catch (_: Exception) {}
+                        }
+                    }
+                    currentEvent = ""
+                }
+            }
+        } catch (_: Exception) {
+        } finally {
+            try { conn?.disconnect() } catch (_: Exception) {}
+        }
+    }
+
+    /** Unpairs the device from AMC server. */
+    suspend fun unpair(context: Context): Boolean = withContext(Dispatchers.IO) {
+        val baseUrl = UserPreferences.getAmcServerUrl(context)
+        val token = UserPreferences.getAmcAccessToken(context)
+        if (baseUrl.isNotBlank() && token.isNotBlank()) {
+            try {
+                httpDelete(baseUrl, "/api/link/me", token)
+            } catch (_: Exception) {}
+        }
+        UserPreferences.clearAmcConnection(context)
+        true
+    }
+
+    private fun parseAmcTrack(baseUrl: String, item: JSONObject): Track? {
+        val rawId = item.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val title = item.optString("title").ifBlank { "Untitled" }
+        val artist = item.optString("artist").ifBlank { "Unknown Artist" }
+        val album = item.optString("album", "")
+        val coverRel = item.optString("cover_url", "")
+        val coverUrl = if (coverRel.isNotBlank()) "$baseUrl$coverRel&size=512" else ""
+        val streamRel = item.optString("stream_url", "")
+        val streamUrl = if (streamRel.isNotBlank()) "$baseUrl$streamRel" else ""
+        val durationMs = item.optLong("duration_ms", 0L)
+
+        return Track(
+            id = "amc:$rawId",
+            title = title,
+            artist = artist,
+            album = album,
+            coverUrl = coverUrl,
+            streamUrl = streamUrl,
+            origin = "amc",
+            durationSeconds = (durationMs / 1000L).toInt()
+        )
+    }
+
+    private fun parseDownloadJob(obj: JSONObject?): AmcDownloadJob? {
+        obj ?: return null
+        val id = obj.optString("id").takeIf { it.isNotBlank() } ?: return null
+        val albumIdsArr = obj.optJSONArray("album_ids") ?: JSONArray()
+        val albumIds = (0 until albumIdsArr.length()).mapNotNull { albumIdsArr.optString(it) }
+
+        return AmcDownloadJob(
+            id = id,
+            title = obj.optString("title", "Untitled"),
+            artist = obj.optString("artist", ""),
+            album = obj.optString("album", ""),
+            state = obj.optString("state", "queued"),
+            status = obj.optString("status", ""),
+            progress = obj.optDouble("progress", 0.0).toFloat(),
+            format = obj.optString("format", ""),
+            albumIds = albumIds,
+            mine = obj.optBoolean("mine", true),
+            error = obj.optString("error", "")
+        )
+    }
+
+    private fun httpGet(baseUrl: String, path: String, token: String, readTimeoutMs: Int = 8000): String? {
+        return try {
+            val url = URL("$baseUrl$path")
+            val conn = (url.openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8000
+                readTimeout = readTimeoutMs
+                setRequestProperty("Authorization", "Bearer $token")
+                setRequestProperty("Accept", "application/json")
+            }
+            if (conn.responseCode !in 200..299) null
+            else conn.inputStream.bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun httpDelete(baseUrl: String, path: String, token: String) {
+        try {
+            val url = URL("$baseUrl$path")
+            val conn = url.openConnection() as HttpURLConnection
+            conn.requestMethod = "DELETE"
+            conn.connectTimeout = 5000
+            conn.readTimeout = 5000
+            conn.setRequestProperty("Authorization", "Bearer $token")
+            conn.responseCode
+        } catch (_: Exception) {}
+    }
+}
