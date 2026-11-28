@@ -1,5 +1,7 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
 import no.aura.box.I18n
 
 import android.content.Context
@@ -56,6 +58,8 @@ internal fun TitleDetails(
 ) {
     key(item.ref) {
         val context = LocalContext.current
+        val profiles = LocalProfiles.current
+        val isChild = profiles?.isChild == true
         val servers = LocalMediaServers.current
         val serverMatches = rememberServerMatches(item)
         val history = LocalViewingHistory.current
@@ -64,6 +68,7 @@ internal fun TitleDetails(
         val scope = rememberCoroutineScope()
 
         val firstSeason = remember { FocusRequester() }
+        val seasonWatched = remember { FocusRequester() }
         val firstEpisode = remember { FocusRequester() }
         var result by remember { mutableStateOf<TmdbResult<TmdbDetails>?>(null) }
         val detail = (result as? TmdbResult.Ok)?.value
@@ -97,7 +102,7 @@ internal fun TitleDetails(
             if (seasonCount > 0) episodeResult = Catalog.episodes(item.ref, season)
         }
         fun launchApp(app: InstalledWatchProvider): Boolean =
-            runCatching { context.startActivity(app.intent) }.isSuccess
+            !isChild && runCatching { context.startActivity(app.intent) }.isSuccess
 
         fun selection(number: Int? = episode?.number): PlaySelection {
             val still = episodes.firstOrNull { it.number == number }?.stillPath ?: detail?.backdropPath ?: item.backdropPath
@@ -110,6 +115,13 @@ internal fun TitleDetails(
         LaunchedEffect(pendingPlay, settings.initialized, settings.videoSourceConnected, availabilityLoaded,
             episode?.number, result, episodeResult, servers?.ready) {
             val requested = pendingPlay ?: return@LaunchedEffect
+            if (isChild) {
+                if (result == null) return@LaunchedEffect
+                if (profiles?.canWatchTitle(detail, item.genreIds) != true) {
+                    pendingPlay = null
+                    return@LaunchedEffect
+                }
+            }
             if (!settings.initialized || servers?.ready == false) return@LaunchedEffect
             val target = if (requested.episode == null && item.ref.type == MediaType.TV) selection() else requested
             val needEpisode = item.ref.type == MediaType.TV && target.episode == null
@@ -123,7 +135,7 @@ internal fun TitleDetails(
                 settings.videoSourceConnected && !needEpisode -> { serverSource = null; playing = target }
                 settings.videoSourceConnected -> message = "Ingen episode tilgjengelig for avspilling i AuraBox."
                 !availabilityLoaded -> return@LaunchedEffect
-                installed.any(::launchApp) -> Unit
+                !isChild && installed.any(::launchApp) -> Unit
                 else -> message = when {
                     availability == null -> "Kunne ikke sjekke hvilke tjenester som har tittelen."
                     installed.isEmpty() -> "Ingen avspillingskilde funnet. Koble til en server eller UltraMax i Innstillinger."
@@ -134,208 +146,238 @@ internal fun TitleDetails(
         }
 
         androidx.activity.compose.BackHandler(onBack = onClose)
-        Box(modifier.fillMaxWidth().background(Night)) {
-                val backdrop = detail?.backdropPath ?: item.backdropPath
-                AsyncImage(TmdbImages.url(TmdbImages.HERO, backdrop), null,
-                    Modifier.align(Alignment.TopEnd).fillMaxWidth().height(440.dp),
-                    contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxWidth().height(440.dp)
-                    .background(Brush.horizontalGradient(listOf(Night, Night.copy(alpha = .65f), Color.Transparent)))
-                    .background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Transparent, 1f to Night)))
-                LazyColumn(
-                    state = listState,
-                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 66.dp, bottom = 40.dp),
-                    verticalArrangement = Arrangement.spacedBy(17.dp),
-                ) {
-                    item("hero") {
-                        Row(Modifier.focusGroup(),
-                            horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val poster = detail?.posterPath ?: item.posterPath
-                            if (poster != null) AsyncImage(TmdbImages.url(TmdbImages.DETAIL_POSTER, poster), null,
-                                Modifier.width(145.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)),
-                                contentScale = ContentScale.Crop)
-                            Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                Text(detail?.title ?: item.title, fontSize = 44.sp, lineHeight = 47.sp, fontWeight = FontWeight.ExtraBold,
-                                    maxLines = 2, overflow = TextOverflow.Ellipsis)
-                                androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
-                                    verticalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    listOfNotNull(
-                                        detail?.runtimeMinutes?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} t ${it % 60} min" else "$it min" },
-                                        detail?.certification?.takeIf(String::isNotBlank),
-                                        detail?.date ?: item.date,
-                                    ).plus(detail?.genres.orEmpty().take(4)).forEach { DetailTag(it) }
-                                }
-                                rating?.let { Text("Rotten Tomatoes $it", color = Color.LightGray) }
-                                val synopsis = detail?.overview ?: item.overview
-                                if (synopsis.isNotBlank()) Text(synopsis, maxLines = if (expandedSynopsis) Int.MAX_VALUE else 3,
-                                    overflow = TextOverflow.Ellipsis, color = Color(0xFFE2E6EA))
-                                val episodeKey = watchKey(episode?.number)
-                                val savedPosition = history?.items?.firstOrNull { it.episodeKey == episodeKey }
-                                val preferredServer by produceState<String?>(null, serverMatches, season, episode?.number) {
-                                    value = null
-                                    value = serverMatches.firstOrNull {
-                                        servers?.playableMatch(it, season, episode?.number) == true
-                                    }?.account?.kind?.title
-                                }
-                                Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    val label = when {
-                                        preferredServer != null -> no.aura.box.t("Play from %s", preferredServer.orEmpty())
-                                        savedPosition != null && episode != null -> "Fortsett S${season}E${episode.number}"
-                                        savedPosition != null -> "Fortsett"
-                                        episode != null -> "Spill av S${season}E${episode.number}"
-                                        else -> "Spill av"
+        if (profiles?.canWatchTitle(detail, item.genreIds) == false) {
+            Box(modifier.fillMaxWidth().background(Night), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                    Text(if (result == null) "Sjekker aldersgrensen …" else "Tittelen er ikke tilgjengelig for barneprofiler.")
+                    Pill("Tilbake", modifier = Modifier.focusRequester(primary), onClick = onClose)
+                    LaunchedEffect(Unit) { withFrameNanos { }; runCatching { primary.requestFocus() } }
+                }
+            }
+        } else {
+            val related by produceState(emptyList<TmdbTitle>(), detail, isChild) {
+                val candidates = (detail?.recommendations.orEmpty() + detail?.similar.orEmpty())
+                    .distinctBy { it.ref }.filter { it.ref != item.ref }
+                value = Catalog.allowedForProfile(candidates, profiles)
+            }
+            Box(modifier.fillMaxWidth().background(Night)) {
+                    val backdrop = detail?.backdropPath ?: item.backdropPath
+                    AsyncImage(TmdbImages.url(TmdbImages.HERO, backdrop), null,
+                        Modifier.align(Alignment.TopEnd).fillMaxWidth().height(440.dp),
+                        contentScale = ContentScale.Crop)
+                    Box(Modifier.fillMaxWidth().height(440.dp)
+                        .background(Brush.horizontalGradient(listOf(Night, Night.copy(alpha = .65f), Color.Transparent)))
+                        .background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Transparent, 1f to Night)))
+                    LazyColumn(
+                        state = listState,
+                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 66.dp, bottom = 40.dp),
+                        verticalArrangement = Arrangement.spacedBy(17.dp),
+                    ) {
+                        item("hero") {
+                            Row(Modifier.focusGroup(),
+                                horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
+                                val poster = detail?.posterPath ?: item.posterPath
+                                if (poster != null) AsyncImage(TmdbImages.url(TmdbImages.DETAIL_POSTER, poster), null,
+                                    Modifier.width(145.dp).aspectRatio(2f / 3f).clip(RoundedCornerShape(10.dp)),
+                                    contentScale = ContentScale.Crop)
+                                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                                    Text(detail?.title ?: item.title, fontSize = 44.sp, lineHeight = 47.sp, fontWeight = FontWeight.ExtraBold,
+                                        maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                    androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        listOfNotNull(
+                                            detail?.runtimeMinutes?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60} t ${it % 60} min" else "$it min" },
+                                            detail?.certification?.takeIf(String::isNotBlank),
+                                            detail?.date ?: item.date,
+                                        ).plus(detail?.genres.orEmpty().take(4)).forEach { DetailTag(it) }
                                     }
-                                    DetailPlay(label, Modifier.focusRequester(primary).focusProperties {
-                                        left = nav
-                                        if (seasonCount > 0) down = firstSeason
-                                    }, server = preferredServer) {
-                                        val target = selection()
-                                        pendingPlay = savedPosition?.let { target.copy(startMs = it.position, startFraction = it.progress) } ?: target
+                                    rating?.let { Text("Rotten Tomatoes $it", color = Color.LightGray) }
+                                    val synopsis = detail?.overview ?: item.overview
+                                    if (synopsis.isNotBlank()) Text(synopsis, maxLines = if (expandedSynopsis) Int.MAX_VALUE else 3,
+                                        overflow = TextOverflow.Ellipsis, color = Color(0xFFE2E6EA))
+                                    val episodeKey = watchKey(episode?.number)
+                                    val savedPosition = history?.items?.firstOrNull { it.episodeKey == episodeKey }
+                                    val preferredServer by produceState<String?>(null, serverMatches, season, episode?.number) {
+                                        value = null
+                                        value = serverMatches.firstOrNull {
+                                            servers?.playableMatch(it, season, episode?.number) == true
+                                        }?.account?.kind?.title
                                     }
-                                    if (item.ref.type == MediaType.MOVIE || episode != null) {
-                                        val seen = episodeKey in watched
-                                        DetailAction(Icons.Outlined.Check, if (seen) "Merk som usett" else "Merk som sett", seen) {
-                                            history?.mark(episodeKey, !seen)
+                                    Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                        val label = when {
+                                            preferredServer != null -> no.aura.box.t("Play from %s", preferredServer.orEmpty())
+                                            savedPosition != null && episode != null -> "Fortsett S${season}E${episode.number}"
+                                            savedPosition != null -> "Fortsett"
+                                            episode != null -> "Spill av S${season}E${episode.number}"
+                                            else -> "Spill av"
+                                        }
+                                        DetailPlay(label, Modifier.focusRequester(primary).focusProperties {
+                                            left = nav
+                                            if (seasonCount > 0) down = firstSeason
+                                        }, server = preferredServer) {
+                                            val target = selection()
+                                            pendingPlay = savedPosition?.let { target.copy(startMs = it.position, startFraction = it.progress) } ?: target
+                                        }
+                                        if (item.ref.type == MediaType.MOVIE || episode != null) {
+                                            val seen = episodeKey in watched
+                                            DetailAction(Icons.Outlined.Check, if (seen) "Merk som usett" else "Merk som sett", seen) {
+                                                history?.mark(episodeKey, !seen)
+                                            }
+                                        }
+                                        DetailAction(if (loved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
+                                            if (loved) "Fjern liker" else "Liker", loved, open = onLove)
+                                        DetailAction(if (saved || imported) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
+                                            if (saved) "Fjern fra Min liste" else "Lagre i Min liste", saved || imported, open = onWatchlist)
+                                        detail?.trailerKey?.takeUnless { isChild }?.let { trailer ->
+                                            DetailAction(Icons.Outlined.SmartDisplay, "Trailer") {
+                                                val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$trailer"))
+                                                if (runCatching { context.startActivity(intent) }.isFailure) message = "Fant ingen app som kan åpne traileren."
+                                            }
+                                        }
+                                        if (synopsis.isNotBlank()) DetailAction(Icons.Outlined.Info,
+                                            if (expandedSynopsis) "Vis mindre" else "Vis hele beskrivelsen", expandedSynopsis) {
+                                            expandedSynopsis = !expandedSynopsis
                                         }
                                     }
-                                    DetailAction(if (loved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder,
-                                        if (loved) "Fjern liker" else "Liker", loved, open = onLove)
-                                    DetailAction(if (saved || imported) Icons.Outlined.Bookmark else Icons.Outlined.BookmarkBorder,
-                                        if (saved) "Fjern fra Min liste" else "Lagre i Min liste", saved || imported, open = onWatchlist)
-                                    detail?.trailerKey?.let { trailer ->
-                                        DetailAction(Icons.Outlined.SmartDisplay, "Trailer") {
-                                            val intent = Intent(Intent.ACTION_VIEW, android.net.Uri.parse("https://www.youtube.com/watch?v=$trailer"))
-                                            if (runCatching { context.startActivity(intent) }.isFailure) message = "Fant ingen app som kan åpne traileren."
-                                        }
+                                    if (pendingPlay != null) Text("Finner avspillingskilde …", color = Color.LightGray)
+                                    ServerBadges(serverMatches)
+                                    (result as? TmdbResult.Failure)?.let { failure ->
+                                        Text(failure.error.message(), color = Color.LightGray)
+                                        Pill("Last detaljene på nytt") { retry++ }
                                     }
-                                    if (synopsis.isNotBlank()) DetailAction(Icons.Outlined.Info,
-                                        if (expandedSynopsis) "Vis mindre" else "Vis hele beskrivelsen", expandedSynopsis) {
-                                        expandedSynopsis = !expandedSynopsis
-                                    }
-                                }
-                                if (pendingPlay != null) Text("Finner avspillingskilde …", color = Color.LightGray)
-                                ServerBadges(serverMatches)
-                                (result as? TmdbResult.Failure)?.let { failure ->
-                                    Text(failure.error.message(), color = Color.LightGray)
-                                    Pill("Last detaljene på nytt") { retry++ }
                                 }
                             }
                         }
-                    }
-                    if (seasonCount > 0) {
-                        item("seasons") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DetailHeading("Sesonger")
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items((1..seasonCount).toList(), key = { it }) { number ->
-                                        val modifier = if (number == 1) Modifier.focusRequester(firstSeason) else Modifier
-                                        SeasonTile(number, detail?.seasonPosters?.get(number) ?: detail?.posterPath, number == season,
-                                            modifier = modifier.focusProperties {
-                                                up = primary
-                                                if (episodes.isNotEmpty()) down = firstEpisode
-                                            }) { season = number }
+                        if (seasonCount > 0) {
+                            item("seasons") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    DetailHeading("Sesonger")
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        items((1..seasonCount).toList(), key = { it }) { number ->
+                                            val modifier = if (number == 1) Modifier.focusRequester(firstSeason) else Modifier
+                                            SeasonTile(number, detail?.seasonPosters?.get(number) ?: detail?.posterPath, number == season,
+                                                modifier = modifier.focusProperties {
+                                                    up = primary
+                                                    if (episodes.isNotEmpty()) down = if (history != null) seasonWatched else firstEpisode
+                                                }) { season = number }
+                                        }
                                     }
                                 }
                             }
-                        }
-                        item("episodes") {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                DetailHeading("Episoder")
-                                if (episodes.isEmpty()) {
-                                    val failure = episodeResult as? TmdbResult.Failure
-                                    Text(failure?.error?.message() ?: if (episodeResult == null) "Henter episoder …" else "Ingen episoder funnet.")
-                                    if (failure != null) Pill("Prøv igjen") { episodeRetry++ }
-                                } else key(season) {
-                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                        items(episodes, key = { it.number }) { entry ->
-                                            val modifier = if (entry.number == episodes.first().number) Modifier.focusRequester(firstEpisode) else Modifier
-                                            EpisodeTile(entry, modifier.focusProperties {
-                                                up = firstSeason
-                                                if (entry.number == episodes.first().number) left = nav
-                                            }, watched = watchKey(entry.number) in watched, onFocused = { selectedEpisode = entry }) {
-                                                selectedEpisode = entry
-                                                pendingPlay = selection(entry.number)
+                            item("episodes") {
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                        verticalAlignment = Alignment.CenterVertically) {
+                                        DetailHeading("Episoder")
+                                        if (episodes.isNotEmpty() && history != null) {
+                                            val keys = episodes.map { watchKey(it.number) }
+                                            val allSeen = keys.all { it in watched }
+                                            Pill(t(if (allSeen) "Mark season as unwatched" else "Mark season as watched"),
+                                                modifier = Modifier.focusRequester(seasonWatched).focusProperties {
+                                                    up = firstSeason
+                                                    down = firstEpisode
+                                                }) {
+                                                history.mark(keys, !allSeen)
                                             }
                                         }
                                     }
-                                }
-                            }
-                        }
-                    }
-                    item("availability") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DetailHeading("Hvor kan jeg se den?")
-                            val providers = availability?.providers.orEmpty()
-                            if (providers.isNotEmpty()) {
-                                Text("Norge · Tilgjengelighetsdata fra JustWatch via TMDB", color = Color.LightGray, fontSize = 12.sp)
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    items(providers, key = { it.id }) { provider ->
-                                        val app = installed.firstOrNull { it.provider.id == provider.id }
-                                        ProviderTile(provider, if (app == null) null else { {
-                                            if (!launchApp(app)) message = "Kunne ikke åpne ${provider.name}."
-                                        } })
-                                    }
-                                }
-                            } else Text(
-                                if (!availabilityLoaded) "Sjekker tilgjengelighet …"
-                                else if (availability == null) "Kunne ikke sjekke tilgjengelighet."
-                                else "Ingen leverandører oppført for Norge.",
-                                color = Color.LightGray,
-                            )
-                        }
-                    }
-                    val cast = detail?.cast.orEmpty()
-                    if (cast.isNotEmpty()) item("cast") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            DetailHeading("Medvirkende")
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                items(cast, key = { it.id }) { person ->
-                                    var focused by remember { mutableStateOf(false) }
-                                    val shape = RoundedCornerShape(8.dp)
-                                    Column(Modifier.width(98.dp).onFocusChanged { focused = it.isFocused }.focusable()
-                                        .border(1.dp, if (focused) Orange else Color.Transparent, shape).padding(4.dp),
-                                        horizontalAlignment = Alignment.CenterHorizontally) {
-                                        AsyncImage(TmdbImages.url(TmdbImages.PROFILE, person.profilePath), null,
-                                            Modifier.size(66.dp).clip(CircleShape).background(SurfaceColor),
-                                            contentScale = ContentScale.Crop)
-                                        Text(person.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2)
-                                        Text(person.role, color = Color.LightGray, fontSize = 11.sp, maxLines = 2)
+                                    if (episodes.isEmpty()) {
+                                        val failure = episodeResult as? TmdbResult.Failure
+                                        Text(failure?.error?.message() ?: if (episodeResult == null) "Henter episoder …" else "Ingen episoder funnet.")
+                                        if (failure != null) Pill("Prøv igjen") { episodeRetry++ }
+                                    } else key(season) {
+                                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                            items(episodes, key = { it.number }) { entry ->
+                                                val modifier = if (entry.number == episodes.first().number) Modifier.focusRequester(firstEpisode) else Modifier
+                                                EpisodeTile(entry, modifier.focusProperties {
+                                                    up = if (history != null) seasonWatched else firstSeason
+                                                    if (entry.number == episodes.first().number) left = nav
+                                                }, watched = watchKey(entry.number) in watched, onFocused = { selectedEpisode = entry }) {
+                                                    selectedEpisode = entry
+                                                    pendingPlay = selection(entry.number)
+                                                }
+                                            }
+                                        }
+                                        selectedEpisode?.overview?.takeIf(String::isNotBlank)?.let { overview ->
+                                            Text(overview, color = Color.LightGray, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                                        }
                                     }
                                 }
                             }
                         }
+                        if (!isChild) item("availability") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DetailHeading("Hvor kan jeg se den?")
+                                val providers = availability?.providers.orEmpty()
+                                if (providers.isNotEmpty()) {
+                                    Text("Norge · Tilgjengelighetsdata fra JustWatch via TMDB", color = Color.LightGray, fontSize = 12.sp)
+                                    LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                        items(providers, key = { it.id }) { provider ->
+                                            val app = installed.firstOrNull { it.provider.id == provider.id }
+                                            ProviderTile(provider, if (app == null) null else { {
+                                                if (!launchApp(app)) message = "Kunne ikke åpne ${provider.name}."
+                                            } })
+                                        }
+                                    }
+                                } else Text(
+                                    if (!availabilityLoaded) "Sjekker tilgjengelighet …"
+                                    else if (availability == null) "Kunne ikke sjekke tilgjengelighet."
+                                    else "Ingen leverandører oppført for Norge.",
+                                    color = Color.LightGray,
+                                )
+                            }
+                        }
+                        val cast = detail?.cast.orEmpty()
+                        if (cast.isNotEmpty()) item("cast") {
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                DetailHeading("Medvirkende")
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    items(cast, key = { it.id }) { person ->
+                                        var focused by remember { mutableStateOf(false) }
+                                        val shape = RoundedCornerShape(8.dp)
+                                        Column(Modifier.width(98.dp).onFocusChanged { focused = it.isFocused }.focusable()
+                                            .border(1.dp, if (focused) Orange else Color.Transparent, shape).padding(4.dp),
+                                            horizontalAlignment = Alignment.CenterHorizontally) {
+                                            AsyncImage(TmdbImages.url(TmdbImages.PROFILE, person.profilePath), null,
+                                                Modifier.size(66.dp).clip(CircleShape).background(SurfaceColor),
+                                                contentScale = ContentScale.Crop)
+                                            Text(person.name, fontWeight = FontWeight.Bold, fontSize = 12.sp, maxLines = 2)
+                                            Text(person.role, color = Color.LightGray, fontSize = 11.sp, maxLines = 2)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if (related.isNotEmpty()) item("related") {
+                            ContentRow("Lignende innhold", related, nav, null, { _, _ -> }, portrait = true, open = onRelated)
+                        }
                     }
-                    val related = (detail?.recommendations.orEmpty() + detail?.similar.orEmpty())
-                        .distinctBy { it.ref }.filter { it.ref != item.ref }
-                    if (related.isNotEmpty()) item("related") {
-                        ContentRow("Lignende innhold", related, nav, null, { _, _ -> }, portrait = true, open = onRelated)
-                    }
+            }
+            LaunchedEffect(Unit) { withFrameNanos { }; runCatching { primary.requestFocus() } }
+            playing?.let { target ->
+                val next by produceState<PlaySelection?>(null, target, seasonCount) {
+                    val currentSeason = target.season ?: return@produceState
+                    val currentEpisode = target.episode ?: return@produceState
+                    val current = (Catalog.episodes(target.ref, currentSeason) as? TmdbResult.Ok)?.value.orEmpty()
+                    val sameSeason = current.firstOrNull { it.number > currentEpisode }
+                    val nextSeason = currentSeason + 1
+                    val following = sameSeason ?: if (nextSeason <= seasonCount)
+                        (Catalog.episodes(target.ref, nextSeason) as? TmdbResult.Ok)?.value?.firstOrNull()
+                        else null
+                    value = following?.let { target.copy(season = if (sameSeason != null) currentSeason else nextSeason,
+                        episode = it.number, artwork = TmdbImages.url(TmdbImages.CARD_BACKDROP, it.stillPath),
+                        startMs = 0L, startFraction = 0f) }
                 }
-        }
-        LaunchedEffect(Unit) { withFrameNanos { }; primary.requestFocus() }
-        playing?.let { target ->
-            val next by produceState<PlaySelection?>(null, target, seasonCount) {
-                val currentSeason = target.season ?: return@produceState
-                val currentEpisode = target.episode ?: return@produceState
-                val current = (Catalog.episodes(target.ref, currentSeason) as? TmdbResult.Ok)?.value.orEmpty()
-                val sameSeason = current.firstOrNull { it.number > currentEpisode }
-                val nextSeason = currentSeason + 1
-                val following = sameSeason ?: if (nextSeason <= seasonCount)
-                    (Catalog.episodes(target.ref, nextSeason) as? TmdbResult.Ok)?.value?.firstOrNull()
-                    else null
-                value = following?.let { target.copy(season = if (sameSeason != null) currentSeason else nextSeason,
-                    episode = it.number, artwork = TmdbImages.url(TmdbImages.CARD_BACKDROP, it.stillPath),
-                    startMs = 0L, startFraction = 0f) }
+                key(target) {
+                    AuraBoxPlayer(target, settings, serverSource, scope, nextEpisode = next?.let { episode ->
+                        { playing = null; serverSource = null; pendingPlay = episode }
+                    }) { playing = null; serverSource = null }
+                }
             }
-            key(target) {
-                AuraBoxPlayer(target, settings, serverSource, nextEpisode = next?.let { episode ->
-                    { playing = null; serverSource = null; pendingPlay = episode }
-                }) { playing = null; serverSource = null }
+            message?.let { text ->
+                AlertDialog(onDismissRequest = { message = null }, title = { Text("Avspilling") },
+                    text = { Text(text) }, confirmButton = { Pill("Lukk") { message = null } })
             }
-        }
-        message?.let { text ->
-            AlertDialog(onDismissRequest = { message = null }, title = { Text("Avspilling") },
-                text = { Text(text) }, confirmButton = { Pill("Lukk") { message = null } })
         }
     }
 }
@@ -404,6 +446,10 @@ private fun EpisodeTile(episode: TmdbEpisode, modifier: Modifier, watched: Boole
         Column(Modifier.padding(8.dp)) {
             Text("Episode ${episode.number}${if (watched) " · ✓ Sett" else ""}", color = Orange, fontSize = 11.sp)
             Text(episode.name, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            episode.airDate?.takeIf(String::isNotBlank)?.let { date ->
+                Text(if (date > java.time.LocalDate.now().toString()) "${t("Coming soon")} · $date" else date,
+                    color = Color.LightGray, fontSize = 11.sp, maxLines = 1)
+            }
         }
     }
 }

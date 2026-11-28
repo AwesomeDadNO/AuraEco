@@ -33,7 +33,7 @@ internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
             } catch (e: CancellationException) { throw e } catch (_: Exception) { 0 }
         }
     }, vault, { vault.get("device-id") ?: UUID.randomUUID().toString().also { vault.put("device-id", it) } },
-        env.deviceName, env.deviceType.name)
+        env.deviceName, env.deviceType.name, env::auraCoreRoute)
 }
 
 internal suspend fun findAuraCore(): List<CoreDiscovery> =

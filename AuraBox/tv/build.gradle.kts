@@ -77,7 +77,7 @@ android {
         applicationId = "no.aura.entertainment.preview"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        versionCode = providers.gradleProperty("aura.buildNumber").get().toInt()
         versionName = "0.1"
     }
 }

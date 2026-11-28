@@ -224,7 +224,7 @@ object AudioPlayerManager {
     /** Append a track to the end of the queue. Starts playback if the queue was empty. */
     fun addToQueue(track: Track, context: Context? = null) {
         context?.let { appContext = it.applicationContext }
-        if (AuraConnectManager.isCasting && AuraConnectManager.queue(track, next = false)) return
+        if (AuraConnectManager.queue(track, next = false)) return
         if (baseQueue.isEmpty()) { playQueue(listOf(track)); return }
         baseQueue = baseQueue + track
         _queue.value = baseQueue
@@ -234,7 +234,7 @@ object AudioPlayerManager {
     /** Insert a track right after the current one so it plays next. Starts playback if the queue was empty. */
     fun playNext(track: Track, context: Context? = null) {
         context?.let { appContext = it.applicationContext }
-        if (AuraConnectManager.isCasting && AuraConnectManager.queue(track, next = true)) return
+        if (AuraConnectManager.queue(track, next = true)) return
         if (baseQueue.isEmpty()) { playQueue(listOf(track)); return }
         baseQueue = baseQueue + track
         _queue.value = baseQueue
@@ -421,9 +421,20 @@ object AudioPlayerManager {
     /** Where the phone is in the current song (for AuraPlay handoff "continue on the TV from here"). */
     fun currentPositionMs(): Long = mediaController?.currentPosition?.coerceAtLeast(0L) ?: 0L
 
+    private var lastProgressReportMs: Long = 0L
+
     /** Pause local playback (e.g. when handing over to an AuraConnect device). */
     fun pause() {
-        mediaController?.pause()
+        mediaController?.let { controller ->
+            controller.pause()
+            appContext?.let { ctx ->
+                _currentTrack.value?.let { trk ->
+                    com.aura.amp.repository.AuraSyncManager.syncProgress(
+                        ctx, trk, controller.currentPosition, controller.duration, "PAUSED"
+                    )
+                }
+            }
+        }
         _isPlaying.value = false
     }
 
@@ -459,6 +470,18 @@ object AudioPlayerManager {
             if (controller.duration > 0) {
                 _durationMs.value = controller.duration.coerceAtLeast(1000L)
                 _progressFraction.value = (controller.currentPosition.toFloat() / controller.duration.toFloat()).coerceIn(0f, 1f)
+
+                val now = System.currentTimeMillis()
+                if (now - lastProgressReportMs > 15000L && controller.isPlaying) {
+                    lastProgressReportMs = now
+                    appContext?.let { ctx ->
+                        _currentTrack.value?.let { trk ->
+                            com.aura.amp.repository.AuraSyncManager.syncProgress(
+                                ctx, trk, controller.currentPosition, controller.duration, "PLAYING"
+                            )
+                        }
+                    }
+                }
             }
         }
     }

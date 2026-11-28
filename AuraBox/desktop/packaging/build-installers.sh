@@ -12,6 +12,7 @@ NSIS="$(ls -d tools/nsis/makensis/*/ 2>/dev/null | tail -1)"
 
 ./gradlew -q :desktop:portableAll -Paura.ios=false
 VERSION="$(./gradlew -q :desktop:appVersion -Paura.ios=false | tail -1)"
+BUILD="$(./gradlew -q :desktop:appBuildNumber -Paura.ios=false | tail -1)"
 PORTABLE=desktop/build/portable
 WORK=desktop/build/installers
 rm -rf "$WORK"; mkdir -p "$WORK" dist
@@ -23,11 +24,11 @@ sips -s format bmp "$WORK/wizard.png" --out "$WORK/wizard32.bmp" >/dev/null && p
 WIZARD=""; [ -f "$WORK/wizard.bmp" ] && WIZARD="$PWD/$WORK/wizard.bmp"
 
 LC_ALL=en_US.UTF-8 LANG=en_US.UTF-8 NSISDIR="$PWD/${NSIS}share/nsis" "$NSIS/bin/makensis" -V2 \
-  -DVERSION="$VERSION" -DJAR="$PWD/$PORTABLE/AuraBox-windows-x64.jar" \
+  -DVERSION="$VERSION" -DBUILD="$BUILD" -DJAR="$PWD/$PORTABLE/AuraBox-windows-x64.jar" \
   -DRUNTIME="$PWD/desktop/runtimes/windows-x64/runtime" -DLIBVLC="$PWD/desktop/resources/windows-x64/libvlc" \
-  -DICON="$PWD/desktop/icons/AuraBox.ico" ${WIZARD:+"-DWIZARD=$WIZARD"} -DOUTFILE="$PWD/dist/AuraBox-Setup-$VERSION.exe" \
+  -DICON="$PWD/desktop/icons/AuraBox.ico" ${WIZARD:+"-DWIZARD=$WIZARD"} -DOUTFILE="$PWD/dist/AuraBox-Setup-$VERSION-build$BUILD.exe" \
   desktop/packaging/AuraBox.nsi
-echo "Done: dist/AuraBox-Setup-$VERSION.exe"
+echo "Done: dist/AuraBox-Setup-$VERSION-build$BUILD.exe"
 
 sips -z 512 512 desktop/icons/AuraBox.png --out "$WORK/aurabox-512.png" >/dev/null
 python3 -I desktop/packaging/build-deb.py "$VERSION" "$PORTABLE/AuraBox-linux-x64.jar" desktop/runtimes/linux-x64/runtime \

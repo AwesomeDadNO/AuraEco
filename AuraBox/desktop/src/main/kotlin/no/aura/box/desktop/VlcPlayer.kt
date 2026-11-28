@@ -129,7 +129,7 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
     val video = remember(session) { VideoFrames() }
     var index by remember(session) { mutableIntStateOf(0) }
     var failedAt by remember(session) { mutableIntStateOf(-1) }
-    var resume by remember(session) { mutableLongStateOf(0L) }
+    var resume by remember(session) { mutableLongStateOf(session.startPositionMs) }
     var message by remember(session) { mutableStateOf<String?>(no.aura.box.t("Starting …")) }
     val player = remember(session) {
         factory.mediaPlayers().newEmbeddedMediaPlayer().also { mp ->
@@ -141,19 +141,26 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
             })
         }
     }
-    DisposableEffect(player) { onDispose { player.controls().stop(); player.release(); MainWindow.fullscreen(false) } }
+    DisposableEffect(player) {
+        onDispose {
+            session.playbackEnded?.invoke(player.status().time(), player.status().length())
+            player.controls().stop()
+            player.release()
+            MainWindow.fullscreen(false)
+        }
+    }
     LaunchedEffect(expanded) { MainWindow.fullscreen(expanded) }
     LaunchedEffect(failedAt) {
         if (failedAt >= 0 && failedAt == index) {
             resume = player.status().time().coerceAtLeast(resume)
-            if (index < session.sources.lastIndex) { message = no.aura.box.t("The source failed. Trying the next one …"); index++ }
+            if (session.canTry(index + 1)) { message = no.aura.box.t("The source failed. Trying the next one …"); index++ }
             else message = no.aura.box.t("No source could be played.")
         }
     }
     LaunchedEffect(session, index) {
-        val url = session.sources.getOrNull(index)?.resolve()
+        val url = session.sourceAt(index)?.resolve()
         if (url == null) {
-            if (index < session.sources.lastIndex) index++ else message = no.aura.box.t("No source could be played.")
+            if (session.canTry(index + 1)) index++ else message = no.aura.box.t("No source could be played.")
             return@LaunchedEffect
         }
         val start = resume
@@ -167,12 +174,18 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
     val next: (() -> Unit)? = session.nextEpisode?.let { open ->
         { if (!openingNext) { openingNext = true; scope.launch { try { open() } finally { openingNext = false } } } }
     }
-    var playing by remember { mutableStateOf(true) }
+    var playing by remember { mutableStateOf(false) }
+    no.aura.box.RecordPlayback(playing, session.playbackMedium)
     var time by remember { mutableLongStateOf(0L) }
     var length by remember { mutableLongStateOf(0L) }
+    var fractionPending by remember(session) { mutableStateOf(session.startPositionMs == 0L && session.startFraction > 0f) }
     LaunchedEffect(player, index) {
         while (true) {
             time = player.status().time(); length = player.status().length(); playing = player.status().isPlaying
+            if (fractionPending && length > 0) {
+                fractionPending = false
+                player.controls().setTime((length * session.startFraction.coerceIn(0f, .95f)).toLong())
+            } else if (playing) session.savePosition?.invoke(time, length)
             if (length > 0) {
                 if (!audioApplied) {
                     val tracks = player.audio().trackDescriptions().map { it.id() to it.description() }.filter { it.first >= 0 }

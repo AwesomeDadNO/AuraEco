@@ -30,12 +30,18 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import no.aura.box.AuraExtensions
+import no.aura.box.KeyValueStore
+import no.aura.box.LocalPlatform
+import no.aura.compat.JSONArray
+import no.aura.compat.JSONObject
 import no.aura.box.resources.*
 import no.aura.box.ui.*
 import no.aura.corelink.coreMediaId
@@ -55,17 +61,196 @@ import no.aura.compat.URI
 
 /** The TV app's integrations for Android and desktop, with touch/mouse UI. */
 class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
+    override val syncSimklPlayback = true
     internal val auraCore = createAuraCore(env)
+    override suspend fun saveAuraProfileBackup(profiles: List<no.aura.box.AuraBackupProfile>): no.aura.box.AuraProfileBackupResult {
+        val active = auraCore.musicSession ?: return no.aura.box.AuraProfileBackupResult.Failed(t("Connect AuraCore in Settings first."))
+        for (profile in profiles) {
+            if (auraCore.musicSession !== active) return no.aura.box.AuraProfileBackupResult.Failed(t("AuraCore connection changed."))
+            val result = auraCore.saveProfile(profile.id, profileMetadata(profile))
+            if (result is no.aura.corelink.CoreResult.Error) return no.aura.box.AuraProfileBackupResult.Failed(result.description)
+        }
+        return no.aura.box.AuraProfileBackupResult.Loaded(profiles, "")
+    }
+
+    private fun profileMetadata(profile: no.aura.box.AuraBackupProfile) = mapOf(
+        "name" to profile.name, "is_kids" to profile.child, "avatar" to profile.avatar.toString(),
+        "age_group" to profile.age.name.lowercase(),
+    )
+
+    override suspend fun restoreDeletedAuraProfile(profile: no.aura.box.AuraBackupProfile): String? {
+        val result = auraCore.restoreDeletedProfile(profile.id, profileMetadata(profile))
+        return when (result) {
+            is no.aura.corelink.CoreResult.Ok -> null
+            is no.aura.corelink.CoreResult.Error -> if (result.status == 404 || result.status == 405)
+                t("Profile recovery requires an updated AuraCore server.") else result.description
+        }
+    }
+
+    override suspend fun fetchAuraProfileBackup(): no.aura.box.AuraProfileBackupResult {
+        val connection = auraCore.musicSession ?: return no.aura.box.AuraProfileBackupResult.Failed(t("Connect AuraCore in Settings first."))
+        val profiles = auraCore.profiles()
+        if (profiles is no.aura.corelink.CoreResult.Error) return no.aura.box.AuraProfileBackupResult.Failed(profiles.description)
+        val state = auraCore.syncState()
+        if (auraCore.musicSession !== connection) return no.aura.box.AuraProfileBackupResult.Failed(t("AuraCore connection changed."))
+        val rows = (profiles as? no.aura.corelink.CoreResult.Ok)?.data?.get("profiles")
+        return no.aura.box.AuraProfileBackupResult.Loaded(no.aura.box.decodeAuraProfiles(rows),
+            when (state) {
+                is no.aura.corelink.CoreResult.Ok -> t("AuraSync profile: %s", state.data["profile_id"] ?: "—")
+                is no.aura.corelink.CoreResult.Error -> state.description
+            })
+    }
+    override suspend fun backupAuraProfile(profile: no.aura.box.AuraBackupProfile, archive: String): String? {
+        val connection = auraCore.musicSession ?: return t("Connect AuraCore in Settings first.")
+        val registration = saveAuraProfileBackup(listOf(profile))
+        if (registration is no.aura.box.AuraProfileBackupResult.Failed) return registration.message
+        if (auraCore.musicSession !== connection) return t("AuraCore connection changed.")
+        val result = auraCore.writeProfileArchive(profile.id, JSONObject(archive).put("backup_device", env.deviceName).toString())
+        return (result as? no.aura.corelink.CoreResult.Error)?.description
+    }
+    override suspend fun managedAuraProfiles(): no.aura.box.AuraManagedProfiles? {
+        val result = auraCore.managedProfiles() as? no.aura.corelink.CoreResult.Ok ?: return null
+        val aliases = (result.data["aliases"] as? Map<*, *>).orEmpty().entries.mapNotNull { (id, canonical) ->
+            if (id is String && canonical is String) id to canonical else null
+        }.toMap()
+        return no.aura.box.AuraManagedProfiles(no.aura.box.decodeAuraProfiles(result.data["profiles"]), aliases)
+    }
+    override suspend fun removeAuraProfile(id: String, backupOnly: Boolean) =
+        auraCore.removeManagedProfile(id, backupOnly) is no.aura.corelink.CoreResult.Ok
+    override suspend fun mergeAuraProfiles(keep: String, remove: String): String? =
+        (auraCore.mergeManagedProfiles(keep, remove) as? no.aura.corelink.CoreResult.Ok)?.data?.get("profile_id") as? String
+    override suspend fun readProfileArchive(profileId: String) = auraCore.readProfileArchive(profileId)
+    override val profileSyncDevices get() = amp.profileSyncDevices
+    override val incomingProfileBackup get() = amp.incomingProfileBackup
+    override fun dismissProfileBackupOffer() { amp.incomingProfileBackup = null }
+    override suspend fun sendProfileBackupOffer(deviceId: String, profileId: String): Boolean {
+        return amp.sendProfileBackupOffer(deviceId, auraCore.server?.id ?: return false, profileId)
+    }
+
+    private val syncOptions = env.prefs("aura_sync_options")
+    override var auraAutoSync by mutableStateOf(syncOptions.getBoolean("automatic", true))
+        private set
+    override fun updateAuraAutoSync(enabled: Boolean) {
+        syncOptions.putBoolean("automatic", enabled)
+        auraAutoSync = enabled
+    }
+    override suspend fun writeAuraSettings(data: String) =
+        auraCore.writeProfileArchive("p_admin", data, "aurabox.shared-settings.v1") is no.aura.corelink.CoreResult.Ok
+    override suspend fun readAuraSettings() =
+        auraCore.readProfileArchive("p_admin", "aurabox.shared-settings.v1")
+
+    override val auraSyncServer get() = auraCore.server?.id
+    private val auraResume = mutableStateMapOf<String, List<ResumeItem>>()
+    override suspend fun fetchAuraVideoSync(profileId: String): no.aura.box.AuraVideoSync? {
+        val connection = auraCore.musicSession ?: return null
+        val state = (auraCore.syncState(profileId) as? no.aura.corelink.CoreResult.Ok)?.data ?: return null
+        if (auraCore.musicSession !== connection) return null
+        return no.aura.box.parseAuraVideoSync(state).also { video ->
+            auraResume[profileId] = video.resume.mapNotNull { entry ->
+                val ref = TitleRef.parse(entry.refKey) ?: return@mapNotNull null
+                ResumeItem("aurasync:${entry.refKey}:${entry.season}:${entry.episode}", entry.title, null, "AuraSync",
+                    entry.updatedAtMs, ref, entry.season, entry.episode, entry.positionMs, entry.fraction)
+            }
+        }
+    }
+    override suspend fun pushAuraVideoChange(key: String, watchlist: Boolean, enabled: Boolean, profileId: String): Boolean {
+        if (auraCore.server == null) return false
+        val ref = TitleRef.parse(key) ?: return false
+        val result = if (watchlist) auraCore.syncWatchlist(key, if (ref.type == MediaType.MOVIE) "movie" else "tv", enabled, profileId)
+        else auraCore.syncLike("media", key, enabled, profileId = profileId)
+        return result is no.aura.corelink.CoreResult.Ok
+    }
     internal val amp = AmpConnections(env)
-    internal val amc = AmcConnection(env)
+    internal val amc = AmcConnection(auraCore)
+    override fun reloadAuraCoreConnection() = auraCore.reloadPairing()
     internal val simkl = Simkl(env)
-    internal val spotify = SpotifyImport(env.spotify, amp)
+    private val musicSyncWrites = Channel<suspend () -> Unit>(64)
+    private var musicSyncBusy = false
+
+    suspend fun refreshAuraMusicSync() {
+        if (musicProfile != "main") return
+        val server = auraCore.server ?: return
+        if (musicSyncBusy) return
+        musicSyncBusy = true
+        try {
+            val data = (auraCore.syncState() as? no.aura.corelink.CoreResult.Ok)?.data ?: return
+            if (auraCore.server != server || musicProfile != "main") return
+            fun rows(value: Any?) = (value as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
+            fun Map<*, *>.str(key: String) = (this[key] as? String).orEmpty()
+            val likes = data["likes"] as? Map<*, *>
+            val tracks = rows(likes?.get("tracks")).mapNotNull { row ->
+                val id = row.str("entity_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                AmpTrack(id, row.str("title"), row.str("subtitle"), publicHttps(row.str("image_url")))
+            }
+            val artists = rows(likes?.get("artists")).mapNotNull { row ->
+                val id = row.str("entity_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                id to AmpFollowedArtist(row.str("title").ifBlank { id }, publicHttps(row.str("image_url")))
+            }.toMap()
+            ownerAmpLibrary.applySyncedLikes(tracks, artists, server.id)
+            rows(data["playlists"]).filter { it.str("kind") == "music" }.take(50).reversed().forEach { row ->
+                val id = row.str("playlist_id").takeIf(String::isNotBlank) ?: return@forEach
+                val items = rows(row["items"]).sortedBy { (it["sort_order"] as? Number)?.toInt() ?: 0 }.mapNotNull { item ->
+                    val track = item.str("media_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
+                    no.aura.cortex.AuraTrackReference(track, item.str("title"), item.str("subtitle"),
+                        (item["duration_ms"] as? Number)?.toLong() ?: 0L, cover = publicHttps(item.str("image_url")),
+                        album = item.str("album").ifBlank { null })
+                }
+                runCatching { amp.importPlaylist(no.aura.cortex.AuraPlaylistReference(id, row.str("name"), row.str("description"), items), publish = false) }
+            }
+        } finally { musicSyncBusy = false }
+    }
+    internal val spotify = SpotifyImport(env.spotify, amp, env.vault("aura_spotify"))
     internal val playback = PlaybackSettings(env.ultraCodeStore)
     internal val servers = MediaServers(env)
-    internal val ampLibrary = AmpLibrary(env.prefs("aura_amp_library"))
+    private val ownerAmpLibrary = AmpLibrary(env.prefs("aura_amp_library"))
+    private val profileMusicLibraries = mutableMapOf("main" to ownerAmpLibrary)
+    private var musicProfile = "main"
+    internal var ampLibrary by mutableStateOf(ownerAmpLibrary)
+        private set
+
+    override fun selectMusicProfile(id: String) {
+        if (musicProfile == id) return
+        val next = profileMusicLibraries.getOrPut(id) { AmpLibrary(env.prefs("aura_amp_library_$id")) }
+        player.selectLibrary(next)
+        amp.selectContentProfile(id)
+        ampLibrary = next
+        musicProfile = id
+    }
     internal val player = AmpPlayer(env.audio(), amp, ampLibrary) { track ->
-        track.cast?.let { castUrl(track, it) } ?: track.server?.let { (account, entry) -> servers.open(account, entry) }
+        track.cast?.let { castUrl(track, it) }
+            ?: track.server?.let { (account, entry) -> servers.open(account, entry) }
+            ?: track.id.takeIf { it.startsWith("amc:") }?.let { amc.streamUrl(it.removePrefix("amc:")) }
     }.also { amp.player = it }
+
+    init {
+        ampLibrary.onFavoriteChanged = { track, liked ->
+            val session = auraCore.musicSession
+            if (session != null) musicSyncWrites.trySend {
+                if (auraCore.musicSession === session) auraCore.syncLike("track", track.id, liked, track.title, track.artist)
+            }
+        }
+        ampLibrary.onArtistChanged = { key, followed ->
+            val session = auraCore.musicSession
+            if (session != null) musicSyncWrites.trySend {
+                if (auraCore.musicSession === session) auraCore.syncLike("artist", key, followed,
+                    ampLibrary.followedArtists[key]?.name ?: key)
+            }
+        }
+        amp.onPlaylistImported = { list ->
+            val session = auraCore.musicSession
+            if (session != null) musicSyncWrites.trySend {
+                if (auraCore.musicSession === session &&
+                    auraCore.syncMusicPlaylist(list.id, list.title, list.description) is no.aura.corelink.CoreResult.Ok) {
+                    for ((index, track) in list.tracks.withIndex()) {
+                        if (auraCore.musicSession !== session) break
+                        auraCore.syncMusicPlaylistItem(list.id, mapOf("item_id" to "track-$index",
+                            "media_id" to track.id, "title" to track.title, "subtitle" to track.artist,
+                            "duration_ms" to track.durationMs, "album" to track.album, "sort_order" to index))
+                    }
+                }
+            }
+        }
+    }
 
     /**
      * AuraPlay v2: open a cast track from its own source with this device's access. Null = not reachable here, and the
@@ -90,11 +275,13 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 }
             }
             AuraPlaySource.AMC -> if (amc.connected) {
-                amc.librarySearch("${track.artist} ${track.title}").third.firstOrNull { it.id == "amc:$ref" }?.directUrl
+                amc.streamUrl(ref.removePrefix("amc:"))
             } else null
             else -> null
         }
     }.getOrNull()
+    private data class AuraProgress(val request: WatchRequest, val position: Long, val duration: Long, val status: String)
+    private val auraProgress = Channel<AuraProgress>(24, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     private val watchlistAdds = Channel<TitleRef>(Channel.UNLIMITED)
 
     override val importedWatchlist: Set<String> get() = simkl.watchlist
@@ -105,6 +292,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     private data class WatchRequest(
         val ref: TitleRef, val title: String, val year: String?, val season: Int?, val episode: Int?,
         val episodeTitle: String?, val artwork: String?,
+        val history: KeyValueStore? = null, val position: Long = 0, val syncSimkl: Boolean = false, val fraction: Float = 0f,
+        val auraProfile: String = "p_admin",
     )
     private var pendingEpisode by mutableStateOf<WatchRequest?>(null)
     private var playbackNotice by mutableStateOf<String?>(null)
@@ -116,6 +305,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
         if (now - lastInteraction >= 250L) lastInteraction = now
     }
+    override val ambientActive get() = ampPlayerMode == AmpPlayerMode.Screensaver
     override val musicExpanded: Boolean get() = ampPlayerMode != null && video == null
     override fun closeExpandedMusic() { ampPlayerMode = null }
 
@@ -189,19 +379,200 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         }
     }
 
-    override fun playEpisode(ref: TitleRef, title: String, year: String?, season: Int, episode: Int, episodeTitle: String?, artwork: String?) {
-        pendingEpisode = WatchRequest(ref, title, year, season, episode, episodeTitle, artwork)
+    override fun closeProfilePlayback() {
+        video = null
+        videoExpanded = false
+        ampPlayerMode = null
+        playbackNotice = null
+        pendingEpisode = null
+        player.pause()
+    }
+
+    override fun playEpisode(ref: TitleRef, title: String, year: String?, season: Int, episode: Int, episodeTitle: String?, artwork: String?, history: KeyValueStore?, syncSimkl: Boolean, auraProfile: String) {
+        pendingEpisode = WatchRequest(ref, title, year, season, episode, episodeTitle, artwork, history, syncSimkl = syncSimkl, auraProfile = auraProfile)
         playbackNotice = null
     }
 
     @Composable
     override fun ConnectPrompts() = AuraConnectPrompts(amp)
 
+    override fun localSharedWatchlist(profileId: String) = amp.localProfileSync.sharedWatchlist(profileId)
+    override fun localSharedResume(profileId: String) = amp.localProfileSync.sharedResume(profileId)
+
+    @Composable
+    override fun LocalProfileSyncSettings() = LocalProfileSyncSettings(amp)
+
+    @Composable
+    override fun BindLocalProfiles(canManage: Boolean, rows: () -> List<no.aura.box.AuraBackupProfile>, read: (String) -> String?,
+        apply: (String, String) -> Boolean, changed: () -> Unit, connectSimkl: (suspend (String) -> Boolean)?, portableStore: KeyValueStore?,
+        connectionsChanged: (suspend () -> Unit)?, parentalPin: no.aura.box.ParentalPinAccess?,
+        updateAge: (String, no.aura.box.ProfileAge) -> Boolean) {
+        val reader by rememberUpdatedState(read)
+        val list by rememberUpdatedState(rows)
+        val writer by rememberUpdatedState(apply)
+        val notify by rememberUpdatedState(changed)
+        val authorizeSimkl by rememberUpdatedState(connectSimkl)
+        val extraStore by rememberUpdatedState(portableStore)
+        val refreshConnections by rememberUpdatedState(connectionsChanged)
+        val pinAccess by rememberUpdatedState(parentalPin)
+        val setAge by rememberUpdatedState(updateAge)
+        val sync = amp.localProfileSync
+        DisposableEffect(sync) {
+            sync.profiles = LocalProfileSync.Profiles({ list() }, { id ->
+                val raw = reader(id)
+                if (raw == null || id != "p_admin") raw else {
+                    val archive = JSONObject(raw)
+                    val data = archive.optJSONObject("data") ?: JSONObject()
+                    data.put("music-playlists", amp.localPlaylistsSnapshot())
+                    data.put("music-favorites", ownerAmpLibrary.localFavoritesSnapshot())
+                    data.put("music-artists", ownerAmpLibrary.localArtistsSnapshot())
+                    data.put("playback-quality", quality.name)
+                    data.put("audio-language", audioLanguage)
+                    data.put("subtitle-language", subtitleLanguage)
+                    no.aura.box.portableSportsKeys.forEach { key ->
+                        extraStore?.get(key)?.let { data.put(key, it) }
+                    }
+                    archive.put("data", data)
+                    val imported = simkl.progress + if (auraAutoSync && auraCore.server != null) auraResume[id].orEmpty() else emptyList()
+                    val rows = JSONArray(imported.sortedByDescending { it.updatedAt }.distinctBy { Triple(it.ref, it.season, it.episode) }
+                        .take(50).map { item ->
+                            JSONObject().put("ref", item.ref?.key).put("title", item.title).put("time", item.updatedAt)
+                                .put("season", item.season ?: 0).put("episode", item.episode ?: 0)
+                                .put("position", item.position).put("progress", item.progress.toDouble())
+                        })
+                    sync.webProjection(archive, simkl.watchlist, rows.toString())
+                }
+            }, { id, archive ->
+                val applied = writer(id, archive)
+                if (applied && id == "p_admin") {
+                    val data = JSONObject(archive).optJSONObject("data")
+                    (data?.opt("music-playlists") as? String)?.let(amp::restoreLocalPlaylists)
+                    ownerAmpLibrary.restoreLocalMusic(data?.opt("music-favorites") as? String, data?.opt("music-artists") as? String)
+                    PlaybackQuality.entries.firstOrNull { it.name == data?.optString("playback-quality") }?.let(::chooseQuality)
+                    (data?.opt("audio-language") as? String)?.takeIf(::validPlaybackLanguage)?.let {
+                        audioLanguage = it
+                        playbackPrefs.putString("audioLanguage", it)
+                    }
+                    (data?.opt("subtitle-language") as? String)?.takeIf(::validPlaybackLanguage)?.let {
+                        subtitleLanguage = it
+                        playbackPrefs.putString("subtitleLanguage", it)
+                    }
+                    no.aura.box.portableSportsKeys.forEach { key ->
+                        (data?.opt(key) as? String)?.let { extraStore?.put(key, it) }
+                    }
+                }
+                applied
+            }, { notify() }, { token -> authorizeSimkl?.invoke(token) ?: simkl.connect(token) },
+                { readPortableConnections() },
+                { data -> applyPortableConnections(data, authorizeSimkl, refreshConnections) },
+                { pinAccess?.read?.invoke() }, { pinAccess?.restore?.invoke(it) == true },
+                { id, age -> setAge(id, age) })
+            onDispose { sync.profiles = null }
+        }
+        SideEffect { sync.canManage = canManage }
+        LaunchedEffect(sync.enabled) {
+            if (sync.enabled) {
+                amp.start(showCode = false)
+                while (true) {
+                    amp.refreshDevices()
+                    amp.pollLocalProfiles()
+                    delay(4_000)
+                }
+            }
+        }
+        if (canManage) {
+            LocalProfileSyncConsent(amp, pinAccess)
+            LocalSimklConsent(amp)
+        } else SideEffect { sync.decline(); sync.declineSimkl() }
+    }
+
+    override fun verifyPortableParentalPin(verifier: String, pin: String): Boolean =
+        runCatching { no.aura.box.jvm.verifyPortableParentalPin(verifier, pin) }.getOrDefault(false)
+
+    override fun portablePlayback() = no.aura.box.AuraPlaybackPreferences(quality.height, audioLanguage, subtitleLanguage)
+
+    private fun validPlaybackLanguage(value: String) = value.isEmpty() || value.matches(Regex("[a-z]{2,3}"))
+
+    private suspend fun readPortableConnections(): String {
+        val source = auraCore.server
+        val invite = if (source != null) auraCore.createDeviceInvite() as? no.aura.corelink.CoreResult.Ok else null
+        val address = invite?.data?.get("code") as? String
+        return withContext(Dispatchers.IO) {
+        JSONObject().put("version", 1)
+            .put("ultra", env.ultraCodeStore.load()?.value)
+            .put("tailnet", env.tailnetInvite())
+            .put("core", if (source != null && address != null) JSONObject()
+                .put("id", source.id).put("address", source.address).put("code", address).toString() else null)
+            .put("simkl", env.simklTokens.get(ServerProfile))
+            .put("deezer", amp.arl())
+            .put("spotify", spotify.sessionSnapshot())
+            .put("servers", env.mediaAccounts.load(ServerProfile).takeIf { it.isNotEmpty() }
+                ?.let(no.aura.os.v2.mediaserver.AccountCodec::encode))
+            .toString()
+        }
+    }
+
+    private suspend fun applyPortableConnections(raw: String, connect: (suspend (String) -> Boolean)?,
+        refresh: (suspend () -> Unit)?): Boolean {
+        val data = runCatching { JSONObject(raw) }.getOrNull() ?: return false
+        if (data.optInt("version") != 1) return false
+        var completed = 0
+        var failed = false
+        suspend fun apply(key: String, action: suspend (String) -> Boolean) {
+            val value = data.opt(key) as? String ?: return
+            if (action(value)) completed++ else failed = true
+        }
+        apply("tailnet") { env.applyTailnetInvite(it) }
+        apply("core") { raw ->
+            val invitation = runCatching { JSONObject(raw) }.getOrNull()
+            val id = invitation?.optString("id").orEmpty()
+            val address = invitation?.optString("address").orEmpty()
+            val code = invitation?.optString("code").orEmpty()
+            if (id.isBlank() || address.isBlank() || !code.matches(Regex("[0-9]{6}"))) false
+            else if (auraCore.server?.id == id) true
+            else {
+                val tail = (data.opt("tailnet") as? String)?.let { runCatching { JSONObject(it) }.getOrNull()?.optString("address") }
+                val addresses = listOfNotNull(tail?.takeIf { env.auraCoreRoute(it) != null }, address).distinct()
+                addresses.any { auraCore.pair(it, code, expectedServer = id) is no.aura.corelink.CoreResult.Ok }
+            }
+        }
+        apply("ultra") { value ->
+            val code = no.aura.os.v2.ultramax.UltraCode.parse(value)
+            val saved = code != null && withContext(Dispatchers.IO) { env.ultraCodeStore.save(code) }
+            if (saved) playback.refresh()
+            saved
+        }
+        apply("simkl") { token ->
+            val keys = runCatching { JSONObject(token) }.getOrNull()
+            if (keys == null || !keys.optString("access_token").startsWith("simkl_at_") ||
+                !keys.optString("refresh_token").startsWith("simkl_rt_") || keys.optLong("expires_at") <= 0) false
+            else connect?.invoke(token) ?: simkl.connect(token)
+        }
+        apply("deezer") { amp.saveArl(it) }
+        apply("spotify") { spotify.restoreSession(it) }
+        apply("servers") { accounts ->
+            val incoming = runCatching { no.aura.os.v2.mediaserver.AccountCodec.decode(accounts) }.getOrDefault(emptyList())
+            if (incoming.isEmpty()) false else {
+                val saved = withContext(Dispatchers.IO) {
+                    val merged = (incoming + env.mediaAccounts.load(ServerProfile)).distinctBy { it.key }
+                    env.mediaAccounts.save(ServerProfile, merged)
+                }
+                if (saved) {
+                    servers.service.invalidateAccounts(ServerProfile)
+                    servers.refresh()
+                }
+                saved
+            }
+        }
+        if (completed > 0) refresh?.invoke()
+        return completed > 0 && !failed
+    }
+
     @Composable
     override fun AmbientSettings() = AmbientSettingsPanel(screensaverSettings)
 
     @Composable
-    override fun Startup(ampEnabled: Boolean) {
+    override fun Startup(ampEnabled: Boolean, receiveAuraPlay: Boolean) {
         // Ambient mode: starts after [autoMinutes] without interaction — while AuraAmp plays, or anywhere in AuraBox —
         // but never while a video is on screen (AuraBox's own player or the TV's film/series player).
         val videoOnScreen = video != null || no.aura.box.VideoActivity.active
@@ -221,14 +592,30 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         LaunchedEffect(videoOnScreen) {
             if (videoOnScreen && ampPlayerMode == AmpPlayerMode.Screensaver) ampPlayerMode = null
         }
+        LaunchedEffect(Unit) { env.startAuraTailnet() }
         LaunchedEffect(Unit) { playback.refresh() }
         LaunchedEffect(Unit) { servers.refresh() }
-        LaunchedEffect(Unit) { if (simkl.connected) simkl.sync() }
-        // AuraConnect: listen for paired phones (AuraAmp / AuraMusicEngine) once it has been switched on.
-        LaunchedEffect(ampEnabled) {
-            if (ampEnabled) amp.start(showCode = false)
-            else if (!ampEnabled) { amp.stop(); player.pause() }
+        LaunchedEffect(Unit) { for (write in musicSyncWrites) write() }
+        LaunchedEffect(ampEnabled, auraCore.server) {
+            while (ampEnabled && auraCore.server != null) { refreshAuraMusicSync(); delay(120_000) }
         }
+        LaunchedEffect(Unit) { simkl.sendPlaybackUpdates() }
+        LaunchedEffect(simkl.connected) {
+            while (simkl.connected) { simkl.sync(); delay(120_000) }
+        }
+        // AuraConnect: listen for paired phones (AuraAmp / AuraMusicEngine) once it has been switched on.
+        LaunchedEffect(ampEnabled, receiveAuraPlay) {
+            if (ampEnabled || receiveAuraPlay) amp.start(showCode = false)
+            else { if (!amp.localProfileSync.enabled) amp.stop(); player.pause() }
+        }
+        LaunchedEffect(Unit) {
+            for ((request, position, duration, status) in auraProgress) {
+                val key = coreMediaId(request.ref.key, request.season, request.episode) ?: continue
+                if (auraAutoSync && auraCore.server != null) auraCore.syncProgress(key, if (request.ref.type == MediaType.MOVIE) "movie" else "tv",
+                    request.title, request.season, request.episode, position, duration, status, request.auraProfile)
+            }
+        }
+        LaunchedEffect(auraCore.server) { auraResume.clear() }
         LaunchedEffect(Unit) { for (ref in watchlistAdds) simkl.addToWatchlist(ref) }
         LaunchedEffect(pendingEpisode) {
             val request = pendingEpisode ?: return@LaunchedEffect
@@ -236,7 +623,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             if (pendingEpisode == request) pendingEpisode = null
         }
         DisposableEffect(Unit) { onDispose { amp.stop(); player.release() } }
-        LaunchedEffect(amc.connected, ampEnabled) {
+        LaunchedEffect(amc.connection, ampEnabled) {
+            amc.reset()
             if (ampEnabled && amc.connected) { amc.refresh(); amc.refreshMusicState(); amc.events() }
         }
         LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
@@ -247,6 +635,9 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     @Composable override fun MusicSidebar() = AmpSidebar(this)
 
+    @Composable override fun MusicPlaybackAccounting() =
+        no.aura.box.RecordPlayback(player.playing, no.aura.box.PlaybackMedium.Music)
+
     @Composable
     override fun MusicPage(openSettings: () -> Unit, query: String) = AmpPage(this, openSettings, query)
 
@@ -256,15 +647,17 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     // ---- Se nå (UltraMax) --------------------------------------------------------
 
     /**
-     * "Watch": one button. The title on a connected Plex/Jellyfin/Emby server comes first (as on the TV), then the UltraMax
-     * sources in the order of the quality setting. Playback starts on the first; the player falls back to the next when a
-     * source fails, and the source menu lets the viewer choose another.
+     * A match on a personal media server keeps its playback shortcut. AuraCore is the primary provider.
+     * UltraMax is resolved when the preceding sources cannot be played.
      */
     @Composable
     override fun WatchActions(
         ref: TitleRef, title: String, year: String?, seasons: Int?,
         season: Int?, episode: Int?, episodeTitle: String?, artwork: String?,
     ) {
+        val history = LocalPlatform.current.store
+        val syncSimkl = LocalPlatform.current.extensions === this
+        val auraProfile = no.aura.box.LocalAuraRemoteProfile.current
         val scope = rememberCoroutineScope()
         var loading by remember(ref) { mutableStateOf(false) }
         var note by remember(ref) { mutableStateOf<String?>(null) }
@@ -286,7 +679,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                         loading = true
                         note = null
                         note = startVideo(WatchRequest(ref, title, year, if (series) season else null,
-                            if (series) episode else null, episodeTitle, artwork))
+                            if (series) episode else null, episodeTitle, artwork, history, syncSimkl = syncSimkl, auraProfile = auraProfile))
                         loading = false
                     }
                 }
@@ -303,21 +696,54 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 servers.openMatch(listOf(match), request.season, request.episode)
             }
         }
-        val fromUltra = if (playback.connected) preferenceOrder(
-            playback.sources(request.ref, request.season, request.episode), quality.height,
-        ).map { stream -> VideoSource(stream.label, stream.detail.lineSequence().firstOrNull().orEmpty(), stream.quality.label) { stream.playUrl() } }
-        else emptyList()
+        val loadUltra: (suspend () -> List<VideoSource>)? = if (playback.connected) ({
+            preferenceOrder(playback.sources(request.ref, request.season, request.episode), quality.height).map { stream ->
+                VideoSource(stream.label, "UltraMax", stream.quality.label) { stream.playUrl() }
+            }
+        }) else null
         val fromCore = if (auraCore.server != null) coreMediaId(request.ref.key, request.season, request.episode)?.let { id ->
-            auraCore.resolve(id, profileId = "p_admin", imdbId = detail?.imdbId,
+            auraCore.resolve(id, profileId = request.auraProfile, imdbId = detail?.imdbId,
                 preferredAudio = audioLanguage.ifBlank { null }, preferredSubtitles = subtitleLanguage.ifBlank { null }).directStreams().map {
                 VideoSource(it.label, "AuraCore", it.quality) { it.url }
             }
         }.orEmpty() else emptyList()
-        val sources = fromServers + fromCore + fromUltra
-        if (sources.isEmpty()) return if (auraCore.server != null || playback.connected || servers.accounts.isNotEmpty())
+        val sources = fromServers + fromCore
+        if (sources.isEmpty() && loadUltra == null) return if (auraCore.server != null || playback.connected || servers.accounts.isNotEmpty())
             no.aura.box.t("No playable source was found.") else no.aura.box.t("Connect AuraCore, UltraMax or a media server in Settings to watch.")
         val next = if (request.season != null && request.episode != null) nextEpisode(request) else null
-        playVideo(VideoSession(request.title, sources,
+        val previous = request.history?.let(::localResume)?.firstOrNull { it.id == request.resumeId }
+        var savedAt = Long.MIN_VALUE
+        var completed = false
+        var lastAuraPosition = 0L
+        playVideo(VideoSession(request.title, sources, fallback = loadUltra,
+            playbackEnded = { position, duration ->
+                if (request.syncSimkl) simkl.playbackEnded(request.ref, request.season, request.episode, position, duration)
+                if (position >= 5_000 && duration > 0 && auraCore.server != null) {
+                    auraProgress.trySend(AuraProgress(request, position, duration,
+                        if (position.toDouble() / duration >= .9) "COMPLETED" else "PAUSED"))
+                }
+            },
+            startPositionMs = request.position.takeIf { it > 0 } ?: previous?.position ?: 0,
+            startFraction = request.fraction,
+            savePosition = request.history?.let { history ->
+                { position, duration ->
+                    if (position >= 5_000 && duration > 0 && !completed) {
+                        val fraction = (position.toDouble() / duration).toFloat().coerceIn(0f, 1f)
+                        val time = kotlin.time.Clock.System.now().toEpochMilliseconds()
+                        if (savedAt == Long.MIN_VALUE || time - savedAt >= 5_000 || fraction >= .95f) {
+                            savedAt = time
+                            completed = fraction >= .95f
+                            saveLocalResume(history, request, position, fraction, time)
+                            if (auraAutoSync && auraCore.server != null && (lastAuraPosition == 0L ||
+                                    kotlin.math.abs(position - lastAuraPosition) >= 15_000 || completed)) {
+                                lastAuraPosition = position
+                                auraProgress.trySend(AuraProgress(request, position, duration, if (completed) "COMPLETED" else "WATCHING"))
+                            }
+                        }
+                    }
+                }
+            },
+            playbackMedium = if (request.ref.type == MediaType.MOVIE) no.aura.box.PlaybackMedium.Movie else no.aura.box.PlaybackMedium.Series,
             subtitle = request.episodeTitle ?: if (request.season != null) "S${request.season} · E${request.episode}" else request.year,
             artwork = request.artwork,
             audioLanguage = audioLanguage.ifBlank { null },
@@ -334,20 +760,63 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val catalog = no.aura.box.Catalog
         val episodes = (catalog.episodes(request.ref, season) as? TmdbResult.Ok)?.value ?: return null
         episodes.filter { it.number > current }.minByOrNull { it.number }?.let {
-            return request.copy(episode = it.number, episodeTitle = it.name)
+            return request.copy(episode = it.number, episodeTitle = it.name, position = 0, fraction = 0f)
         }
         val details = (catalog.details(request.ref) as? TmdbResult.Ok)?.value
         if (season >= (details?.seasons ?: season)) return null
         val following = (catalog.episodes(request.ref, season + 1) as? TmdbResult.Ok)?.value
             ?.minByOrNull { it.number } ?: return null
-        return request.copy(season = season + 1, episode = following.number, episodeTitle = following.name)
+        return request.copy(season = season + 1, episode = following.number, episodeTitle = following.name, position = 0, fraction = 0f)
+    }
+
+    private val WatchRequest.resumeId get() = "${ref.key}:${season ?: 0}:${episode ?: 0}"
+    private var resumeRevision by mutableIntStateOf(0)
+    private fun localResume(store: KeyValueStore): List<ResumeItem> = runCatching {
+        val rows = JSONArray(store.get("video-resume").orEmpty())
+        (0 until rows.length()).mapNotNull { index ->
+            val row = rows.optJSONObject(index) ?: return@mapNotNull null
+            val ref = TitleRef.parse(row.optString("ref")) ?: return@mapNotNull null
+            ResumeItem(row.optString("id"), row.optString("title"), row.optString("artwork").ifBlank { null },
+                "AuraBox", row.optLong("time"), ref, row.optInt("season").takeIf { it > 0 },
+                row.optInt("episode").takeIf { it > 0 }, row.optLong("position"), row.optDouble("progress").toFloat())
+        }
+    }.getOrDefault(emptyList())
+
+    private fun saveLocalResume(store: KeyValueStore, request: WatchRequest, position: Long, fraction: Float, time: Long) {
+        val entries = localResume(store).filterNot { it.id == request.resumeId }
+        val current = ResumeItem(request.resumeId, request.title, request.artwork, "AuraBox", time, request.ref,
+            request.season, request.episode, position, fraction)
+        val rows = JSONArray()
+        (if (fraction >= .95f) entries else listOf(current) + entries).take(50).forEach { item ->
+            rows.put(JSONObject().put("id", item.id).put("ref", item.ref?.key).put("title", item.title)
+                .put("artwork", item.artwork).put("time", item.updatedAt).put("season", item.season ?: 0)
+                .put("episode", item.episode ?: 0).put("position", item.position).put("progress", item.progress.toDouble()))
+        }
+        store.put("video-resume", rows.toString())
+        resumeRevision++
     }
 
     // ---- Fortsett å se (SIMKL) ---------------------------------------------------
 
     @Composable
-    override fun ContinueRow(vertical: Boolean, open: (TmdbTitle) -> Unit) {
-        val items = simkl.progress
+    override fun ContinueRow(vertical: Boolean, portrait: Boolean, open: (TmdbTitle) -> Unit) {
+        val store = LocalPlatform.current.store
+        val scope = rememberCoroutineScope()
+        val local = remember(store, resumeRevision, no.aura.box.LocalAuraProfileRevision.current) { localResume(store) }
+        val ownerPlayback = LocalPlatform.current.extensions === this
+        val auraProfile = no.aura.box.LocalAuraRemoteProfile.current
+        val imported = if (ownerPlayback) simkl.progress else emptyList()
+        val shared = localSharedResume(auraProfile).mapNotNull { entry ->
+            val ref = TitleRef.parse(entry.refKey) ?: return@mapNotNull null
+            ResumeItem("lan:${entry.refKey}:${entry.season}:${entry.episode}", entry.title, null, "AuraSync",
+                entry.updatedAtMs, ref, entry.season, entry.episode, entry.positionMs, entry.fraction)
+        }
+        val watched = store.get("watched-episodes").orEmpty().split(',').toSet()
+        val items = (local + shared + imported + if (auraAutoSync && auraCore.server != null) auraResume[auraProfile].orEmpty() else emptyList()).filterNot {
+            it.season != null && it.episode != null && "${it.ref?.key}:s${it.season}:e${it.episode}" in watched
+        }.sortedByDescending { it.updatedAt }
+            .distinctBy { Triple(it.ref, it.season, it.episode) }.take(if (vertical) 15 else 50)
+        val posterWidth = no.aura.box.ui.LocalMetrics.current.posterWidth
         if (items.isEmpty()) return
         val card: @Composable (ResumeItem) -> Unit = { item ->
             var artwork by remember(item.id, item.artwork) { mutableStateOf(item.artwork) }
@@ -360,21 +829,28 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     detail.date, detail.voteAverage, detail.voteCount, emptyList())
                 runtime = detail.runtimeMinutes
                 val season = item.season
-                val still = if (season != null && item.episode != null) {
+                val still = if (!portrait && season != null && item.episode != null) {
                     (no.aura.box.Catalog.episodes(ref, season) as? TmdbResult.Ok)?.value
                         ?.firstOrNull { it.number == item.episode }?.stillPath
                 } else null
                 artwork = TmdbImages.url(TmdbImages.STILL, still)
-                    ?: TmdbImages.url(TmdbImages.CARD_BACKDROP, detail.backdropPath) ?: item.artwork
+                    ?: TmdbImages.url(TmdbImages.CARD_BACKDROP, (if (portrait) detail.posterPath else detail.backdropPath)) ?: item.artwork
             }
             val meta = if (item.season != null && item.episode != null) "S${item.season}.E${item.episode}"
                 else runtime?.takeIf { it > 0 }?.let { if (it >= 60) "${it / 60}h ${it % 60}min" else "${it}min" }
             val (source, lit) = rememberHighlight()
             val shape = RoundedCornerShape(21.dp)
-            Box((if (vertical) Modifier.fillMaxWidth() else Modifier.width(220.dp)).aspectRatio(16f / 9f).clip(RoundedCornerShape(21.dp)).background(SurfaceColor) 
+            Box((if (vertical) Modifier.fillMaxWidth() else Modifier.width(if (portrait) posterWidth else 220.dp)).aspectRatio(if (portrait) 2f / 3f else 16f / 9f).clip(RoundedCornerShape(21.dp)).background(SurfaceColor)
                 .border(2.dp, if (lit) Brand else Color.Transparent, shape)
                 .clickable(interactionSource = source, indication = null, enabled = target != null,
-                    onClickLabel = t("Watch")) { target?.let(open) }) {
+                    onClickLabel = t("Watch")) {
+                    target?.let { title ->
+                        if (item.position > 0 || item.progress > 0f || item.episode != null) scope.launch {
+                            playbackNotice = startVideo(WatchRequest(title.ref, title.title, title.year,
+                                item.season, item.episode, null, artwork, store, item.position, ownerPlayback, item.progress, auraProfile))
+                        } else open(title)
+                    }
+                }) {
                 AsyncImage(artwork, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = .5f), .42f to Color.Transparent, 1f to Color.Black.copy(alpha = .42f))))
@@ -416,9 +892,27 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     // ---- Innstillinger -----------------------------------------------------------
 
     @Composable
-    override fun SettingsSections(ampEnabled: Boolean) {
-        Card("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) }
-        Card(t("Media servers (Plex, Jellyfin, Emby)")) { ServerSettings(this@JvmExtensions) }
+    override fun SettingsSections(ampEnabled: Boolean, section: no.aura.box.AuraIntegrationSection) {
+        if (section == no.aura.box.AuraIntegrationSection.Core) {
+            Card("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore); env.AuraTailnetSettings() }
+            return
+        }
+        if (section == no.aura.box.AuraIntegrationSection.Connect) {
+            Card("AuraConnect") { AuraConnectSettings() }
+            Card("AuraMusic Engine · AuraMusic Companion") { AmcSettings() }
+            if (env.deviceType != AuraConnect.DeviceType.TV) Card("UltraMax") { UltraMaxSettings() }
+            if (ampEnabled) Card(t("Ambient mode")) { AmbientSettingsPanel(screensaverSettings) }
+            return
+        }
+        if (section == no.aura.box.AuraIntegrationSection.Connections) {
+            Card(t("Media servers (Plex, Jellyfin, Emby)")) { ServerSettings(this@JvmExtensions) }
+            Card("SIMKL") { SimklSettings() }
+            if (ampEnabled) {
+                Card(t("Deezer ARL (Eclipse)")) { DeezerArlSettings() }
+                Card(t("Spotify import")) { SpotifySettings() }
+            }
+            return
+        }
         Card(no.aura.box.t("Playback")) {
             Text(no.aura.box.t("Watch starts the best source within this quality automatically. You can change source, audio and subtitles in the player."), color = Color.LightGray, fontSize = 13.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -438,9 +932,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 }
             }
         }
-        Card("UltraMax") { UltraMaxSettings() }
-        Card("SIMKL") { SimklSettings() }
-        if (ampEnabled) MusicSettings()
+
     }
 
     @Composable
@@ -527,34 +1019,11 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     @Composable
     private fun AmcSettings() {
         val scope = rememberCoroutineScope()
-        var address by remember { mutableStateOf("") }
-        var code by remember { mutableStateOf("") }
-        var editing by remember(amc.connected) { mutableStateOf(!amc.connected) }
-        if (amc.connected && !editing) {
-            Text(t("Connected to %s", amc.serverName ?: "AuraMusic Companion"), color = Color.LightGray)
-            Text(t("%s tracks available on the server", amc.tracks.size), color = Color.LightGray)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(t("Refresh library")) { scope.launch { amc.refresh() } }
-                Pill(t("Change server")) { editing = true }
-                Pill(t("Disconnect")) { amc.disconnect(); editing = true }
-            }
+        if (amc.connected) {
+            Text(t("Connected to %s", amc.serverName ?: "AuraCore"), color = Color.LightGray)
+            Pill(t("Refresh library")) { scope.launch { amc.refresh(); amc.refreshMusicState() } }
         } else {
-            Text("Finn AMC på hjemmenettet, eller skriv inn adressen som vises på AMC-siden.", color = Color.LightGray)
-            Pill(if (amc.busy) t("Searching …") else t("Find server")) { if (!amc.busy) scope.launch { amc.discover() } }
-            amc.servers.forEach { server ->
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Column(Modifier.weight(1f)) { Text(server.name); Text(server.baseUrl, color = Color.LightGray, fontSize = 12.sp) }
-                    Pill(t("Choose")) { address = server.baseUrl }
-                }
-            }
-            Field(t("AMC address"), address, { address = it.take(180) })
-            Field(t("Six-digit link code"), code, { code = it.filter(Char::isDigit).take(6) }, secret = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(if (amc.busy) t("Connecting …") else t("Connect AMC"), primary = true) {
-                    if (!amc.busy) scope.launch { if (amc.pair(address, code)) editing = false }
-                }
-                if (amc.connected) Pill(t("Cancel")) { editing = false }
-            }
+            Text(t("Pair AuraCore through AuraConnect in Settings to use the AMC library."), color = Color.LightGray)
         }
         amc.message?.let { Text(it, color = Color.LightGray) }
     }

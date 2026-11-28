@@ -162,26 +162,50 @@ object UserPreferences {
         prefs(context).edit().remove(KEY_JELLYFIN_URL).remove(KEY_JELLYFIN_TOKEN).remove(KEY_JELLYFIN_USER_ID).remove(KEY_JELLYFIN_USER_NAME).apply()
     }
 
-    // AuraMusic Companion (AMC) connection state
-    fun getAmcServerUrl(context: Context) = prefs(context).getString(KEY_AMC_URL, "").orEmpty()
-    fun getAmcAccessToken(context: Context) = prefs(context).getString(KEY_AMC_TOKEN, "").orEmpty()
-    fun getAmcServerId(context: Context) = prefs(context).getString(KEY_AMC_SERVER_ID, "").orEmpty()
-    fun getAmcServerName(context: Context) = prefs(context).getString(KEY_AMC_SERVER_NAME, "").orEmpty()
-    fun isAmcConnected(context: Context) = getAmcServerUrl(context).isNotBlank() && getAmcAccessToken(context).isNotBlank()
-    fun saveAmcConnection(context: Context, url: String, token: String, serverId: String, serverName: String) {
+    // AuraCore & AuraMusic Companion (AMC) connection state
+    private const val KEY_AURACORE_VERSION = "auracore_version"
+
+    fun getAuraCoreServerUrl(context: Context) = prefs(context).getString(KEY_AMC_URL, "").orEmpty()
+    fun getAuraCoreAccessToken(context: Context) = prefs(context).getString(KEY_AMC_TOKEN, "").orEmpty()
+    fun getAuraCoreServerId(context: Context) = prefs(context).getString(KEY_AMC_SERVER_ID, "").orEmpty()
+    fun getAuraCoreServerName(context: Context) = prefs(context).getString(KEY_AMC_SERVER_NAME, "").orEmpty()
+    fun getAuraCoreVersion(context: Context) = prefs(context).getString(KEY_AURACORE_VERSION, "1.0.7-alpha").orEmpty()
+    fun isAuraCoreConnected(context: Context) = getAuraCoreServerUrl(context).isNotBlank() && getAuraCoreAccessToken(context).isNotBlank()
+
+    fun saveAuraCoreConnection(
+        context: Context,
+        url: String,
+        token: String,
+        serverId: String,
+        serverName: String,
+        version: String = "1.0.7-alpha"
+    ) {
         prefs(context).edit()
             .putString(KEY_AMC_URL, url.trim().trimEnd('/'))
             .putString(KEY_AMC_TOKEN, token)
             .putString(KEY_AMC_SERVER_ID, serverId)
             .putString(KEY_AMC_SERVER_NAME, serverName)
+            .putString(KEY_AURACORE_VERSION, version)
             .apply()
     }
-    fun clearAmcConnection(context: Context) {
+
+    fun clearAuraCoreConnection(context: Context) {
         prefs(context).edit()
             .remove(KEY_AMC_URL)
             .remove(KEY_AMC_TOKEN)
             .remove(KEY_AMC_SERVER_ID)
             .remove(KEY_AMC_SERVER_NAME)
+            .remove(KEY_AURACORE_VERSION)
             .apply()
     }
+
+    // AuraMusic Companion (AMC) aliases for full backward compatibility
+    fun getAmcServerUrl(context: Context) = getAuraCoreServerUrl(context)
+    fun getAmcAccessToken(context: Context) = getAuraCoreAccessToken(context)
+    fun getAmcServerId(context: Context) = getAuraCoreServerId(context)
+    fun getAmcServerName(context: Context) = getAuraCoreServerName(context)
+    fun isAmcConnected(context: Context) = isAuraCoreConnected(context)
+    fun saveAmcConnection(context: Context, url: String, token: String, serverId: String, serverName: String) =
+        saveAuraCoreConnection(context, url, token, serverId, serverName)
+    fun clearAmcConnection(context: Context) = clearAuraCoreConnection(context)
 }

@@ -64,6 +64,10 @@ class AuraDream : DreamService() {
 
     override fun onDreamingStarted() {
         super.onDreamingStarted()
+        if (no.aura.box.VideoActivity.active) {
+            finish()
+            return
+        }
         play(prefs.getString("clip", null)?.takeIf { it in clips } ?: clips.firstOrNull() ?: return)
         tick.run()
         scheduleShuffle()

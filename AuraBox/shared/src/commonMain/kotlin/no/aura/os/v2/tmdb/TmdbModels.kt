@@ -42,6 +42,8 @@ data class TmdbDetails(
     val seasonPosters: Map<Int, String> = emptyMap(),
     val certificationDescriptors: List<String> = emptyList(),
     val lastAiredEpisode: TmdbAiredEpisode? = null,
+    val nextAiredEpisode: TmdbAiredEpisode? = null,
+    val norwegianCertification: String? = null,
 ) {
     val year: String? get() = date?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
 }

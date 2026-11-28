@@ -36,6 +36,8 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
     selectSource: (Int) -> Unit, close: () -> Unit, nextEpisode: (() -> Unit)?,
     certification: String? = null, descriptors: List<String> = emptyList()) {
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
+    no.aura.box.RecordPlayback(playing, if (selection.ref.type == no.aura.os.v2.tmdb.MediaType.MOVIE)
+        no.aura.box.PlaybackMedium.Movie else no.aura.box.PlaybackMedium.Series)
     var tracks by remember(player) { mutableStateOf(player.currentTracks) }
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
     var time by remember(player) { mutableLongStateOf(0L) }

@@ -1,5 +1,10 @@
 package no.aura.box.jvm
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import no.aura.box.t
 import no.aura.os.v2.ultramax.UltraStream
 
@@ -35,7 +40,7 @@ class VideoSource(val label: String, val detail: String, val quality: String, va
 /** What the player plays: the sources in order (the first is the automatic choice). The player moves on when one fails. */
 class VideoSession(
     val title: String,
-    val sources: List<VideoSource>,
+    sources: List<VideoSource>,
     val subtitle: String? = null,
     val artwork: String? = null,
     val audioLanguage: String? = null,
@@ -43,7 +48,30 @@ class VideoSession(
     val nextEpisode: (suspend () -> Unit)? = null,
     val certification: String? = null,
     val certificationDescriptors: List<String> = emptyList(),
-)
+    val playbackMedium: no.aura.box.PlaybackMedium? = null,
+    val startPositionMs: Long = 0,
+    val startFraction: Float = 0f,
+    val savePosition: ((Long, Long) -> Unit)? = null,
+    val playbackEnded: ((Long, Long) -> Unit)? = null,
+    fallback: (suspend () -> List<VideoSource>)? = null,
+) {
+    var sources by mutableStateOf(sources)
+        private set
+    private var fallbackLoader = fallback
+    private val fallbackLock = Mutex()
+
+    fun canTry(index: Int): Boolean = index in sources.indices || (index == sources.size && fallbackLoader != null)
+
+    suspend fun sourceAt(index: Int): VideoSource? {
+        if (index == sources.size && fallbackLoader != null) fallbackLock.withLock {
+            if (index == sources.size) fallbackLoader?.let { load ->
+                sources = sources + load()
+                fallbackLoader = null
+            }
+        }
+        return sources.getOrNull(index)
+    }
+}
 
 /** Match a language code or a native/English label reported by a media engine. */
 fun preferredVideoTrack(tracks: List<Pair<Int, String>>, language: String?): Int? {

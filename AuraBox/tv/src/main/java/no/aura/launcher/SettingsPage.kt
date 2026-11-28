@@ -15,6 +15,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -49,7 +51,7 @@ internal data class SettingsInputModel(
 }
 
 private enum class SettingsSection(private val labelKey: String) {
-    Language("Language"), ContinueWatching("Continue watching"), Connections("Connections"), Modules("Modules"), Launcher("Home app"),
+    LocalSync("AuraSync"), Core("AuraCore"), Language("Language"), ContinueWatching("Continue watching"), Connections("Connections"), Modules("Modules"), Launcher("Home app"),
     Sports("Sports"), Users("Users"), Status("Status"), About("About");
 
     val label get() = t(labelKey)
@@ -59,48 +61,57 @@ private enum class SettingsSection(private val labelKey: String) {
 internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
     tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
-    ambientSettings: (@Composable () -> Unit)? = null, close: () -> Unit,
+    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
     val simkl = LocalSimkl.current
     val auraCore = LocalAuraCore.current
     val scope = rememberCoroutineScope()
+    LaunchedEffect(playback) { playback.refresh() }
     var current by remember { mutableStateOf<ServerKind?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val profiles = LocalProfiles.current
-    val football = LocalFootball.current
-    var section by remember { mutableStateOf(if (openSports) SettingsSection.Sports else SettingsSection.Connections) }
+    var section by remember { mutableStateOf(if (openSports) SettingsSection.Sports else SettingsSection.Core) }
     val categories = remember { SettingsSection.entries.associateWith { FocusRequester() } }
     val density = LocalDensity.current
     Dialog(onDismissRequest = { if (current != null) current = null else close() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CompositionLocalProvider(LocalDensity provides Density(density.density * .82f, density.fontScale)) {
-            Row(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color(0xFF101D22), Night)))) {
-                Column(Modifier.fillMaxHeight().width(184.dp).padding(horizontal = 19.dp, vertical = 24.dp),
-                    verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                    Text(t("Settings"), fontSize = 23.sp, fontWeight = FontWeight.ExtraBold)
-                    Spacer(Modifier.height(9.dp))
-                    SettingsSection.entries.forEach { option ->
-                        var focused by remember { mutableStateOf(false) }
-                        Row(Modifier.fillMaxWidth().height(36.dp).focusRequester(categories.getValue(option))
-                            .onFocusChanged { focused = it.isFocused }
-                            .clickable(interactionSource = null, indication = null) { section = option; current = null },
-                            verticalAlignment = Alignment.CenterVertically) {
-                            Box(Modifier.width(2.dp).height(16.dp).background(if (focused || section == option) Orange else Color.Transparent))
-                            Text(option.label, Modifier.padding(start = 10.dp),
-                                color = if (focused || section == option) Orange else Color.White, fontSize = 15.sp)
-                        }
-                    }
-                    Spacer(Modifier.weight(1f))
+            Column(Modifier.fillMaxSize().background(Color(0xFF0E1518)).padding(20.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically) {
+                    Text(t("Settings"), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
                     Pill(t("Close"), onClick = close)
                 }
-                Box(Modifier.fillMaxHeight().width(1.dp).background(Color(0x20FFFFFF)))
+                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 12.dp)) {
+                    items(SettingsSection.entries.filter { it != SettingsSection.Users || profiles?.mayCreate() == true }) { option ->
+                        FilterButton(option.label, selected = section == option,
+                            modifier = Modifier.focusRequester(categories.getValue(option))) {
+                            section = option
+                            current = null
+                        }
+                    }
+                }
                 key(section) {
-                    LazyColumn(Modifier.weight(1f).fillMaxHeight().focusProperties { left = categories.getValue(section) },
+                    LazyColumn(Modifier.weight(1f).fillMaxWidth().focusProperties { up = categories.getValue(section) },
                         contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
                         verticalArrangement = Arrangement.spacedBy(9.dp)) {
                         item { Text(section.label, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold) }
                         when (section) {
+                            SettingsSection.LocalSync -> item {
+                                if (profiles?.active == "main") SettingsCard("AuraSync") { localSyncSettings() }
+                            }
+                            SettingsSection.Core -> {
+                                if (auraCore != null && profiles?.active == "main") {
+                                    item { SettingsCard("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) } }
+                                    item { SettingsCard(t("AuraCore backup and sync")) { syncSettings() } }
+                                    item { connectSettings() }
+                                    item { UltraMaxSection(playback) }
+                                    if (ambientSettings != null) item { SettingsCard("Ambient-modus") { ambientSettings() } }
+                                } else item { Text(t("AuraCore is managed by the main profile.")) }
+                            }
+
                             SettingsSection.Language -> items(Language.entries.size) { index ->
                                 val language = Language.entries[index]
                                 FilterButton(language.native, selected = I18n.language == language) {
@@ -126,11 +137,12 @@ internal fun SettingsPanel(
                                 SettingsCard("Innholdsmoduler") {
                                     SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
                                     SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
+                                    SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
                                     SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
                                 }
                             }
                             SettingsSection.Launcher -> item { SettingsCard("AuraOS som hjemapp") { HomeSettings() } }
-                            SettingsSection.Sports -> item { if (football != null) SettingsCard("AuraSports · Fotball") { FootballPreferences(football) } }
+                            SettingsSection.Sports -> item { sportsSettings() }
                             SettingsSection.Users -> item {
                                 if (profiles != null) SettingsCard("Lokale profiler") { ProfileControls(profiles, manage = true) }
                             }
@@ -159,14 +171,6 @@ internal fun SettingsPanel(
                             SettingsSection.Connections -> if (current != null) item(key = current) {
                                 ConnectServer(current ?: return@item, servers) { current = null }
                             } else {
-                                if (auraCore != null && profiles?.active == "main") item("aura-core") {
-                                    SettingsCard("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) }
-                                }
-                                item { UltraMaxSection(playback) }
-                                if (ambientSettings != null) item("ambient") { SettingsCard("Ambient-modus") { ambientSettings() } }
-                                if (profiles?.active == "main") item("amp-connect") {
-                                    SettingsCard("AuraAmp") { Pill("Åpne AuraAmp-innstillinger", onClick = openMusicSettings) }
-                                }
                                 if (simkl != null && profiles?.active == "main") item("simkl") { SettingsCard("SIMKL") { SimklSettings(simkl) } }
                                 listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
                                     item(kind) {

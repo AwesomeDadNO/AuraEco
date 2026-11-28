@@ -78,6 +78,7 @@ CREATE TABLE IF NOT EXISTS user_profiles (
     name TEXT NOT NULL,
     avatar TEXT,
     is_kids INTEGER NOT NULL DEFAULT 0,
+    age_group TEXT NOT NULL DEFAULT '',
     updated_at INTEGER NOT NULL
 );
 

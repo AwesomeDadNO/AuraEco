@@ -17,15 +17,20 @@ interface KeyValueStore {
 }
 
 /** An installed app that can be started from AuraBox ("Alle apper"). Android only. */
-data class AppEntry(val id: String, val label: String, val icon: ImageBitmap?)
+data class AppEntry(val id: String, val label: String, val icon: ImageBitmap?, val category: String = "Other")
 
 interface AppCatalog {
+    fun requestDefaultHome(): Boolean = false
+    val supportsDefaultHome: Boolean get() = false
     suspend fun list(): List<AppEntry>
     fun launch(id: String): Boolean
 }
 
 /** Everything AuraBox needs from the device it runs on. */
 interface AuraPlatform {
+    @Composable fun ProfilePhotoPicker(onPhoto: (ByteArray) -> Unit) {}
+    val supportsEmbeddedTrailers: Boolean get() = false
+    @Composable fun EmbeddedTrailer(videoId: String, close: () -> Unit) {}
     val device: Device
     val store: KeyValueStore
     /** A mouse or trackpad is the main pointer. */
@@ -58,14 +63,58 @@ expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
  */
 data class HomeMusicPlaylist(val id: String, val title: String, val cover: String?)
 
+enum class AuraIntegrationSection { Core, Connect, Connections, Playback }
+
+data class ProfileSyncDevice(val id: String, val name: String)
+data class IncomingProfileBackup(val serverId: String, val profileId: String, val sender: String)
+
+data class AuraPlaybackPreferences(val height: Int = Int.MAX_VALUE, val audio: String = "", val subtitles: String = "")
+
 interface AuraExtensions {
+    fun selectMusicProfile(id: String) {}
+    fun portablePlayback(): AuraPlaybackPreferences = AuraPlaybackPreferences()
+    @Composable fun LocalProfileSyncSettings() {}
+    @Composable fun BindLocalProfiles(canManage: Boolean, rows: () -> List<AuraBackupProfile>, read: (String) -> String?,
+        apply: (String, String) -> Boolean, changed: () -> Unit, connectSimkl: (suspend (String) -> Boolean)? = null, portableStore: KeyValueStore? = null,
+        connectionsChanged: (suspend () -> Unit)? = null, parentalPin: ParentalPinAccess? = null,
+        updateAge: (String, ProfileAge) -> Boolean = { _, _ -> false }) {}
+    fun verifyPortableParentalPin(verifier: String, pin: String): Boolean = false
+    fun localSharedWatchlist(profileId: String): Set<String> = emptySet()
+    fun localSharedResume(profileId: String): List<AuraSyncResume> = emptyList()
+    val profileSyncDevices: List<ProfileSyncDevice> get() = emptyList()
+    val incomingProfileBackup: IncomingProfileBackup? get() = null
+    fun dismissProfileBackupOffer() {}
+    suspend fun sendProfileBackupOffer(deviceId: String, profileId: String): Boolean = false
+    suspend fun backupAuraProfile(profile: AuraBackupProfile, archive: String): String? = t("AuraCore is unavailable.")
+    suspend fun readProfileArchive(profileId: String): String? = null
+
+    suspend fun saveAuraProfileBackup(profiles: List<AuraBackupProfile>): AuraProfileBackupResult =
+        AuraProfileBackupResult.Failed(t("AuraCore is unavailable."))
+    suspend fun fetchAuraProfileBackup(): AuraProfileBackupResult = AuraProfileBackupResult.Failed(t("AuraCore is unavailable."))
+    val auraSyncServer: String? get() = null
+    val auraAutoSync: Boolean get() = true
+    fun updateAuraAutoSync(enabled: Boolean) {}
+    suspend fun managedAuraProfiles(): AuraManagedProfiles? = null
+    suspend fun restoreDeletedAuraProfile(profile: AuraBackupProfile): String? =
+        t("Profile recovery requires an updated AuraCore server.")
+    suspend fun removeAuraProfile(id: String, backupOnly: Boolean): Boolean = false
+    suspend fun mergeAuraProfiles(keep: String, remove: String): String? = null
+    suspend fun writeAuraSettings(data: String): Boolean = false
+    suspend fun readAuraSettings(): String? = null
+    suspend fun fetchAuraVideoSync(profileId: String = "p_admin"): AuraVideoSync? = null
+    suspend fun pushAuraVideoChange(key: String, watchlist: Boolean, enabled: Boolean, profileId: String = "p_admin"): Boolean = false
+
+    val syncSimklPlayback: Boolean get() = false
+    val ambientActive: Boolean get() = false
+    fun reloadAuraCoreConnection() {}
     /** Starts background work (AMC events, SIMKL sync, AuraConnect receiver). Called once from the app root. */
-    @Composable fun Startup(ampEnabled: Boolean = true)
+    @Composable fun Startup(ampEnabled: Boolean = true, receiveAuraPlay: Boolean = false)
     /** The AuraAmp page (AMC library, Deezer, playlists, player). */
     @Composable fun MusicSidebar() {}
+    @Composable fun MusicPlaybackAccounting() {}
     @Composable fun MusicPage(openSettings: () -> Unit, query: String)
     /** Settings sections: UltraMax, SIMKL, AMC, AuraConnect, Deezer ARL, Spotify. */
-    @Composable fun SettingsSections(ampEnabled: Boolean = true)
+    @Composable fun SettingsSections(ampEnabled: Boolean = true, section: AuraIntegrationSection = AuraIntegrationSection.Connections)
     /** Send a user-initiated local watchlist addition to connected services. */
     fun watchlistAdded(ref: no.aura.os.v2.tmdb.TitleRef)
     /** "Se nå" on a title page: UltraMax streams (with season/episode for series). */
@@ -74,7 +123,7 @@ interface AuraExtensions {
         season: Int? = null, episode: Int? = null, episodeTitle: String? = null, artwork: String? = null,
     )
     /** Starts the selected episode directly from its card or keyboard focus. */
-    fun playEpisode(ref: no.aura.os.v2.tmdb.TitleRef, title: String, year: String?, season: Int, episode: Int, episodeTitle: String?, artwork: String?)
+    fun playEpisode(ref: no.aura.os.v2.tmdb.TitleRef, title: String, year: String?, season: Int, episode: Int, episodeTitle: String?, artwork: String?, history: KeyValueStore? = null, syncSimkl: Boolean = false, auraProfile: String = "p_admin")
     /** Plex, Jellyfin and Emby: libraries and playback. */
     @Composable fun ServersPage(open: (no.aura.os.v2.tmdb.TmdbTitle) -> Unit, openSettings: () -> Unit)
     /** The video player, drawn by the app shell over the content area (or the whole window when [videoExpanded]). */
@@ -82,6 +131,7 @@ interface AuraExtensions {
     val videoExpanded: Boolean
     val musicExpanded: Boolean get() = false
     fun closeExpandedMusic() {}
+    fun closeProfilePlayback() {}
     fun noteMusicInteraction() {}
     val seriesInProgress: Set<String> get() = emptySet()
     val followedMusicArtists: Set<String> get() = emptySet()
@@ -97,5 +147,5 @@ interface AuraExtensions {
     /** SIMKL's "plan to watch" keys, shown in Min liste. */
     val importedWatchlist: Set<String>
     /** SIMKL's "Fortsett å se" row on Home. */
-    @Composable fun ContinueRow(vertical: Boolean = false, open: (no.aura.os.v2.tmdb.TmdbTitle) -> Unit)
+    @Composable fun ContinueRow(vertical: Boolean = false, portrait: Boolean = false, open: (no.aura.os.v2.tmdb.TmdbTitle) -> Unit)
 }

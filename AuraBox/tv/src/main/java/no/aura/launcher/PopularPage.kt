@@ -1,6 +1,7 @@
 package no.aura.launcher
 
 import no.aura.box.I18n
+import kotlinx.coroutines.launch
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
@@ -36,7 +37,8 @@ internal fun PopularPage(
     var genres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var tvGenres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var retry by remember { mutableIntStateOf(0) }
-    LaunchedEffect(retry, I18n.language) { page = Catalog.popularEditorialPage() }
+    val profiles = LocalProfiles.current
+    LaunchedEffect(retry, I18n.language, profiles?.active) { page = Catalog.popularEditorialPage(profiles) }
     LaunchedEffect(I18n.language) {
         genres = Catalog.genres(MediaType.MOVIE)
         tvGenres = Catalog.genres(MediaType.TV)
@@ -71,14 +73,17 @@ internal fun PopularPage(
 internal fun ComingSoonPage(
     menu: FocusRequester, entry: FocusRequester, listState: LazyListState, liked: Set<String>,
     onLike: (TmdbTitle) -> Unit, parentCategory: FocusRequester, onFocused: (FocusRequester) -> Unit,
-    onOpen: (TmdbTitle) -> Unit,
+    watchlist: Set<String>, onOpen: (TmdbTitle) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var calendar by remember { mutableStateOf(false) }
     var data by remember { mutableStateOf<Sections?>(null) }
     var genres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var type by remember { mutableStateOf<MediaType?>(null) }
     var retry by remember { mutableIntStateOf(0) }
     val firstFilter = remember { FocusRequester() }
-    LaunchedEffect(retry, I18n.language) { data = Catalog.upcoming() }
+    val profiles = LocalProfiles.current
+    LaunchedEffect(retry, I18n.language, profiles?.active) { data = Catalog.upcoming(profiles) }
     LaunchedEffect(I18n.language) { genres = Catalog.genres(MediaType.TV) + Catalog.genres(MediaType.MOVIE) }
     val today = java.time.LocalDate.now().toString()
     val movies = data?.movies?.let(::titles).orEmpty().filter { it.date.orEmpty() > today }
@@ -100,11 +105,27 @@ internal fun ComingSoonPage(
         item("filters") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 listOf(null to "Alle", MediaType.MOVIE to "Filmer", MediaType.TV to "TV-serier").forEachIndexed { i, (choice, title) ->
-                    FilterButton(title, type == choice, modifier = if (i == 0) Modifier.focusRequester(firstFilter)
-                        .then(if (hero.isEmpty()) Modifier.focusRequester(entry) else Modifier)
-                        .focusProperties { left = menu; up = parentCategory } else Modifier) { type = choice }
+                    FilterButton(title, !calendar && type == choice, modifier = if (i == 0) Modifier.focusRequester(firstFilter)
+                        .then(if (calendar || hero.isEmpty()) Modifier.focusRequester(entry) else Modifier)
+                        .focusProperties { left = menu; up = parentCategory } else Modifier) { calendar = false; type = choice }
                 }
+                FilterButton(no.aura.box.t("Release calendar"), calendar) { calendar = true }
             }
+        }
+        if (calendar) {
+            item("release-calendar") {
+                no.aura.box.ui.WatchlistReleaseCalendar(watchlist, { profiles?.canWatch(it) != false }, openKey = { key ->
+                    scope.launch {
+                        val ref = no.aura.os.v2.tmdb.TitleRef.parse(key) ?: return@launch
+                        val detail = (Catalog.details(ref) as? no.aura.os.v2.tmdb.TmdbResult.Ok)?.value ?: return@launch
+                        if (profiles?.canWatch(detail.certification) != false) {
+                            onOpen(TmdbTitle(ref, detail.title, detail.overview, detail.posterPath, detail.backdropPath,
+                                detail.date, detail.voteAverage, detail.voteCount, emptyList()))
+                        }
+                    }
+                })
+            }
+            return@LazyColumn
         }
         if (hero.isNotEmpty()) item("hero") {
             HomeHeroCarousel(hero, genres, menu, entry, onFocused, listState, liked, onLike, firstFilter, onOpen)

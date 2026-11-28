@@ -25,10 +25,20 @@ dependencies {
 
 // One version for the DMG, the Windows installer and the Linux package (packaging/).
 val appVersion = "1.1.0"
+val appBuildNumber = providers.gradleProperty("aura.buildNumber").get().toInt()
 
 // The JDK used for packaging must contain jpackage (Android Studio's JBR does not).
 val packagingJdk = providers.gradleProperty("aura.packagingJdk").orNull
     ?: javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.get().metadata.installationPath.asFile.absolutePath
+
+val localTailnetBinary = providers.gradleProperty("aura.tailscaleBinary")
+val stagedAppResources = tasks.register<Sync>("stageAppResources") {
+    from(layout.projectDirectory.dir("resources"))
+    if (localTailnetBinary.isPresent) {
+        from(localTailnetBinary.map { file(it) }) { into("macos-arm64"); rename { "aurabox-tailscale" } }
+    }
+    into(layout.buildDirectory.dir("aura-app-resources"))
+}
 
 compose.desktop {
     application {
@@ -38,12 +48,12 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Exe, TargetFormat.Deb, TargetFormat.Rpm)
             packageName = "AuraBox"
             // resources/<os-arch>/libvlc is copied into the app (see resources/README.md): in-app playback without installing VLC.
-            appResourcesRootDir.set(project.layout.projectDirectory.dir("resources"))
+            appResourcesRootDir.set(layout.dir(stagedAppResources.map { it.destinationDir }))
             packageVersion = appVersion
             description = "AuraBox – AuraOS for PC og Mac"
             vendor = "Aura"
             modules("java.net.http", "java.prefs", "jdk.unsupported")
-            macOS { bundleID = "no.aura.box.desktop"; dockName = "AuraBox"; iconFile.set(project.file("icons/AuraBox.icns")) }
+            macOS { packageBuildVersion = appBuildNumber.toString(); bundleID = "no.aura.box.desktop"; dockName = "AuraBox"; iconFile.set(project.file("icons/AuraBox.icns")) }
             windows { menuGroup = "Aura"; upgradeUuid = "4F0A9A47-6C55-4D0B-9E0E-1B4A8E2B7C11"; iconFile.set(project.file("icons/AuraBox.ico")) }
             linux { packageName = "aurabox"; iconFile.set(project.file("icons/AuraBox.png")) }
         }
@@ -97,6 +107,7 @@ skikoTargets.forEach { (os, artifact) ->
     else tasks.register<Tar>("portableZip-$os") { archiveFileName.set("AuraBox-$os.tar.gz"); compression = Compression.GZIP; pack() }
 }
 tasks.register("appVersion") { doLast { println(appVersion) } }
+tasks.register("appBuildNumber") { doLast { println(appBuildNumber) } }
 tasks.register("portableAll") {
     group = "distribution"
     dependsOn(skikoTargets.keys.map { "portableZip-$it" })

@@ -2,17 +2,21 @@ package aurasync
 
 import (
 	"context"
+	crand "crypto/rand"
 	"crypto/subtle"
+	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 )
 
-const ProtocolVersion = 1
+const ProtocolVersion = 2
 
 type Config struct {
 	Enabled bool              `json:"enabled"`
@@ -23,6 +27,10 @@ type Service struct {
 	store        *Store
 	cfgProvider  func() Config
 	deviceLookup func(token string) (string, bool)
+	adminLogged  func(r *http.Request) bool
+
+	hubMu sync.RWMutex
+	hub   map[chan Event]string // channel -> profileID (or "*" for all)
 }
 
 func New(dbPath string, cfgProvider func() Config, deviceLookup func(string) (string, bool)) (*Service, error) {
@@ -34,7 +42,12 @@ func New(dbPath string, cfgProvider func() Config, deviceLookup func(string) (st
 		store:        st,
 		cfgProvider:  cfgProvider,
 		deviceLookup: deviceLookup,
+		hub:          make(map[chan Event]string),
 	}, nil
+}
+
+func (s *Service) SetAdminChecker(fn func(r *http.Request) bool) {
+	s.adminLogged = fn
 }
 
 func (s *Service) Close() error {
@@ -44,54 +57,163 @@ func (s *Service) Close() error {
 	return nil
 }
 
+func (s *Service) broadcast(profileID string, e Event) {
+	s.hubMu.RLock()
+	defer s.hubMu.RUnlock()
+	for ch, p := range s.hub {
+		if p == "*" || p == "" || p == profileID {
+			select {
+			case ch <- e:
+			default:
+			}
+		}
+	}
+}
+
+// ---- Route Registration --------------------------------------------------
+
 func (s *Service) RegisterRoutes(mux *http.ServeMux) {
+	register := func(pattern string, handler http.Handler) {
+		mux.Handle(pattern, handler)
+		if strings.HasPrefix(pattern, "GET /api/v1/") {
+			mux.Handle(strings.Replace(pattern, "GET /api/v1/", "GET /api/", 1), handler)
+		} else if strings.HasPrefix(pattern, "POST /api/v1/") {
+			mux.Handle(strings.Replace(pattern, "POST /api/v1/", "POST /api/", 1), handler)
+		} else if strings.HasPrefix(pattern, "DELETE /api/v1/") {
+			mux.Handle(strings.Replace(pattern, "DELETE /api/v1/", "DELETE /api/", 1), handler)
+		}
+	}
+
+	// Health & Info
 	mux.HandleFunc("GET /healthz", s.health)
-	mux.HandleFunc("GET /api/v1/sync/healthz", s.health)
-	mux.Handle("POST /api/v1/sync/events", s.authorize(http.HandlerFunc(s.push)))
-	mux.Handle("GET /api/v1/sync/events", s.authorize(http.HandlerFunc(s.pull)))
+	register("GET /api/v1/sync/healthz", http.HandlerFunc(s.health))
+
+	// Low-level CRDT Sync Protocol
+	register("POST /api/v1/sync/events", s.authorize(http.HandlerFunc(s.push)))
+	register("GET /api/v1/sync/events", s.authorize(http.HandlerFunc(s.pull)))
+	register("GET /api/v1/sync", s.authorize(http.HandlerFunc(s.pull)))
+
+	// Realtime SSE Synchronization Stream
+	register("GET /api/v1/sync/stream", s.authorize(http.HandlerFunc(s.stream)))
+
+	// High-level Profile State
+	register("GET /api/v1/sync/state", s.authorize(http.HandlerFunc(s.getState)))
+	register("GET /api/v1/sync/profile/{profileId}/state", s.authorize(http.HandlerFunc(s.getProfileState)))
+
+	// Watchlist
+	register("GET /api/v1/sync/watchlist", s.authorize(http.HandlerFunc(s.getWatchlist)))
+	register("POST /api/v1/sync/watchlist", s.authorize(http.HandlerFunc(s.postWatchlist)))
+	register("DELETE /api/v1/sync/watchlist/{mediaId}", s.authorize(http.HandlerFunc(s.deleteWatchlist)))
+
+	// Continue Watching & Progress
+	register("GET /api/v1/sync/continue-watching", s.authorize(http.HandlerFunc(s.getContinueWatching)))
+	register("POST /api/v1/sync/progress", s.authorize(http.HandlerFunc(s.postProgress)))
+	register("DELETE /api/v1/sync/progress/{mediaId}", s.authorize(http.HandlerFunc(s.deleteProgress)))
+
+	// Likes & Follows
+	register("GET /api/v1/sync/likes", s.authorize(http.HandlerFunc(s.getLikes)))
+	register("POST /api/v1/sync/likes", s.authorize(http.HandlerFunc(s.postLike)))
+	register("DELETE /api/v1/sync/likes", s.authorize(http.HandlerFunc(s.deleteLike)))
+
+	// Playlists & Playlist Items
+	register("GET /api/v1/sync/playlists", s.authorize(http.HandlerFunc(s.getPlaylists)))
+	register("POST /api/v1/sync/playlists", s.authorize(http.HandlerFunc(s.postPlaylist)))
+	register("DELETE /api/v1/sync/playlists/{id}", s.authorize(http.HandlerFunc(s.deletePlaylist)))
+	register("GET /api/v1/sync/playlists/{id}/items", s.authorize(http.HandlerFunc(s.getPlaylistItems)))
+	register("POST /api/v1/sync/playlists/{id}/items", s.authorize(http.HandlerFunc(s.postPlaylistItem)))
+	register("DELETE /api/v1/sync/playlists/{id}/items/{itemId}", s.authorize(http.HandlerFunc(s.deletePlaylistItem)))
 }
 
 func (s *Service) health(w http.ResponseWriter, _ *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "protocolVersion": ProtocolVersion})
 }
 
+// ---- Authentication & Profile Resolution ---------------------------------
+
 type profileContextKey struct{}
+type deviceContextKey struct{}
 
 func (s *Service) authorize(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
+
 		authHeader := r.Header.Get("Authorization")
 		token := strings.TrimPrefix(authHeader, "Bearer ")
 		token = strings.TrimSpace(token)
-		if token == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
-			return
-		}
 
 		profile := ""
-		cfg := s.cfgProvider()
-		for candidate, id := range cfg.Tokens {
-			if len(candidate) == len(token) && subtle.ConstantTimeCompare([]byte(candidate), []byte(token)) == 1 {
-				profile = id
-				break
+		deviceID := "client"
+
+		if token != "" {
+			cfg := s.cfgProvider()
+			for candidate, id := range cfg.Tokens {
+				if len(candidate) == len(token) && subtle.ConstantTimeCompare([]byte(candidate), []byte(token)) == 1 {
+					profile = id
+					deviceID = "token_device"
+					break
+				}
+			}
+			if profile == "" && s.deviceLookup != nil {
+				if devProfile, ok := s.deviceLookup(token); ok {
+					profile = devProfile
+					deviceID = "paired_device"
+				}
 			}
 		}
 
-		if profile == "" && s.deviceLookup != nil {
-			if devProfile, ok := s.deviceLookup(token); ok {
-				profile = devProfile
-			}
+		if profile == "" && s.adminLogged != nil && s.adminLogged(r) {
+			profile = "p_admin"
+			deviceID = "admin_web"
 		}
 
 		if profile == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized"})
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "detail": "Du må koble til via AuraCore."})
 			return
 		}
 
-		next.ServeHTTP(w, r.WithContext(context.WithValue(r.Context(), profileContextKey{}, profile)))
+		// Allow client to request a specific profile scope via header or query parameter
+		if reqProfile := r.Header.Get("X-Profile-ID"); reqProfile != "" {
+			profile = strings.TrimSpace(reqProfile)
+		} else if qp := r.URL.Query().Get("profile_id"); qp != "" {
+			profile = strings.TrimSpace(qp)
+		} else if qp := r.URL.Query().Get("profileId"); qp != "" {
+			profile = strings.TrimSpace(qp)
+		}
+
+		aliases, err := s.ProfileAliases(r.Context())
+		if err != nil {
+			writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
+			return
+		}
+		if canonical, retired := aliases[profile]; retired {
+			writeJSON(w, 409, map[string]string{"error": "retired_profile", "canonical_profile_id": canonical})
+			return
+		}
+		ctx := context.WithValue(r.Context(), profileContextKey{}, profile)
+		ctx = context.WithValue(ctx, deviceContextKey{}, deviceID)
+		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
+
+func profileFrom(r *http.Request) string {
+	if profileID := r.PathValue("profileId"); profileID != "" {
+		return profileID
+	}
+	if p, ok := r.Context().Value(profileContextKey{}).(string); ok && p != "" {
+		return p
+	}
+	return "default"
+}
+
+func deviceFrom(r *http.Request) string {
+	if d, ok := r.Context().Value(deviceContextKey{}).(string); ok && d != "" {
+		return d
+	}
+	return "unknown_device"
+}
+
+// ---- CRDT Push & Pull Handlers -------------------------------------------
 
 type pushRequest struct {
 	ProtocolVersion int     `json:"protocolVersion"`
@@ -99,12 +221,12 @@ type pushRequest struct {
 }
 
 func (s *Service) push(w http.ResponseWriter, r *http.Request) {
-	profile, _ := r.Context().Value(profileContextKey{}).(string)
-	r.Body = http.MaxBytesReader(w, r.Body, 2<<20)
+	profile := profileFrom(r)
+	r.Body = http.MaxBytesReader(w, r.Body, 4<<20)
 	decoder := json.NewDecoder(r.Body)
 	decoder.UseNumber()
 	var request pushRequest
-	if err := decoder.Decode(&request); err != nil || request.ProtocolVersion != ProtocolVersion || len(request.Events) > 200 {
+	if err := decoder.Decode(&request); err != nil || len(request.Events) > 500 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request"})
 		return
 	}
@@ -115,23 +237,19 @@ func (s *Service) push(w http.ResponseWriter, r *http.Request) {
 
 	now := time.Now().UnixMilli()
 	accepted := 0
-	normalized := make([]Event, 0, len(request.Events))
-	for _, event := range request.Events {
-		clean, ok := normalizeEvent(event, now)
+	for _, raw := range request.Events {
+		clean, ok := normalizeEvent(raw, now)
 		if !ok {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_event"})
-			return
+			continue
 		}
-		normalized = append(normalized, clean)
-	}
-	for _, event := range normalized {
-		added, err := s.store.Insert(r.Context(), profile, event)
+		added, err := s.store.Insert(r.Context(), profile, clean)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "storage_error"})
 			return
 		}
 		if added {
 			accepted++
+			s.broadcast(profile, clean)
 		}
 	}
 	writeJSON(w, http.StatusAccepted, map[string]any{"accepted": accepted, "protocolVersion": ProtocolVersion})
@@ -145,21 +263,19 @@ type cursorEnvelope struct {
 }
 
 func (s *Service) pull(w http.ResponseWriter, r *http.Request) {
-	profile, _ := r.Context().Value(profileContextKey{}).(string)
+	profile := profileFrom(r)
 	query := r.URL.Query()
-	since, err := strconv.ParseInt(query.Get("sinceMs"), 10, 64)
-	if err != nil && query.Get("sinceMs") != "" {
-		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_cursor"})
-		return
+	since, _ := strconv.ParseInt(query.Get("sinceMs"), 10, 64)
+	if since == 0 {
+		since, _ = strconv.ParseInt(query.Get("since"), 10, 64)
 	}
+
 	var cursor *Cursor
 	if encoded := query.Get("cursor"); encoded != "" {
 		var c cursorEnvelope
-		if json.Unmarshal([]byte(encoded), &c) != nil || !validDevice.MatchString(c.DeviceID) || !validID.MatchString(c.EventID) || c.UpdatedAt < 0 || c.Counter < 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_cursor"})
-			return
+		if json.Unmarshal([]byte(encoded), &c) == nil {
+			cursor = &Cursor{UpdatedAt: c.UpdatedAt, Counter: c.Counter, DeviceID: c.DeviceID, EventID: c.EventID}
 		}
-		cursor = &Cursor{UpdatedAt: c.UpdatedAt, Counter: c.Counter, DeviceID: c.DeviceID, EventID: c.EventID}
 	}
 	events, more, next, err := s.store.Page(r.Context(), profile, since, cursor, 200)
 	if err != nil {
@@ -174,186 +290,642 @@ func (s *Service) pull(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// ---- Real-time SSE Stream ------------------------------------------------
+
+func (s *Service) stream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "Streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	profile := profileFrom(r)
+	ch := make(chan Event, 64)
+
+	s.hubMu.Lock()
+	s.hub[ch] = profile
+	s.hubMu.Unlock()
+
+	defer func() {
+		s.hubMu.Lock()
+		delete(s.hub, ch)
+		s.hubMu.Unlock()
+		close(ch)
+	}()
+
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("Connection", "keep-alive")
+	w.Header().Set("X-Accel-Buffering", "no")
+	fmt.Fprintf(w, ": connected profile=%s\n\n", profile)
+	flusher.Flush()
+
+	ticker := time.NewTicker(25 * time.Second)
+	defer ticker.Stop()
+
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ticker.C:
+			fmt.Fprintf(w, ": ping\n\n")
+			flusher.Flush()
+		case ev := <-ch:
+			data, err := json.Marshal(ev)
+			if err == nil {
+				fmt.Fprintf(w, "event: sync\ndata: %s\n\n", string(data))
+				flusher.Flush()
+			}
+		}
+	}
+}
+
+// ---- High-Level Profile State Handlers ------------------------------------
+
+func (s *Service) getState(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	aliases, aliasErr := s.ProfileAliases(r.Context())
+	if aliasErr != nil {
+		writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
+		return
+	}
+	if canonical, retired := aliases[profile]; retired {
+		writeJSON(w, 409, map[string]string{"error": "retired_profile", "canonical_profile_id": canonical})
+		return
+	}
+	state, err := s.store.GetProfileState(r.Context(), profile)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+func (s *Service) getProfileState(w http.ResponseWriter, r *http.Request) {
+	profile := r.PathValue("profileId")
+	if profile == "" {
+		profile = r.PathValue("id")
+	}
+	if profile == "" {
+		profile = profileFrom(r)
+	}
+	aliases, aliasErr := s.ProfileAliases(r.Context())
+	if aliasErr != nil {
+		writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
+		return
+	}
+	if canonical, retired := aliases[profile]; retired {
+		writeJSON(w, 409, map[string]string{"error": "retired_profile", "canonical_profile_id": canonical})
+		return
+	}
+	state, err := s.store.GetProfileState(r.Context(), profile)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, state)
+}
+
+// ---- Watchlist Handlers --------------------------------------------------
+
+func (s *Service) getWatchlist(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	items, err := s.store.GetWatchlist(r.Context(), profile)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile_id": profile, "watchlist": items, "count": len(items)})
+}
+
+type watchlistReq struct {
+	MediaID   string `json:"media_id"`
+	MediaType string `json:"media_type"`
+	Title     string `json:"title"`
+	PosterURL string `json:"poster_url"`
+	Year      int    `json:"year"`
+	Value     *bool  `json:"value"` // nil or true = add, false = remove
+}
+
+func (s *Service) postWatchlist(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	var in watchlistReq
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.MediaID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "media_id is required"})
+		return
+	}
+	now := time.Now().UnixMilli()
+	val := true
+	if in.Value != nil {
+		val = *in.Value
+	}
+	action := "set"
+	if !val {
+		action = "delete"
+	}
+	ev := Event{
+		EventID:   fmt.Sprintf("wl_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "watchlist",
+		EntityID:  in.MediaID,
+		Action:    action,
+		UpdatedAt: now,
+		Payload: map[string]any{
+			"value":      val,
+			"title":      in.Title,
+			"poster_url": in.PosterURL,
+			"media_type": in.MediaType,
+			"year":       in.Year,
+		},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "media_id": in.MediaID, "in_watchlist": val})
+}
+
+func (s *Service) deleteWatchlist(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	mediaID := r.PathValue("mediaId")
+	if mediaID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "mediaId required"})
+		return
+	}
+	now := time.Now().UnixMilli()
+	ev := Event{
+		EventID:   fmt.Sprintf("wl_del_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "watchlist",
+		EntityID:  mediaID,
+		Action:    "delete",
+		UpdatedAt: now,
+		Payload:   map[string]any{"value": false},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "media_id": mediaID, "in_watchlist": false})
+}
+
+// ---- Progress & Continue Watching Handlers -------------------------------
+
+func (s *Service) getContinueWatching(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	items, err := s.store.GetContinueWatching(r.Context(), profile, limit)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile_id": profile, "continue_watching": items, "count": len(items)})
+}
+
+type progressReq struct {
+	MediaID    string `json:"media_id"`
+	MediaType  string `json:"media_type"`
+	Title      string `json:"title"`
+	Subtitle   string `json:"subtitle"`
+	PosterURL  string `json:"poster_url"`
+	PositionMS int64  `json:"position_ms"`
+	DurationMS int64  `json:"duration_ms"`
+	Status     string `json:"status"`
+	Season     int    `json:"season"`
+	Episode    int    `json:"episode"`
+}
+
+func (s *Service) postProgress(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	var in progressReq
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.MediaID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "media_id is required"})
+		return
+	}
+	now := time.Now().UnixMilli()
+	if in.Status == "" {
+		in.Status = "WATCHING"
+	}
+	ev := Event{
+		EventID:   fmt.Sprintf("prog_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "media-progress",
+		EntityID:  in.MediaID,
+		Action:    "upsert",
+		UpdatedAt: now,
+		Payload: map[string]any{
+			"media_id":    in.MediaID,
+			"media_type":  in.MediaType,
+			"title":       in.Title,
+			"subtitle":    in.Subtitle,
+			"poster_url":  in.PosterURL,
+			"position_ms": in.PositionMS,
+			"duration_ms": in.DurationMS,
+			"status":      strings.ToUpper(in.Status),
+			"season":      in.Season,
+			"episode":     in.Episode,
+		},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "media_id": in.MediaID, "status": in.Status, "position_ms": in.PositionMS})
+}
+
+func (s *Service) deleteProgress(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	mediaID := r.PathValue("mediaId")
+	if mediaID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "mediaId required"})
+		return
+	}
+	now := time.Now().UnixMilli()
+	ev := Event{
+		EventID:   fmt.Sprintf("prog_del_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "media-progress",
+		EntityID:  mediaID,
+		Action:    "delete",
+		UpdatedAt: now,
+		Payload:   map[string]any{},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "media_id": mediaID})
+}
+
+// ---- Likes Handlers ------------------------------------------------------
+
+func (s *Service) getLikes(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	etype := r.URL.Query().Get("type")
+	items, err := s.store.GetLikes(r.Context(), profile, etype)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile_id": profile, "type": etype, "likes": items, "count": len(items)})
+}
+
+type likeReq struct {
+	EntityType string         `json:"entity_type"` // "track", "album", "artist", "media"
+	EntityID   string         `json:"entity_id"`
+	TargetID   string         `json:"target_id"`
+	ID         string         `json:"id"`
+	TargetType string         `json:"target_type"`
+	Title      string         `json:"title"`
+	Subtitle   string         `json:"subtitle"`
+	ImageURL   string         `json:"image_url"`
+	Cover      string         `json:"cover"`
+	ArtworkURL string         `json:"artwork_url"`
+	Artist     string         `json:"artist"`
+	Album      string         `json:"album"`
+	DurationMS int64          `json:"duration_ms"`
+	Year       int            `json:"year"`
+	Extra      map[string]any `json:"extra"`
+}
+
+func (s *Service) postLike(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	var in likeReq
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	if in.EntityID == "" {
+		if in.TargetID != "" {
+			in.EntityID = in.TargetID
+		} else if in.ID != "" {
+			in.EntityID = in.ID
+		}
+	}
+	if in.EntityID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "entity_id is required"})
+		return
+	}
+	if in.EntityType == "" {
+		if in.TargetType != "" {
+			in.EntityType = in.TargetType
+		} else {
+			in.EntityType = "track"
+		}
+	}
+	if in.ImageURL == "" {
+		if in.Cover != "" {
+			in.ImageURL = in.Cover
+		} else if in.ArtworkURL != "" {
+			in.ImageURL = in.ArtworkURL
+		}
+	}
+	if in.Subtitle == "" && in.Artist != "" {
+		in.Subtitle = in.Artist
+	}
+	now := time.Now().UnixMilli()
+
+	entityName := "liked-" + in.EntityType
+	if in.EntityType == "media" {
+		entityName = "liked-media"
+	}
+
+	payload := map[string]any{
+		"title":       in.Title,
+		"subtitle":    in.Subtitle,
+		"artist":      in.Artist,
+		"album":       in.Album,
+		"image_url":   in.ImageURL,
+		"cover":       in.ImageURL,
+		"duration_ms": in.DurationMS,
+		"year":        in.Year,
+		"value":       true,
+	}
+	for k, v := range in.Extra {
+		payload[k] = v
+	}
+
+	ev := Event{
+		EventID:   fmt.Sprintf("like_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    entityName,
+		EntityID:  in.EntityID,
+		Action:    "upsert",
+		UpdatedAt: now,
+		Payload:   payload,
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entity_type": in.EntityType, "entity_id": in.EntityID, "liked": true})
+}
+
+func (s *Service) deleteLike(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	var in likeReq
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil || in.EntityID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "entity_id is required"})
+		return
+	}
+	if in.EntityType == "" {
+		in.EntityType = "track"
+	}
+	now := time.Now().UnixMilli()
+	entityName := "liked-" + in.EntityType
+	if in.EntityType == "media" {
+		entityName = "liked-media"
+	}
+	ev := Event{
+		EventID:   fmt.Sprintf("unlike_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    entityName,
+		EntityID:  in.EntityID,
+		Action:    "delete",
+		UpdatedAt: now,
+		Payload:   map[string]any{"value": false},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "entity_type": in.EntityType, "entity_id": in.EntityID, "liked": false})
+}
+
+// ---- Playlists Handlers --------------------------------------------------
+
+func (s *Service) getPlaylists(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	lists, err := s.store.GetPlaylists(r.Context(), profile)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile_id": profile, "playlists": lists, "count": len(lists)})
+}
+
+type playlistReq struct {
+	PlaylistID  string `json:"playlist_id"`
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Title       string `json:"title"`
+	Description string `json:"description"`
+	Kind        string `json:"kind"` // "music", "video", "mixed"
+	Category    string `json:"category"`
+	Icon        string `json:"icon"`
+	Color       string `json:"color"`
+	CoverURL    string `json:"cover_url"`
+	SortOrder   int    `json:"sort_order"`
+}
+
+func (s *Service) postPlaylist(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	var in playlistReq
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	if in.Name == "" && in.Title != "" {
+		in.Name = in.Title
+	}
+	if in.Name == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "playlist name is required"})
+		return
+	}
+	if in.PlaylistID == "" && in.ID != "" {
+		in.PlaylistID = in.ID
+	}
+	now := time.Now().UnixMilli()
+	if in.PlaylistID == "" {
+		in.PlaylistID = fmt.Sprintf("pl_%d_%s", now, randHex(4))
+	}
+	if in.Kind == "" {
+		if in.Category != "" {
+			in.Kind = in.Category
+		} else {
+			in.Kind = "music"
+		}
+	}
+	ev := Event{
+		EventID:   fmt.Sprintf("pl_ev_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "playlist",
+		EntityID:  in.PlaylistID,
+		Action:    "upsert",
+		UpdatedAt: now,
+		Payload: map[string]any{
+			"name":        in.Name,
+			"title":       in.Name,
+			"description": in.Description,
+			"kind":        in.Kind,
+			"icon":        in.Icon,
+			"color":       in.Color,
+			"cover_url":   in.CoverURL,
+			"order":       in.SortOrder,
+		},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "playlist_id": in.PlaylistID, "name": in.Name})
+}
+
+func (s *Service) deletePlaylist(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	plID := r.PathValue("id")
+	if plID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "playlist id is required"})
+		return
+	}
+	now := time.Now().UnixMilli()
+	ev := Event{
+		EventID:   fmt.Sprintf("pl_del_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "playlist",
+		EntityID:  plID,
+		Action:    "delete",
+		UpdatedAt: now,
+		Payload:   map[string]any{},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "playlist_id": plID})
+}
+
+func (s *Service) getPlaylistItems(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	plID := r.PathValue("id")
+	items, err := s.store.GetPlaylistItems(r.Context(), profile, plID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profile_id": profile, "playlist_id": plID, "items": items, "count": len(items)})
+}
+
+type playlistItemReq struct {
+	ItemID     string `json:"item_id"`
+	MediaID    string `json:"media_id"`
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	Subtitle   string `json:"subtitle"`
+	Artist     string `json:"artist"`
+	Album      string `json:"album"`
+	ImageURL   string `json:"image_url"`
+	Cover      string `json:"cover"`
+	DurationMS int64  `json:"duration_ms"`
+	SortOrder  int    `json:"sort_order"`
+}
+
+func (s *Service) postPlaylistItem(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	plID := r.PathValue("id")
+	var in playlistItemReq
+	if err := json.NewDecoder(r.Body).Decode(&in); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid json"})
+		return
+	}
+	if in.MediaID == "" {
+		if in.ItemID != "" {
+			in.MediaID = in.ItemID
+		} else if in.ID != "" {
+			in.MediaID = in.ID
+		}
+	}
+	if in.MediaID == "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "media_id is required"})
+		return
+	}
+	if in.Subtitle == "" && in.Artist != "" {
+		in.Subtitle = in.Artist
+	}
+	if in.ImageURL == "" && in.Cover != "" {
+		in.ImageURL = in.Cover
+	}
+	now := time.Now().UnixMilli()
+	if in.ItemID == "" {
+		in.ItemID = fmt.Sprintf("it_%d_%s", now, randHex(4))
+	}
+	if in.Title == "" {
+		in.Title = in.MediaID
+	}
+	entityID := fmt.Sprintf("%s:item:%s", plID, in.ItemID)
+	ev := Event{
+		EventID:   fmt.Sprintf("item_ev_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "playlist-item",
+		EntityID:  entityID,
+		Action:    "upsert",
+		UpdatedAt: now,
+		Payload: map[string]any{
+			"media_id":    in.MediaID,
+			"title":       in.Title,
+			"subtitle":    in.Subtitle,
+			"album":       in.Album,
+			"image_url":   in.ImageURL,
+			"duration_ms": in.DurationMS,
+			"order":       in.SortOrder,
+		},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "playlist_id": plID, "item_id": in.ItemID, "media_id": in.MediaID})
+}
+
+func (s *Service) deletePlaylistItem(w http.ResponseWriter, r *http.Request) {
+	profile := profileFrom(r)
+	plID := r.PathValue("id")
+	itemID := r.PathValue("itemId")
+	entityID := fmt.Sprintf("%s:item:%s", plID, itemID)
+	now := time.Now().UnixMilli()
+	ev := Event{
+		EventID:   fmt.Sprintf("item_del_%d_%s", now, randHex(4)),
+		DeviceID:  deviceFrom(r),
+		Entity:    "playlist-item",
+		EntityID:  entityID,
+		Action:    "delete",
+		UpdatedAt: now,
+		Payload:   map[string]any{},
+	}
+	_, _ = s.store.Insert(r.Context(), profile, ev)
+	s.broadcast(profile, ev)
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "playlist_id": plID, "item_id": itemID})
+}
+
+// ---- Event Normalizer ----------------------------------------------------
+
+var validSafeID = regexp.MustCompile(`^[A-Za-z0-9._:/-]{1,250}$`)
+
+func normalizeEvent(e Event, now int64) (Event, bool) {
+	if !validSafeID.MatchString(e.EventID) || e.EventID == "" {
+		e.EventID = fmt.Sprintf("ev_%d_%s", now, randHex(4))
+	}
+	if e.DeviceID == "" {
+		e.DeviceID = "client"
+	}
+	if e.UpdatedAt <= 0 {
+		e.UpdatedAt = now
+	}
+	if e.Payload == nil {
+		e.Payload = map[string]any{}
+	}
+	if e.Action == "" {
+		e.Action = "upsert"
+	}
+	e.Action = strings.ToLower(e.Action)
+	e.Entity = strings.ToLower(e.Entity)
+
+	// Normalize entity synonyms
+	switch e.Entity {
+	case "progress":
+		e.Entity = "media-progress"
+	case "liked-song":
+		e.Entity = "liked-track"
+	case "custom-list":
+		e.Entity = "playlist"
+	case "custom-list-item":
+		e.Entity = "playlist-item"
+	case "preference":
+		e.Entity = "profile-pref"
+	}
+
+	return e, true
+}
+
 func writeJSON(w http.ResponseWriter, status int, value any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(value)
 }
 
-var (
-	validID       = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,220}$`)
-	validDevice   = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
-	validEventID  = regexp.MustCompile(`^[A-Za-z0-9._:-]{3,200}$`)
-	validMedia    = regexp.MustCompile(`^(tmdb:(movie|tv):[A-Za-z0-9._:-]{1,160}|(deezer|plex|emby|jellyfin|local):track:[A-Za-z0-9._:-]{1,160}|mbid:track:[A-Fa-f0-9-]{8,64})$`)
-	validTrack    = regexp.MustCompile(`^((deezer|plex|emby|jellyfin|local):track:[A-Za-z0-9._:-]{1,160}|mbid:track:[A-Fa-f0-9-]{8,64})$`)
-	validProgress = regexp.MustCompile(`^(tmdb:(movie|tv):[A-Za-z0-9._:-]{1,160}|tmdb:tv:[0-9]{1,12}:s[0-9]{1,3}e[0-9]{1,4}|(deezer|plex|emby|jellyfin|local):track:[A-Za-z0-9._:-]{1,160}|mbid:track:[A-Fa-f0-9-]{8,64})$`)
-	validMovieTV  = regexp.MustCompile(`^tmdb:(movie|tv):[A-Za-z0-9._:-]{1,160}$`)
-	validWatched  = regexp.MustCompile(`(?i)^tmdb:tv:[A-Za-z0-9._:-]{1,160}:s[0-9]{1,3}e[0-9]{1,4}$`)
-	validList     = regexp.MustCompile(`^list:[A-Za-z0-9._:-]{1,160}$`)
-	validListItem = regexp.MustCompile(`^list:[A-Za-z0-9._:-]{1,160}:item:[A-Za-z0-9._:-]{1,180}$`)
-)
-
-func normalizeEvent(e Event, now int64) (Event, bool) {
-	if !validEventID.MatchString(e.EventID) || !validDevice.MatchString(e.DeviceID) || e.UpdatedAt < 1 || e.UpdatedAt > now+300_000 || e.Counter < 0 || e.Counter > 1_000_000 {
-		return Event{}, false
-	}
-	if e.Payload == nil {
-		return Event{}, false
-	}
-	p := e.Payload
-	if e.Action == "delete" {
-		if !validStateEntityID(e.Entity, e.EntityID) || e.Entity == "watchlist" || e.Entity == "liked" || e.Entity == "watched-episode" || len(p) != 0 {
-			return Event{}, false
-		}
-		e.Payload = map[string]any{}
-		return e, true
-	}
-	switch e.Entity {
-	case "watchlist", "liked", "watched-episode":
-		value, ok := p["value"].(bool)
-		if !ok || e.Action != "set" || !onlyFields(p, "value") {
-			return Event{}, false
-		}
-		switch e.Entity {
-		case "watchlist", "liked":
-			if !validMovieTV.MatchString(e.EntityID) {
-				return Event{}, false
-			}
-		default:
-			if !validWatched.MatchString(e.EntityID) {
-				return Event{}, false
-			}
-		}
-		e.Payload = map[string]any{"value": value}
-	case "media-progress":
-		if !validProgress.MatchString(e.EntityID) || e.Action != "upsert" || !allowed(p, "status", "positionMs", "durationMs") || !onlyFields(p, "status", "positionMs", "durationMs") {
-			return Event{}, false
-		}
-		status, ok := p["status"].(string)
-		status = strings.ToUpper(status)
-		position, pOK := number(p["positionMs"])
-		duration, dOK := number(p["durationMs"])
-		if !ok || !oneOf(status, "WATCHING", "COMPLETED", "PLAN_TO_WATCH", "DROPPED", "LIKED") || !pOK || !dOK || position < 0 || duration < 0 || position > 31_536_000_000 || duration > 31_536_000_000 {
-			return Event{}, false
-		}
-		if duration > 0 && position > duration {
-			position = duration
-		}
-		e.Payload = map[string]any{"status": status, "positionMs": position, "durationMs": duration}
-	case "custom-list":
-		title, ok := p["title"].(string)
-		if !validList.MatchString(e.EntityID) || e.Action != "upsert" || !ok || strings.TrimSpace(title) == "" || len([]rune(title)) > 120 || !onlyFields(p, "title", "description", "color", "icon") {
-			return Event{}, false
-		}
-		description, _ := p["description"].(string)
-		if len([]rune(description)) > 500 {
-			description = string([]rune(description)[:500])
-		}
-		clean := map[string]any{"title": strings.TrimSpace(title), "description": description}
-		if color, ok := p["color"].(string); ok && regexp.MustCompile(`^#[0-9A-Fa-f]{6}([0-9A-Fa-f]{2})?$`).MatchString(color) {
-			clean["color"] = color
-		}
-		if icon, ok := p["icon"].(string); ok && regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`).MatchString(icon) {
-			clean["icon"] = icon
-		}
-		e.Payload = clean
-	case "custom-list-item":
-		media, ok := p["mediaId"].(string)
-		order, nOK := number(p["order"])
-		if !validListItem.MatchString(e.EntityID) || e.Action != "upsert" || !ok || !validMedia.MatchString(media) || !onlyFields(p, "mediaId", "order") || p["order"] != nil && (!nOK || order < 0 || order > 1_000_000) {
-			return Event{}, false
-		}
-		if !nOK {
-			order = 0
-		}
-		e.Payload = map[string]any{"mediaId": media, "order": order}
-	case "liked-track":
-		title, ok := p["title"].(string)
-		if !validTrack.MatchString(e.EntityID) || e.Action != "upsert" || !ok || strings.TrimSpace(title) == "" || len([]rune(title)) > 240 || !onlyFields(p, "title", "artist", "album", "cover") {
-			return Event{}, false
-		}
-		artist, _ := p["artist"].(string)
-		album, _ := p["album"].(string)
-		clean := map[string]any{"title": strings.TrimSpace(title), "artist": string([]rune(artist)[:minInt(len([]rune(artist)), 240)]), "album": string([]rune(album)[:minInt(len([]rune(album)), 240)])}
-		if cover, ok := p["cover"].(string); ok && strings.HasPrefix(cover, "https://") && len(cover) <= 2048 && !regexp.MustCompile(`(?i)(token|authorization|arl|api[_-]?key)=`).MatchString(cover) {
-			clean["cover"] = cover
-		}
-		e.Payload = clean
-	default:
-		return Event{}, false
-	}
-	return e, true
-}
-
-func validStateEntityID(entity, id string) bool {
-	switch entity {
-	case "watchlist", "liked":
-		return validMovieTV.MatchString(id)
-	case "watched-episode":
-		return validWatched.MatchString(id)
-	case "media-progress":
-		return validProgress.MatchString(id)
-	case "liked-track":
-		return validTrack.MatchString(id)
-	case "custom-list":
-		return validList.MatchString(id)
-	case "custom-list-item":
-		return validListItem.MatchString(id)
-	default:
-		return false
-	}
-}
-
-func number(value any) (int64, bool) {
-	switch n := value.(type) {
-	case json.Number:
-		v, err := n.Int64()
-		return v, err == nil
-	case float64:
-		return int64(n), n == float64(int64(n))
-	case int64:
-		return n, true
-	case int:
-		return int64(n), true
-	default:
-		return 0, false
-	}
-}
-
-func allowed(payload map[string]any, keys ...string) bool {
-	for _, key := range keys {
-		if _, exists := payload[key]; !exists {
-			return false
-		}
-	}
-	return true
-}
-
-func onlyFields(payload map[string]any, keys ...string) bool {
-	allowed := make(map[string]struct{}, len(keys))
-	for _, key := range keys {
-		allowed[key] = struct{}{}
-	}
-	for key := range payload {
-		if _, ok := allowed[key]; !ok {
-			return false
-		}
-	}
-	return true
-}
-
-func minInt(a, b int) int {
-	if a < b {
-		return a
-	}
-	return b
-}
-
-func oneOf(value string, allowed ...string) bool {
-	for _, candidate := range allowed {
-		if value == candidate {
-			return true
-		}
-	}
-	return false
+func randHex(n int) string {
+	b := make([]byte, (n+1)/2)
+	_, _ = io.ReadFull(crand.Reader, b)
+	return hex.EncodeToString(b)[:n]
 }

@@ -16,6 +16,8 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyGridScope
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -85,6 +87,23 @@ internal data class AmpFollowedArtist(val name: String, val image: String? = nul
 
 /** Recently played, liked songs and followed artists, kept on the device. */
 internal class AmpLibrary(private val prefs: JvmPrefs) {
+    var onFavoriteChanged: (AmpTrack, Boolean) -> Unit = { _, _ -> }
+    var onArtistChanged: (String, Boolean) -> Unit = { _, _ -> }
+
+    fun applySyncedLikes(tracks: List<AmpTrack>, artists: Map<String, AmpFollowedArtist>, serverId: String) {
+        val tracksKey = "aurasync.$serverId.tracks"
+        val artistsKey = "aurasync.$serverId.artists"
+        val syncedTracks = prefs.getString(tracksKey).orEmpty().lines().toSet()
+        val syncedArtists = prefs.getString(artistsKey).orEmpty().lines().toSet()
+        favorites = (favorites.filterNot { it.id in syncedTracks } + tracks).distinctBy { it.id }
+        followed = (followed - syncedArtists) + artists.keys
+        followedArtists = (followedArtists - syncedArtists) + artists
+        write("favorites", favorites)
+        prefs.putString("followed", followed.joinToString("\n"))
+        prefs.putString(tracksKey, tracks.joinToString("\n") { it.id })
+        prefs.putString(artistsKey, artists.keys.joinToString("\n"))
+        saveFollowedArtists()
+    }
     var recent by mutableStateOf(read("recent"))
         private set
     var favorites by mutableStateOf(read("favorites"))
@@ -133,15 +152,35 @@ internal class AmpLibrary(private val prefs: JvmPrefs) {
             .put("preview", tr.preview.orEmpty()).put("url", tr.directUrl.orEmpty()).put("album", tr.album.orEmpty())
             .put("duration", tr.durationSec ?: 0).put("artistId", tr.artistId.orEmpty())
     }).toString())
+    fun localFavoritesSnapshot(): String = JSONArray(favorites.filter { it.server == null }.map { track ->
+        JSONObject().put("id", track.id).put("title", track.title).put("artist", track.artist)
+            .put("album", track.album.orEmpty()).put("duration", track.durationSec ?: 0)
+            .put("artistId", track.artistId.orEmpty()).put("cover", publicHttps(track.cover).orEmpty())
+    }).toString()
+
+    fun localArtistsSnapshot() = followed.sorted().joinToString("\n")
+
+    fun restoreLocalMusic(favoriteRows: String?, artistRows: String?) {
+        if (favoriteRows != null && runCatching { JSONArray(favoriteRows) }.isSuccess &&
+            prefs.putString("favorites", favoriteRows)) favorites = read("favorites")
+        if (artistRows != null && prefs.putString("followed", artistRows)) {
+            followed = artistRows.lineSequence().filter(String::isNotBlank).toSet()
+            followedArtists = followedArtists.filterKeys { it in followed }
+            saveFollowedArtists()
+        }
+    }
+
     fun played(tr: AmpTrack) { recent = (listOf(tr) + recent.filterNot { it.id == tr.id }).take(60); write("recent", recent) }
     fun isFavorite(tr: AmpTrack) = favorites.any { it.id == tr.id }
     fun toggleFavorite(tr: AmpTrack) {
         favorites = if (isFavorite(tr)) favorites.filterNot { it.id == tr.id } else listOf(tr) + favorites
         write("favorites", favorites)
+        onFavoriteChanged(tr, isFavorite(tr))
     }
     fun toggleFollow(key: String) {
         followed = if (key in followed) followed - key else followed + key
         prefs.putString("followed", followed.joinToString("\n"))
+        onArtistChanged(key, key in followed)
         if (key !in followed && key in followedArtists) {
             followedArtists = followedArtists - key
             saveFollowedArtists()
@@ -239,37 +278,39 @@ internal fun AmpPage(ext: JvmExtensions, openSettings: () -> Unit, query: String
         }
     }
     no.aura.box.PlatformBackHandler(stack.isNotEmpty() && ext.ampPlayerMode == null) { back() }
+    val syncScope = rememberCoroutineScope()
     val tabs = AmpTab.entries
-    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        if (query.isBlank() && stack.isEmpty()) {
+    val sectionHeader: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             AmpHero(ext.player, playlists.firstOrNull(), chart.orEmpty(), albums.firstOrNull(), popular, ::open)
-        }
-        if (query.isBlank()) Row(verticalAlignment = Alignment.CenterVertically) {
-            SlidingTabs(tabs.map { t(it.en) }, if (stack.isEmpty()) tabs.indexOf(tab) else -1, Modifier.weight(1f)) {
-                stack.clear()
-                tab = tabs[it]
-            }
-            CircleIcon(Icons.Rounded.Settings, t("AuraConnect, AMC and Spotify"), size = 38.dp,
-                onClick = openSettings)
-        }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            val route = stack.lastOrNull()
-            when {
-                route is AmpRoute.Collection -> CollectionPage(ext, route, ::back)
-                route is AmpRoute.Artist -> ArtistPage(ext, route, ::open, ::back)
-                route is AmpRoute.ServerLibrary -> ServerArtists(ext, route, ::open, ::back)
-                query.isNotBlank() -> SearchResults(ext, query.trim(), ::open)
-                else -> when (tab) {
-                    AmpTab.Home -> AmpHome(ext, chart, playlists, ::open)
-                    AmpTab.Discover -> AmpDiscover(ext, ::open)
-                    AmpTab.Radio -> AmpRadio(::open)
-                    AmpTab.Library -> AmcLibrary(ext, ::open, openSettings)
-                    AmpTab.Servers -> ServerMusic(ext, ::open, openSettings)
-                    AmpTab.Downloads -> AmpDownloads(ext)
-                    AmpTab.Liked -> StaticTracks(ext, t("Liked songs"), ext.ampLibrary.favorites, t("Tap the heart on a song to like it."), ::open)
-                    AmpTab.Recent -> StaticTracks(ext, t("Recently played"), ext.ampLibrary.recent, t("Nothing played yet."), ::open)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                SlidingTabs(tabs.map { t(it.en) }, tabs.indexOf(tab), Modifier.weight(1f)) {
+                    stack.clear()
+                    tab = tabs[it]
                 }
+                if (ext.auraSyncServer != null && (tab == AmpTab.Liked || tab == AmpTab.Home)) {
+                    Pill(t("Sync now")) { syncScope.launch { ext.refreshAuraMusicSync() } }
+                }
+                if (no.aura.box.LocalProfileSettingsAccess.current) CircleIcon(Icons.Rounded.Settings, t("AuraConnect, AMC and Spotify"), size = 38.dp,
+                    onClick = openSettings)
             }
+        }
+    }
+    val route = stack.lastOrNull()
+    when {
+        route is AmpRoute.Collection -> CollectionPage(ext, route, ::back)
+        route is AmpRoute.Artist -> ArtistPage(ext, route, ::open, ::back)
+        route is AmpRoute.ServerLibrary -> ServerArtists(ext, route, ::open, ::back)
+        query.isNotBlank() -> SearchResults(ext, query.trim(), ::open)
+        else -> when (tab) {
+            AmpTab.Home -> AmpHome(ext, chart, playlists, ::open, sectionHeader)
+            AmpTab.Discover -> AmpDiscover(ext, ::open, sectionHeader)
+            AmpTab.Radio -> AmpRadio(::open, sectionHeader)
+            AmpTab.Library -> AmcLibrary(ext, ::open, openSettings, sectionHeader)
+            AmpTab.Servers -> ServerMusic(ext, ::open, openSettings, sectionHeader)
+            AmpTab.Downloads -> AmpDownloads(ext, sectionHeader)
+            AmpTab.Liked -> StaticTracks(ext, t("Liked songs"), ext.ampLibrary.favorites, t("Tap the heart on a song to like it."), ::open, sectionHeader)
+            AmpTab.Recent -> StaticTracks(ext, t("Recently played"), ext.ampLibrary.recent, t("Nothing played yet."), ::open, sectionHeader)
         }
     }
 }
@@ -346,9 +387,9 @@ private fun AmpHero(player: AmpPlayer, playlist: DeezerPlaylist?, trending: List
         index = nextHeroIndex(index, cards.size, step)
     }) {
         val peek = if (cards.size > 1) maxWidth * .17f else 0.dp
-        val height = ((maxWidth - peek) * .515f).coerceIn(130.dp, 290.dp)
+        val height = ((maxWidth - peek) * .515f).coerceIn(160.dp, 520.dp)
         val shape = RoundedCornerShape(22.dp)
-        Box(Modifier.fillMaxWidth().height(height + 16.dp)) {
+        Box(Modifier.fillMaxWidth().height(height + 20.dp)) {
             for (step in minOf(2, cards.lastIndex) downTo 1) {
                 val behindIndex = (index + step) % cards.size
                 Box(Modifier.align(Alignment.BottomEnd).padding(end = if (step == 1 && cards.size > 2) peek * .47f else 0.dp, bottom = 16.dp)
@@ -389,10 +430,12 @@ private fun AmpHero(player: AmpPlayer, playlist: DeezerPlaylist?, trending: List
 }
 
 @Composable
-private fun AmpHome(ext: JvmExtensions, chart: List<AmpTrack>?, playlists: List<DeezerPlaylist>, open: (AmpRoute) -> Unit) {
+private fun AmpHome(ext: JvmExtensions, chart: List<AmpTrack>?, playlists: List<DeezerPlaylist>, open: (AmpRoute) -> Unit,
+    header: @Composable () -> Unit) {
     fun route(p: DeezerPlaylist) = AmpRoute.Collection(p.title, t("Playlist"), p.picture, null, t("Deezer charts")) { playlistTracks(p) }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 16.dp)) {
+        item("amp-header") { header() }
         item("for-you") {
             Shelf(t("Playlists for you"), spacing = 11.dp) {
                 items(ext.amp.playlists, key = { "own:${it.id}" }) { p ->
@@ -728,7 +771,7 @@ private fun ArtistPage(ext: JvmExtensions, route: AmpRoute.Artist, open: (AmpRou
                 if (d.popular.isEmpty()) item { StatusText(t("No tracks.")) } else trackTable(ext, d.popular, open, wide)
             }
             1 -> item("releases") {
-                Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle(t("Releases"))
                     if (d.releases.isEmpty()) StatusText(t("No releases."))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -737,7 +780,7 @@ private fun ArtistPage(ext: JvmExtensions, route: AmpRoute.Artist, open: (AmpRou
                 }
             }
             2 -> item("similar") {
-                Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle(t("Similar artists"))
                     if (d.similar.isEmpty()) StatusText(t("No similar artists for this source."))
                     FlowRow(horizontalArrangement = Arrangement.spacedBy(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -746,7 +789,7 @@ private fun ArtistPage(ext: JvmExtensions, route: AmpRoute.Artist, open: (AmpRou
                 }
             }
             else -> item("about") {
-                Panel {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     SectionTitle(t("About"))
                     Text(d.name, fontSize = 20.sp, fontWeight = FontWeight.Medium)
                     d.followers?.let { Text(t("%s followers", compactNumber(it)), color = Color(0xFFD5DADC)) }
@@ -844,11 +887,12 @@ private suspend fun serverTracks(ext: JvmExtensions, account: ServerAccount, alb
 // ---- Discover, search, radio --------------------------------------------------------------------------------
 
 @Composable
-private fun AmpDiscover(ext: JvmExtensions, open: (AmpRoute) -> Unit) {
+private fun AmpDiscover(ext: JvmExtensions, open: (AmpRoute) -> Unit, tabs: @Composable () -> Unit) {
     var releases by remember { mutableStateOf<List<AmpTrack>>(emptyList()) }
     var artists by remember { mutableStateOf<List<AmpTrack>>(emptyList()) }
     LaunchedEffect(Unit) { releases = discoverReleases(); artists = discoverMusic("") }
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item("tabs") { tabs() }
         item("releases") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 SectionTitle(t("New releases"))
@@ -936,28 +980,35 @@ private suspend fun radioTracks(radio: DeezerRadio): List<AmpTrack> {
     return (0 until rows.length()).mapNotNull { i -> rows.optJSONObject(i)?.let { deezerTrack(it) } }
 }
 
+private fun LazyGridScope.fullWidth(content: @Composable () -> Unit) {
+    item(span = { GridItemSpan(maxLineSpan) }) { content() }
+}
+
 @Composable
-private fun AmpRadio(open: (AmpRoute) -> Unit) {
+private fun AmpRadio(open: (AmpRoute) -> Unit, tabs: @Composable () -> Unit) {
     var radios by remember { mutableStateOf<List<DeezerRadio>?>(null) }
     LaunchedEffect(Unit) { radios = deezerRadios() }
-    Column(Modifier.fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        SectionTitle(t("Radio"))
+    LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
+        horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp),
+        contentPadding = PaddingValues(bottom = 16.dp)) {
+        fullWidth(tabs)
+        fullWidth { SectionTitle(t("Radio")) }
         val list = radios
-        if (list == null) StatusText(t("Loading stations …"))
-        else LazyVerticalGrid(GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(16.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-            items(list.size, key = { list[it].id }) { i ->
-                val r = list[i]
-                val route = AmpRoute.Collection(r.title, t("Radio"), r.picture, null, t("Radio")) { radioTracks(r) }
-                ReleaseTile(Release(r.title, t("Deezer radio"), r.picture, route), 150.dp) { open(route) }
-            }
+        if (list == null) fullWidth { StatusText(t("Loading stations …")) }
+        else items(list.size, key = { list[it].id }) { i ->
+            val r = list[i]
+            val route = AmpRoute.Collection(r.title, t("Radio"), r.picture, null, t("Radio")) { radioTracks(r) }
+            ReleaseTile(Release(r.title, t("Deezer radio"), r.picture, route), 150.dp) { open(route) }
         }
     }
 }
 
 @Composable
-private fun StaticTracks(ext: JvmExtensions, title: String, tracks: List<AmpTrack>, empty: String, open: (AmpRoute) -> Unit) {
+private fun StaticTracks(ext: JvmExtensions, title: String, tracks: List<AmpTrack>, empty: String, open: (AmpRoute) -> Unit,
+    tabs: @Composable () -> Unit) {
     val wide = !LocalMetrics.current.compact
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item("tabs") { tabs() }
         item {
             Row(Modifier.padding(bottom = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                 Text(title, Modifier.weight(1f), fontSize = 28.sp, fontWeight = FontWeight.SemiBold)
@@ -971,10 +1022,15 @@ private fun StaticTracks(ext: JvmExtensions, title: String, tracks: List<AmpTrac
 // ---- AuraMusic Companion library -----------------------------------------------------------------------------
 
 @Composable
-private fun AmcLibrary(ext: JvmExtensions, open: (AmpRoute) -> Unit, openSettings: () -> Unit) {
+private fun AmcLibrary(ext: JvmExtensions, open: (AmpRoute) -> Unit, openSettings: () -> Unit, tabs: @Composable () -> Unit) {
     val amc = ext.amc
     if (!amc.connected) {
-        Column(verticalArrangement = Arrangement.spacedBy(12.dp)) { SectionTitle(t("AuraMusic Companion")); StatusText(t("Connect AMC in Settings to browse your music library.")); Pill(t("Open settings"), primary = true, onClick = openSettings) }
+        Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            tabs()
+            SectionTitle(t("AuraMusic Companion"))
+            StatusText(t("Connect AMC in Settings to browse your music library."))
+            if (no.aura.box.LocalProfileSettingsAccess.current) Pill(t("Open settings"), primary = true, onClick = openSettings)
+        }
         return
     }
     var sub by remember { mutableIntStateOf(0) }
@@ -984,31 +1040,45 @@ private fun AmcLibrary(ext: JvmExtensions, open: (AmpRoute) -> Unit, openSetting
         if (sub == 0 && artists == null) artists = amc.libraryArtists()
         if (sub == 1 && albums == null) albums = amc.libraryAlbums("recent")
     }
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        SlidingTabs(listOf(t("Artists"), t("Albums"), t("Songs")), sub) { sub = it }
-        Box(Modifier.weight(1f).fillMaxWidth()) {
-            when (sub) {
-                0 -> {
-                    val list = artists
-                    if (list == null) StatusText(t("Loading …")) else if (list.isEmpty()) StatusText(t("The library is empty or not scanned yet."))
-                    else LazyVerticalGrid(GridCells.Adaptive(150.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(list.size, key = { list[it].id }) { i ->
-                            val a = list[i]
-                            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                ArtistTile(a.name, a.image) { open(AmpRoute.Artist(a.name, amcId = a.id, image = a.image)) }
-                                Text(t("%s albums", a.albums), color = Muted, fontSize = 12.sp)
-                            }
-                        }
+    val controls: @Composable () -> Unit = {
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            tabs()
+            SlidingTabs(listOf(t("Artists"), t("Albums"), t("Songs")), sub) { sub = it }
+        }
+    }
+    when (sub) {
+        0 -> LazyVerticalGrid(GridCells.Adaptive(150.dp), Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            fullWidth(controls)
+            val list = artists
+            when {
+                list == null -> fullWidth { StatusText(t("Loading …")) }
+                list.isEmpty() -> fullWidth { StatusText(t("The library is empty or not scanned yet.")) }
+                else -> items(list.size, key = { list[it].id }) { i ->
+                    val artist = list[i]
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        ArtistTile(artist.name, artist.image) { open(AmpRoute.Artist(artist.name, amcId = artist.id, image = artist.image)) }
+                        Text(t("%s albums", artist.albums), color = Muted, fontSize = 12.sp)
                     }
                 }
-                1 -> {
-                    val list = albums
-                    if (list == null) StatusText(t("Loading …"))
-                    else LazyVerticalGrid(GridCells.Adaptive(160.dp), horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                        items(list.size, key = { list[it].id }) { i -> val a = list[i]; val r = amcRelease(ext, a); ReleaseTile(r.copy(subtitle = a.artist), 160.dp, ext) { open(r.route) } }
-                    }
-                }
-                else -> { val wideTable = !LocalMetrics.current.compact; LazyColumn { trackTable(ext, amc.tracks, open, wideTable) } }
+            }
+        }
+        1 -> LazyVerticalGrid(GridCells.Adaptive(160.dp), Modifier.fillMaxSize(),
+            horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+            fullWidth(controls)
+            val list = albums
+            if (list == null) fullWidth { StatusText(t("Loading …")) }
+            else items(list.size, key = { list[it].id }) { i ->
+                val album = list[i]
+                val release = amcRelease(ext, album)
+                ReleaseTile(release.copy(subtitle = album.artist), 160.dp, ext) { open(release.route) }
+            }
+        }
+        else -> {
+            val wide = !LocalMetrics.current.compact
+            LazyColumn(Modifier.fillMaxSize()) {
+                item("tabs") { controls() }
+                trackTable(ext, amc.tracks, open, wide)
             }
         }
     }
@@ -1017,13 +1087,14 @@ private fun AmcLibrary(ext: JvmExtensions, open: (AmpRoute) -> Unit, openSetting
 // ---- Plex / Jellyfin / Emby music --------------------------------------------------------------------------
 
 @Composable
-private fun ServerMusic(ext: JvmExtensions, open: (AmpRoute) -> Unit, openSettings: () -> Unit) {
+private fun ServerMusic(ext: JvmExtensions, open: (AmpRoute) -> Unit, openSettings: () -> Unit, tabs: @Composable () -> Unit) {
     val servers = ext.servers
     val music = servers.libraries.flatMap { (account, libs) -> libs.filter { it.type == LibraryType.MUSIC }.map { account to it } }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        tabs()
         SectionTitle(t("Media servers"))
         when {
-            servers.accounts.isEmpty() -> { StatusText(t("No media server is connected. Connect Plex, Jellyfin or Emby in Settings.")); Pill(t("Open settings"), primary = true, onClick = openSettings) }
+            servers.accounts.isEmpty() -> { StatusText(t("No media server is connected. Connect Plex, Jellyfin or Emby in Settings.")); if (no.aura.box.LocalProfileSettingsAccess.current) Pill(t("Open settings"), primary = true, onClick = openSettings) }
             music.isEmpty() -> StatusText(t("The connected servers have no music library."))
             else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 music.forEach { (account, lib) ->
@@ -1079,9 +1150,10 @@ private fun ServerArtists(ext: JvmExtensions, route: AmpRoute.ServerLibrary, ope
 // ---- Downloads ---------------------------------------------------------------------------------------------
 
 @Composable
-private fun AmpDownloads(ext: JvmExtensions) {
+private fun AmpDownloads(ext: JvmExtensions, tabs: @Composable () -> Unit) {
     val amc = ext.amc
     LazyColumn(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(8.dp), contentPadding = PaddingValues(bottom = 16.dp)) {
+        item("tabs") { tabs() }
         item { Text(t("Downloads"), fontSize = 28.sp, fontWeight = FontWeight.SemiBold) }
         if (!amc.connected) item { StatusText(t("Connect AMC in Settings.")) }
         else if (amc.downloads.isEmpty()) item { StatusText(t("No downloads.")) }
@@ -1138,7 +1210,7 @@ internal fun NowPlayingCard(player: AmpPlayer, onModeChange: (AmpPlayerMode) -> 
         up = if (index < 2 && onScreensaverSettings == null) fullscreen else secondary
         down = if (canSeek) scrubber else FocusRequester.Default
     } else Modifier
-    val surface = if (flat) Modifier else Modifier.clip(RoundedCornerShape(18.dp)).background(PillDark)
+    val surface = if (flat) Modifier else Modifier.clip(RoundedCornerShape(18.dp)).background(PillDark.copy(alpha = if (onScreensaverSettings != null) .72f else 1f))
         .padding(horizontal = 12.dp, vertical = 12.dp)
     Column(Modifier.fillMaxWidth().then(surface), verticalArrangement = Arrangement.spacedBy(7.dp),
         horizontalAlignment = Alignment.CenterHorizontally) {
@@ -1157,7 +1229,11 @@ internal fun NowPlayingCard(player: AmpPlayer, onModeChange: (AmpPlayerMode) -> 
                     onModeChange(AmpPlayerMode.Screensaver)
                 }
             } else {
-                Spacer(Modifier.weight(1f))
+                val next = player.queue.getOrNull(player.index + 1)
+                Box(Modifier.weight(1f).align(Alignment.CenterVertically)) {
+                    if (next != null) Text("${t("Up next")} · ${next.artist}: ${next.title}", color = Brand,
+                        fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
                 AmpSideButton(Icons.Rounded.Settings, t("Screensaver settings"), modifier = if (tv) Modifier
                     .focusRequester(secondary).focusProperties { down = controls.last() } else Modifier, action = onScreensaverSettings)
             }

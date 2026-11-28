@@ -3,6 +3,8 @@ package no.aura.launcher
 import no.aura.box.I18n
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import no.aura.os.v2.tmdb.*
 import java.time.LocalDate
 
@@ -19,24 +21,45 @@ internal object Catalog {
             }
         }
 
-    suspend fun load() = coroutineScope {
-        val movies = async { repo.feed(Feed.TRENDING_MOVIE) }
-        val series = async { repo.feed(Feed.TRENDING_TV) }
+    private val certificationRequests = Semaphore(4)
+
+    suspend fun allowedForProfile(items: List<TmdbTitle>, profiles: Profiles?): List<TmdbTitle> {
+        if (profiles?.isChild != true) return items
+        return coroutineScope {
+            items.distinctBy { it.ref }.map { item ->
+                async {
+                    val detail = certificationRequests.withPermit { (details(item.ref) as? TmdbResult.Ok)?.value }
+                    item.takeIf { profiles.canWatchTitle(detail, item.genreIds) }
+                }
+            }.mapNotNull { it.await() }
+        }
+    }
+
+    private suspend fun verifiedPage(result: TmdbResult<TmdbPage>, profiles: Profiles?): TmdbResult<TmdbPage> =
+        if (result is TmdbResult.Ok && profiles?.isChild == true)
+            TmdbResult.Ok(result.value.copy(items = allowedForProfile(result.value.items, profiles)))
+        else result
+
+    suspend fun load(profiles: Profiles? = null) = coroutineScope {
+        val movies = async { if (profiles?.isChild == true) browse(MediaType.MOVIE, profiles.catalogGenre, false, profiles)
+            else repo.feed(Feed.TRENDING_MOVIE) }
+        val series = async { if (profiles?.isChild == true) browse(MediaType.TV, profiles.catalogGenre, false, profiles)
+            else repo.feed(Feed.TRENDING_TV) }
         Sections(movies.await(), series.await())
     }
 
-    suspend fun upcoming(): Sections = coroutineScope {
+    suspend fun upcoming(profiles: Profiles? = null): Sections = coroutineScope {
         val now = LocalDate.now()
         val from = now.plusDays(1).toString()
         val through = now.plusDays(90).toString()
-        val movies = async { repo.upcoming(MediaType.MOVIE, from, through) }
-        val series = async { repo.upcoming(MediaType.TV, from, through) }
+        val movies = async { verifiedPage(repo.upcoming(MediaType.MOVIE, from, through), profiles) }
+        val series = async { verifiedPage(repo.upcoming(MediaType.TV, from, through), profiles) }
         Sections(movies.await(), series.await())
     }
 
-    suspend fun search(query: String) = coroutineScope {
-        val movies = async { repo.search(MediaType.MOVIE, query) }
-        val series = async { repo.search(MediaType.TV, query) }
+    suspend fun search(query: String, profiles: Profiles? = null) = coroutineScope {
+        val movies = async { verifiedPage(repo.search(MediaType.MOVIE, query), profiles) }
+        val series = async { verifiedPage(repo.search(MediaType.TV, query), profiles) }
         Sections(movies.await(), series.await())
     }
 
@@ -44,7 +67,10 @@ internal object Catalog {
     suspend fun episodes(ref: TitleRef, season: Int) = repo.season(ref, season)
     suspend fun genres(type: MediaType) = repo.genreList(type)
 
-    suspend fun browse(type: MediaType, genre: Int?, latest: Boolean): TmdbResult<TmdbPage> {
+    suspend fun browse(type: MediaType, genre: Int?, latest: Boolean, profiles: Profiles? = null): TmdbResult<TmdbPage> =
+        verifiedPage(browseUnfiltered(type, genre, latest), profiles)
+
+    private suspend fun browseUnfiltered(type: MediaType, genre: Int?, latest: Boolean): TmdbResult<TmdbPage> {
         if (genre == AnimeGenre) return repo.anime(type, latest, LocalDate.now().toString())
         if (genre != null) return repo.categoryFeed(
             type, genre, if (latest) CategoryFeed.NEW else CategoryFeed.POPULAR,
@@ -55,11 +81,11 @@ internal object Catalog {
         } else repo.feed(if (type == MediaType.MOVIE) Feed.POPULAR_MOVIE else Feed.POPULAR_TV)
     }
 
-    suspend fun popularEditorialPage(): EditorialPage = coroutineScope {
-        val popularMovies = async { titles(browse(MediaType.MOVIE, null, false)) }
-        val popularTv = async { titles(browse(MediaType.TV, null, false)) }
-        val latestMovies = async { titles(browse(MediaType.MOVIE, null, true)) }
-        val latestTv = async { titles(browse(MediaType.TV, null, true)) }
+    suspend fun popularEditorialPage(profiles: Profiles? = null): EditorialPage = coroutineScope {
+        val popularMovies = async { titles(browse(MediaType.MOVIE, profiles?.catalogGenre, false, profiles)) }
+        val popularTv = async { titles(browse(MediaType.TV, profiles?.catalogGenre, false, profiles)) }
+        val latestMovies = async { titles(browse(MediaType.MOVIE, profiles?.catalogGenre, true, profiles)) }
+        val latestTv = async { titles(browse(MediaType.TV, profiles?.catalogGenre, true, profiles)) }
         popularEditorialPage(popularMovies.await(), popularTv.await(), latestMovies.await(), latestTv.await())
     }
 
@@ -67,23 +93,24 @@ internal object Catalog {
         type: MediaType,
         continueItems: List<TmdbTitle> = emptyList(),
         serverItems: List<TmdbTitle> = emptyList(),
+        profiles: Profiles? = null,
     ): EditorialPage = coroutineScope {
-        val recommended = async { titles(browse(type, null, false)) }
-        val latest = async { titles(browse(type, null, true)) }
+        val recommended = async { titles(browse(type, null, false, profiles)) }
+        val latest = async { titles(browse(type, null, true, profiles)) }
         val genreDefinitions = if (type == MediaType.MOVIE) {
             listOf("Komedie" to 35, "Dokumentarer" to 99, "Western" to 37, "Gangster" to 80)
         } else {
             listOf("Komedie" to 35, "Dokumentarer" to 99, "Krim" to 80, "Drama" to 18)
         }
-        val genreRows = genreDefinitions.map { (name, id) -> name to async { titles(browse(type, id, false)) } }
+        val genreRows = genreDefinitions.map { (name, id) -> name to async { titles(browse(type, id, false, profiles)) } }
         val primary = recommended.await()
         mediaEditorialPage(
             type = type,
             recommended = primary,
             forYou = primary.drop(1),
-            continueItems = continueItems,
+            continueItems = allowedForProfile(continueItems, profiles),
             todaysPicks = latest.await(),
-            serverItems = serverItems,
+            serverItems = allowedForProfile(serverItems, profiles),
             genreShelves = genreRows.map { (name, deferred) -> name to deferred.await() },
         )
     }

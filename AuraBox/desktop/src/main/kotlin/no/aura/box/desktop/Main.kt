@@ -1,5 +1,6 @@
 package no.aura.box.desktop
 
+import kotlinx.coroutines.launch
 import no.aura.box.t
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -17,11 +18,33 @@ import java.util.prefs.Preferences
 private class DesktopStore : KeyValueStore {
     private val prefs = Preferences.userRoot().node("no/aura/box")
     private val secrets by lazy { DesktopEnv.vault("desktop_settings") }
-    override fun get(key: String): String? = prefs.get(key, null)
-    override fun put(key: String, value: String?) {
-        if (value == null) prefs.remove(key) else prefs.put(key, value)
-        runCatching { prefs.flush() }
+    private val longValues by lazy { DesktopEnv.prefs("profile_large_values") }
+    private val longKeys by lazy { DesktopEnv.prefs("profile_long_keys") }
+    private fun storageKey(key: String) = no.aura.compat.Sha256.hash(key.encodeToByteArray())
+        .joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+    override fun get(key: String): String? {
+        if (key.length > Preferences.MAX_KEY_LENGTH) return longKeys.getString(storageKey(key))
+        return when (val value = prefs.get(key, null)) {
+            LARGE_VALUE -> longValues.getString(storageKey(key))
+            else -> value
+        }
     }
+    @Synchronized
+    override fun put(key: String, value: String?) {
+        if (key.length > Preferences.MAX_KEY_LENGTH) {
+            longKeys.putString(storageKey(key), value)
+            return
+        }
+        val previousWasLarge = prefs.get(key, null) == LARGE_VALUE
+        val needsLargeStorage = value != null && (value.length > Preferences.MAX_VALUE_LENGTH || value == LARGE_VALUE)
+        if (needsLargeStorage && !longValues.putString(storageKey(key), value)) return
+        if (value == null) prefs.remove(key) else prefs.put(key, if (needsLargeStorage) LARGE_VALUE else value)
+        if (runCatching { prefs.flush() }.isSuccess && previousWasLarge && !needsLargeStorage) {
+            longValues.putString(storageKey(key), null)
+        }
+    }
+
+    private companion object { const val LARGE_VALUE = "@aurabox:profile-large-value" }
     override fun getSecret(key: String): String? = secrets.get(key) ?: super.getSecret(key)
 
     override fun putSecret(key: String, value: String?) {
@@ -31,6 +54,24 @@ private class DesktopStore : KeyValueStore {
 }
 
 internal object DesktopPlatform : AuraPlatform {
+    @androidx.compose.runtime.Composable
+    override fun ProfilePhotoPicker(onPhoto: (ByteArray) -> Unit) {
+        val scope = androidx.compose.runtime.rememberCoroutineScope()
+        androidx.compose.material3.TextButton(onClick = {
+            scope.launch {
+                val bytes = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    val dialog = java.awt.FileDialog(null as java.awt.Frame?, "Choose profile photo", java.awt.FileDialog.LOAD)
+                    val file = try {
+                        dialog.isVisible = true
+                        dialog.files.firstOrNull()
+                    } finally { dialog.dispose() }
+                    file?.let(::readProfilePhoto)
+                }
+                if (bytes != null) onPhoto(bytes)
+            }
+        }) { androidx.compose.material3.Text(no.aura.box.t("Upload photo")) }
+    }
+
     override val device = Device.DESKTOP
     override val store: KeyValueStore = DesktopStore()
     override val hasMouse = true
@@ -58,3 +99,23 @@ fun main() = application {
         AuraBoxApp(DesktopPlatform)
     }
 }
+
+private fun readProfilePhoto(file: java.io.File): ByteArray? = runCatching {
+    if (file.length() > 15_000_000) return null
+    javax.imageio.ImageIO.createImageInputStream(file).use { input ->
+        val reader = javax.imageio.ImageIO.getImageReaders(input).asSequence().firstOrNull() ?: return null
+        try {
+            reader.input = input
+            val stride = ((maxOf(reader.getWidth(0), reader.getHeight(0)) + 319) / 320).coerceAtLeast(1)
+            val options = reader.defaultReadParam
+            options.setSourceSubsampling(stride, stride, 0, 0)
+            val source = reader.read(0, options)
+            val rgb = java.awt.image.BufferedImage(source.width, source.height, java.awt.image.BufferedImage.TYPE_INT_RGB)
+            val graphics = rgb.createGraphics()
+            try { graphics.drawImage(source, 0, 0, null) } finally { graphics.dispose() }
+            val output = java.io.ByteArrayOutputStream()
+            javax.imageio.ImageIO.write(rgb, "jpg", output)
+            output.toByteArray().takeIf { it.size in 1..128_000 }
+        } finally { reader.dispose() }
+    }
+}.getOrNull()

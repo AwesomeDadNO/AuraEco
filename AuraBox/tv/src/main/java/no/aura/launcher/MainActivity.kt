@@ -21,6 +21,9 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import no.aura.box.EmbeddedSports
+import no.aura.box.LocalPlaybackAccounting
+import no.aura.box.PlaybackMedium
 import no.aura.box.ReleaseNotificationBell
 import no.aura.box.I18n
 import no.aura.box.t
@@ -92,6 +95,13 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         no.aura.os.v2.tmdb.UrlConnectionTmdbHttp.DiskCache.dir = java.io.File(cacheDir, "tmdb")
         setContent {
+            val playingVideo = no.aura.box.VideoActivity.active
+            androidx.compose.runtime.DisposableEffect(playingVideo) {
+                val flag = android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON
+                val added = playingVideo && (window.attributes.flags and flag) == 0
+                if (added) window.addFlags(flag)
+                onDispose { if (added) window.clearFlags(flag) }
+            }
             TvViewport {
                 MaterialTheme(colorScheme = darkColorScheme(primary = Orange),
                         typography = Typography().let { defaults ->
@@ -100,7 +110,23 @@ class MainActivity : ComponentActivity() {
                                 Font(R.font.poppins_semibold, FontWeight.SemiBold),
                                 Font(R.font.poppins_bold, FontWeight.Bold),
                             )
-                            defaults.copy(bodyLarge = defaults.bodyLarge.copy(fontFamily = family))
+                            defaults.copy(
+                    displayLarge = defaults.displayLarge.copy(fontFamily = family),
+                    displayMedium = defaults.displayMedium.copy(fontFamily = family),
+                    displaySmall = defaults.displaySmall.copy(fontFamily = family),
+                    headlineLarge = defaults.headlineLarge.copy(fontFamily = family),
+                    headlineMedium = defaults.headlineMedium.copy(fontFamily = family),
+                    headlineSmall = defaults.headlineSmall.copy(fontFamily = family),
+                    titleLarge = defaults.titleLarge.copy(fontFamily = family),
+                    titleMedium = defaults.titleMedium.copy(fontFamily = family),
+                    titleSmall = defaults.titleSmall.copy(fontFamily = family),
+                    bodyLarge = defaults.bodyLarge.copy(fontFamily = family),
+                    bodyMedium = defaults.bodyMedium.copy(fontFamily = family),
+                    bodySmall = defaults.bodySmall.copy(fontFamily = family),
+                    labelLarge = defaults.labelLarge.copy(fontFamily = family),
+                    labelMedium = defaults.labelMedium.copy(fontFamily = family),
+                    labelSmall = defaults.labelSmall.copy(fontFamily = family),
+                )
                         }) {
                     val context = LocalContext.current
                     val musicPlatform = remember(context.applicationContext) { TvMusicPlatform(context.applicationContext) }
@@ -108,40 +134,70 @@ class MainActivity : ComponentActivity() {
                     val simkl = remember(context) { Simkl(context) }
                     val profiles = remember(context) { Profiles(context) }
                     val amp = remember(context) { AmpConnections(context.applicationContext, profiles) }
-                    val amc = remember(context) { AmcConnection(context.applicationContext) }
                     val auraCore = remember(context) { createAuraCore(context.applicationContext) }
-                    val sports = remember(context) { FootballSettings(context.applicationContext) }
+                    val amc = remember(auraCore) { AmcConnection(auraCore) }
+                    val sports = remember(musicPlatform) { EmbeddedSports(musicPlatform) }
                     val modules = remember(context) { ModuleSettings(context.applicationContext) }
-                    musicPlatform.extensions.Startup(modules.flags.amp && profiles.active == "main")
+                    DisposableEffect(profiles, musicPlatform) {
+                        profiles.onSwitch = { id ->
+                            musicPlatform.extensions.closeProfilePlayback()
+                            musicPlatform.extensions.selectMusicProfile(id)
+                        }
+                        musicPlatform.extensions.selectMusicProfile(profiles.active)
+                        onDispose { profiles.onSwitch = {} }
+                    }
+                    musicPlatform.extensions.Startup(modules.flags.amp && !profiles.isChild, receiveAuraPlay = profiles.isChild)
                     LaunchedEffect(servers) { servers.refresh() }
-                    LaunchedEffect(simkl) { if (simkl.connected) simkl.sync() }
-                    LaunchedEffect(amc, profiles.active) {
+                    LaunchedEffect(simkl) { simkl.sendPlaybackUpdates() }
+                    LaunchedEffect(simkl.connected, resumeCount) {
+                        while (simkl.connected) { simkl.sync(); kotlinx.coroutines.delay(120_000) }
+                    }
+                    LaunchedEffect(amc.connection, profiles.active) {
+                        musicPlatform.extensions.reloadAuraCoreConnection()
+                        amc.reset()
                         if (profiles.active == "main" && amc.connected) {
                             amc.refresh()
                             amc.refreshMusicState()
                             amc.events()
                         }
                     }
-                    CompositionLocalProvider(LocalContentColor provides Color.White, LocalMediaServers provides servers,
-                        LocalSimkl provides simkl, LocalProfiles provides profiles, LocalAmp provides amp, LocalAmc provides amc,
-                        LocalFootball provides sports, LocalAuraCore provides auraCore) {
-                        key(profiles.active) {
-                            val history = remember { ViewingHistory(context, profiles) }
-                            CompositionLocalProvider(LocalViewingHistory provides history) {
-                                val player = remember { AmpPlayer(context.applicationContext, servers, amp) }
-                                DisposableEffect(player) {
-                                    if (profiles.active == "main") amp.player = player
-                                    onDispose {
-                                        if (amp.player === player) amp.player = null
-                                        player.release()
-                                    }
+                    ProfileStartup(profiles, auraCore) {
+                        musicPlatform.extensions.BindLocalProfiles(profiles.active == "main", profiles::backupRows,
+                            profiles::archiveByRemoteId, profiles::applyLocalArchive, profiles::refreshLocalSync, connectSimkl = simkl::connect,
+                            portableStore = musicPlatform.store, connectionsChanged = {
+                                auraCore.reloadPairing()
+                                servers.refreshImportedAccounts()
+                            }, parentalPin = no.aura.box.ParentalPinAccess(
+                                profiles::parentalPinVerifier, { profiles.savePin(it, "") }, profiles::importParentalPin),
+                            updateAge = profiles::updateImportedAge)
+                        LaunchedEffect(profiles.localSyncRevision) { sports.reloadProfilePreferences() }
+                        CompositionLocalProvider(no.aura.box.LocalProfileSettingsAccess provides profiles.mayOpenSettings(), LocalContentColor provides Color.White, LocalMediaServers provides servers,
+                            LocalSimkl provides simkl, LocalProfiles provides profiles, LocalAmp provides amp, LocalAmc provides amc,
+                            LocalAuraCore provides auraCore,
+                            no.aura.box.LocalSportsBanner provides { if (modules.flags.sports && !profiles.isChild) sports.LiveBanner() }) {
+                            key(profiles.active, profiles.restoreRevision) {
+                                val profileId = profiles.active
+                                val account = remember(profileId) {
+                                    { medium: PlaybackMedium, seconds: Long -> profiles.recordPlayback(medium, seconds, profileId) }
                                 }
-                                LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
-                                LaunchedEffect(player.advance) { if (player.advance > 0) player.next(automatic = true) }
-                                // A lambda, so a key press only wakes what reads it (the AuraAmp
-                                // screensaver timer) instead of recomposing the whole launcher.
-                                key(homeRequest) {
-                                    AuraLauncher(resumeCount, simkl, history, profiles, player, musicPlatform, modules) { interaction }
+                                val history = remember(profiles.localSyncRevision) { ViewingHistory(context, profiles) }
+                                CompositionLocalProvider(LocalViewingHistory provides history, LocalPlaybackAccounting provides account) {
+                                    if (!profiles.isChild) musicPlatform.extensions.MusicPlaybackAccounting()
+                                    val player = remember { AmpPlayer(context.applicationContext, servers, amp) }
+                                    DisposableEffect(player) {
+                                        if (profiles.active == "main") amp.player = player
+                                        onDispose {
+                                            if (amp.player === player) amp.player = null
+                                            player.release()
+                                        }
+                                    }
+                                    LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
+                                    LaunchedEffect(player.advance) { if (player.advance > 0) player.next(automatic = true) }
+                                    // A lambda, so a key press only wakes what reads it (the AuraAmp
+                                    // screensaver timer) instead of recomposing the whole launcher.
+                                    key(homeRequest) {
+                                        AuraLauncher(resumeCount, simkl, history, profiles, player, musicPlatform, modules, sports) { interaction }
+                                    }
                                 }
                             }
                         }
@@ -164,7 +220,7 @@ internal enum class Destination(private val labelKey: String, val icon: ImageVec
     Movies("Movies", Icons.Outlined.Movie),
     List("My List", Icons.Outlined.Add),
     Likes("Liked", Icons.Outlined.FavoriteBorder),
-    Anime("Anime", Icons.Outlined.Animation),
+    Anime("Anime", no.aura.box.ui.AnimeHeadIcon),
     MediaServer("Media servers", Icons.Outlined.Dns),
     Music("AuraAmp", Icons.Outlined.GraphicEq),
     Sports("Sports", Icons.Outlined.SportsSoccer),
@@ -188,15 +244,15 @@ internal fun TmdbTitle.summary(): String =
     listOfNotNull(if (ref.type == MediaType.MOVIE) "Film" else "Serie", year).joinToString(" · ")
 
 @Composable
-private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory, profiles: Profiles, ampPlayer: AmpPlayer, musicPlatform: TvMusicPlatform, modules: ModuleSettings, interaction: () -> Int) {
+private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory, profiles: Profiles, ampPlayer: AmpPlayer, musicPlatform: TvMusicPlatform, modules: ModuleSettings, sports: EmbeddedSports, interaction: () -> Int) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val amp = LocalAmp.current
     val amc = LocalAmc.current
-    val football = LocalFootball.current
     val mediaServers = LocalMediaServers.current
-    football?.let { RefreshFootball(it) }
     val owner = profiles.active == "main"
+    val child = profiles.isChild
+    val canSettings = profiles.mayOpenSettings()
     val tvAccess = remember(context) { context.getSharedPreferences("aura_tv_history", 0) }
     var tvEnabled by remember { mutableStateOf(tvAccess.getBoolean("enabled", false)) }
     var askTvAccess by remember { mutableStateOf(owner && !tvAccess.getBoolean("asked", false)) }
@@ -219,12 +275,14 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             else -> readSystemHistory(context)
         }
     }
-    val auraCore = LocalAuraCore.current.takeIf { profiles.active == "main" }
-    val playback = remember(context, auraCore) { PlaybackSettings(context, auraCore) }
+    val auraCore = LocalAuraCore.current
+    val remoteProfile = profiles.remoteId(profiles.active)
+    val auraSync = musicPlatform.extensions
+    val playback = remember(context, auraCore, auraSync) { PlaybackSettings(context, auraCore, remoteProfile, auraSync::portablePlayback) { auraSync.auraAutoSync } }
     LaunchedEffect(playback) { playback.refresh() }
     val preferences = remember(context) { context.getSharedPreferences(profiles.preferencesName("aura"), 0) }
     val reactions = remember(context) { context.getSharedPreferences(profiles.preferencesName("aura_love"), 0) }
-    var liked by remember { mutableStateOf(reactions.all.filterValues { it == true }.keys.toSet()) }
+    var liked by remember(profiles.localSyncRevision) { mutableStateOf(reactions.all.filterValues { it == true }.keys.toSet()) }
     var favoriteApps by remember(preferences) {
         mutableStateOf(preferences.getString("favorite_apps", "").orEmpty()
             .lineSequence().filter(String::isNotBlank).distinct().toList())
@@ -236,7 +294,53 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     var editingFavoriteApps by remember { mutableStateOf(false) }
     var installedApps by remember { mutableStateOf<List<TvApp>?>(null) }
     LaunchedEffect(resumeCount) { installedApps = loadTvApps(context) }
-    var saved by remember { mutableStateOf(preferences.getStringSet("watchlist", emptySet()).orEmpty().toSet()) }
+    var saved by remember(profiles.localSyncRevision) { mutableStateOf(preferences.getStringSet("watchlist", emptySet()).orEmpty().toSet()) }
+    var syncResume by remember(auraCore?.server) { mutableStateOf<List<ResumeItem>>(emptyList()) }
+    var syncBusy by remember { mutableStateOf(false) }
+    suspend fun refreshAuraSync() {
+        val server = auraCore?.server ?: return
+        if (syncBusy) return
+        syncBusy = true
+        try {
+            val result = auraCore.syncState(remoteProfile) as? no.aura.corelink.CoreResult.Ok ?: return
+            if (auraCore.server != server) return
+            val data = no.aura.box.parseAuraVideoSync(result.data)
+            val importedLocal = "aurasync.${server.id}.importedLocalLibrary"
+            if (!preferences.getBoolean(importedLocal, false)) {
+                val savedResults = (saved - data.saved).mapNotNull { key ->
+                    val ref = no.aura.os.v2.tmdb.TitleRef.parse(key) ?: return@mapNotNull null
+                    auraCore.syncWatchlist(key, if (ref.type == MediaType.MOVIE) "movie" else "tv", true, remoteProfile)
+                }
+                val likedResults = (liked - data.liked).filter { it.startsWith("tmdb:") }.map {
+                    auraCore.syncLike("media", it, true, profileId = remoteProfile)
+                }
+                if ((savedResults + likedResults).all { it is no.aura.corelink.CoreResult.Ok }) {
+                    preferences.edit().putBoolean(importedLocal, true).apply()
+                }
+            }
+            val savedRemote = "aurasync.${server.id}.saved"
+            val likedRemote = "aurasync.${server.id}.liked"
+            val oldSaved = preferences.getStringSet(savedRemote, emptySet()).orEmpty()
+            val oldLiked = preferences.getStringSet(likedRemote, emptySet()).orEmpty()
+            saved = (saved - oldSaved) + data.saved
+            val nextLiked = (liked - oldLiked) + data.liked
+            reactions.edit().apply {
+                (liked - nextLiked).forEach { remove(it) }
+                nextLiked.forEach { putBoolean(it, true) }
+            }.apply()
+            liked = nextLiked
+            preferences.edit().putStringSet("watchlist", saved).putStringSet(savedRemote, data.saved)
+                .putStringSet(likedRemote, data.liked).apply()
+            syncResume = data.resume.mapNotNull { item ->
+                val ref = no.aura.os.v2.tmdb.TitleRef.parse(item.refKey) ?: return@mapNotNull null
+                ResumeItem("aurasync:${item.refKey}:${item.season}:${item.episode}", item.title, null, "AuraSync",
+                    item.updatedAtMs, ref, item.season, item.episode, item.positionMs, item.fraction)
+            }
+        } finally { syncBusy = false }
+    }
+    LaunchedEffect(auraCore?.server, auraSync.auraAutoSync, resumeCount) {
+        while (auraCore?.server != null && auraSync.auraAutoSync) { refreshAuraSync(); delay(10_000) }
+    }
     var page by remember { mutableStateOf(Destination.Home) }
     var ampSettings by remember { mutableStateOf(false) }
     LaunchedEffect(interaction()) { musicPlatform.extensions.noteMusicInteraction() }
@@ -270,14 +374,35 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     var resume by remember { mutableStateOf<ResumeItem?>(null) }
     var resumeError by remember { mutableStateOf(false) }
     var openingResume by remember { mutableStateOf(false) }
-    val continueWatching = remember(history.items, history.watched, systemHistory.items, simkl.progress, tvEnabled) {
+    val resumeCandidates = remember(history.items, history.watched, systemHistory.items, simkl.progress, tvEnabled) {
         selectHomeContinue(
             history.items + (if (tvEnabled) systemHistory.items else emptyList()) + if (profiles.active == "main") simkl.progress else emptyList(),
             history.watched,
         )
     }
-    val visiblePages = remember(modules.flags, mediaServers?.videoServerState) {
-        visibleDestinations(modules.flags, mediaServers?.hasConnectedVideoServer == true)
+    val childResume by produceState(emptyList<ResumeItem>(), resumeCandidates, child, I18n.language) {
+        if (child) {
+            val candidates = resumeCandidates.filter { it.external == null }
+            val entries = candidates.mapNotNull { resumeTitle(it) }
+            val allowed = Catalog.allowedForProfile(entries, profiles).map { it.ref }.toSet()
+            value = candidates.filter { it.ref in allowed }
+        }
+    }
+    val localSharedResume = auraSync.localSharedResume(remoteProfile).mapNotNull { entry ->
+        val ref = no.aura.os.v2.tmdb.TitleRef.parse(entry.refKey) ?: return@mapNotNull null
+        val id = resumeKey(ref, entry.season, entry.episode)
+        if (id in history.watched) return@mapNotNull null
+        ResumeItem(id, entry.title, null, "AuraSync", entry.updatedAtMs, ref,
+            entry.season, entry.episode, entry.positionMs, entry.fraction)
+    }
+    val continueWatching = if (child) childResume else (resumeCandidates + localSharedResume + if (auraSync.auraAutoSync) syncResume else emptyList()).sortedByDescending { it.updatedAt }
+        .distinctBy { it.episodeKey ?: it.id }.take(ContinueHistoryLimit)
+    val allowChildAnime = child && profiles.options(profiles.active).allowAnime
+    val visiblePages = remember(modules.flags, mediaServers?.videoServerState, child, canSettings, allowChildAnime) {
+        visibleDestinations(modules.flags, mediaServers?.hasConnectedVideoServer == true).filter { destination ->
+            (!child || destination in setOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes) ||
+                (allowChildAnime && destination == Destination.Anime)) && (destination != Destination.Settings || canSettings)
+        }
     }
     LaunchedEffect(visiblePages, page) {
         val safe = safeDestination(page, visiblePages)
@@ -289,14 +414,14 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     }
     val detailParents = remember { mutableStateListOf<TmdbTitle>() }
     LaunchedEffect(reload, I18n.language) {
-        val loaded = Catalog.load()
+        val loaded = Catalog.load(profiles)
         catalog = loaded
         selected = loaded.firstTitle
     }
     var settings by remember { mutableStateOf(false) }
     var sportSettings by remember { mutableStateOf(false) }
     var profilePicker by remember { mutableStateOf(false) }
-    val imported = if (profiles.active == "main") simkl.watchlist else emptySet()
+    val imported = (if (profiles.active == "main") simkl.watchlist else emptySet()) + auraSync.localSharedWatchlist(remoteProfile)
     var search by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     val menu = remember { FocusRequester() }
@@ -350,12 +475,13 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             val add = key !in liked
             liked = if (add) liked + key else liked - key
             reactions.edit().putBoolean(key, add).apply()
+            if (auraCore != null && auraSync.auraAutoSync) scope.launch { auraCore.syncLike("media", key, add, item.title, profileId = remoteProfile) }
     }
 
     fun openResume(row: ResumeItem) {
         val intent = row.external
         if (intent != null) {
-            resumeError = runCatching { context.startActivity(intent) }.isFailure
+            resumeError = child || runCatching { context.startActivity(intent) }.isFailure
         } else if (!openingResume) {
             openingResume = true
             val origin = page
@@ -390,7 +516,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 var categories by remember { mutableStateOf(false) }
                 Box {
-                    HeaderControl(if (page == Destination.Shows) "TV-serier" else "Filmer", Icons.Outlined.KeyboardArrowDown, modifier = Modifier.focusRequester(categoryFocus)) { categories = true }
+                    HeaderControl(if (child) t(profiles.options(profiles.active).age.label) else if (page == Destination.Shows) "TV-serier" else "Filmer", Icons.Outlined.KeyboardArrowDown, modifier = Modifier.focusRequester(categoryFocus)) { if (child) page = Destination.Home else categories = true }
                     DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
                         listOf(Destination.Movies, Destination.Shows).forEach { destination ->
                             DropdownMenuItem(text = { Text(destination.label) }, onClick = {
@@ -414,11 +540,11 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         Text(if (page == Destination.Music) t("Search by artists, songs or albums") else t("Search movies, series or music"), color = Color(0xFF959CA3), fontSize = 12.sp)
                     }
                 }
-                TopBarAction(null, Icons.Outlined.Apps, active = allApps) { detailParents.clear(); details = null; resume = null; search = false; allApps = true }
+                if (!child) TopBarAction(null, Icons.Outlined.Apps, active = allApps) { detailParents.clear(); details = null; resume = null; search = false; allApps = true }
                 val alertKeys = saved + imported + history.watched.mapNotNull { key ->
                     key.split(':').takeIf { it.size == 5 }?.take(3)?.joinToString(":")
                 } + (if (profiles.active == "main") simkl.progress else emptyList()).mapNotNull { it.ref?.key }
-                ReleaseNotificationBell(musicPlatform, alertKeys, modules.flags.amp && profiles.active == "main", compact = true) { alert ->
+                if (!child) ReleaseNotificationBell(musicPlatform, alertKeys, modules.flags.amp && profiles.active == "main", compact = true) { alert ->
                     detailParents.clear()
                     resume = null
                     search = false
@@ -435,17 +561,20 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         musicPlatform.extensions.openMusicAlert(it)
                     }
                 }
-                HeaderControl(t("Profile"), Icons.Outlined.AccountCircle) { profilePicker = true }
+                no.aura.box.ProfileAvatarButton(profiles.avatar(profiles.active), profiles.photo(profiles.active),
+                    t("Profile") + " · " + profiles.users[profiles.active].orEmpty(), 37.dp) { profilePicker = true }
             }
             if (details != null) {
                 details?.let { item ->
                     TitleDetails(item, playback, resume, nav = menu, primary = detailEntry, modifier = Modifier.weight(1f), loved = item.ref.key in liked, onLove = {
-                        val key = item.ref.key
-                        val add = key !in liked
-                        liked = if (add) liked + key else liked - key
-                        reactions.edit().putBoolean(key, add).apply()
+                        toggleFeaturedLike(item)
                     }, saved = item.ref.key in saved, imported = item.ref.key in imported, onWatchlist = {
-                        saved = if (item.ref.key in saved) saved - item.ref.key else saved + item.ref.key
+                        val add = item.ref.key !in saved
+                        saved = if (add) saved + item.ref.key else saved - item.ref.key
+                        if (auraCore != null) scope.launch {
+                            if (auraSync.auraAutoSync) auraCore.syncWatchlist(item.ref.key, if (item.ref.type == MediaType.MOVIE) "movie" else "tv", add, remoteProfile)
+                        }
+                        if (add && profiles.active == "main") scope.launch { simkl.addToWatchlist(item.ref) }
                         preferences.edit().putStringSet("watchlist", saved).apply()
                     }, onRelated = {
                         detailParents.add(item)
@@ -476,11 +605,11 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 LaunchedEffect(term) {
                     if (term.length >= 2) {
                         delay(350)
-                        results = Catalog.search(term)
+                        results = Catalog.search(term, profiles)
                     }
                 }
                 LaunchedEffect(term, amc?.connected, modules.flags.amp) {
-                    if (modules.flags.amp && term.length >= 2 && amc?.connected == true) {
+                    if (!child && modules.flags.amp && term.length >= 2 && amc?.connected == true) {
                         delay(350)
                         amc.discoverMusic(term)
                     }
@@ -494,7 +623,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     Text(failure?.error?.message() ?: if (results == null) "Søker …" else "Ingen treff.",
                         Modifier.padding(top = 16.dp), color = Color.LightGray)
                 }
-                if (modules.flags.amp && term.length >= 2 && amc?.connected == true) {
+                if (!child && modules.flags.amp && term.length >= 2 && amc?.connected == true) {
                     AuraMusicSearchResults(amc, ampPlayer, menu, musicFocus)
                 }
             } else if (allApps) {
@@ -512,10 +641,10 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 PopularPage(menu, entry, libraryState, liked, ::toggleFeaturedLike, categoryFocus, onFocused = { requester, _ -> returnTarget = requester }) { details = it }
             } else if (page == Destination.ComingSoon) {
                 ComingSoonPage(menu, entry, libraryState, liked, ::toggleFeaturedLike, categoryFocus,
-                    onFocused = { requester -> returnTarget = requester }) { details = it }
+                    onFocused = { requester -> returnTarget = requester }, watchlist = saved + imported) { details = it }
             } else if (page in setOf(Destination.Shows, Destination.Movies, Destination.MediaServer)) {
                 VideoLibrary(menu, entry, libraryState, fixedType = destinationMediaType(page),
-                    continueItems = continueWatching,
+                    continueItems = continueWatching, animeEnabled = modules.flags.anime,
                     liked = liked, onLike = ::toggleFeaturedLike, categoryFocus = categoryFocus,
                     serverItems = serverVideos.filter { destinationMediaType(page) == null || it.ref.type == destinationMediaType(page) },
                     onFocused = { requester, _ -> returnTarget = requester }) { details = it }
@@ -541,16 +670,17 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     LaunchedEffect(Unit) { searchFocus.requestFocus() }
                 }
                 SharedAuraAmp(musicPlatform, Modifier.weight(1f).focusRequester(entry),
-                    query = if (search) query else "", openSettings = { ampSettings = true })
+                    query = if (search) query else "", openSettings = { if (canSettings) ampSettings = true })
             } else if (page == Destination.Sports) {
-                SportsPage(menu, entry, openSettings = { settings = true; sportSettings = true })
+                sports.Page(Modifier.weight(1f).focusRequester(entry)) { settings = true; sportSettings = true }
             } else if (page == Destination.List || page == Destination.Likes) {
                 val isLikes = page == Destination.Likes
                 key(isLikes) {
                     WatchlistPage(if (isLikes) liked else saved + imported, isLikes, menu, entry, homeGenres, liked, ::toggleFeaturedLike, categoryFocus,
                         { returnTarget = it }, onBrowse = { page = Destination.Popular },
                         continueItems = if (isLikes) emptyList() else continueWatching,
-                        onResume = ::openResume) { details = it }
+                        onResume = ::openResume,
+                        sync = auraCore?.server?.let { { scope.launch { refreshAuraSync() }; Unit } }) { details = it }
                 }
             } else {
                 val movies = titles(catalog?.movies)
@@ -565,7 +695,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     }.take(20)
                     value = alternating.chunked(4).flatMap { batch -> kotlinx.coroutines.coroutineScope {
                         batch.map { ref -> async {
-                            known[ref] ?: (Catalog.details(ref) as? TmdbResult.Ok)?.value?.let {
+                            known[ref] ?: (Catalog.details(ref) as? TmdbResult.Ok)?.value?.takeIf { profiles.canWatchTitle(it) }?.let {
                                 TmdbTitle(it.ref, it.title, it.overview, it.posterPath, it.backdropPath,
                                     it.date, it.voteAverage, it.voteCount, emptyList())
                             }
@@ -574,8 +704,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 }
                 val newTitles by produceState(emptyList<TmdbTitle>(), reload) {
                     value = kotlinx.coroutines.coroutineScope {
-                        val newMovies = async { titles(Catalog.browse(MediaType.MOVIE, null, true)) }
-                        val newSeries = async { titles(Catalog.browse(MediaType.TV, null, true)) }
+                        val newMovies = async { titles(Catalog.browse(MediaType.MOVIE, profiles.catalogGenre, true, profiles)) }
+                        val newSeries = async { titles(Catalog.browse(MediaType.TV, profiles.catalogGenre, true, profiles)) }
                         mostViewed(newMovies.await(), newSeries.await(), emptyList())
                     }
                 }
@@ -601,7 +731,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         HomeHeroCarousel(heroes, homeGenres, menu, entry, { returnTarget = it }, homeState, liked, ::toggleFeaturedLike, categoryFocus) { details = it }
                     }
                     if (homeGenres.isNotEmpty()) item(key = "home-genres") {
-                        val choices = genreWheel(homeGenres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE)
+                        val choices = genreWheel(homeGenres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, modules.flags.anime)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             item("trending") {
                                 FilterButton("Trendende", selected = true, modifier = Modifier.focusProperties { left = menu }) {
@@ -619,7 +749,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         ContentRow(t("My List"), watchlist, menu, null, { requester, _ -> returnTarget = requester },
                             portrait = true) { details = it }
                     }
-                    item(key = "favorite-apps") {
+                    if (!child) item(key = "favorite-apps") {
                         FavoriteAppsRow(installedApps.orEmpty(), favoriteApps, menu,
                             entry.takeIf { firstPopulated < 0 && catalog == null },
                             onFocused = { returnTarget = it }, edit = { editingFavoriteApps = true })
@@ -642,15 +772,11 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                             page = Destination.Music
                         }
                     }
-                    item(key = "sports-widget") {
-                        val sportsMatch = football?.let { settings -> selectFavouriteMatch(
-                            settings.matches.orEmpty(),
-                            settings.favoriteTeams.mapTo(mutableSetOf()) { it.id },
-                            settings.favoriteLeagues.mapTo(mutableSetOf()) { it.id },
-                        ) }
-                        val showSports = modules.flags.sports && shouldShowSportsWidget(football?.configured == true, sportsMatch != null)
-                        if (showSports) SportsWidget(Modifier.width(HomeCardWidth), menu = menu,
-                            onFocused = { returnTarget = it }) { page = Destination.Sports }
+                    if (!child && modules.flags.sports) item(key = "sports-widget") {
+                        val sportFocus = remember { FocusRequester() }
+                        sports.HomeMatch(Modifier.width(HomeCardWidth).aspectRatio(16f / 9f)
+                            .focusRequester(sportFocus).focusProperties { left = menu }
+                            .onFocusChanged { if (it.isFocused) returnTarget = sportFocus })
                     }
                     val failure = (catalog?.movies as? TmdbResult.Failure) ?: (catalog?.series as? TmdbResult.Failure)
                     if (failure != null || firstPopulated < 0) item {
@@ -699,9 +825,12 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         editingFavoriteApps = false
     }
     TvMusicRuntime(musicPlatform, showSettings = ampSettings, closeSettings = { ampSettings = false })
+    if (profiles.active == "main") no.aura.box.ProfileBackupReceiver(musicPlatform.extensions) { id, archive ->
+        profiles.applyArchive(id, archive).also { if (it) profiles.reloadRestoredProfile() }
+    }
     if (profilePicker) AlertDialog(onDismissRequest = { profilePicker = false },
         title = { Text("Velg profil") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            ProfileControls(profiles, manage = false)
+            ProfileControls(profiles, manage = false, playlists = musicPlatform.extensions.homeMusicPlaylists.size, transfer = musicPlatform.extensions)
         } }, confirmButton = { Pill("Lukk") { profilePicker = false } })
     if (askTvAccess) AlertDialog(
         onDismissRequest = { setTvAccess(false) },
@@ -710,10 +839,29 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         confirmButton = { Pill("Gi tilgang") { setTvAccess(true) } },
         dismissButton = { Pill("Ikke nå") { setTvAccess(false) } },
     )
-    if (settings) SettingsPanel(playback, catalog?.firstTitle != null, systemHistory, modules,
+    if (settings && canSettings) SettingsPanel(playback, catalog?.firstTitle != null, systemHistory, modules,
         tvEnabled = tvEnabled, canManageTvAccess = owner, setTvAccess = ::setTvAccess, openSports = sportSettings,
         onLanguageChange = musicPlatform::setLanguage,
         ambientSettings = { musicPlatform.extensions.AmbientSettings() },
+        localSyncSettings = { auraSync.LocalProfileSyncSettings() },
+        syncSettings = {
+            no.aura.box.AuraSyncSettings(auraSync, profiles.backupRows(), profiles::archiveByRemoteId,
+                profiles::applyArchive, removeLocal = profiles::removeByRemoteId, onRestored = profiles::reloadRestoredProfile, settings = {
+                    val flags = modules.flags
+                    no.aura.box.AuraPortableSettings(no.aura.box.I18n.language, flags.amp, flags.sports, flags.anime).encode()
+                }) { data ->
+                val backup = no.aura.box.AuraPortableSettings.decode(data)
+                if (backup == null) false else {
+                    musicPlatform.setLanguage(backup.language)
+                    modules.setAmp(backup.amp)
+                    modules.setSports(backup.sports)
+                    modules.setAnime(backup.anime)
+                    true
+                }
+            }
+        },
+        connectSettings = { musicPlatform.extensions.SettingsSections(modules.flags.amp, no.aura.box.AuraIntegrationSection.Connect) },
+        sportsSettings = { sports.Preferences() },
         openMusicSettings = { settings = false; ampSettings = true }) { settings = false; sportSettings = false }
     if (resumeError) androidx.compose.material3.AlertDialog(
         onDismissRequest = { resumeError = false },
@@ -786,7 +934,7 @@ internal fun NavigationRail(
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                     val ink = if (selected || lit) Orange else Color(0xFF959CA3)
                     Icon(destination.icon, null, Modifier.size(16.dp), tint = ink)
-                    Text(destination.label, color = ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(if (destination == Destination.Home && LocalProfiles.current?.isChild == true) t(LocalProfiles.current?.let { it.options(it.active).age.label } ?: "Kids") else destination.label, color = ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (sidebar != null) { Spacer(Modifier.height(12.dp)); sidebar() }

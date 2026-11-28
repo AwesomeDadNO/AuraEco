@@ -3,6 +3,7 @@ package com.aura.amp
 import android.content.Context
 import android.os.Handler
 import android.os.Looper
+import android.widget.Toast
 import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.data.UserPreferences
 import com.aura.amp.ui.model.Track
@@ -488,24 +489,32 @@ object AuraConnectManager {
         return true
     }
 
-    /** Add a song to the TV's queue: at the end, or right after the current song ([next]). */
+    /** Handle a queue edit on the selected device. False means playback is local. */
     fun queue(track: Track, next: Boolean = false): Boolean {
-        if (track.isAlbum || track.title.isBlank() || connectedDeviceId == null) return false
-        rememberCast(listOf(track))
         val id = connectedDeviceId ?: return false
+        if (track.isAlbum || track.title.isBlank()) {
+            queueError("Select a playable song to add it to the TV queue.")
+            return true
+        }
+        val deviceName = _connectedTo.value?.name ?: "The TV"
+        rememberCast(listOf(track))
         AuraCortex.connect.call(id, AuraConnectContract.QUEUE_ADD,
             mapOf("track" to wireTrack(track).toWire(), "position" to if (next) "next" else "end")) { res ->
             main.post {
+                if (connectedDeviceId != id) return@post
                 when {
                     res.ok -> applyState(res.data)
-                    unreachable(res) -> fallBackToPhone {
-                        if (next) com.aura.amp.player.AudioPlayerManager.playNext(track, app) else com.aura.amp.player.AudioPlayerManager.addToQueue(track, app)
-                    }
-                    else -> _message.value = res.message ?: "Command failed"
+                    unreachable(res) -> queueError("Could not confirm the queue change on $deviceName. Check its queue before trying again.")
+                    else -> queueError(res.message ?: "$deviceName did not accept the queue change.")
                 }
             }
         }
         return true
+    }
+
+    private fun queueError(message: String) {
+        _message.value = message
+        app?.let { Toast.makeText(it, message, Toast.LENGTH_LONG).show() }
     }
 
     private fun unreachable(res: CommandResult) =

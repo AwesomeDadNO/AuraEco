@@ -41,6 +41,7 @@ data class TmdbDetails(
     val spokenLanguages: List<TmdbLanguage> = emptyList(), val originalLanguage: String? = null,
     val seasonPosters: Map<Int, String> = emptyMap(),
     val certificationDescriptors: List<String> = emptyList(),
+    val norwegianCertification: String? = null,
 ) {
     val year: String? get() = date?.take(4)?.takeIf { it.length == 4 && it.all(Char::isDigit) }
 }

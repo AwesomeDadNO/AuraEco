@@ -1,6 +1,14 @@
 package no.aura.box.ui
 
 import no.aura.box.t
+import no.aura.box.Device
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.PointerEventType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.focus.onFocusChanged
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,6 +66,8 @@ internal fun TitleDetails(
     library: Library,
     onRelated: (TmdbTitle) -> Unit,
     onClose: () -> Unit,
+    allowDetails: ((TmdbDetails) -> Boolean)? = null,
+    allowPlayback: Boolean = true,
 ) {
     val metrics = LocalMetrics.current
     val uri = LocalUriHandler.current
@@ -68,15 +78,58 @@ internal fun TitleDetails(
     var episodes by remember(item.ref, selectedSeason) { mutableStateOf<TmdbResult<List<TmdbEpisode>>?>(null) }
     var episodePrompt by remember(item.ref) { mutableStateOf<Pair<Int, TmdbEpisode>?>(null) }
     LaunchedEffect(item.ref) { details = Catalog.details(item.ref) }
-    LaunchedEffect(item.ref) { availability = Catalog.availability(item.ref, "NO") }
+    LaunchedEffect(item.ref, allowDetails == null) { if (allowDetails == null) availability = Catalog.availability(item.ref, "NO") }
     LaunchedEffect(item.ref, selectedSeason, item.ref.type) {
         if (item.ref.type == MediaType.TV) episodes = Catalog.episodes(item.ref, selectedSeason)
     }
     val d = (details as? TmdbResult.Ok)?.value
     PlatformBackHandler(true, onClose)
+    if (allowDetails != null && (d == null || !allowDetails(d))) {
+        Column(Modifier.padding(metrics.gutter), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Pill(t("Back"), onClick = onClose)
+            StatusText(t(if (details == null) "Loading …" else "No child-rated titles are available."))
+        }
+        return
+    }
     val extensions = LocalPlatform.current.extensions
+    val auraProfile = no.aura.box.LocalAuraRemoteProfile.current
+    val history = LocalPlatform.current.store
 
-    Box(Modifier.fillMaxSize().background(Night)) {
+    val device = LocalPlatform.current.device
+    val close by rememberUpdatedState(onClose)
+    val backGesture = if (device == Device.TV) Modifier else Modifier.pointerInput(item.ref) {
+        awaitEachGesture {
+            val first = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            if (first.position.x > 36.dp.toPx()) return@awaitEachGesture
+            do {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                val pointer = event.changes.firstOrNull { it.id == first.id } ?: break
+                val delta = pointer.position - first.position
+                if (kotlin.math.abs(delta.y) > 32.dp.toPx()) break
+                if (delta.x > 80.dp.toPx()) {
+                    pointer.consume()
+                    close()
+                    break
+                }
+            } while (pointer.pressed)
+        }
+    }
+    val trackpadBack = if (device != Device.DESKTOP) Modifier else Modifier.pointerInput(item.ref) {
+        awaitPointerEventScope {
+            while (true) {
+                val event = awaitPointerEvent(PointerEventPass.Initial)
+                if (event.type != PointerEventType.Scroll) continue
+                val pointer = event.changes.firstOrNull() ?: continue
+                val delta = pointer.scrollDelta
+                if (pointer.position.x <= 36.dp.toPx() && delta.x < -kotlin.math.abs(delta.y)) {
+                    pointer.consume()
+                    close()
+                    break
+                }
+            }
+        }
+    }
+    Box(Modifier.fillMaxSize().then(backGesture).then(trackpadBack).background(Night)) {
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 36.dp), verticalArrangement = Arrangement.spacedBy(18.dp)) {
             item("top") {
                 Box(Modifier.fillMaxWidth().height(metrics.heroHeight + 60.dp)) {
@@ -109,7 +162,7 @@ internal fun TitleDetails(
                 FlowRow(Modifier.padding(horizontal = metrics.gutter), horizontalArrangement = Arrangement.spacedBy(10.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     val trailer = d?.trailerKey
-                    if (trailer != null) Pill(t("Watch trailer"), Icons.Outlined.PlayArrow, primary = true) {
+                    if (allowDetails == null && trailer != null) Pill(t("Watch trailer"), Icons.Outlined.PlayArrow, primary = true) {
                         runCatching { uri.openUri("https://www.youtube.com/watch?v=$trailer") }
                     }
                     val saved = item.ref.key in library.saved
@@ -119,11 +172,11 @@ internal fun TitleDetails(
                     }
                     val liked = item.ref.key in library.liked
                     Pill(if (liked) t("Liked") else t("Like"), if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder) { library.toggleLiked(item.ref.key) }
-                    d?.imdbId?.let { id -> Pill("IMDb", Icons.Outlined.OpenInNew) { runCatching { uri.openUri("https://www.imdb.com/title/$id/") } } }
-                    Pill(t("Back"), Icons.AutoMirrored.Outlined.ArrowBack, onClick = onClose)
+                    if (allowDetails == null) d?.imdbId?.let { id -> Pill("IMDb", Icons.Outlined.OpenInNew) { runCatching { uri.openUri("https://www.imdb.com/title/$id/") } } }
+                    if (device == Device.TV || allowDetails != null) Pill(t("Back"), Icons.AutoMirrored.Outlined.ArrowBack, onClick = onClose)
                 }
             }
-            extensions?.let { ext ->
+            if (allowPlayback) extensions?.let { ext ->
                 item("watch") {
                     val selected = (episodes as? TmdbResult.Ok)?.value?.firstOrNull { it.number == selectedEpisode }
                     Box(Modifier.padding(horizontal = metrics.gutter)) {
@@ -163,7 +216,7 @@ internal fun TitleDetails(
                     }
                 }
             }
-            if (d != null && d.ref.type == MediaType.TV && (d.seasons ?: 0) > 0) item("seasons") {
+            if (allowPlayback && d != null && d.ref.type == MediaType.TV && (d.seasons ?: 0) > 0) item("seasons") {
                 Seasons(d, library, episodes, selectedSeason, selectedEpisode, LocalPlatform.current.hasMouse,
                     onSeason = { selectedSeason = it; selectedEpisode = 1 },
                     onEpisode = { selectedEpisode = it },
@@ -171,7 +224,7 @@ internal fun TitleDetails(
                     onDirectPlay = { ep ->
                         selectedEpisode = ep.number
                         extensions?.playEpisode(item.ref, d.title, d.year ?: item.year, selectedSeason,
-                            ep.number, ep.name, d.posterPath?.let { path -> TmdbImages.url(TmdbImages.DETAIL_POSTER, path) })
+                            ep.number, ep.name, d.posterPath?.let { path -> TmdbImages.url(TmdbImages.DETAIL_POSTER, path) }, history, syncSimkl = extensions.syncSimklPlayback, auraProfile = auraProfile)
                     })
             }
             if (d != null && d.cast.isNotEmpty()) item("cast") {
@@ -192,8 +245,8 @@ internal fun TitleDetails(
                 Text(d.crew.take(6).joinToString("   ") { "${it.role}: ${it.name}" }, Modifier.padding(horizontal = metrics.gutter),
                     fontSize = 13.sp, color = Color.LightGray)
             }
-            if (d != null) item("recommended") { Box(Modifier.padding(horizontal = metrics.gutter)) { ContentRow(t("Recommended"), d.recommendations, open = onRelated) } }
-            if (d != null) item("similar") { Box(Modifier.padding(horizontal = metrics.gutter)) { ContentRow(t("Similar"), d.similar, open = onRelated) } }
+            if (allowDetails == null && d != null) item("recommended") { Box(Modifier.padding(horizontal = metrics.gutter)) { ContentRow(t("Recommended"), d.recommendations, open = onRelated) } }
+            if (allowDetails == null && d != null) item("similar") { Box(Modifier.padding(horizontal = metrics.gutter)) { ContentRow(t("Similar"), d.similar, open = onRelated) } }
         }
         episodePrompt?.let { (seasonNumber, ep) ->
             AlertDialog(
@@ -205,7 +258,7 @@ internal fun TitleDetails(
                         selectedSeason = seasonNumber
                         selectedEpisode = ep.number
                         extensions?.playEpisode(item.ref, d?.title ?: item.title, d?.year ?: item.year, seasonNumber,
-                            ep.number, ep.name, d?.posterPath?.let { TmdbImages.url(TmdbImages.DETAIL_POSTER, it) })
+                            ep.number, ep.name, d?.posterPath?.let { TmdbImages.url(TmdbImages.DETAIL_POSTER, it) }, history, syncSimkl = extensions.syncSimklPlayback, auraProfile = auraProfile)
                         episodePrompt = null
                     }) { Text(t("Play now"), color = Orange) }
                 },
@@ -247,6 +300,14 @@ private fun Seasons(
                 }
             }
         }
+        val seasonKeys = (episodes as? TmdbResult.Ok)?.value.orEmpty().map { episodeWatchKey(d.ref, season, it.number) }
+        if (seasonKeys.isNotEmpty()) {
+            val seen = seasonKeys.all { it in library.watchedEpisodes }
+            Pill(t(if (seen) "Mark season as unwatched" else "Mark season as watched"), Icons.Outlined.Check) {
+                library.markEpisodes(seasonKeys, !seen)
+            }
+        }
+        var focusedEpisode by remember(season) { mutableStateOf<TmdbEpisode?>(null) }
         when (val e = episodes) {
             null -> Text("Henter episoder …", color = Color.LightGray)
             is TmdbResult.Failure -> Text(e.error.message(), color = Color.LightGray)
@@ -256,8 +317,9 @@ private fun Seasons(
                     val watched = key in library.watchedEpisodes
                     val shape = RoundedCornerShape(10.dp)
                     Column(Modifier.width(240.dp)
+                        .onFocusChanged { if (it.hasFocus) focusedEpisode = ep }
                         .combinedClickable(
-                            onClick = { if (hasMouse) onEpisode(ep.number) else onTouchPlay(ep) },
+                            onClick = { focusedEpisode = ep; if (hasMouse) onEpisode(ep.number) else onTouchPlay(ep) },
                             onDoubleClick = if (hasMouse) ({ onEpisode(ep.number); onDirectPlay(ep) }) else null,
                         )
                         .onPreviewKeyEvent { event ->
@@ -292,6 +354,9 @@ private fun Seasons(
                     }
                 }
             }
+        }
+        focusedEpisode?.overview?.takeIf(String::isNotBlank)?.let { overview ->
+            Text(overview, color = Color.LightGray, maxLines = 3, overflow = TextOverflow.Ellipsis)
         }
     }
 }

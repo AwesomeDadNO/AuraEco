@@ -22,6 +22,9 @@ val keys: Map<String, String> = run {
         return value
     }
     mapOf(
+        "AURA_SPORTS_URL" to key("AURA_SPORTS_URL", ":/._-").trimEnd('/').also {
+            require(it.isEmpty() || it.startsWith("https://")) { "AURA_SPORTS_URL must use HTTPS" }
+        },
         "TMDB_READ_TOKEN" to key("TMDB_READ_TOKEN", "._-"),
         "SPORTMONKS_API_KEY" to key("SPORTMONKS_API_KEY", "._-"),
         "OMDB_API_KEY" to key("OMDB_API_KEY", ""),

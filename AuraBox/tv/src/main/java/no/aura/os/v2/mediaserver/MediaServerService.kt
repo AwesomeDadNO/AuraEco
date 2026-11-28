@@ -90,6 +90,8 @@ class MediaServerService(
     private fun k(profileId: String, a: ServerAccount) = "$profileId|${a.key}"
 
     /** Decrypts the profile's accounts once, off the main thread. */
+    fun invalidateAccounts(profileId: String) { cache.remove(profileId) }
+
     suspend fun accounts(profileId: String): List<ServerAccount> {
         if (profileId in purgedProfiles) return emptyList()
         cache[profileId]?.let { return it }

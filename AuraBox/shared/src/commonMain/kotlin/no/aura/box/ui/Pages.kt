@@ -24,6 +24,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
@@ -31,6 +32,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
@@ -59,7 +61,8 @@ internal fun StatusText(text: String) = Text(text, color = Color.LightGray, font
 // ---- Hjem ------------------------------------------------------------------------
 
 @Composable
-internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit, openSports: () -> Unit) {
+internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit) {
+    var homeMatch by remember { mutableStateOf<FootballMatch?>(null) }
     val movies = titles(catalog?.movies)
     val series = titles(catalog?.series)
     val heroes = remember(movies, series) { homeHeroItems(movies, series) }
@@ -68,9 +71,10 @@ internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Spor
     val extensions = LocalPlatform.current.extensions?.takeIf { ampEnabled }
     // The hero arrives with the rows below it; without this the list stays anchored on a row and the hero sits above the screen.
     LaunchedEffect(heroes.isNotEmpty()) { if (heroes.isNotEmpty()) list.scrollToItem(0) }
+    val animeEnabled = LocalAnimeEnabled.current
     PageColumn(list) {
         if (heroes.isNotEmpty()) item("hero") { HomeHeroCarousel(heroes, genres, library.liked, { library.toggleLiked(it.ref.key) }, open) }
-        val homeGenres = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE)
+        val homeGenres = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, animeEnabled)
         if (homeGenres.isNotEmpty()) item("genres") {
             HomeCategories(listOf(WheelGenre(0, t("Trending"))) + homeGenres) {
                 if (it.id != 0) openGenre(it, listOf(MediaType.MOVIE, MediaType.TV))
@@ -81,12 +85,12 @@ internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Spor
         if (sportsEnabled) sports.favouriteMatch?.let { fav -> item("favourite-match") {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 SectionTitle(t("Your match"))
-                MatchCard(fav, Modifier.widthIn(max = 420.dp).fillMaxWidth(), openSports)
+                MatchCard(fav, Modifier.widthIn(max = 420.dp).fillMaxWidth(), sports) { homeMatch = fav }
             }
         } }
-        val live = if (sportsEnabled) sports.matches.orEmpty().filter { it.live } else emptyList()
+        val live = if (sportsEnabled) sports.matches.orEmpty().filter { it.live && sports.included(it) } else emptyList()
         if (live.isNotEmpty()) item("live") {
-            Shelf(t("Live now")) { items(live.take(10), key = { it.id }) { MatchCard(it, Modifier.width(260.dp), openSports) } }
+            Shelf(t("Live now")) { items(live.take(10), key = { it.id }) { MatchCard(it, Modifier.width(260.dp), sports) { homeMatch = it } } }
         }
         if (movies.isNotEmpty()) item("movies") { ContentRow(t("Trending movies"), movies, portrait = false, open = open) }
         if (series.isNotEmpty()) item("series") { ContentRow(t("Trending series"), series, portrait = false, open = open) }
@@ -97,6 +101,9 @@ internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Spor
                 if (catalog != null) Pill(t("Try again"), onClick = onRetry)
             }
         }
+    }
+    homeMatch?.let { selected ->
+        FootballDetails(sports, sports.matches.orEmpty().firstOrNull { it.id == selected.id } ?: selected) { homeMatch = null }
     }
 }
 
@@ -119,13 +126,14 @@ internal fun PopularPage(genres: Map<Int, String>, library: Library, open: (Tmdb
         }
     }
     val rows = data
+    val animeEnabled = LocalAnimeEnabled.current
     PageColumn {
         val featured = (listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second })
             .filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
         if (featured.isNotEmpty()) item("featured") {
             HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open)
         }
-        val choices = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE)
+        val choices = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, animeEnabled)
         if (choices.isNotEmpty()) item("genres") {
             HomeCategories(choices) { openGenre(it, listOf(MediaType.MOVIE, MediaType.TV)) }
         }
@@ -138,6 +146,7 @@ internal fun PopularPage(genres: Map<Int, String>, library: Library, open: (Tmdb
 
 @Composable
 internal fun ComingSoonPage(genres: Map<Int, String>, library: Library, open: (TmdbTitle) -> Unit) {
+    var calendar by remember { mutableStateOf(false) }
     var filter by remember { mutableStateOf<MediaType?>(null) }
     var data by remember { mutableStateOf<Sections?>(null) }
     var retry by remember { mutableIntStateOf(0) }
@@ -159,16 +168,24 @@ internal fun ComingSoonPage(genres: Map<Int, String>, library: Library, open: (T
         MediaType.TV -> shows
         null -> (movies + shows).sortedBy { it.date }
     }
+    val extensions = LocalPlatform.current.extensions
+    val saved = library.saved + extensions?.importedWatchlist.orEmpty() +
+        extensions?.localSharedWatchlist(no.aura.box.LocalAuraRemoteProfile.current).orEmpty()
     PageColumn {
-        if (hero.isNotEmpty()) item("coming-soon-hero") {
+        if (!calendar && hero.isNotEmpty()) item("coming-soon-hero") {
             HomeHeroCarousel(hero, genres, library.liked, { library.toggleLiked(it.ref.key) }, open, showReleaseDate = true)
         }
         item("release-filter") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FilterButton(t("All"), filter == null) { filter = null }
-                FilterButton(t("Movies"), filter == MediaType.MOVIE) { filter = MediaType.MOVIE }
-                FilterButton(t("TV Shows"), filter == MediaType.TV) { filter = MediaType.TV }
+                FilterButton(t("All"), !calendar && filter == null) { calendar = false; filter = null }
+                FilterButton(t("Movies"), !calendar && filter == MediaType.MOVIE) { calendar = false; filter = MediaType.MOVIE }
+                FilterButton(t("TV Shows"), !calendar && filter == MediaType.TV) { calendar = false; filter = MediaType.TV }
+                FilterButton(t("Release calendar"), calendar) { calendar = true }
             }
+        }
+        if (calendar) {
+            item("release-calendar") { WatchlistReleaseCalendar(saved, open = open) }
+            return@PageColumn
         }
         if (result == null) item("loading") { StatusText(t("Loading …")) }
         else if (visible.isEmpty()) {
@@ -220,7 +237,7 @@ internal fun MediaPage(type: MediaType, genres: Map<Int, String>, library: Libra
             HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open)
         }
         if (typeGenres.isNotEmpty()) item("categories") {
-            HomeCategories(listOf(WheelGenre(0, t("Trending"))) + genreWheel(typeGenres, type)) {
+            HomeCategories(listOf(WheelGenre(0, t("Trending"))) + genreWheel(typeGenres, type, LocalAnimeEnabled.current)) {
                 if (it.id != 0) openGenre(it, listOf(type))
             }
         }
@@ -246,7 +263,9 @@ private fun LibraryLayout(data: Rows?, label: String, genres: Map<Int, String>, 
 // ---- Min liste og Likte ------------------------------------------------------------
 
 @Composable
-internal fun SavedPage(title: String, keys: Set<String>, empty: String, genres: Map<Int, String>, library: Library, open: (TmdbTitle) -> Unit) {
+internal fun SavedPage(title: String, keys: Set<String>, empty: String, genres: Map<Int, String>, library: Library,
+    open: (TmdbTitle) -> Unit, watchlist: Boolean = false, sync: (() -> Unit)? = null) {
+    val extensions = LocalPlatform.current.extensions
     var items by remember(keys) { mutableStateOf<List<TmdbTitle>?>(null) }
     LaunchedEffect(keys) {
         items = coroutineScope {
@@ -255,18 +274,32 @@ internal fun SavedPage(title: String, keys: Set<String>, empty: String, genres: 
         }
     }
     PageColumn {
+        if (sync != null) item("sync") { Pill(t("Sync now"), onClick = sync) }
         val loaded = items
         val featured = loaded.orEmpty().filter { it.backdropPath != null }.take(4)
-        if (featured.isNotEmpty()) item("featured") {
+        if (!watchlist && featured.isNotEmpty()) item("featured") {
             HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open)
         }
         when {
             keys.isEmpty() -> item("empty") { SectionTitle(title); StatusText(empty) }
             loaded == null -> item("loading") { SectionTitle(title); StatusText(t("Loading …")) }
             loaded.isEmpty() -> item("empty") { SectionTitle(title); StatusText(t("No titles found.")) }
+            watchlist -> {
+                val (movies, series) = loaded.partition { it.ref.type == MediaType.MOVIE }
+                item("mixed") { HomePosters(no.aura.box.mixedWatchlist(movies, series), open, title) }
+                movies.chunked(25).forEachIndexed { index, batch ->
+                    item("movies-$index") { HomePosters(batch, open, if (index == 0) t("Movies") else "") }
+                }
+                series.chunked(25).forEachIndexed { index, batch ->
+                    item("series-$index") { HomePosters(batch, open, if (index == 0) t("TV Shows") else "") }
+                }
+            }
             else -> loaded.chunked(12).forEachIndexed { index, batch ->
                 item(index) { HomePosters(batch, open, if (index == 0) title else "") }
             }
+        }
+        if (watchlist && extensions != null) item("continue-watching") {
+            extensions.ContinueRow(portrait = true, open = open)
         }
     }
 }
@@ -299,7 +332,7 @@ internal fun SportsPage(sports: Sports, openSettings: () -> Unit) {
     var selectedLeague by remember { mutableStateOf<Long?>(null) }
     var matchDetails by remember { mutableStateOf<Long?>(null) }
     var now by remember { mutableLongStateOf(kotlin.time.Clock.System.now().epochSeconds) }
-    LaunchedEffect(sports.configured) {
+    LaunchedEffect(sports.configured, sports.providerRevision, sports.euro.configured) {
         while (sports.configured) {
             sports.refresh()
             now = kotlin.time.Clock.System.now().epochSeconds
@@ -307,103 +340,167 @@ internal fun SportsPage(sports: Sports, openSettings: () -> Unit) {
         }
     }
     val matches = sports.matches.orEmpty()
-    val allowed = sports.displayLeagues.mapTo(HashSet()) { it.id }
-    val visible = matches.filter { !sports.hasDisplayLeagueSelection || it.leagueId in allowed }
-    val leagues = visible.distinctBy { it.leagueId }.sortedBy { it.league.lowercase() }
-    val league = selectedLeague?.takeIf { id -> leagues.any { it.leagueId == id } }
-    val featured = featuredFootballMatches(matches, sports.favoriteTeams.mapTo(HashSet()) { it.id }, now)
+    val visible = matches.filter(sports::included)
+    val leagues = (preferredSportApiLeagues + FootballFavourite(EuroLeagueId, "UEFA EURO", null) +
+        sports.providerLeagues.orEmpty() + visible.map { FootballFavourite(it.leagueId, it.league, null) })
+        .distinctBy { it.id }.filter { it.id in sports.selectedSportApiLeagues }
+    val league = selectedLeague?.takeIf { id -> leagues.any { it.id == id } }
+    val featured = featuredFootballMatches(visible, sports.favoriteTeams.mapTo(HashSet()) { it.id }, now)
     val shown = visible.filter { league == null || it.leagueId == league }
     PageColumn {
         if (featured.isNotEmpty()) item("featured") {
-            SportFeatured(featured, { matchDetails = it.id })
+            SportFeatured(sports, featured, { matchDetails = it.id })
         }
         if (leagues.isNotEmpty()) item("leagues") {
             androidx.compose.foundation.lazy.LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 item("all") { FilterButton(t("All leagues"), league == null, selectedColor = Color(0xFFF9F8FF)) { selectedLeague = null } }
-                items(leagues, key = { it.leagueId }) { match ->
-                    FilterButton(match.league, match.leagueId == league, selectedColor = Color(0xFFF9F8FF)) { selectedLeague = match.leagueId }
+                items(leagues, key = { it.id }) { option ->
+                    FilterButton(option.name, option.id == league, selectedColor = Color(0xFFF9F8FF)) { selectedLeague = option.id }
                 }
             }
         }
         if (!sports.configured) item("setup") {
-            StatusText("Sportmonks-nøkkel mangler. Legg den inn under Innstillinger.")
+            StatusText(t("Add a SportAPI key in Settings to show football fixtures."))
             Pill(t("Open settings"), onClick = openSettings)
         } else if (shown.isEmpty()) item("status") {
             StatusText(when {
-                sports.failed -> t("Could not load matches from Sportmonks.")
+                sports.failed -> t("Could not load football fixtures. Check the API key in Settings.")
                 sports.matches == null -> t("Loading matches …")
                 else -> "Ingen kamper her akkurat nå."
             })
         }
         val groups = listOf(
             t("Live") to shown.filter { it.live }.sortedBy { it.startsAtEpochSeconds },
-            t("Upcoming") to shown.filter { !it.live && !it.finished && it.startsAtEpochSeconds >= now }.sortedBy { it.startsAtEpochSeconds },
+            t("Upcoming") to shown.filter { it.upcoming && it.startsAtEpochSeconds >= now }.sortedBy { it.startsAtEpochSeconds },
             t("Results") to shown.filter { it.finished }.sortedByDescending { it.startsAtEpochSeconds },
         )
         groups.forEachIndexed { index, (title, games) ->
             if (games.isNotEmpty()) item("games-$index") {
                 Shelf(title) {
                     items(games, key = { it.id }) { match ->
-                        MatchCard(match, Modifier.width(280.dp).aspectRatio(16f / 9f)) { matchDetails = match.id }
+                        MatchCard(match, Modifier.width(280.dp), sports) { matchDetails = match.id }
                     }
                 }
             }
         }
     }
     matches.firstOrNull { it.id == matchDetails }?.let { match ->
-        AlertDialog(onDismissRequest = { matchDetails = null }, title = { Text("${match.home} – ${match.away}") },
-            text = { Column { Text("${match.league} · ${match.status}"); Stations(sports, match) } },
-            confirmButton = { TextButton(onClick = { matchDetails = null }) { Text(t("Close")) } })
+        FootballDetails(sports, match) { matchDetails = null }
     }
 }
 
 @Composable
-private fun SportFeatured(matches: List<FootballMatch>, onOpen: (FootballMatch) -> Unit ) {
-    var selected by remember(matches.first().id) { mutableLongStateOf(matches.first().id) }
-    val current = matches.firstOrNull { it.id == selected } ?: matches.first()
-    BoxWithConstraints(Modifier.fillMaxWidth()) {
-        val peek = if (matches.size > 1) maxWidth * .17f else 0.dp
-        val height = ((maxWidth - peek) * .515f).coerceIn(160.dp, 520.dp)
-        val shape = RoundedCornerShape(22.dp)
-        Box(Modifier.fillMaxWidth().height(height + 20.dp)) {
-            val index = matches.indexOf(current)
-            for (step in minOf(2, matches.lastIndex) downTo 1) {
-                val match = matches[(index + step) % matches.size]
-                Box(Modifier.align(Alignment.BottomEnd).padding(end = if (step == 1 && matches.size > 2) peek * .48f else 0.dp, bottom = 18.dp)
-                    .width(peek + 60.dp).height(height * (if (step == 1) .85f else .75f)).clip(shape)
-                    .background(if (step == 1) SurfaceColor else Night).clickable { selected = match.id }) {
-                    AsyncImage(match.homeLogo ?: match.awayLogo, match.home, Modifier.align(Alignment.CenterEnd).padding(end = 12.dp)
-                        .width(peek * .46f).aspectRatio(1f), contentScale = ContentScale.Fit)
+internal fun FootballDetails(sports: Sports, match: FootballMatch, onClose: () -> Unit) {
+    var events by remember(match.source, match.id) { mutableStateOf<List<FootballEvent>?>(null) }
+    var eventsChecked by remember(match.source, match.id) { mutableStateOf(false) }
+    LaunchedEffect(match.source, match.id, match.live, match.finished, sports.providerRevision) {
+        if (match.source != FootballSource.SportApi || (!match.live && !match.finished)) return@LaunchedEffect
+        do {
+            val updated = sports.events(match)
+            if (updated != null) events = updated
+            eventsChecked = true
+            if (match.live) delay(120_000)
+        } while (match.live)
+    }
+    AlertDialog(onDismissRequest = onClose, title = { Text("${match.home} – ${match.away}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text("${match.league} · ${match.status}")
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    FilterButton(t("Match alerts"), sports.matchAlerts(match.id)) { sports.toggleMatchAlerts(match.id) }
+                    FilterButton(t("League alerts"), sports.leagueAlerts(match.leagueId)) { sports.toggleLeagueAlerts(match.leagueId) }
                 }
-            }
-            var focused by remember { mutableStateOf(false) }
-            Box(Modifier.align(Alignment.BottomStart).padding(end = peek).fillMaxWidth().height(height).clip(shape)
-                .background(SurfaceColor).border(2.dp, if (focused) Orange else Color.Transparent, shape)
-                 .onFocusChanged { focused = it.isFocused }.clickable { onOpen(current) }) {
-                Image(painterResource(Res.drawable.hero_football), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
-                    0f to Night.copy(alpha = .54f), .46f to Night.copy(alpha = .24f), 1f to Night.copy(alpha = .94f))))
-                Text(current.league, Modifier.align(Alignment.TopStart).padding(16.dp)
-                    .clip(CircleShape).background(Night.copy(alpha = .56f)).padding(horizontal = 12.dp, vertical = 5.dp),
-                    fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Row(Modifier.align(Alignment.BottomStart).padding(16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically) {
-                    current.homeLogo?.let { AsyncImage(it, null, Modifier.size(38.dp), contentScale = ContentScale.Fit) }
-                    current.awayLogo?.let { AsyncImage(it, null, Modifier.size(38.dp), contentScale = ContentScale.Fit) }
-                    Column {
-                        Text("${current.home} – ${current.away}", fontSize = 18.sp, fontWeight = FontWeight.SemiBold,
-                            maxLines = 2, overflow = TextOverflow.Ellipsis)
-                        Text(listOf(current.day, current.status).filter(String::isNotBlank).joinToString(" · "), color = Color(0xFFF9F8FF), fontSize = 13.sp)
+                if (match.score != "–") Text(match.score, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                when (match.source) {
+                    FootballSource.Euro -> StatusText(t("Match events are unavailable for this competition."))
+                    FootballSource.SportApi -> {
+                        val current = events
+                        if (!current.isNullOrEmpty()) {
+                            LazyColumn(Modifier.heightIn(max = 330.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                items(current) { event -> FootballEventRow(match, event) }
+                            }
+                        } else StatusText(when {
+                            !match.live && !match.finished -> t("Match events will appear after kickoff.")
+                            !eventsChecked -> t("Loading match events …")
+                            current == null -> t("Could not load match events.")
+                            else -> t("No match events reported yet.")
+                        })
                     }
                 }
             }
-            if (matches.size > 1) Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+        },
+        confirmButton = { TextButton(onClick = onClose) { Text(t("Close")) } })
+}
+
+@Composable
+private fun FootballEventRow(match: FootballMatch, event: FootballEvent) {
+    val team = when (event.teamSide) {
+        "home" -> match.home
+        "away" -> match.away
+        else -> ""
+    }
+    val label = when (event.kind) {
+        "goal" -> t("Goal")
+        "own_goal" -> t("Own goal")
+        "penalty" -> t("Penalty")
+        "assist" -> t("Assist")
+        "yellow_card" -> t("Yellow card")
+        "red_card" -> t("Red card")
+        "substitution" -> t("Substitution")
+        else -> event.kind.replace('_', ' ').replaceFirstChar { it.uppercase() }
+    }
+    val info = event.info?.takeUnless { it.equals(event.kind.replace('_', ' '), ignoreCase = true) }
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(event.minute, Modifier.width(48.dp), color = Orange, fontWeight = FontWeight.SemiBold)
+        Column {
+            Text(listOf(label, event.player).filter(String::isNotBlank).joinToString(" · "), fontWeight = FontWeight.Medium)
+            val caption = listOfNotNull(team.takeIf(String::isNotBlank), info).joinToString(" · ")
+            if (caption.isNotBlank()) Text(caption, color = Muted, fontSize = 13.sp)
+        }
+    }
+}
+
+@Composable
+private fun SportFeatured(sports: Sports, matches: List<FootballMatch>, onOpen: (FootballMatch) -> Unit) {
+    var selected by remember(matches.first().id) { mutableLongStateOf(matches.first().id) }
+    val index = matches.indexOfFirst { it.id == selected }.coerceAtLeast(0)
+    val current = matches[index]
+    val (interaction, focused) = rememberHighlight()
+    val shape = RoundedCornerShape(22.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().heroNavigation(matches.size) { step ->
+        selected = matches[nextHeroIndex(index, matches.size, step)].id
+    }) {
+        val peek = if (matches.size > 1) maxWidth * .17f else 0.dp
+        val height = (maxWidth - peek) * (9f / 16f)
+        Box(Modifier.fillMaxWidth().height(height + if (matches.size > 1) 20.dp else 0.dp)) {
+            for (offset in minOf(2, matches.lastIndex) downTo 1) {
+                val behind = matches[nextHeroIndex(index, matches.size, offset)]
+                val inset = if (offset == 1 && matches.size > 2) peek * .48f else 0.dp
+                Box(Modifier.align(Alignment.BottomEnd).padding(end = inset, bottom = 18.dp)
+                    .width(peek + 60.dp).height(height * if (offset == 1) .85f else .75f)
+                    .clip(shape).background(if (offset == 1) SurfaceColor else Night)
+                    .clickable(onClickLabel = "${behind.home} – ${behind.away}") { selected = behind.id }) {
+                    TeamCrest(behind.homeLogo ?: behind.awayLogo, behind.homeCode,
+                        Modifier.align(Alignment.CenterEnd).padding(end = 10.dp).width(peek * .45f).aspectRatio(1f))
+                }
+            }
+            Box(Modifier.align(Alignment.BottomStart).padding(end = peek).fillMaxWidth().height(height).clip(shape)
+                .border(2.dp, if (focused) Orange else Color.Transparent, shape)
+                .clickable(interactionSource = interaction, indication = LocalIndication.current,
+                    onClickLabel = t("Match commentary")) { onOpen(current) }) {
+                Image(painterResource(Res.drawable.hero_football), null, Modifier.matchParentSize(), contentScale = ContentScale.Crop)
+                Box(Modifier.matchParentSize().background(Brush.verticalGradient(listOf(
+                    Color(0x99132139), Color(0xA0091421), Color(0x5A061B0A)))))
+                androidx.compose.animation.Crossfade(current, modifier = Modifier.fillMaxSize(),
+                    label = "Football fixture") { match -> FixtureHero(match, sports) }
+            }
+            if (matches.size > 1) Row(Modifier.align(Alignment.TopEnd), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                 matches.forEachIndexed { dot, match ->
-                    Box(Modifier.size(15.dp).clip(CircleShape).clickable(onClickLabel = "Kamp ${dot + 1}: ${match.home} – ${match.away}") {
+                    Box(Modifier.size(20.dp).clip(CircleShape).clickable(onClickLabel = "${match.home} – ${match.away}") {
                         selected = match.id
                     }, contentAlignment = Alignment.Center) {
-                        Box(Modifier.size(if (match.id == current.id) 7.dp else 5.dp)
-                            .background(Color.White.copy(alpha = if (match.id == current.id) 1f else .36f), CircleShape))
+                        Box(Modifier.size(if (dot == index) 7.dp else 5.dp)
+                            .background(Color.White.copy(alpha = if (dot == index) 1f else .36f), CircleShape))
                     }
                 }
             }
@@ -411,82 +508,218 @@ private fun SportFeatured(matches: List<FootballMatch>, onOpen: (FootballMatch) 
     }
 }
 
-
-/** Where a match is shown on TV (Sportmonks TV stations for the chosen region). */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-internal fun Stations(sports: Sports, match: FootballMatch) {
-    var stations by remember(match.id, sports.region, sports.international) { mutableStateOf<List<FootballStation>?>(null) }
-    LaunchedEffect(match.id, sports.region, sports.international) { stations = sports.stations(match.id).orEmpty() }
-    val list = stations
-    val uri = androidx.compose.ui.platform.LocalUriHandler.current
-    Column(Modifier.padding(start = 12.dp, top = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        when {
-            list == null -> Text("Henter TV-kanaler …", color = Color.LightGray, fontSize = 12.sp)
-            list.isEmpty() -> Text("Ingen TV-kanaler oppgitt.", color = Color.LightGray, fontSize = 12.sp)
-            else -> FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                list.take(8).forEach { st ->
-                    val link = providerLink(st.name)
-                    TooltipBox(TooltipDefaults.rememberPlainTooltipPositionProvider(),
-                        { PlainTooltip { Text(st.name + if (st.local) "" else t(" (international)")) } }, rememberTooltipState()) {
-                        Box(Modifier.size(44.dp).clip(RoundedCornerShape(10.dp)).background(SurfaceColor)
-                            .then(if (link != null) Modifier.clickable { runCatching { uri.openUri(link) } } else Modifier), contentAlignment = Alignment.Center) {
-                            if (st.logo != null) AsyncImage(st.logo, st.name, Modifier.size(30.dp), contentScale = ContentScale.Fit)
-                            else Icon(Icons.Outlined.Tv, st.name, tint = Color.White)
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-private fun providerLink(name: String): String? {
-    val n = name.lowercase()
-    return when {
-        "tv 2" in n || "tv2" in n -> "https://play.tv2.no/"
-        "viaplay" in n -> "https://viaplay.no/"
-        "max" == n || "hbo" in n -> "https://play.max.com/"
-        "dazn" in n -> "https://www.dazn.com/"
-        "prime" in n || "amazon" in n -> "https://www.primevideo.com/"
-        "disney" in n -> "https://www.disneyplus.com/"
-        "discovery" in n -> "https://www.discoveryplus.com/"
-        "sky sport" in n -> "https://www.skysports.com/watch"
-        "tnt sports" in n -> "https://www.tntsports.co.uk/"
-        "espn" in n -> "https://www.espn.com/watch/"
-        "canal+" in n || "canal plus" in n -> "https://www.canalplus.com/"
-        else -> "https://www.google.com/search?q=" + no.aura.box.Net.encode(name + " official")
-    }
-}
-
-@Composable
-internal fun MatchCard(match: FootballMatch, modifier: Modifier, onClick: (() -> Unit)? = null) {
+internal fun MatchCard(match: FootballMatch, modifier: Modifier, sports: Sports? = null, onClick: (() -> Unit)? = null) {
     val (source, lit) = rememberHighlight()
-    val shape = RoundedCornerShape(10.dp)
-    Column(modifier.clip(shape).background(SurfaceColor)
-        .border(1.dp, if (lit && onClick != null) Orange else Color(0x33FFFFFF), shape)
-        .then(if (onClick != null) Modifier.hoverable(source).clickable(interactionSource = source, indication = LocalIndication.current, onClick = onClick) else Modifier)
-        .padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(match.league, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            Text(if (match.live || match.finished) match.status else listOf(match.day, match.status).filter { it.isNotBlank() }.joinToString(" "),
-                color = if (match.live) Orange else Color.LightGray, fontSize = 12.sp, fontWeight = FontWeight.Bold)
-        }
-        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Team(match.home, match.homeLogo, Modifier.weight(1f))
-            Text(match.score, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.padding(horizontal = 10.dp))
-            Team(match.away, match.awayLogo, Modifier.weight(1f), end = true)
+    val shape = RoundedCornerShape(15.dp)
+    Box(modifier.aspectRatio(16f / 9f).clip(shape)
+        .then(if (onClick != null) Modifier.hoverable(source).clickable(interactionSource = source,
+            indication = LocalIndication.current, onClickLabel = t("Match commentary"), onClick = onClick) else Modifier)) {
+        FixtureHeader(match, compact = true, modifier = Modifier.fillMaxSize(), sports = sports,
+            outline = if (lit && onClick != null) Orange else Color(0xFF34383E))
+    }
+}
+
+private val kitColors = mapOf(
+    "arsenal" to 0xFFE83137, "liverpool" to 0xFFD71939, "manchester united" to 0xFFE3353A,
+    "manchester city" to 0xFF7CC5EA, "chelsea" to 0xFF3976E4, "tottenham hotspur" to 0xFFE9ECF2,
+    "newcastle united" to 0xFFBCC4D1, "aston villa" to 0xFFA14972, "everton" to 0xFF4576D6,
+    "real madrid" to 0xFFF2EEE7, "barcelona" to 0xFFB83C68, "bayern munich" to 0xFFD92336,
+    "borussia dortmund" to 0xFFFFD71B, "juventus" to 0xFFE5E5E5, "inter milan" to 0xFF4479D4,
+    "ac milan" to 0xFFE83940, "paris saint-germain" to 0xFF5677BE,
+    "argentina" to 0xFF8DD1EC, "brazil" to 0xFFFFD720, "brasil" to 0xFFFFD720,
+    "norway" to 0xFFF04954, "rosenborg" to 0xFFEAEAEA, "bodø/glimt" to 0xFFF7D33D,
+)
+
+@Composable
+private fun FixtureHero(match: FootballMatch, sports: Sports) {
+    val events by produceState<List<FootballEvent>>(emptyList(), sports, match.id, match.live, match.finished) {
+        value = emptyList()
+        if (match.live || match.finished) do {
+            sports.events(match)?.let { value = it }
+            if (match.live) delay(120_000)
+        } while (match.live)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val compact = maxWidth < 530.dp
+        val gap = if (compact) 5.dp else 12.dp
+        Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 8.dp else 22.dp, vertical = gap),
+            horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(gap)) {
+            FixtureHeader(match, compact, Modifier.weight(.52f).fillMaxWidth(.95f), sports)
+            Row(Modifier.weight(.15f).fillMaxWidth().background(Color(0xF51C1F23), RoundedCornerShape(36.dp))
+                .padding(horizontal = if (compact) 8.dp else 24.dp), verticalAlignment = Alignment.CenterVertically) {
+                val leagueLogo = leagueCrest(match.leagueId)
+                if (leagueLogo != null) {
+                    TeamCrest(leagueLogo, "", Modifier.size(if (compact) 22.dp else 36.dp))
+                    Spacer(Modifier.width(if (compact) 7.dp else 14.dp))
+                }
+                Box(Modifier.weight(1f)) { FixtureTimeline(match, events, featured = !compact) }
+            }
+            FixtureScoreboard(match, compact, Modifier.weight(.33f).fillMaxWidth(.81f))
         }
     }
 }
 
 @Composable
-private fun Team(name: String, logo: String?, modifier: Modifier, end: Boolean = false) {
-    Row(modifier, verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = if (end) Arrangement.spacedBy(8.dp, Alignment.End) else Arrangement.spacedBy(8.dp)) {
-        if (!end && logo != null) AsyncImage(logo, null, Modifier.size(26.dp))
-        Text(name, fontWeight = FontWeight.SemiBold, fontSize = 14.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
-        if (end && logo != null) AsyncImage(logo, null, Modifier.size(26.dp))
+private fun FixtureHeader(match: FootballMatch, compact: Boolean, modifier: Modifier, sports: Sports?, outline: Color = Color(0xFF363A40)) {
+    val homeLogo by produceState(match.homeLogo, match.homeId, match.homeLogo, sports?.providerRevision) {
+        value = match.homeLogo
+        if (value == null && match.source == FootballSource.SportApi) value = sports?.teamLogo(match.homeId)
+    }
+    val awayLogo by produceState(match.awayLogo, match.awayId, match.awayLogo, sports?.providerRevision) {
+        value = match.awayLogo
+        if (value == null && match.source == FootballSource.SportApi) value = sports?.teamLogo(match.awayId)
+    }
+    val shape = RoundedCornerShape(if (compact) 15.dp else 24.dp)
+    BoxWithConstraints(modifier.clip(shape).background(Brush.radialGradient(listOf(Color(0xFF222427), Color(0xFF15171B))))
+        .border(1.dp, outline, shape)) {
+        val short = maxHeight < 108.dp
+        val titleSize = (maxHeight.value * .21f).coerceIn(13f, if (compact) 30f else 55f).sp
+        val logoSize = (maxHeight * .30f).coerceIn(16.dp, if (compact) 44.dp else 94.dp)
+        val day = when (match.day) {
+            no.aura.box.today() -> t("Today")
+            "" -> t("Kickoff")
+            else -> match.day
+        }.uppercase()
+        val muted = Color(0xFFBBC0C7)
+        Column(Modifier.fillMaxSize().padding(horizontal = if (compact) 8.dp else 20.dp,
+            vertical = if (short) 3.dp else 7.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+            Text(day, color = Color.White, fontWeight = FontWeight.Black, fontSize = titleSize,
+                lineHeight = titleSize, maxLines = 1)
+            match.kickoff?.let {
+                Text(it, color = muted, fontWeight = FontWeight.Bold, fontSize = if (compact) 11.sp else 21.sp,
+                    lineHeight = if (compact) 12.sp else 23.sp, maxLines = 1)
+            }
+            Text(match.league.uppercase(), color = muted, fontWeight = FontWeight.SemiBold,
+                fontSize = if (compact) 9.sp else 16.sp, lineHeight = if (compact) 10.sp else 18.sp,
+                maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Row(Modifier.fillMaxWidth().weight(1f), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 16.dp)) {
+                FixtureTeam(match.home, homeLogo, logoSize, compact, home = true, Modifier.weight(1f))
+                Text("VS", color = Color.White, fontSize = if (compact) 11.sp else 26.sp, fontWeight = FontWeight.Black)
+                FixtureTeam(match.away, awayLogo, logoSize, compact, home = false, Modifier.weight(1f))
+            }
+            if (match.live) {
+                Text("●  ${t("Live now").uppercase()}", Modifier.clip(RoundedCornerShape(6.dp)).background(Color(0xFF2B272A))
+                    .padding(horizontal = 7.dp, vertical = if (short) 0.dp else 3.dp), color = Color(0xFFFF5F62),
+                    fontSize = if (compact) 9.sp else 17.sp, lineHeight = if (compact) 10.sp else 18.sp,
+                    fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+        }
+    }
+}
+
+@Composable
+private fun FixtureTeam(name: String, logo: String?, badge: Dp, compact: Boolean, home: Boolean, modifier: Modifier) {
+    Row(modifier, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 14.dp)) {
+        if (!home) TeamCrest(logo, name.take(3).uppercase(), Modifier.size(badge))
+        Text(name.uppercase(), Modifier.weight(1f), color = Color.White, fontWeight = FontWeight.Bold,
+            fontSize = if (compact) 10.sp else 18.sp, lineHeight = if (compact) 11.sp else 20.sp, maxLines = 2,
+            textAlign = if (home) androidx.compose.ui.text.style.TextAlign.End else androidx.compose.ui.text.style.TextAlign.Start,
+            overflow = TextOverflow.Ellipsis)
+        if (home) TeamCrest(logo, name.take(3).uppercase(), Modifier.size(badge))
+    }
+}
+
+private fun leagueCrest(id: Long): String? = when (id) {
+    11L -> "https://www.eliteserien.no/_/asset/no.seeds.app.football/img/logo/elite/android-icon-192x192.png"
+    else -> (when (id) {
+        24L -> 23
+        1L -> 15
+        2L -> 10
+        3L -> 12
+        9L -> 9
+        18L -> 2
+        22L -> 2310
+        23L -> 20296
+        14022L -> 4
+        EuroLeagueId -> 74
+        else -> null
+    })?.let { "https://a.espncdn.com/i/leaguelogos/soccer/500/$it.png" }
+}
+
+@Composable
+private fun TeamCrest(url: String?, fallback: String, modifier: Modifier) {
+    var failed by remember(url) { mutableStateOf(false) }
+    Box(modifier, contentAlignment = Alignment.Center) {
+        if (url != null && !failed) {
+            AsyncImage(url, null, Modifier.fillMaxSize(), contentScale = ContentScale.Fit, onError = { failed = true })
+        } else if (fallback.isNotBlank()) {
+            Text(fallback, color = Color.LightGray, fontSize = 10.sp, maxLines = 1, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+@Composable
+private fun FixtureScoreboard(match: FootballMatch, compact: Boolean, modifier: Modifier) {
+    val scores = match.score.split('–', limit = 2).map(String::trim)
+    val shape = RoundedCornerShape(if (compact) 11.dp else 24.dp)
+    BoxWithConstraints(modifier.background(Color(0xFF1C1D21), shape).padding(if (compact) 3.dp else 7.dp)) {
+        val digitSize = (maxHeight.value * .64f).coerceIn(13f, 102f).sp
+        Row(Modifier.fillMaxSize().clip(shape)) {
+            listOf(match.homeCode to Color(kitColors[match.home.lowercase()] ?: 0xFF8CCBE8),
+                match.awayCode to Color(kitColors[match.away.lowercase()] ?: 0xFFE9CB66))
+                .forEachIndexed { index, (code, tint) ->
+                    Column(Modifier.weight(1f).fillMaxHeight().background(tint),
+                        horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+                        Text(code, color = Color.Black, fontWeight = FontWeight.Black,
+                            fontSize = (digitSize.value * .34f).coerceAtLeast(9f).sp, maxLines = 1)
+                        Text(scores.getOrNull(index)?.takeIf { it.isNotBlank() && scores.size == 2 } ?: "—",
+                            color = Color.Black, fontWeight = FontWeight.Black, fontSize = digitSize,
+                            lineHeight = digitSize, maxLines = 1)
+                    }
+                }
+        }
+        Text("–", Modifier.align(Alignment.Center).background(Color(0xFF34353A), RoundedCornerShape(8.dp))
+            .padding(horizontal = if (compact) 8.dp else 18.dp), color = Color.White, fontWeight = FontWeight.Black,
+            fontSize = (digitSize.value * .48f).sp)
+    }
+}
+
+@Composable
+private fun FixtureTimeline(match: FootballMatch, events: List<FootballEvent>, featured: Boolean) {
+    val elapsed = when {
+        match.finished -> 90
+        match.halfTime -> 45
+        else -> match.minute.orEmpty().takeWhile(Char::isDigit).toIntOrNull()?.coerceIn(0, 90) ?: 0
+    }
+    val eventMarks = events.mapNotNull { event ->
+        val minute = event.minute.takeWhile(Char::isDigit).toIntOrNull() ?: return@mapNotNull null
+        val tint = when (event.kind.lowercase()) {
+            "goal", "own_goal", "penalty", "penalty_goal" -> Color.White
+            "yellow_card" -> Color(0xFFFFD047)
+            "red_card", "second_yellow_card" -> Color(0xFFFF5366)
+            else -> return@mapNotNull null
+        }
+        minute.coerceIn(0, 90) to tint
+    }
+    val middle = if (match.live && !match.halfTime) match.minute?.takeIf(String::isNotBlank)?.trimEnd { it == '′' || it.code == 39 }?.let { "$it′" } else null
+    val label = when {
+        match.finished -> t("Full time")
+        match.halfTime -> t("Half-time")
+        else -> middle ?: t("Kickoff")
+    }
+    Column(Modifier.fillMaxWidth().padding(bottom = if (featured) 10.dp else 4.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("0′", color = Color.LightGray, fontSize = if (featured) 12.sp else 8.sp)
+            Text(label, color = Color.White, fontSize = if (featured) 13.sp else 9.sp, maxLines = 1)
+            Text("90′", color = Color.LightGray, fontSize = if (featured) 12.sp else 8.sp)
+        }
+        androidx.compose.foundation.Canvas(Modifier.fillMaxWidth().height(if (featured) 16.dp else 9.dp)) {
+            val y = size.height / 2
+            val start = 3.dp.toPx()
+            val width = (size.width - 2 * start).coerceAtLeast(0f)
+            fun offset(minute: Int) = androidx.compose.ui.geometry.Offset(start + width * minute / 90f, y)
+            drawLine(Color(0xFF48505B), offset(0), offset(90), strokeWidth = 3.dp.toPx())
+            if (elapsed > 0) drawLine(Color(0xFF6DE3A1), offset(0), offset(elapsed), strokeWidth = 3.dp.toPx())
+            listOf(0, 45, 90).forEach { drawCircle(Color(0xFF9FAAB6), radius = 2.dp.toPx(), center = offset(it)) }
+            eventMarks.forEach { (minute, tint) ->
+                val marker = offset(minute)
+                if (tint == Color.White) drawCircle(tint, radius = 3.dp.toPx(), center = marker)
+                else drawRect(tint, topLeft = marker - androidx.compose.ui.geometry.Offset(2.dp.toPx(), 3.dp.toPx()),
+                    size = androidx.compose.ui.geometry.Size(4.dp.toPx(), 6.dp.toPx()))
+            }
+        }
     }
 }
 
@@ -494,15 +727,25 @@ private fun Team(name: String, logo: String?, modifier: Modifier, end: Boolean =
 
 @Composable
 internal fun AppsPage(apps: AppCatalog) {
+    var selectedCategory by remember { mutableStateOf<String?>(null) }
     var list by remember { mutableStateOf<List<AppEntry>?>(null) }
     LaunchedEffect(apps) { list = apps.list() }
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Text("Alle apper", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         val loaded = list
         if (loaded == null) StatusText("Henter apper …")
-        else LazyVerticalGrid(GridCells.Adaptive(112.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
+        else {
+            val categories = loaded.map { it.category }.distinct().sorted()
+            if (apps.supportsDefaultHome) Pill(t("Set as default Home app")) { apps.requestDefaultHome() }
+            if (categories.size > 1) Shelf("") {
+                item { FilterButton(t("All"), selectedCategory == null) { selectedCategory = null } }
+                items(categories) { category ->
+                    FilterButton(t(category), selectedCategory == category) { selectedCategory = category }
+                }
+            }
+            LazyVerticalGrid(GridCells.Adaptive(112.dp), horizontalArrangement = Arrangement.spacedBy(12.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(bottom = 32.dp)) {
-            items(loaded, key = { it.id }) { app ->
+            items(loaded.filter { selectedCategory == null || it.category == selectedCategory }, key = { it.id }) { app ->
                 val (source, lit) = rememberHighlight()
                 Column(Modifier.clip(RoundedCornerShape(12.dp)).background(if (lit) SurfaceColor else Color.Transparent)
                     .hoverable(source).clickable(onClickLabel = t("Start %s", app.label)) { apps.launch(app.id) }.padding(10.dp),
@@ -513,94 +756,169 @@ internal fun AppsPage(apps: AppCatalog) {
                 }
             }
         }
+        }
     }
 }
 
 // ---- Innstillinger ---------------------------------------------------------------
 
+private enum class AuraSettingsSection(val label: String, val integration: AuraIntegrationSection? = null) {
+    General("General"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
+    Connections("Connections", AuraIntegrationSection.Connections), Language("Language"),
+    Playback("Playback", AuraIntegrationSection.Playback), Sports("Sports"), Users("Users"), About("About"),
+}
+
 @Composable
-internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean,
-    onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, onWeatherChanged: () -> Unit) {
-    PageColumn {
-        item("title") { Text("Innstillinger", fontSize = 30.sp, fontWeight = FontWeight.ExtraBold) }
-        item("modules") {
-            SettingsCard(t("Modules")) {
-                ModuleSwitch(t("Sports"), sportsEnabled, onSportsEnabled)
-                if (platform.extensions != null) ModuleSwitch(t("AuraAmp and music features"), ampEnabled, onAmpEnabled)
+internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, animeEnabled: Boolean,
+    onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, onWeatherChanged: () -> Unit) {
+    val profileSync = LocalAuraProfileSettings.current
+    val openUsers = no.aura.box.LocalOpenUsers.current
+    var section by remember { mutableStateOf(AuraSettingsSection.General) }
+    Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(t("Settings"), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Shelf("") {
+            items(AuraSettingsSection.entries.filter { it != AuraSettingsSection.Users || openUsers != null }) { choice ->
+                FilterButton(t(choice.label), section == choice) { section = choice }
             }
         }
-        item("language") {
-            SettingsCard(t("Language")) {
-                Text(t("App language. Movie and series titles and descriptions follow it too."), color = Color.LightGray, fontSize = 13.sp)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Language.entries.forEach { l ->
-                        FilterButton(l.native, I18n.language == l) { I18n.language = l; platform.store.put("language", l.code) }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            key(section) {
+                PageColumn {
+                    item("title") { Text(t(section.label), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold) }
+                    if (section == AuraSettingsSection.Users && openUsers != null) item("users") {
+                        Pill(t("Manage profiles"), onClick = openUsers)
+                    }
+                    if (section == AuraSettingsSection.LocalSync && profileSync != null) item("local-profile-sync") {
+                        SettingsCard("AuraSync") { platform.extensions?.LocalProfileSyncSettings() }
+                    }
+                    if (section == AuraSettingsSection.Core && profileSync != null) {
+                        item("auracore-profile-sync") { SettingsCard(t("AuraCore backup and sync")) { profileSync() } }
+                        platform.extensions?.let { extension ->
+                            item("auracore-services") { extension.SettingsSections(ampEnabled, AuraIntegrationSection.Connect) }
+                        }
+                    }
+                    if (section == AuraSettingsSection.General) item("modules") {
+                        SettingsCard(t("Modules")) {
+                            ModuleSwitch(t("Sports"), sportsEnabled, onSportsEnabled)
+                            ModuleSwitch(t("Anime"), animeEnabled, onAnimeEnabled)
+                            if (platform.extensions != null) ModuleSwitch(t("AuraAmp and music features"), ampEnabled, onAmpEnabled)
+                        }
+                    }
+                    if (section == AuraSettingsSection.Language) item("language") {
+                        SettingsCard(t("Language")) {
+                            Text(t("App language. Movie and series titles and descriptions follow it too."), color = Color.LightGray, fontSize = 13.sp)
+                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Language.entries.forEach { l ->
+                                    FilterButton(l.native, I18n.language == l) { I18n.language = l; platform.store.put("language", l.code) }
+                                }
+                            }
+                        }
+                    }
+                    if (section == AuraSettingsSection.General) item("weather") {
+                        SettingsCard(t("Weather by the clock")) {
+                            var city by remember { mutableStateOf(weather.city) }
+                            Text(if (platform.locationSupported) t("Empty city = the device's location (if allowed), otherwise the time zone's city.")
+                                else t("Empty city = the city of the device's time zone."), color = Color.LightGray, fontSize = 13.sp)
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                OutlinedTextField(city, { city = it.take(80) }, Modifier.widthIn(max = 360.dp), label = { Text("By") }, singleLine = true)
+                                Pill(t("Save")) { weather.city = city; onWeatherChanged() }
+                            }
+                            if (platform.locationSupported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Pill(t("Use device location")) {
+                                    weather.city = ""
+                                    if (platform.requestLocationPermission()) onWeatherChanged()
+                                }
+                                if (weather.city.isBlank()) Text(t("Location is used automatically when permission is allowed."), color = Color.LightGray, fontSize = 12.sp)
+                            }
+                            weather.place?.let { Text(t("Showing the weather for: %s", it), fontSize = 13.sp) }
+                        }
+                    }
+                    if (section == AuraSettingsSection.Sports) item("sportapi") { SettingsCard("SportAPI") { SportApiPreferences(sports) } }
+                    section.integration?.let { group ->
+                        platform.extensions?.let { ext -> item("integrations") { ext.SettingsSections(ampEnabled, group) } }
+                    }
+                    if (section == AuraSettingsSection.About) item("services") {
+                        SettingsCard(t("Services")) {
+                            Text(if (Catalog.configured) t("TMDB: configured") else t("TMDB: TMDB_READ_TOKEN is missing"), fontSize = 14.sp)
+                            Text("Vær: Open-Meteo (ingen nøkkel)", fontSize = 14.sp)
+                        }
+                    }
+                    if (section == AuraSettingsSection.About) item("about") {
+                        SettingsCard(t("About this version")) {
+                            Text(t("AuraBox for %s. Built from AuraOS for Android TV.", t(platform.device.label)), fontSize = 14.sp)
+                            if (platform.notAvailable.isNotEmpty()) {
+                                Text("Ikke med i denne versjonen:", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                                platform.notAvailable.forEach { Text("• $it", fontSize = 13.sp, color = Color.LightGray) }
+                            }
+                        }
                     }
                 }
             }
         }
-        item("weather") {
-            SettingsCard(t("Weather by the clock")) {
-                var city by remember { mutableStateOf(weather.city) }
-                Text(if (platform.locationSupported) t("Empty city = the device's location (if allowed), otherwise the time zone's city.")
-                    else t("Empty city = the city of the device's time zone."), color = Color.LightGray, fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(city, { city = it.take(80) }, Modifier.widthIn(max = 360.dp), label = { Text("By") }, singleLine = true)
-                    Pill(t("Save")) { weather.city = city; onWeatherChanged() }
+    }
+}
+
+@Composable
+internal fun SportApiPreferences(sports: Sports) {
+    ModuleSwitch(t("Live sports notifications"), sports.alertsEnabled, sports::setAlerts)
+    if (sports.alertsEnabled) ModuleSwitch(t("Alerts for followed teams"), sports.followedAlerts, sports::updateFollowedAlerts)
+
+    var key by remember { mutableStateOf("") }
+    var rejected by remember { mutableStateOf(false) }
+    var query by remember { mutableStateOf("") }
+    var checked by remember(sports.providerRevision) { mutableStateOf(false) }
+    LaunchedEffect(sports.usesSportApi, sports.providerRevision) {
+        if (sports.usesSportApi) {
+            sports.loadProviderLeagues()
+            checked = true
+        }
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(when {
+            !sports.usesSportApi -> t("Add your SportAPI key to load fixtures and match events.")
+            sports.providerLeagues != null -> t("SportAPI connected")
+            checked -> t("Could not verify the SportAPI key.")
+            else -> t("Checking the SportAPI key …")
+        }, color = Muted, fontSize = 13.sp)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(key, { key = it.take(256); rejected = false }, Modifier.weight(1f).widthIn(max = 360.dp),
+                label = { Text(t("SportAPI key")) }, singleLine = true,
+                visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
+            Pill(t("Save")) {
+                if (key.isNotBlank()) {
+                    rejected = !sports.saveSportApiKey(key)
+                    if (!rejected) key = ""
                 }
-                if (platform.locationSupported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Pill(t("Use device location")) {
-                        weather.city = ""
-                        if (platform.requestLocationPermission()) onWeatherChanged()
-                    }
-                    if (weather.city.isBlank()) Text(t("Location is used automatically when permission is allowed."), color = Color.LightGray, fontSize = 12.sp)
-                }
-                weather.place?.let { Text(t("Showing the weather for: %s", it), fontSize = 13.sp) }
             }
         }
-        item("sports") {
-            SettingsCard(t("Sports (Sportmonks)")) {
-                var key by remember { mutableStateOf("") }
-                var saved by remember { mutableStateOf<Boolean?>(null) }
-                Text(when {
-                    sports.usesOwnKey -> t("Using your own key.")
-                    sports.configured -> t("Using the key from the build's local.properties.")
-                    else -> t("No key. The Sports page stays empty until a key is added.")
-                }, color = Color.LightGray, fontSize = 13.sp)
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(key, { key = it.take(120) }, Modifier.widthIn(max = 360.dp), label = { Text("Egen API-nøkkel (tom = fjern)") },
-                        singleLine = true, visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation())
-                    Pill(t("Save")) { saved = sports.saveKey(key); if (saved == true) key = "" }
+        if (rejected) Text(t("Invalid key."), color = Orange, fontSize = 13.sp)
+        if (sports.usesSportApi) Pill(t("Remove key")) { sports.saveSportApiKey(""); key = ""; rejected = false }
+        EuroApiKeySetting(sports.euro)
+        SectionTitle(t("Leagues shown on the Sports page"))
+        val euro = FootballFavourite(EuroLeagueId, "UEFA EURO", null)
+        val leagues = (preferredSportApiLeagues + euro + sports.providerLeagues.orEmpty()).distinctBy { it.id }
+        val selected = sports.selectedSportApiLeagues
+        val term = query.trim()
+        val shown = if (term.isBlank()) leagues.filter { it.id in selected || it in preferredSportApiLeagues || it.id == EuroLeagueId }
+            else leagues.filter { it.name.contains(term, ignoreCase = true) }.take(24)
+        OutlinedTextField(query, { query = it.take(70) }, Modifier.fillMaxWidth().widthIn(max = 360.dp),
+            label = { Text(t("Find a league")) }, singleLine = true)
+        if (shown.isEmpty()) Text(t("No matching leagues."), color = Muted, fontSize = 13.sp)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            shown.forEach { league ->
+                val active = league.id in selected
+                FilterButton((if (active) "✓  " else "+  ") + league.name, active) {
+                    sports.toggleSportApiLeague(league.id)
                 }
-                if (saved == false) Text("Ugyldig nøkkel.", color = Orange, fontSize = 13.sp)
-                FilterButton(if (sports.international) t("International broadcasters on") else t("International broadcasters off"), sports.international) { sports.toggleInternational() }
-                Text("Prioritert TV-region", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    mapOf("NO" to t("Norway"), "SE" to t("Sweden"), "DK" to t("Denmark"), "GB" to t("United Kingdom")).forEach { (code, label) ->
-                        FilterButton(label, sports.region == code) { sports.region(code) }
-                    }
-                }
-                FavouriteSearch(t("Leagues shown on the Sports page"), sports.configured, sports.displayLeagues, sports::searchLeagues, sports::toggleDisplayLeague)
-                if (sports.hasDisplayLeagueSelection) Pill(t("Show all leagues")) { sports.showAllLeagues() }
-                FavouriteSearch(t("Favourite leagues"), sports.configured, sports.favoriteLeagues, sports::searchLeagues, sports::toggleLeague)
-                FavouriteSearch(t("Favourite teams"), sports.configured, sports.favoriteTeams, sports::searchTeams, sports::toggleTeam)
             }
         }
-        platform.extensions?.let { ext -> item("integrations") { ext.SettingsSections(ampEnabled) } }
-        item("services") {
-            SettingsCard(t("Services")) {
-                Text(if (Catalog.configured) t("TMDB: configured") else t("TMDB: TMDB_READ_TOKEN is missing"), fontSize = 14.sp)
-                Text("Vær: Open-Meteo (ingen nøkkel)", fontSize = 14.sp)
-            }
+        if (EuroLeagueId in selected && !sports.euro.configured) {
+            Text(t("UEFA EURO uses the optional football-data.org key above."), color = Muted, fontSize = 13.sp)
         }
-        item("about") {
-            SettingsCard(t("About this version")) {
-                Text(t("AuraBox for %s. Built from AuraOS for Android TV.", t(platform.device.label)), fontSize = 14.sp)
-                if (platform.notAvailable.isNotEmpty()) {
-                    Text("Ikke med i denne versjonen:", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                    platform.notAvailable.forEach { Text("• $it", fontSize = 13.sp, color = Color.LightGray) }
-                }
-            }
+        Pill(t("Restore default leagues")) { sports.resetSportApiLeagues() }
+        if (sports.usesSportApi) {
+            FavouriteSearch(t("Favourite leagues"), true, sports.favoriteLeagues, sports::searchLeagues, sports::toggleLeague)
+            FavouriteSearch(t("Favourite teams"), true, sports.favoriteTeams, sports::searchTeams, sports::toggleTeam)
         }
     }
 }
@@ -632,9 +950,9 @@ private fun FavouriteSearch(title: String, configured: Boolean, selected: List<F
     val r = result
     when {
         loading -> Text("Søker …", color = Color.LightGray, fontSize = 13.sp)
-        query.trim().length >= 2 && !configured -> Text("Sportmonks-nøkkel mangler.", color = Orange, fontSize = 13.sp)
-        r != null && r.failed -> Text("Kunne ikke søke hos Sportmonks. Sjekk nøkkelen og abonnementet.", color = Orange, fontSize = 13.sp)
-        r != null && r.items.isEmpty() -> Text("Ingen treff. Sportmonks-abonnementet dekker bare noen ligaer, så laget kan mangle der.", color = Color.LightGray, fontSize = 13.sp)
+        query.trim().length >= 2 && !configured -> Text(t("Add a SportAPI key in Settings to show football fixtures."), color = Orange, fontSize = 13.sp)
+        r != null && r.failed -> Text(t("Could not verify the SportAPI key."), color = Orange, fontSize = 13.sp)
+        r != null && r.items.isEmpty() -> Text(t("No matching leagues."), color = Color.LightGray, fontSize = 13.sp)
     }
     r?.items.orEmpty().filterNot { x -> selected.any { it.id == x.id } }.take(6).forEach { x ->
         Row(Modifier.widthIn(max = 520.dp).fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

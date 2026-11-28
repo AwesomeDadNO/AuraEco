@@ -195,7 +195,7 @@ internal fun publicHttps(value: String?): String? {
     }
 }
 
-internal class AmpPlayer(private val backend: AudioBackend, private val amp: AmpConnections, private val library: AmpLibrary,
+internal class AmpPlayer(private val backend: AudioBackend, private val amp: AmpConnections, private var library: AmpLibrary,
     private val serverUrl: suspend (AmpTrack) -> String?) {
     var queue by mutableStateOf<List<AmpTrack>>(emptyList())
         private set
@@ -364,6 +364,20 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         }
     }
 
+    fun selectLibrary(next: AmpLibrary) {
+        if (library === next) return
+        backend.pause()
+        remote = null
+        remoteName = null
+        remoteState = null
+        localQueue = null
+        queue = emptyList()
+        index = -1
+        playing = false
+        message = null
+        library = next
+    }
+
     fun pause() { remote?.let { it.pause(); return }; backend.pause() }
     var volume by mutableFloatStateOf(1f)
         private set
@@ -405,7 +419,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         // Cast tracks (AuraPlay v2) try their own source first; if this device can't open it, fall through to the
         // Deezer match below (their id is non-numeric, so that searches on artist + title).
         val castUrl = if (track.cast != null) serverUrl(track) else null
-        val url = if (castUrl != null) castUrl else if (track.server != null) serverUrl(track) else if (track.directUrl != null) track.directUrl else {
+        val url = if (castUrl != null) castUrl else if (track.server != null || track.id.startsWith("amc:")) serverUrl(track) else if (track.directUrl != null) track.directUrl else {
             val deezerId = track.id.removePrefix("deezer:").takeIf { it.matches(Regex("[0-9]{1,18}")) }
             val arl = withContext(Dispatchers.IO) { amp.arl() }
             val exact = if (deezerId == null) discoverMusic("${track.artist} ${track.title}")

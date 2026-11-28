@@ -174,24 +174,46 @@ class SimklV2Client(private val clientId: String) {
         ref: no.aura.os.v2.tmdb.TitleRef,
         saveCredentials: suspend (String) -> Boolean,
     ): Boolean {
-        if (!configured) return false
-        var active = runCatching { JSONObject(bundle) }.getOrNull() ?: return false
-        if ("media:write" !in active.optString("scope").split(' ')) return false
-        if (active.optLong("expires_at") <= System.currentTimeMillis() + 86_400_000L) {
-            val refresh = active.optString("refresh_token")
-            if (refresh.isBlank()) return false
-            val response = post("/oauth2/token", JSONObject()
-                .put("grant_type", "refresh_token").put("client_id", clientId).put("refresh_token", refresh))
-            if (response?.status != 200 || !validTokens(response.json)) return false
-            val updated = tokenBundle(response.json)
-            if (!saveCredentials(updated)) return false
-            active = JSONObject(updated)
-        }
-        val token = active.optString("access_token").takeIf { it.startsWith("simkl_at_") } ?: return false
+        val token = writeToken(bundle, saveCredentials) ?: return false
         val key = if (ref.type == no.aura.os.v2.tmdb.MediaType.MOVIE) "movies" else "shows"
         val item = JSONObject().put("to", "plantowatch").put("ids", JSONObject().put("tmdb", ref.id))
         val response = request("POST", "/sync/add-to-list", JSONObject().put(key, JSONArray().put(item)), token)
         return response?.status?.let { it in 200..299 } == true
+    }
+
+    internal suspend fun reportPlayback(
+        bundle: String, ref: no.aura.os.v2.tmdb.TitleRef, season: Int?, episode: Int?, fraction: Float,
+        saveCredentials: suspend (String) -> Boolean,
+    ): Boolean {
+        val token = writeToken(bundle, saveCredentials) ?: return false
+        val ids = JSONObject().put("tmdb", ref.id)
+        val media = JSONObject().put("ids", ids)
+        val body = JSONObject().put("progress", kotlin.math.round(fraction.coerceIn(0f, 1f) * 10_000) / 100.0)
+        if (ref.type == no.aura.os.v2.tmdb.MediaType.MOVIE) {
+            body.put("movie", media)
+        } else {
+            if (season == null || episode == null || season <= 0 || episode <= 0) return false
+            body.put("show", media).put("episode", JSONObject().put("season", season).put("number", episode))
+        }
+        val response = request("POST", "/scrobble/stop", body, token)
+        return response?.status?.let { it in 200..299 || it == 409 } == true
+    }
+
+    private suspend fun writeToken(bundle: String, saveCredentials: suspend (String) -> Boolean): String? {
+        if (!configured) return null
+        var active = runCatching { JSONObject(bundle) }.getOrNull() ?: return null
+        if ("media:write" !in active.optString("scope").split(' ')) return null
+        if (active.optLong("expires_at") <= System.currentTimeMillis() + 86_400_000L) {
+            val refresh = active.optString("refresh_token")
+            if (refresh.isBlank()) return null
+            val response = post("/oauth2/token", JSONObject()
+                .put("grant_type", "refresh_token").put("client_id", clientId).put("refresh_token", refresh))
+            if (response?.status != 200 || !validTokens(response.json)) return null
+            val updated = tokenBundle(response.json)
+            if (!saveCredentials(updated)) return null
+            active = JSONObject(updated)
+        }
+        return active.optString("access_token").takeIf { it.startsWith("simkl_at_") }
     }
 
     /** Proactively revoke the user's access token at Simkl when disconnecting. */
@@ -225,14 +247,14 @@ class SimklV2Client(private val clientId: String) {
             if (token != null) put("Authorization", "Bearer $token")
         }
         val encoded = body?.let {
-            buildString {
+            if (token != null) it.toString() else buildString {
                 for (key in it.keys()) {
                     if (isNotEmpty()) append('&')
                     append(enc(key)).append('=').append(enc(it.getString(key)))
                 }
             }
         }
-        val r = no.aura.compat.Http.send(method, url, headers, encoded?.encodeToByteArray(), "application/x-www-form-urlencoded",
+        val r = no.aura.compat.Http.send(method, url, headers, encoded?.encodeToByteArray(), if (token == null) "application/x-www-form-urlencoded" else "application/json",
             6_000, 12_000, 4 * 1024 * 1024)
         if (r.code == 0) return null
         if (r.code in 200..299 && r.body == null) return null

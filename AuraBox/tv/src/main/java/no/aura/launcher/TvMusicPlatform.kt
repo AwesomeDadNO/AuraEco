@@ -56,7 +56,7 @@ internal fun TvMusicRuntime(platform: TvMusicPlatform, showSettings: Boolean, cl
     val music = platform.extensions
     CompositionLocalProvider(LocalPlatform provides platform) {
         // AuraConnect: pairing approvals and "Play on" must show on the TV wherever the user is.
-        music.ConnectPrompts()
+        if (LocalProfiles.current?.active == "main") music.ConnectPrompts()
         if (showSettings) Dialog(onDismissRequest = closeSettings, properties = DialogProperties(usePlatformDefaultWidth = false)) {
             Column(Modifier.fillMaxHeight(.90f).fillMaxWidth(.75f).background(Night)
                 .padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -68,7 +68,12 @@ internal fun TvMusicRuntime(platform: TvMusicPlatform, showSettings: Boolean, cl
         if (music.musicExpanded) Dialog(onDismissRequest = music::closeExpandedMusic,
             properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
             BackHandler { music.closeExpandedMusic() }
-            Box(Modifier.fillMaxSize().background(Color.Black)) { music.Overlay() }
+            Box(Modifier.fillMaxSize().background(Color.Black)) {
+                music.Overlay()
+                if (music.ambientActive) Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 70.dp, end = 20.dp)) {
+                    no.aura.box.LocalSportsBanner.current?.invoke()
+                }
+            }
         }
     }
 }

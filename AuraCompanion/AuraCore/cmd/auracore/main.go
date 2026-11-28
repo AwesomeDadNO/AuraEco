@@ -31,7 +31,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/web"
 )
 
-var version = "1.0.6-alpha"
+var version = "1.0.7-alpha"
 
 func main() {
 	action := run()

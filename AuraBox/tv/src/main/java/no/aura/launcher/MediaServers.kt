@@ -46,6 +46,8 @@ internal class MediaServers(context: Context) {
     private val searchSlots = Semaphore(3)
     private val cache = LruCache<String, Pair<Long, List<ServerMatch>>>(120)
 
+    suspend fun refreshImportedAccounts() { service.invalidateAccounts(ServerProfile); refresh() }
+
     suspend fun refresh() {
         accounts = service.accounts(ServerProfile)
         cache.evictAll()

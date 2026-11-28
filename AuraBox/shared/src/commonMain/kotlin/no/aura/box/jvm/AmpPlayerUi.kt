@@ -1,5 +1,6 @@
 package no.aura.box.jvm
 
+import kotlinx.datetime.toLocalDateTime
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.shape.CircleShape
@@ -269,9 +270,23 @@ private fun BoxScope.AmpScreensaver(player: AmpPlayer, env: JvmEnv, settings: Am
         }
     }
     env.ScreensaverVideo("files/screensaver/$clip.mp4", Modifier.matchParentSize())
+    val platform = LocalPlatform.current
+    val weather = remember(platform) { no.aura.box.LocalWeather(platform) }
+    LaunchedEffect(weather) { while (true) { weather.refresh(); delay(30 * 60_000L) } }
+    Box(Modifier.align(Alignment.TopEnd).padding(inset).clip(RoundedCornerShape(14.dp))
+        .background(PillDark.copy(alpha = .70f)).padding(horizontal = 12.dp, vertical = 7.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            var now by remember { mutableStateOf(kotlin.time.Clock.System.now()) }
+            LaunchedEffect(Unit) { while (true) { now = kotlin.time.Clock.System.now(); delay(15_000) } }
+            val local = now.toLocalDateTime(kotlinx.datetime.TimeZone.currentSystemDefault())
+            Text("${local.hour.toString().padStart(2, '0')}:${local.minute.toString().padStart(2, '0')}",
+                fontWeight = FontWeight.SemiBold)
+            no.aura.box.WeatherWidget(weather)
+        }
+    }
     val playerWidth = 380.dp
-    val playerScale = .75f
-    val panelWidth = if (LocalPlatform.current.device == Device.TV) playerWidth * playerScale else playerWidth
+    val playerScale = .675f
+    val panelWidth = playerWidth * playerScale
     Column(Modifier.align(Alignment.BottomEnd).padding(inset).widthIn(max = panelWidth),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         if (options) {

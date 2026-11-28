@@ -33,6 +33,8 @@ import no.aura.cortex.AuraConnect
 import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
+    private val homeRequests = androidx.compose.runtime.mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -48,11 +50,12 @@ class MainActivity : ComponentActivity() {
             activePlatform.requestLocationPermission()
         }
         AndroidSpotifyRedirect.deliver(intent?.data)
-        setContent { AuraBoxApp(activePlatform) }
+        setContent { AuraBoxApp(activePlatform, homeRequest = homeRequests.intValue) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        if (intent.hasCategory(Intent.CATEGORY_HOME)) homeRequests.intValue++
         AndroidSpotifyRedirect.deliver(intent.data)
     }
 }
@@ -68,6 +71,24 @@ private class TabletStore(context: Context) : KeyValueStore {
 }
 
 private class TabletApps(private val context: Context) : AppCatalog {
+    override val supportsDefaultHome = true
+    override fun requestDefaultHome(): Boolean = runCatching {
+        context.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    }.isSuccess
+
+    private fun category(info: android.content.pm.ApplicationInfo): String = if (Build.VERSION.SDK_INT < 26) {
+        if (info.flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME != 0) "Games" else "Other"
+    } else when (info.category) {
+        android.content.pm.ApplicationInfo.CATEGORY_GAME -> "Games"
+        android.content.pm.ApplicationInfo.CATEGORY_AUDIO -> "Music"
+        android.content.pm.ApplicationInfo.CATEGORY_VIDEO -> "Video"
+        android.content.pm.ApplicationInfo.CATEGORY_IMAGE -> "Photos"
+        android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "Social"
+        android.content.pm.ApplicationInfo.CATEGORY_NEWS -> "News"
+        android.content.pm.ApplicationInfo.CATEGORY_MAPS -> "Maps"
+        android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "Productivity"
+        else -> "Other"
+    }
     override suspend fun list(): List<AppEntry> = withContext(Dispatchers.IO) {
         val pm = context.packageManager
         val intent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
@@ -81,7 +102,7 @@ private class TabletApps(private val context: Context) : AppCatalog {
                         d.setBounds(0, 0, size, size); d.draw(Canvas(b))
                     }.asImageBitmap()
                 }.getOrNull()
-                AppEntry(info.activityInfo.packageName, info.loadLabel(pm).toString(), icon)
+                AppEntry(info.activityInfo.packageName, info.loadLabel(pm).toString(), icon, category(info.activityInfo.applicationInfo))
             }
             .distinctBy { it.id }
             .sortedBy { it.label.lowercase() }
@@ -94,7 +115,12 @@ private class TabletApps(private val context: Context) : AppCatalog {
 }
 
 private class TabletPlatform(private val app: Context, private val requestLocation: () -> Unit) : AuraPlatform {
+    @androidx.compose.runtime.Composable
+    override fun ProfilePhotoPicker(onPhoto: (ByteArray) -> Unit) = no.aura.box.AndroidProfilePhotoPicker(onPhoto)
     override val device = Device.TABLET
+    override val supportsEmbeddedTrailers = true
+    @androidx.compose.runtime.Composable
+    override fun EmbeddedTrailer(videoId: String, close: () -> Unit) = TabletTrailer(videoId, close)
     override val store: KeyValueStore = TabletStore(app)
     // A tablet is touched; a Chromebook or a tablet with a mouse still works, rows just have no arrows.
     override val hasMouse = app.packageManager.hasSystemFeature("android.hardware.type.pc")

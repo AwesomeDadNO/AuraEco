@@ -26,9 +26,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.aura.amp.AuraConnectManager
 import com.aura.amp.data.PlaylistManager
 import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.data.UserPreferences
+import com.aura.amp.repository.AmcManager
+import com.aura.amp.repository.AmcServerInfo
+import com.aura.amp.repository.AmcLibrarySummary
+import com.aura.amp.repository.AuraSyncManager
 import com.aura.amp.repository.PlexManager
 import com.aura.amp.repository.PlexUser
 import com.aura.amp.repository.EmbyManager
@@ -37,6 +42,9 @@ import com.aura.amp.repository.JellyfinManager
 import com.aura.amp.repository.JellyfinUser
 import com.aura.amp.ui.theme.*
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 @Composable
 fun SettingsScreen() {
@@ -67,24 +75,30 @@ fun SettingsScreen() {
     var isGeneratingPin by remember { mutableStateOf(false) }
     var isVerifyingPin by remember { mutableStateOf(false) }
 
-    // AMC (AuraMusic Companion) State
-    var amcConnected by remember { mutableStateOf(UserPreferences.isAmcConnected(context)) }
-    var amcServerUrl by remember { mutableStateOf(UserPreferences.getAmcServerUrl(context)) }
-    var amcServerName by remember { mutableStateOf(UserPreferences.getAmcServerName(context)) }
-    var amcUrlInput by remember { mutableStateOf(UserPreferences.getAmcServerUrl(context)) }
-    var amcCodeInput by remember { mutableStateOf("") }
-    var isDiscoveringAmc by remember { mutableStateOf(false) }
-    var isPairingAmc by remember { mutableStateOf(false) }
-    var amcDiscoveredServers by remember { mutableStateOf<List<com.aura.amp.repository.AmcServerInfo>>(emptyList()) }
-    var amcStatusMsg by remember { mutableStateOf("") }
-    var amcSummary by remember { mutableStateOf<com.aura.amp.repository.AmcLibrarySummary?>(null) }
+    // AuraCore & Embedded Modules State
+    var auraCoreConnected by remember { mutableStateOf(UserPreferences.isAuraCoreConnected(context)) }
+    var auraCoreServerUrl by remember { mutableStateOf(UserPreferences.getAuraCoreServerUrl(context)) }
+    var auraCoreServerName by remember { mutableStateOf(UserPreferences.getAuraCoreServerName(context)) }
+    var auraCoreVersion by remember { mutableStateOf(UserPreferences.getAuraCoreVersion(context)) }
+    var auraCoreUrlInput by remember { mutableStateOf(UserPreferences.getAuraCoreServerUrl(context).ifBlank { "http://192.168.10.239:8989" }) }
+    var auraCoreCodeInput by remember { mutableStateOf("") }
+    var isDiscoveringAuraCore by remember { mutableStateOf(false) }
+    var isPairingAuraCore by remember { mutableStateOf(false) }
+    var isSyncingAuraCore by remember { mutableStateOf(false) }
+    var auraCoreDiscoveredServers by remember { mutableStateOf<List<AmcServerInfo>>(emptyList()) }
+    var auraCoreStatusMsg by remember { mutableStateOf("") }
+    var amcSummary by remember { mutableStateOf<AmcLibrarySummary?>(null) }
+    val syncStatus by AuraSyncManager.syncStatus.collectAsState()
+    val likedTracks by PlaylistManager.likedTracks.collectAsState()
+    val userPlaylists by PlaylistManager.userPlaylists.collectAsState()
 
-    LaunchedEffect(amcConnected) {
-        if (amcConnected) {
-            val res = com.aura.amp.repository.AmcManager.fetchLibrarySummary(context)
+    LaunchedEffect(auraCoreConnected) {
+        if (auraCoreConnected) {
+            val res = AmcManager.fetchLibrarySummary(context)
             if (res.isSuccess) {
                 amcSummary = res.getOrNull()
             }
+            AuraSyncManager.pullAndMerge(context)
         }
     }
 
@@ -107,94 +121,284 @@ fun SettingsScreen() {
 
         AppearanceCard(context)
 
-        // Section 1: AuraMusic Engine
+        // Section 1: AuraCore Hub & Engines
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = AuraCard)
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "AuraMusic Engine",
-                    style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                )
-                Text(
-                    text = "The complete engine for all your music under one roof. The player for the people!",
-                    style = TextStyle(fontSize = 13.sp, lineHeight = 19.sp, color = AuraTextSecondary)
-                )
-            }
-        }
-
-        // Section 2: AuraMusic Companion (AMC)
-        Card(
-            modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(20.dp),
-            colors = CardDefaults.cardColors(containerColor = AuraCard)
-        ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text(
-                        text = "AuraMusic Companion (AMC)",
-                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                    )
-                    if (amcConnected) {
+                    Column {
+                        Text(
+                            text = "AuraCore Hub",
+                            style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                        )
+                        Text(
+                            text = "Systemets kjerne for musikk, synkronisering og TV",
+                            style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
+                        )
+                    }
+                    if (auraCoreConnected) {
                         Surface(
                             shape = RoundedCornerShape(99.dp),
                             color = Color(0x222ECC71)
                         ) {
                             Text(
-                                text = "🟢 Tilkoblet",
+                                text = "🟢 Aktiv (${auraCoreVersion})",
                                 color = AuraStatusGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
                             )
                         }
                     }
                 }
 
-                if (amcConnected) {
+                if (auraCoreConnected) {
+                    // Server info badge
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuraSurfaceVariant)
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(
+                                    text = auraCoreServerName.ifBlank { "AuraCore Server" },
+                                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                                )
+                                Text(
+                                    text = auraCoreServerUrl,
+                                    style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary)
+                                )
+                            }
+                            Text(
+                                text = "AuraCore 1.0.7-alpha",
+                                style = TextStyle(fontSize = 10.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold)
+                            )
+                        }
+                    }
+
+                    // Active Modules in AuraCore
                     Text(
-                        text = "Server: $amcServerName",
-                        style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                    )
-                    Text(
-                        text = amcServerUrl,
-                        style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
+                        text = "Aktive AuraCore Moduler:",
+                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                     )
 
-                    amcSummary?.let { summary ->
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(AuraSurfaceVariant)
-                                .padding(12.dp)
-                        ) {
+                    // Module 1: AuraMusic Engine (AMC)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuraSurfaceVariant)
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceAround
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("${summary.tracks}", fontWeight = FontWeight.Bold, color = AuraOrangeAccent, fontSize = 16.sp)
-                                    Text("Spor", fontSize = 11.sp, color = AuraTextSecondary)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("🎵", fontSize = 16.sp)
+                                    Text(
+                                        "AuraMusic Engine (AMC)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = AuraTextPrimary
+                                    )
                                 }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("${summary.albums}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 16.sp)
-                                    Text("Album", fontSize = 11.sp, color = AuraTextSecondary)
+                                Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
+                                    Text("Aktiv", color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text("${summary.artists}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 16.sp)
-                                    Text("Artister", fontSize = 11.sp, color = AuraTextSecondary)
+                            }
+
+                            amcSummary?.let { summary ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                                    horizontalArrangement = Arrangement.SpaceAround
+                                ) {
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${summary.tracks}", fontWeight = FontWeight.Bold, color = AuraOrangeAccent, fontSize = 15.sp)
+                                        Text("Spor", fontSize = 10.sp, color = AuraTextSecondary)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${summary.albums}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 15.sp)
+                                        Text("Album", fontSize = 10.sp, color = AuraTextSecondary)
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text("${summary.artists}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 15.sp)
+                                        Text("Artister", fontSize = 10.sp, color = AuraTextSecondary)
+                                    }
                                 }
+                            } ?: run {
+                                Text("Lokal streaming og nedlasting aktivert", fontSize = 11.sp, color = AuraTextSecondary)
                             }
                         }
                     }
 
+                    // Module 2: AuraSync
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuraSurfaceVariant)
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("🔄", fontSize = 16.sp)
+                                    Text(
+                                        "AuraSync (Profil & Data)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = AuraTextPrimary
+                                    )
+                                }
+                                Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
+                                    Text("Aktiv", color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
+                            Text(
+                                text = "${likedTracks.size} likte låter • ${userPlaylists.size} spillelister synkronisert med AuraCore",
+                                fontSize = 11.sp,
+                                color = AuraTextSecondary
+                            )
+                            if (syncStatus.lastSyncedAt > 0L) {
+                                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(syncStatus.lastSyncedAt))
+                                Text(
+                                    text = "Sist synkronisert: $timeStr",
+                                    fontSize = 10.sp,
+                                    color = AuraOrangeAccent
+                                )
+                            }
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        isSyncingAuraCore = true
+                                        auraCoreStatusMsg = "Synkroniserer med AuraSync..."
+                                        val res = AuraSyncManager.pullAndMerge(context)
+                                        isSyncingAuraCore = false
+                                        auraCoreStatusMsg = if (res.isSuccess) "AuraSync fullført!" else "Synk feilet: ${res.exceptionOrNull()?.message}"
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                                enabled = !isSyncingAuraCore
+                            ) {
+                                Text(if (isSyncingAuraCore) "Synkroniserer..." else "Synkroniser nå ↻", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                            }
+                        }
+                    }
+
+                    // Module 3: AuraRemote (ARC / AuraConnect)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuraSurfaceVariant)
+                            .padding(12.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Text("📺", fontSize = 16.sp)
+                                    Text(
+                                        "AuraRemote (ARC)",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = AuraTextPrimary
+                                    )
+                                }
+                                Surface(shape = RoundedCornerShape(99.dp), color = Color(0x223498DB)) {
+                                    Text("Klar", color = Color(0xFF3498DB), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                }
+                            }
+                            Text(
+                                text = "Styr musikkavspilling og kontroller AuraBox på TV via AuraCore.",
+                                fontSize = 11.sp,
+                                color = AuraTextSecondary
+                            )
+                            Button(
+                                onClick = { AuraConnectManager.openRemote() },
+                                colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
+                                shape = RoundedCornerShape(10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Åpne TV-fjernkontroll 📱", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                            }
+                        }
+                    }
+
+                    // Module 4: AuraStreams Engine
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuraSurfaceVariant)
+                            .padding(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text("⚡", fontSize = 16.sp)
+                                Column {
+                                    Text(
+                                        "AuraStreams Engine",
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp,
+                                        color = AuraTextPrimary
+                                    )
+                                    Text(
+                                        "Sky- og Debrid-strømming integrert i kjernen",
+                                        fontSize = 11.sp,
+                                        color = AuraTextSecondary
+                                    )
+                                }
+                            }
+                            Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
+                                Text("Aktiv", color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                            }
+                        }
+                    }
+
+                    // Main Action Buttons
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -202,13 +406,12 @@ fun SettingsScreen() {
                         Button(
                             onClick = {
                                 scope.launch {
-                                    val res = com.aura.amp.repository.AmcManager.fetchLibrarySummary(context)
+                                    val res = AmcManager.fetchLibrarySummary(context)
                                     if (res.isSuccess) {
                                         amcSummary = res.getOrNull()
-                                        amcStatusMsg = "Bibliotek oppdatert!"
-                                    } else {
-                                        amcStatusMsg = "Kunne ikke hente bibliotek."
                                     }
+                                    AuraSyncManager.pullAndMerge(context)
+                                    auraCoreStatusMsg = "AuraCore oppdatert!"
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
@@ -221,12 +424,12 @@ fun SettingsScreen() {
                         Button(
                             onClick = {
                                 scope.launch {
-                                    com.aura.amp.repository.AmcManager.unpair(context)
-                                    amcConnected = false
-                                    amcServerUrl = ""
-                                    amcServerName = ""
+                                    AmcManager.unpair(context)
+                                    auraCoreConnected = false
+                                    auraCoreServerUrl = ""
+                                    auraCoreServerName = ""
                                     amcSummary = null
-                                    amcStatusMsg = "Koble fra AMC fullført."
+                                    auraCoreStatusMsg = "Koblet fra AuraCore."
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE74C3C)),
@@ -238,23 +441,23 @@ fun SettingsScreen() {
                     }
                 } else {
                     Text(
-                        text = "Koble til din egen AMC-musikkserver på lokalnettet med en 6-sifret paringskode fra admin-siden.",
+                        text = "Koble til din egen AuraCore-server på lokalnettet (f.eks. port 8989). Dette gir deg automatisk tilgang til AuraMusic Engine, AuraSync (profil-synkronisering) og AuraRemote TV-kontroll.",
                         style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary, lineHeight = 17.sp)
                     )
 
                     Button(
                         onClick = {
                             scope.launch {
-                                isDiscoveringAmc = true
-                                amcStatusMsg = "Søker etter AMC-servere på Wi-Fi..."
-                                amcDiscoveredServers = com.aura.amp.repository.AmcManager.discoverServers(3000)
-                                isDiscoveringAmc = false
-                                if (amcDiscoveredServers.isEmpty()) {
-                                    amcStatusMsg = "Ingen AMC-servere funnet på lokalnettet. Tast inn IP manuelt."
+                                isDiscoveringAuraCore = true
+                                auraCoreStatusMsg = "Søker etter AuraCore på Wi-Fi (UDP 47132)..."
+                                auraCoreDiscoveredServers = AmcManager.discoverServers(3000)
+                                isDiscoveringAuraCore = false
+                                if (auraCoreDiscoveredServers.isEmpty()) {
+                                    auraCoreStatusMsg = "Ingen AuraCore-servere funnet automatisk. Tast inn IP manuelt (f.eks. http://192.168.10.x:8989)."
                                 } else {
-                                    amcStatusMsg = "Funnet ${amcDiscoveredServers.size} AMC server(e)."
-                                    if (amcDiscoveredServers.size == 1) {
-                                        amcUrlInput = amcDiscoveredServers.first().baseUrl
+                                    auraCoreStatusMsg = "Fant ${auraCoreDiscoveredServers.size} AuraCore-server(e)."
+                                    if (auraCoreDiscoveredServers.size == 1) {
+                                        auraCoreUrlInput = auraCoreDiscoveredServers.first().baseUrl
                                     }
                                 }
                             }
@@ -262,24 +465,24 @@ fun SettingsScreen() {
                         colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isDiscoveringAmc
+                        enabled = !isDiscoveringAuraCore
                     ) {
-                        Text(if (isDiscoveringAmc) "Søker på Wi-Fi..." else "✨ Søk etter AMC på Wi-Fi", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        Text(if (isDiscoveringAuraCore) "Søker på Wi-Fi..." else "✨ Søk etter AuraCore på Wi-Fi", fontWeight = FontWeight.Bold, color = AuraOnAccent)
                     }
 
-                    if (amcDiscoveredServers.isNotEmpty()) {
+                    if (auraCoreDiscoveredServers.isNotEmpty()) {
                         Column(
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Oppdagede servere:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                            amcDiscoveredServers.forEach { server ->
+                            Text("Funnet på nettverket:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                            auraCoreDiscoveredServers.forEach { server ->
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
                                         .background(AuraSurfaceVariant)
-                                        .clickable { amcUrlInput = server.baseUrl }
+                                        .clickable { auraCoreUrlInput = server.baseUrl }
                                         .padding(10.dp),
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     verticalAlignment = Alignment.CenterVertically
@@ -295,9 +498,9 @@ fun SettingsScreen() {
                     }
 
                     OutlinedTextField(
-                        value = amcUrlInput,
-                        onValueChange = { amcUrlInput = it },
-                        label = { Text("Serveradresse (http://192.168.x.x:8484)") },
+                        value = auraCoreUrlInput,
+                        onValueChange = { auraCoreUrlInput = it },
+                        label = { Text("Serveradresse (http://192.168.x.x:8989)") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -307,9 +510,9 @@ fun SettingsScreen() {
                     )
 
                     OutlinedTextField(
-                        value = amcCodeInput,
-                        onValueChange = { amcCodeInput = it.take(6) },
-                        label = { Text("6-sifret paringskode") },
+                        value = auraCoreCodeInput,
+                        onValueChange = { auraCoreCodeInput = it.take(6) },
+                        label = { Text("6-sifret paringskode fra AuraCore") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -320,46 +523,51 @@ fun SettingsScreen() {
 
                     Button(
                         onClick = {
-                            if (amcUrlInput.isBlank() || amcCodeInput.isBlank()) {
-                                amcStatusMsg = "Vennligst oppgi både serveradresse og 6-sifret kode."
+                            if (auraCoreUrlInput.isBlank() || auraCoreCodeInput.isBlank()) {
+                                auraCoreStatusMsg = "Vennligst oppgi både serveradresse og 6-sifret kode."
                                 return@Button
                             }
                             scope.launch {
-                                isPairingAmc = true
-                                amcStatusMsg = "Kobler til AMC..."
-                                val res = com.aura.amp.repository.AmcManager.claimCode(amcUrlInput, amcCodeInput)
-                                isPairingAmc = false
+                                isPairingAuraCore = true
+                                auraCoreStatusMsg = "Kobler til AuraCore..."
+                                val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput)
+                                isPairingAuraCore = false
                                 if (res.isSuccess) {
                                     val pair = res.getOrThrow()
-                                    UserPreferences.saveAmcConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName)
-                                    amcConnected = true
-                                    amcServerUrl = pair.baseUrl
-                                    amcServerName = pair.serverName
-                                    amcStatusMsg = "Tilkoblet AMC!"
+                                    UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName)
+                                    auraCoreConnected = true
+                                    auraCoreServerUrl = pair.baseUrl
+                                    auraCoreServerName = pair.serverName
+                                    auraCoreStatusMsg = "Tilkoblet AuraCore!"
+
+                                    // Run initial library & sync pull
+                                    val sumRes = AmcManager.fetchLibrarySummary(context)
+                                    if (sumRes.isSuccess) amcSummary = sumRes.getOrNull()
+                                    AuraSyncManager.pullAndMerge(context)
                                 } else {
-                                    amcStatusMsg = res.exceptionOrNull()?.message ?: "Paring feilet."
+                                    auraCoreStatusMsg = res.exceptionOrNull()?.message ?: "Paring feilet."
                                 }
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth(),
-                        enabled = !isPairingAmc
+                        enabled = !isPairingAuraCore
                     ) {
-                        Text(if (isPairingAmc) "Kobler til..." else "🔗 Koble til AMC", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        Text(if (isPairingAuraCore) "Kobler til..." else "🔗 Koble til AuraCore", fontWeight = FontWeight.Bold, color = AuraOnAccent)
                     }
                 }
 
-                if (amcStatusMsg.isNotBlank()) {
+                if (auraCoreStatusMsg.isNotBlank()) {
                     Text(
-                        text = amcStatusMsg,
+                        text = auraCoreStatusMsg,
                         style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Medium)
                     )
                 }
             }
         }
 
-        // Section 3: Plex Media Server (AuraOS PIN Flow)
+        // Section 2: Plex Media Server (AuraOS PIN Flow)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -367,7 +575,7 @@ fun SettingsScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "3. Plex Media Server • AuraOS PIN Flow",
+                    text = "2. Plex Media Server • AuraOS PIN Flow",
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
@@ -509,7 +717,7 @@ fun SettingsScreen() {
             }
         }
 
-        // Section 4: Eclipse / Deezer ARL Integration
+        // Section 3: Eclipse / Deezer ARL Integration
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -517,7 +725,7 @@ fun SettingsScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "4. Secondary Source • Eclipse / Deezer ARL",
+                    text = "3. Secondary Source • Eclipse / Deezer ARL",
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
@@ -561,7 +769,7 @@ fun SettingsScreen() {
             }
         }
 
-        // Section 5: Audio Quality (Streaming & Download)
+        // Section 4: Audio Quality (Streaming & Download)
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -569,7 +777,7 @@ fun SettingsScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "5. Audio Quality (Streaming & Download)",
+                    text = "4. Audio Quality (Streaming & Download)",
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
@@ -599,7 +807,7 @@ fun SettingsScreen() {
                 }
             }
         }
-        // Section 6: Streaming services (Spotify, Apple Music, YouTube Music) — catalog + Deezer matching
+        // Section 5: Streaming services (Spotify, Apple Music, YouTube Music) — catalog + Deezer matching
         com.aura.amp.ui.components.StreamingSourcesCard()
 
     }

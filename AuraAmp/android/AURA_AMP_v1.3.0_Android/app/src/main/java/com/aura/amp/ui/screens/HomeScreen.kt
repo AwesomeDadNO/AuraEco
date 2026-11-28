@@ -200,7 +200,7 @@ fun HomeScreen(
         // Connected Media Servers Section (Positioned ABOVE Select Categories)
         val connectedServers = remember(plexToken, deezerArl, embyConnected, jellyfinConnected, amcConnected) {
             val list = mutableListOf<String>()
-            if (amcConnected) list.add("AuraMusic")
+            if (amcConnected) list.add("AuraCore")
             if (plexToken.isNotBlank()) list.add("Plex")
             if (deezerArl.isNotBlank()) list.add("Eclipse")
             if (embyConnected) list.add("Emby")

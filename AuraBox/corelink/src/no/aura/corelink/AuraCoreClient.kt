@@ -40,8 +40,12 @@ internal class AuraCoreClient(
     private val deviceId: () -> String,
     private val deviceName: String,
     private val deviceType: String,
+    private val route: (String) -> String? = { null },
 ) {
-    private class Pairing(val server: CoreServer, val address: ServerAddress, val token: String)
+    internal class Pairing(val server: CoreServer, val address: ServerAddress, val token: String)
+    val musicSession: Pairing? get() = pairing
+    fun reloadPairing() { pairing = loadPairing() }
+
     private var pairing by mutableStateOf(loadPairing())
     val server: CoreServer? get() = pairing?.server
     fun isOurDevice(id: Any?) = id == deviceId()
@@ -60,7 +64,7 @@ internal class AuraCoreClient(
     private fun validToken(token: String) = token.length in 16..256 && token.startsWith("ac_") &&
         token.all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
-    suspend fun pair(rawAddress: String, code: String): CoreResult {
+    suspend fun pair(rawAddress: String, code: String, expectedServer: String? = null): CoreResult {
         val base = address(rawAddress) ?: return CoreResult.Error(0, "Skriv inn en gyldig AuraCore-adresse. Bruk HTTPS utenfor hjemmenettet.")
         if (!Regex("[0-9]{6}").matches(code)) return CoreResult.Error(0, "Koden må ha seks sifre.")
         val info = request(base, "GET", "/link/info")
@@ -69,6 +73,7 @@ internal class AuraCoreClient(
         if (info.data["type"] != "CORE" || (info.data["api"] as? Number)?.toInt() != 1 || id.isNullOrBlank()) {
             return CoreResult.Error(0, "Adressen svarte ikke som en kompatibel AuraCore-server.")
         }
+        if (expectedServer != null && expectedServer != id) return CoreResult.Error(409, "AuraCore-serveren samsvarer ikke.")
         val name = (info.data["server_name"] as? String)?.takeIf { it.isNotBlank() } ?: "AuraCore"
         val claim = request(base, "POST", "/link/claim", body = mapOf(
             "code" to code, "device_id" to deviceId(), "name" to deviceName, "type" to deviceType))
@@ -95,12 +100,51 @@ internal class AuraCoreClient(
         return true
     }
 
+    suspend fun createDeviceInvite() = authenticated("POST", "/link/invite")
+
     suspend fun identity() = authenticated("GET", "/link/me")
     suspend fun sync(sinceMs: Long) = authenticated("GET", "/sync?since=${sinceMs.coerceAtLeast(0)}")
     suspend fun progress(mediaId: String, status: String, positionMs: Long, durationMs: Long, updatedAtMs: Long) =
         authenticated("POST", "/sync/progress", mapOf("media_id" to mediaId, "status" to status,
             "position_ms" to positionMs, "duration_ms" to durationMs, "updated_at" to updatedAtMs))
 
+    suspend fun writeProfileArchive(profileId: String, archive: String, key: String = "aurabox.profile-backup.v1"): CoreResult {
+        val response = authenticated("POST", "/sync/events", mapOf("events" to listOf(mapOf(
+            "deviceId" to deviceId(), "entity" to "profile-pref", "entityId" to key,
+            "payload" to mapOf("key" to key, "value" to archive)))), profileId)
+        if (response is CoreResult.Ok && (response.data["accepted"] as? Number)?.toInt() != 1) {
+            return CoreResult.Error(200, "AuraCore bekreftet ikke at sikkerhetskopien ble lagret.")
+        }
+        return response
+    }
+
+    suspend fun readProfileArchive(profileId: String, key: String = "aurabox.profile-backup.v1"): String? {
+        val state = syncState(profileId) as? CoreResult.Ok ?: return null
+        return (state.data["preferences"] as? Map<*, *>)?.get(key) as? String
+    }
+
+    suspend fun syncState(profileId: String = "p_admin") = authenticated("GET", "/sync/state", profileId = profileId)
+    suspend fun syncWatchlist(key: String, type: String, saved: Boolean, profileId: String = "p_admin") =
+        authenticated("POST", "/sync/watchlist", mapOf("media_id" to key, "media_type" to type, "value" to saved), profileId)
+    suspend fun syncLike(type: String, key: String, liked: Boolean, title: String? = null, artist: String? = null, profileId: String = "p_admin") =
+        authenticated(if (liked) "POST" else "DELETE", "/sync/likes",
+            mapOf("entity_type" to type, "entity_id" to key, "title" to title, "subtitle" to artist), profileId)
+    suspend fun syncMusicPlaylist(id: String, name: String, description: String) =
+        authenticated("POST", "/sync/playlists", mapOf("playlist_id" to id, "name" to name, "description" to description, "kind" to "music"))
+    suspend fun syncMusicPlaylistItem(id: String, item: CoreJson) =
+        authenticated("POST", "/sync/playlists/${id.encoded()}/items", item)
+
+    suspend fun syncProgress(key: String, type: String, title: String, season: Int?, episode: Int?, position: Long, duration: Long, status: String, profileId: String = "p_admin") =
+        authenticated("POST", "/sync/progress", mapOf("media_id" to key, "media_type" to type, "title" to title,
+            "season" to season, "episode" to episode, "position_ms" to position, "duration_ms" to duration, "status" to status), profileId)
+
+    suspend fun managedProfiles() = authenticated("GET", "/sync/manage/profiles")
+    suspend fun restoreDeletedProfile(id: String, profile: CoreJson) =
+        authenticated("POST", "/sync/manage/profiles/${id.encoded()}/restore", profile)
+    suspend fun removeManagedProfile(id: String, backupOnly: Boolean) = authenticated("DELETE",
+        "/sync/manage/profiles/${id.encoded()}" + if (backupOnly) "/backup" else "")
+    suspend fun mergeManagedProfiles(keep: String, remove: String) =
+        authenticated("POST", "/sync/manage/merge", mapOf("keep" to keep, "remove" to remove))
     suspend fun profiles() = authenticated("GET", "/profiles")
     suspend fun createProfile(profile: CoreJson) = authenticated("POST", "/profiles", profile)
     suspend fun saveProfile(id: String, profile: CoreJson) = authenticated("PUT", "/profiles/${id.encoded()}", profile)
@@ -125,24 +169,34 @@ internal class AuraCoreClient(
     suspend fun sendRemoteCommand(command: CoreJson) = authenticated("POST", "/remote/command", command)
     suspend fun remoteEvents(onEvent: suspend (CoreJson) -> Unit): Int {
         val current = pairing ?: return 401
-        return events.read(current.address.url("/api/v1/remote/stream"),
+        return events.read(routedBase(current.address.base) + "/api/v1/remote/stream",
             mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
 
-    private suspend fun authenticated(method: String, path: String, body: CoreJson? = null): CoreResult {
+    fun routedBase(base: String): String = route(base) ?: base
+
+    private suspend fun authenticated(method: String, path: String, body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {
         val current = pairing ?: return CoreResult.Error(401, "Koble til AuraCore først.")
-        return request(current.address, method, path, current.token, body)
+        return request(current.address, method, path, current.token, body, profileId)
     }
 
     private suspend fun request(address: ServerAddress, method: String, path: String, token: String? = null,
-        body: CoreJson? = null): CoreResult {
-        val headers = if (token == null) emptyMap() else mapOf("Authorization" to "Bearer $token")
-        val reply = http.send(MediaRequest(method, address.url("/api/v1$path"), headers, body?.let(JsonOut::write)))
+        body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {
+        val headers = buildMap {
+            if (token != null) put("Authorization", "Bearer $token")
+            if (path.startsWith("/sync/")) put("X-Profile-ID", profileId)
+        }
+        val reply = http.send(MediaRequest(method, routedBase(address.base) + "/api/v1$path", headers, body?.let(JsonOut::write)))
         if (reply.code !in 200..299) return CoreResult.Error(reply.code, when (reply.code) {
             0 -> "Kunne ikke nå AuraCore."
             400 -> if (path == "/link/claim") "Koden er feil eller utløpt." else "AuraCore avviste forespørselen."
             401 -> "AuraCore-tilkoblingen er utløpt eller fjernet. Par på nytt."
             403 -> "AuraCore avviste tilgangen."
+            409 -> when (parseCoreJson(reply.body)?.get("error")) {
+                "retired_profile", "Profilen er fjernet. Oppdater AuraSync-profiler." ->
+                    "AuraCore har slått sammen eller slettet denne profilen. Oppdater AuraSync-profiler på enheten."
+                else -> "AuraCore svarte med HTTP 409."
+            }
             else -> "AuraCore svarte med HTTP ${reply.code}."
         })
         return parseCoreJson(reply.body)?.let(CoreResult::Ok)

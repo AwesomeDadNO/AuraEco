@@ -14,11 +14,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.*
 import androidx.compose.ui.graphics.Color
@@ -47,6 +47,7 @@ internal fun VideoLibrary(
     entry: FocusRequester,
     listState: LazyListState,
     fixedType: MediaType? = null,
+    animeEnabled: Boolean = true,
     continueItems: List<ResumeItem> = emptyList(),
     serverItems: List<TmdbTitle> = emptyList(),
     liked: Set<String> = emptySet(),
@@ -55,6 +56,7 @@ internal fun VideoLibrary(
     onFocused: (FocusRequester, TmdbTitle?) -> Unit,
     onOpen: (TmdbTitle) -> Unit,
 ) {
+    val profiles = LocalProfiles.current
     val type = fixedType ?: MediaType.MOVIE
     val mediaContinue = remember(continueItems, type) { selectMediaContinue(continueItems, type) }
     var continueTitles by remember(type, mediaContinue) { mutableStateOf<List<TmdbTitle>>(emptyList()) }
@@ -68,7 +70,7 @@ internal fun VideoLibrary(
         continueTitles = kotlinx.coroutines.coroutineScope {
             mediaContinue.map { item -> async { resumeTitle(item) } }.mapNotNull { it.await() }
         }
-        page = Catalog.mediaEditorialPage(type, continueTitles, serverItems)
+        page = Catalog.mediaEditorialPage(type, continueTitles, serverItems, profiles)
     }
     LaunchedEffect(type) { genres = Catalog.genres(type) }
     openGenre?.let { genre ->
@@ -88,7 +90,7 @@ internal fun VideoLibrary(
         }
         item("genres") {
             if (fixedType != null) {
-                val choices = genreWheel(genres, type)
+                val choices = genreWheel(genres, type, animeEnabled)
                 androidx.compose.foundation.lazy.LazyRow(state = wheelState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(choices.size) { index ->
                         val genre = choices[index]
@@ -103,7 +105,7 @@ internal fun VideoLibrary(
                             .onFocusChanged { if (it.isFocused) onFocused(focus, null) }) { openGenre = genre }
                     }
                 }
-            } else GenreWheel(genreWheel(genres, type), menu, { onFocused(it, null) }, wheelState, returnGenre, { returnGenre = null }) { openGenre = it }
+            } else GenreWheel(genreWheel(genres, type, animeEnabled), menu, { onFocused(it, null) }, wheelState, returnGenre, { returnGenre = null }) { openGenre = it }
         }
         // The genre wheel replaces the old row of genre cards.
         page?.shelves.orEmpty().filter { it.layout != EditorialShelfLayout.GENRE }.forEach { shelf ->
@@ -127,13 +129,14 @@ internal fun WatchlistPage(
     saved: Set<String>, isLikes: Boolean, menu: FocusRequester, entry: FocusRequester,
     genres: Map<Int, String>, liked: Set<String>, onLike: (TmdbTitle) -> Unit, categoryFocus: FocusRequester,
     onFocused: (FocusRequester) -> Unit, onBrowse: () -> Unit,
-    continueItems: List<ResumeItem>, onResume: (ResumeItem) -> Unit, onOpen: (TmdbTitle) -> Unit,
+    continueItems: List<ResumeItem>, onResume: (ResumeItem) -> Unit, sync: (() -> Unit)? = null, onOpen: (TmdbTitle) -> Unit,
 ) {
+    val profiles = LocalProfiles.current
     var filter by rememberSaveable { mutableStateOf(WatchlistFilter.ALL) }
-    val filteredSaved = remember(saved, filter) { filterWatchlistKeys(saved, filter) }
+    val filteredSaved = remember(saved, filter, isLikes) { if (isLikes) filterWatchlistKeys(saved, filter) else saved.toList() }
     var limit by remember(filteredSaved, isLikes) { mutableIntStateOf(14) }
     val resolved = remember(saved, isLikes) { mutableStateMapOf<String, TmdbTitle?>() }
-    val visibleKeys = remember(filteredSaved, limit) { filteredSaved.take(limit) }
+    val visibleKeys = remember(filteredSaved, limit) { if (isLikes) filteredSaved.take(limit) else filteredSaved }
     LaunchedEffect(visibleKeys) {
         // Four lookups at a time instead of one after another: a list of 14
         // titles loads in about a quarter of the time.
@@ -144,7 +147,7 @@ internal fun WatchlistPage(
                 launch {
                     val ref = no.aura.os.v2.tmdb.TitleRef.parse(key)
                     val detail = ref?.let { slots.withPermit { (Catalog.details(it) as? TmdbResult.Ok)?.value } }
-                    resolved[key] = if (ref != null && detail != null) {
+                    resolved[key] = if (ref != null && detail != null && profiles?.canWatchTitle(detail) != false) {
                         TmdbTitle(ref, detail.title, detail.overview, detail.posterPath, detail.backdropPath,
                             detail.date, detail.voteAverage, detail.voteCount, emptyList())
                     } else null
@@ -154,8 +157,8 @@ internal fun WatchlistPage(
     }
     val loaded = visibleKeys.mapNotNull(resolved::get)
     val loading = visibleKeys.any { !resolved.containsKey(it) }
-    val featured = loaded.filter { it.backdropPath != null }.take(4)
-    val canFocus = loaded.isNotEmpty() || !loading
+    val featured = loaded.filter { isLikes && it.backdropPath != null }.take(4)
+    val canFocus = if (isLikes) loaded.isNotEmpty() || !loading else !loading
     LaunchedEffect(canFocus) {
         if (canFocus) { withFrameNanos { }; runCatching { entry.requestFocus() } }
     }
@@ -164,16 +167,18 @@ internal fun WatchlistPage(
             HomeHeroCarousel(featured, genres, menu, entry, onFocused, liked = liked,
                 onLike = onLike, categoryFocus = categoryFocus, onOpen = onOpen)
         }
-        item { Text(if (isLikes) t("Liked") else t("My List"), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold) }
         item {
+            Row(horizontalArrangement = Arrangement.spacedBy(14.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(if (isLikes) t("Liked") else t("My List"), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                if (sync != null) Pill(t("Sync now"), onClick = sync)
+            }
+        }
+        if (isLikes) item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterButton(t("All"), filter == WatchlistFilter.ALL, modifier = Modifier.then(if (featured.isEmpty()) Modifier.focusRequester(entry) else Modifier).focusProperties { left = menu }) { filter = WatchlistFilter.ALL }
                 FilterButton(t("Movies"), filter == WatchlistFilter.MOVIES) { filter = WatchlistFilter.MOVIES }
                 FilterButton(t("TV Shows"), filter == WatchlistFilter.TV) { filter = WatchlistFilter.TV }
             }
-        }
-        if (continueItems.isNotEmpty()) item("continue-watching") {
-            ContinueRow(continueItems, menu, onFocused, onResume)
         }
         if (loaded.isEmpty()) item {
             Text(when {
@@ -182,12 +187,29 @@ internal fun WatchlistPage(
                 saved.isEmpty() -> if (isLikes) "Filmer og serier du liker, vises her." else "Legg til en film eller serie fra detaljsiden."
                 else -> "Kunne ikke laste de lagrede titlene."
             }, color = Color.LightGray)
-            if (!loading && visibleKeys.size == filteredSaved.size) Pill("Utforsk film og serier", onClick = onBrowse)
+            if (!loading && visibleKeys.size == filteredSaved.size) Pill("Utforsk film og serier",
+                modifier = if (isLikes) Modifier else Modifier.focusRequester(entry).focusProperties { left = menu }, onClick = onBrowse)
+        } else if (!isLikes) {
+            val (movies, series) = loaded.partition { it.ref.type == MediaType.MOVIE }
+            val rows = listOf(t("My List") to listOf(no.aura.box.mixedWatchlist(movies, series)),
+                t("Movies") to movies.chunked(25), t("TV Shows") to series.chunked(25))
+            rows.forEach { (label, batches) ->
+                batches.forEachIndexed { index, batch ->
+                    item {
+                        ContentRow(if (index == 0 && label != t("My List")) label else "", batch, menu,
+                            if (label == t("My List")) entry else null,
+                            { requester, _ -> onFocused(requester) }, portrait = true, open = onOpen)
+                    }
+                }
+            }
         } else loaded.chunked(7).forEach { batch ->
             item {
                 ContentRow("", batch, menu, null,
                     { requester, _ -> onFocused(requester) }, portrait = true, open = onOpen)
             }
+        }
+        if (continueItems.isNotEmpty()) item("continue-watching") {
+            ContinueRow(continueItems, menu, onFocused, onResume)
         }
         if (visibleKeys.size < filteredSaved.size) item {
             Pill("Vis flere", modifier = Modifier

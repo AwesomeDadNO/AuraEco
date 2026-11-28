@@ -27,14 +27,41 @@ internal class AmpConnections(private val env: JvmEnv) {
     private val profiles = object { val active = "main" }
     private val vault = env.vault("aura_amp")
     private val prefs = env.prefs("aura_amp_playlists")
+    val localProfileSync = LocalProfileSync(env)
+    suspend fun shareLocalProfile(device: String, profile: String) {
+        if (started) localProfileSync.share(connect, device, profile)
+    }
+    suspend fun acceptLocalProfile(profile: String?) {
+        if (started) localProfileSync.accept(connect, profile)
+    }
+    suspend fun shareLocalConnections(device: String) {
+        if (started) localProfileSync.offerConnections(connect, device)
+    }
+    suspend fun shareLocalSimkl(device: String) {
+        if (started) localProfileSync.offerSimkl(connect, device)
+    }
+    private val localSyncLock = Mutex()
+    suspend fun pollLocalProfiles(manual: Boolean = false) = localSyncLock.withLock {
+        if (started) localProfileSync.poll(connect, playTargets.map { it.deviceId }.toSet(), manual)
+    }
     private val connect get() = AuraCortex.connect
-    var playlists by mutableStateOf(readPlaylists())
+    private var contentProfile = "main"
+    private fun playlistPrefs(profile: String) = if (profile == "main") prefs else env.prefs("aura_amp_playlists_$profile")
+    fun selectContentProfile(id: String) {
+        if (id == contentProfile) return
+        contentProfile = id
+        playlists = readPlaylists(id)
+    }
+
+    var playlists by mutableStateOf(readPlaylists("main"))
         private set
     var arlConfigured by mutableStateOf(vault.get("deezer") != null)
         private set
     var pairing by mutableStateOf<AuraConnect.PairingSession?>(null)
         private set
     var message by mutableStateOf<String?>(null)
+        private set
+    var localSyncDevices by mutableStateOf<List<AuraConnect.PairedDevice>>(emptyList())
         private set
     var devices by mutableStateOf<List<AuraConnect.PairedDevice>>(emptyList())
         private set
@@ -54,8 +81,8 @@ internal class AmpConnections(private val env: JvmEnv) {
         private set
     private var credentialDeadline = 0L
 
-    private fun readPlaylists(): List<AuraPlaylistReference> = runCatching {
-        val rows = JSONArray(prefs.getString("playlists") ?: "[]")
+    private fun readPlaylists(profile: String): List<AuraPlaylistReference> = runCatching {
+        val rows = JSONArray(playlistPrefs(profile).getString("playlists") ?: "[]")
         (0 until rows.length()).map { i ->
             val row = rows.getJSONObject(i)
             val tracks = row.getJSONArray("tracks")
@@ -66,12 +93,23 @@ internal class AmpConnections(private val env: JvmEnv) {
         }
     }.getOrDefault(emptyList())
 
-    fun importPlaylist(list: AuraPlaylistReference) {
+    fun localPlaylistsSnapshot(): String = JSONArray(readPlaylists("main").map { JSONObject(it.toWire()) }).toString()
+
+    fun restoreLocalPlaylists(snapshot: String) {
+        val rows = runCatching { JSONArray(snapshot) }.getOrNull() ?: return
+        if (rows.length() > 50) return
+        if (playlistPrefs("main").putString("playlists", snapshot) && contentProfile == "main") playlists = readPlaylists("main")
+    }
+
+    var onPlaylistImported: (AuraPlaylistReference) -> Unit = {}
+
+    fun importPlaylist(list: AuraPlaylistReference, publish: Boolean = true) {
         val updated = (listOf(list) + playlists.filterNot { it.id == list.id }).take(50)
         val serialized = JSONArray(updated.map { JSONObject(it.toWire()) }).toString()
         require(serialized.length <= 2_000_000) { "Spillelistelagringen er full" }
-        require(prefs.putString("playlists", serialized)) { "Kunne ikke lagre spillelisten" }
+        require(playlistPrefs(contentProfile).putString("playlists", serialized)) { "Kunne ikke lagre spillelisten" }
         playlists = updated
+        if (publish && contentProfile == "main") onPlaylistImported(list)
     }
 
     fun arl(): String? = if (profiles.active == "main") vault.get("deezer") else null
@@ -120,10 +158,34 @@ internal class AmpConnections(private val env: JvmEnv) {
         }
     }
 
+    var incomingProfileBackup by mutableStateOf<no.aura.box.IncomingProfileBackup?>(null)
+    val profileSyncDevices get() = playTargets.filter {
+        it.profileId == "main" && it.type in setOf(AuraConnect.DeviceType.DESKTOP, AuraConnect.DeviceType.TABLET, AuraConnect.DeviceType.TV)
+    }.map { no.aura.box.ProfileSyncDevice(it.deviceId, it.name) }
+
+    suspend fun sendProfileBackupOffer(deviceId: String, serverId: String, profileId: String): Boolean {
+        if (profileSyncDevices.none { it.id == deviceId }) return false
+        val reply = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        connect.call(deviceId, "aurabox.profile.backup.offer", mapOf("server_id" to serverId, "profile_id" to profileId)) {
+            reply.complete(it.ok)
+        }
+        return kotlinx.coroutines.withTimeoutOrNull(8000) { reply.await() } == true
+    }
+
     private fun installHandlers() {
+        localProfileSync.register(connect)
+        connect.registerSimpleCommand("aurabox.profile.backup.offer", null) { ctx ->
+            val server = (ctx.args["server_id"] as? String)?.takeIf { it.length in 1..128 }
+            val profile = (ctx.args["profile_id"] as? String)?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }
+            if (ctx.profileId != "main" || server == null || profile == null || incomingProfileBackup != null) {
+                throw AuraConnectCommandException(CallError.NOT_ALLOWED, "Profile backup offer rejected")
+            }
+            incomingProfileBackup = no.aura.box.IncomingProfileBackup(server, profile, ctx.device.name)
+            mapOf("offered" to true)
+        }
         val importer = AuraPlaylistPushHandler {
             object : AuraPlaylistSink {
-                override fun canReceive() = profiles.active == "main"
+                override fun canReceive() = contentProfile == "main"
                 override fun importOne(playlist: AuraPlaylistReference) = importPlaylist(playlist)
             }
         }
@@ -205,21 +267,30 @@ internal class AmpConnections(private val env: JvmEnv) {
     }
 
     /** Pair with [device] without a code: confirm the check number here, approve on the other screen. */
-    fun pairWith(device: AuraConnect.DiscoveredDevice) {
+    fun pairWith(device: AuraConnect.DiscoveredDevice, code: String = "") {
         if (!started || pairingWith != null) return
         pairingWith = device.name
         message = t("Approve on %s …", device.name)
         connect.onConfirmSas = { sas, decide -> env.callbackExecutor.execute { outgoingDecide = decide; outgoingSas = sas } }
-        connect.pairCodeless(device) { result ->
+        connect.pairWithDevice(device, code) { result ->
             env.callbackExecutor.execute {
                 pairingWith = null
                 outgoingSas = null
                 outgoingDecide = null
-                message = if (result.isSuccess) t("Paired with %s.", device.name) else t("Pairing with %s didn't complete.", device.name)
+                val pairedName = result.getOrNull()?.name ?: device.name
+                message = if (result.isSuccess) t("Paired with %s.", pairedName) else t("Pairing with %s didn't complete.", pairedName)
                 nearby = nearby.filterNot { it.deviceId == device.deviceId }
                 refreshDevicesSoon()
             }
         }
+    }
+
+    fun pairLocalAddress(address: String, code: String) {
+        val host = address.substringBeforeLast(':')
+        val port = address.substringAfterLast(':').toIntOrNull() ?: return
+        if (port !in 1..65535 || host.split('.').size != 4 ||
+            host.split('.').any { octet -> octet.toIntOrNull()?.let { it in 0..255 } != true }) return
+        pairWith(AuraConnect.DiscoveredDevice("", t("Other device"), "$host:$port", AuraConnect.DeviceType.TV), code)
     }
 
     fun confirmOutgoing(matches: Boolean) {
@@ -229,7 +300,7 @@ internal class AmpConnections(private val env: JvmEnv) {
         decide(matches)
     }
 
-    private fun refreshDevicesSoon() { if (started) devices = connect.devicesForProfile("main") + connect.pairedDevices().filter { it.profileId != "main" } }
+    private fun refreshDevicesSoon() = refreshDevices()
 
     // ---- AuraPlay controller: play on another device -------------------------------------------------------
 
@@ -390,13 +461,24 @@ internal class AmpConnections(private val env: JvmEnv) {
         }
     }
 
-    fun refreshDevices() { if (started) devices = connect.devicesForProfile("main") }
+    fun refreshDevices() {
+        if (!started) return
+        val paired = connect.pairedDevices()
+        devices = paired.filter { it.profileId == "main" }
+        localSyncDevices = paired.filter { it.type.isAuraBoxDevice() && localSyncPairingScope(it.profileId) }
+    }
 
     fun forget(id: String) { if (profiles.active == "main" && started) connect.unpair(id) }
 
     fun stop() {
         closePairing()
         if (started) {
+            connect.unregisterCommand(LocalProfileSync.CONNECTIONS_OFFER)
+            connect.unregisterCommand(LocalProfileSync.SIMKL_OFFER)
+            connect.unregisterCommand(LocalProfileSync.OFFER)
+            connect.unregisterCommand(LocalProfileSync.ACCEPT)
+            connect.unregisterCommand(LocalProfileSync.EXCHANGE)
+            connect.unregisterCommand("aurabox.profile.backup.offer")
             connect.unregisterCommand(AuraConnectContract.PLAYLIST_PUSH)
             connect.unregisterCommand(AuraConnectContract.CREDENTIAL_OFFER)
             AuraPlaybackCommandHandler.PLAYBACK_OPERATIONS.forEach(connect::unregisterCommand)

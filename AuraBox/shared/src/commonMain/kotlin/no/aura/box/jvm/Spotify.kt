@@ -22,14 +22,50 @@ internal data class SpotifyPlaylist(val id: String, val name: String, val tracks
 /**
  * Spotify playlist import via Authorization Code + PKCE (no client secret), ported from AuraMusicEngine's
  * SpotifyImport.java. Imported playlists become AuraAmp playlists and play through Deezer like the ones a
- * phone sends over AuraConnect. The access token stays in memory only and is never logged.
+ * phone sends over AuraConnect. The session is stored in the encrypted connection vault.
  */
-internal class SpotifyImport(private val redirect: SpotifyRedirect, private val amp: AmpConnections) {
+internal class SpotifyImport(private val redirect: SpotifyRedirect, private val amp: AmpConnections, private val vault: no.aura.cortex.AuraGuard.SecureStorage) {
     private val clientId = no.aura.box.AuraKeys.SPOTIFY_CLIENT_ID
     val configured get() = clientId.matches(Regex("[a-fA-F0-9]{32}"))
     private val random = SecureRandom()
-    private var accessToken = ""
-    private var expiresAt = 0L
+    private var accessToken by mutableStateOf("")
+    private var refreshToken = ""
+    private var expiresAt by mutableStateOf(0L)
+    init { vault.get("session")?.let(::restoreSession) }
+
+    fun sessionSnapshot(): String? = if (configured && (connected || refreshToken.isNotEmpty())) {
+        JSONObject().put("client", clientId).put("access", accessToken)
+            .put("refresh", refreshToken).put("expires", expiresAt).toString()
+    } else null
+
+    fun restoreSession(raw: String): Boolean {
+        val session = raw.takeIf { it.length <= 24_000 }?.let { runCatching { JSONObject(it) }.getOrNull() } ?: return false
+        if (!configured || session.optString("client") != clientId) return false
+        val access = session.optString("access")
+        val refresh = session.optString("refresh")
+        val expiry = session.optLong("expires")
+        if (access.length > 8192 || refresh.length > 8192 || (refresh.isEmpty() && (access.isEmpty() || expiry <= System.currentTimeMillis()))) return false
+        if (runCatching { vault.put("session", raw) }.isFailure) return false
+        accessToken = access
+        refreshToken = refresh
+        expiresAt = expiry
+        return true
+    }
+
+    private fun rememberToken(token: JSONObject) {
+        accessToken = token.optString("access_token").ifEmpty { throw Exception(t("Spotify sent no access token.")) }
+        refreshToken = token.optString("refresh_token").ifBlank { refreshToken }
+        expiresAt = System.currentTimeMillis() + maxOf(60, token.optInt("expires_in", 3600) - 60) * 1000L
+        sessionSnapshot()?.let { vault.put("session", it) }
+    }
+
+    private suspend fun ensureSession(): Boolean {
+        if (!connected && refreshToken.isNotBlank()) {
+            val response = postToken("grant_type=refresh_token&refresh_token=" + enc(refreshToken) + "&client_id=" + enc(clientId))
+            rememberToken(response)
+        }
+        return connected
+    }
     var playlists by mutableStateOf<List<SpotifyPlaylist>>(emptyList())
         private set
     var busy by mutableStateOf(false)
@@ -49,21 +85,22 @@ internal class SpotifyImport(private val redirect: SpotifyRedirect, private val 
         busy = true
         message = t("Sign in to Spotify in the browser …")
         try {
-            val state = nonce(24)
-            val verifier = nonce(64)
-            val authorize = "https://accounts.spotify.com/authorize?response_type=code&client_id=" + enc(clientId) +
-                "&redirect_uri=" + enc(redirect.redirectUri) + "&scope=" + enc("playlist-read-private playlist-read-collaborative") +
-                "&code_challenge_method=S256&code_challenge=" + enc(challenge(verifier)) + "&state=" + enc(state)
-            val back = redirect.authorize(authorize, 120_000)
-                ?: throw Exception(t("No answer from Spotify. Check that %s is registered in the Spotify Developer Dashboard.", redirect.redirectUri))
-            val query = query(back)
-            if (query["state"] != state) throw Exception(t("The Spotify sign-in could not be verified (state)."))
-            if (query["error"] != null) throw Exception(t("The Spotify sign-in was cancelled."))
-            val code = query["code"]?.takeIf { it.isNotEmpty() } ?: throw Exception(t("Spotify sent no authorization code."))
-            val token = postToken("grant_type=authorization_code&code=" + enc(code) + "&redirect_uri=" + enc(redirect.redirectUri) +
-                "&client_id=" + enc(clientId) + "&code_verifier=" + enc(verifier))
-            accessToken = token.optString("access_token", "").ifEmpty { throw Exception(t("Spotify sent no access token.")) }
-            expiresAt = System.currentTimeMillis() + maxOf(60, token.optInt("expires_in", 3600) - 60) * 1000L
+            if (!ensureSession()) {
+                val state = nonce(24)
+                val verifier = nonce(64)
+                val authorize = "https://accounts.spotify.com/authorize?response_type=code&client_id=" + enc(clientId) +
+                    "&redirect_uri=" + enc(redirect.redirectUri) + "&scope=" + enc("playlist-read-private playlist-read-collaborative") +
+                    "&code_challenge_method=S256&code_challenge=" + enc(challenge(verifier)) + "&state=" + enc(state)
+                val back = redirect.authorize(authorize, 120_000)
+                    ?: throw Exception(t("No answer from Spotify. Check that %s is registered in the Spotify Developer Dashboard.", redirect.redirectUri))
+                val query = query(back)
+                if (query["state"] != state) throw Exception(t("The Spotify sign-in could not be verified (state)."))
+                if (query["error"] != null) throw Exception(t("The Spotify sign-in was cancelled."))
+                val code = query["code"]?.takeIf { it.isNotEmpty() } ?: throw Exception(t("Spotify sent no authorization code."))
+                val token = postToken("grant_type=authorization_code&code=" + enc(code) + "&redirect_uri=" + enc(redirect.redirectUri) +
+                    "&client_id=" + enc(clientId) + "&code_verifier=" + enc(verifier))
+                rememberToken(token)
+            }
             val lists = mutableListOf<SpotifyPlaylist>()
             var offset = 0
             while (offset < 1000) {
@@ -88,9 +125,9 @@ internal class SpotifyImport(private val redirect: SpotifyRedirect, private val 
 
     /** Imports one playlist's tracks into AuraAmp (metadata only; playback resolves each track on Deezer). */
     suspend fun import(list: SpotifyPlaylist) {
-        if (!connected) { message = t("The Spotify sign-in has expired. Connect again."); return }
         busy = true
         try {
+            if (!ensureSession()) { message = t("The Spotify sign-in has expired. Connect again."); return }
             val tracks = mutableListOf<AuraTrackReference>()
             var offset = 0
             while (offset < 2000) {

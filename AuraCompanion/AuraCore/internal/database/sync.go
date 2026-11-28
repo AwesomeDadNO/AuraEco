@@ -292,6 +292,7 @@ type UserProfile struct {
 	Name      string `json:"name"`
 	Avatar    string `json:"avatar,omitempty"`
 	IsKids    bool   `json:"is_kids"`
+	AgeGroup  string `json:"age_group"`
 	UpdatedAt int64  `json:"updated_at"`
 }
 
@@ -318,7 +319,7 @@ func (d *DB) GetUserProfiles(ctx context.Context) ([]UserProfile, error) {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 
-	query := `SELECT profile_id, name, COALESCE(avatar,''), is_kids, updated_at FROM user_profiles ORDER BY profile_id ASC`
+	query := `SELECT profile_id, name, COALESCE(avatar,''), is_kids, age_group, updated_at FROM user_profiles ORDER BY profile_id ASC`
 	rows, err := d.db.QueryContext(ctx, query)
 	if err != nil {
 		return nil, err
@@ -329,13 +330,26 @@ func (d *DB) GetUserProfiles(ctx context.Context) ([]UserProfile, error) {
 	for rows.Next() {
 		var p UserProfile
 		var kidsInt int
-		if err := rows.Scan(&p.ProfileID, &p.Name, &p.Avatar, &kidsInt, &p.UpdatedAt); err != nil {
+		if err := rows.Scan(&p.ProfileID, &p.Name, &p.Avatar, &kidsInt, &p.AgeGroup, &p.UpdatedAt); err != nil {
 			return nil, err
 		}
 		p.IsKids = kidsInt == 1
+		if p.AgeGroup == "" {
+			p.AgeGroup = "adult"
+			if p.IsKids {
+				p.AgeGroup = "child"
+			}
+		}
 		profiles = append(profiles, p)
 	}
 	return profiles, nil
+}
+
+func (d *DB) DeleteUserProfile(ctx context.Context, id string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.db.ExecContext(ctx, "DELETE FROM user_profiles WHERE profile_id=?", id)
+	return err
 }
 
 func (d *DB) SaveUserProfile(ctx context.Context, p UserProfile) error {
@@ -347,21 +361,32 @@ func (d *DB) SaveUserProfile(ctx context.Context, p UserProfile) error {
 		p.UpdatedAt = now
 	}
 
+	switch p.AgeGroup {
+	case "adult", "teen", "child":
+		p.IsKids = p.AgeGroup != "adult"
+	default:
+		p.AgeGroup = ""
+	}
 	kidsInt := 0
 	if p.IsKids {
 		kidsInt = 1
 	}
 
 	query := `
-	INSERT INTO user_profiles (profile_id, name, avatar, is_kids, updated_at)
-	VALUES (?, ?, ?, ?, ?)
+	INSERT INTO user_profiles (profile_id, name, avatar, is_kids, age_group, updated_at)
+	VALUES (?, ?, ?, ?, ?, ?)
 	ON CONFLICT(profile_id) DO UPDATE SET
 		name = excluded.name,
 		avatar = CASE WHEN excluded.avatar = '' THEN user_profiles.avatar ELSE excluded.avatar END,
+		age_group = CASE
+			WHEN excluded.age_group <> '' THEN excluded.age_group
+			WHEN excluded.is_kids = user_profiles.is_kids THEN user_profiles.age_group
+			ELSE ''
+		END,
 		is_kids = excluded.is_kids,
 		updated_at = excluded.updated_at;
 	`
-	_, err := d.db.ExecContext(ctx, query, p.ProfileID, p.Name, p.Avatar, kidsInt, p.UpdatedAt)
+	_, err := d.db.ExecContext(ctx, query, p.ProfileID, p.Name, p.Avatar, kidsInt, p.AgeGroup, p.UpdatedAt)
 	return err
 }
 

@@ -48,6 +48,10 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import no.aura.box.AnimeGenre
+import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Check
+import no.aura.box.Library
+import androidx.compose.runtime.staticCompositionLocalOf
 import no.aura.box.Catalog
 import no.aura.box.LocalPlatform
 import no.aura.box.PlatformBackHandler
@@ -117,12 +121,14 @@ private val movieGenreOrder = listOf(28, 35, 18, 53, 27, 878, 10749, 16, 99, 80,
 private val tvGenreOrder = listOf(10759, 35, 18, 80, 10765, 99, 16, 9648, 10751, 10764, 10762, 10768, 37)
 
 /** The genre wheel under a hero: the best known genres first, then the rest A–Å, then Anime. */
-internal fun genreWheel(genres: Map<Int, String>, type: MediaType): List<WheelGenre> {
+internal val LocalAnimeEnabled = androidx.compose.runtime.staticCompositionLocalOf { true }
+
+internal fun genreWheel(genres: Map<Int, String>, type: MediaType, animeEnabled: Boolean = true): List<WheelGenre> {
     if (genres.isEmpty()) return emptyList()
     val order = if (type == MediaType.MOVIE) movieGenreOrder else tvGenreOrder
     val known = order.mapNotNull { id -> genres[id]?.let { WheelGenre(id, it) } }
     val rest = genres.filterKeys { it !in order }.map { (id, name) -> WheelGenre(id, name) }.sortedBy { it.name }
-    return known + rest + WheelGenre(AnimeGenre, "Anime")
+    return known + rest + listOfNotNull(WheelGenre(AnimeGenre, "Anime").takeIf { animeEnabled })
 }
 
 /** TMDB uses other genre ids for series; the Hot & New wheel (film genres) maps them here. */
@@ -277,24 +283,32 @@ internal fun Modifier.heroNavigation(count: Int, step: (Int) -> Unit): Modifier 
 }
 
 /** Home's hero: four titles (film, serie, film, serie) that change every 20 seconds. Swipe or tap the dots to step. */
+internal val LocalHeroLibrary = staticCompositionLocalOf<Library?> { null }
+
 @Composable
-internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, liked: Set<String>, onLike: (TmdbTitle) -> Unit, onOpen: (TmdbTitle) -> Unit, showReleaseDate: Boolean = false) {
+internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, liked: Set<String>, onLike: (TmdbTitle) -> Unit, onOpen: (TmdbTitle) -> Unit, showReleaseDate: Boolean = false, allowTrailer: Boolean = true) {
     var index by remember(items) { mutableIntStateOf(0) }
-    LaunchedEffect(items, index) {
-        if (items.size > 1) {
+    val library = LocalHeroLibrary.current
+    val platform = LocalPlatform.current
+    var trailerPlaying by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(items, index, trailerPlaying) {
+        if (items.size > 1 && trailerPlaying == null) {
             delay(HomeHeroRotateMs)
             index = nextHeroIndex(index, items.size)
         }
     }
     val current = items.getOrNull(index) ?: return
-    val uri = LocalUriHandler.current
     val shape = RoundedCornerShape(22.dp)
     val text = Color(0xFFF9F8FF)
     val detail = produceState<TmdbDetails?>(null, current.ref) {
         value = null
         value = (Catalog.details(current.ref) as? TmdbResult.Ok)?.value
     }.value
-    val trailer = detail?.takeIf { it.ref == current.ref }?.trailerKey
+    val trailer = detail?.takeIf { allowTrailer && it.ref == current.ref }?.trailerKey
+    val upcoming = (detail?.date ?: current.date)?.let { it > no.aura.box.today() } == true
+    fun openOrTrailer(title: TmdbTitle) {
+        if (upcoming && trailer != null && platform.supportsEmbeddedTrailers) trailerPlaying = trailer else onOpen(title)
+    }
     BoxWithConstraints(Modifier.fillMaxWidth().heroNavigation(items.size) { step ->
         index = nextHeroIndex(index, items.size, step)
     }) {
@@ -316,7 +330,7 @@ internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, 
                 .clip(shape).background(SurfaceColor)) {
                 Crossfade(current, animationSpec = tween(380), label = "Featured artwork") { title ->
                     AsyncImage(TmdbImages.url(TmdbImages.HERO, title.backdropPath ?: title.posterPath),
-                        title.title, Modifier.fillMaxSize().clickable { onOpen(title) }, contentScale = ContentScale.Crop)
+                        title.title, Modifier.fillMaxSize().clickable { openOrTrailer(title) }, contentScale = ContentScale.Crop)
                 }
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                     0f to Color.Black.copy(alpha = .13f), .55f to Color.Transparent, 1f to Color.Black.copy(alpha = .72f))))
@@ -338,9 +352,7 @@ internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, 
                 }
                 Row(Modifier.align(Alignment.BottomStart).padding(start = 18.dp, end = 72.dp, bottom = 18.dp)
                     .clip(RoundedCornerShape(24.dp)).clickable {
-                        if (trailer == null || runCatching {
-                            uri.openUri("https://www.youtube.com/watch?v=$trailer")
-                        }.isFailure) onOpen(current)
+                        openOrTrailer(current)
                     }, verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Box(Modifier.size(44.dp).clip(CircleShape).background(Color.White.copy(alpha = .22f)),
                         contentAlignment = Alignment.Center) {
@@ -349,15 +361,28 @@ internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, 
                     Column {
                         Text(current.title, color = text, fontSize = 15.sp, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Text(if (trailer != null) t("Watch trailer") else t("More info"), color = text, fontSize = 13.sp)
+                        Text(if (upcoming && trailer != null && platform.supportsEmbeddedTrailers) t("Watch trailer") else t("More info"), color = text, fontSize = 13.sp)
                     }
                 }
                 val loved = current.ref.key in liked
-                Box(Modifier.align(Alignment.BottomEnd).padding(18.dp).size(37.dp).clip(CircleShape)
-                    .border(1.dp, text.copy(alpha = .75f), CircleShape).background(Color.Black.copy(alpha = .22f))
-                    .clickable(onClickLabel = if (loved) t("Liked") else t("Like")) { onLike(current) }, contentAlignment = Alignment.Center) {
-                    Icon(if (loved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null,
-                        Modifier.size(18.dp), tint = text)
+                Row(Modifier.align(Alignment.BottomEnd).padding(18.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                    if (library != null && platform.device != no.aura.box.Device.TV) {
+                        val saved = current.ref.key in library.saved
+                        Box(Modifier.size(37.dp).clip(CircleShape)
+                            .border(1.dp, text.copy(alpha = .75f), CircleShape).background(Color.Black.copy(alpha = .22f))
+                            .clickable(onClickLabel = t(if (saved) "In My List" else "My List")) {
+                                library.toggleSaved(current.ref.key)
+                                if (!saved) platform.extensions?.watchlistAdded(current.ref)
+                            }, contentAlignment = Alignment.Center) {
+                            Icon(if (saved) Icons.Outlined.Check else Icons.Outlined.Add, null, Modifier.size(18.dp), tint = text)
+                        }
+                    }
+                    Box(Modifier.size(37.dp).clip(CircleShape)
+                        .border(1.dp, text.copy(alpha = .75f), CircleShape).background(Color.Black.copy(alpha = .22f))
+                        .clickable(onClickLabel = if (loved) t("Liked") else t("Like")) { onLike(current) }, contentAlignment = Alignment.Center) {
+                        Icon(if (loved) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder, null,
+                            Modifier.size(18.dp), tint = text)
+                    }
                 }
             }
             if (items.size > 1) Row(Modifier.align(Alignment.TopEnd),
@@ -372,6 +397,8 @@ internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, 
             }
         }
     }
+    trailerPlaying?.let { id -> platform.EmbeddedTrailer(id) { trailerPlaying = null } }
+
 }
 
 /** The row of black 16:9 genre cards under a hero. */
@@ -423,12 +450,17 @@ internal fun GenreBrowse(genre: WheelGenre, types: List<MediaType>, onBack: () -
         }
     }
     PlatformBackHandler(true, onBack)
+    val animeHero = rows.orEmpty().flatMap { it.second }.distinctBy { it.ref }.filter { it.backdropPath != null }.take(4)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
         item("header") {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 Pill(t("Back"), Icons.AutoMirrored.Outlined.ArrowBack, onClick = onBack)
                 Text(genre.name, fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
             }
+        }
+        if (genre.id == AnimeGenre && animeHero.isNotEmpty()) item("anime-hero") {
+            val library = LocalHeroLibrary.current
+            HomeHeroCarousel(animeHero, emptyMap(), library?.liked.orEmpty(), { library?.toggleLiked(it.ref.key) }, onOpen)
         }
         val loaded = rows
         if (loaded == null) item("loading") { Text(t("Loading %s …", genre.name), color = Color.LightGray) }

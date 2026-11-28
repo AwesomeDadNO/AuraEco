@@ -42,6 +42,11 @@ func Open(dbPath string) (*DB, error) {
 		}
 	}
 
+	if err := ensureColumn(sqlDB, "user_profiles", "age_group", "TEXT NOT NULL DEFAULT ''"); err != nil {
+		sqlDB.Close()
+		return nil, fmt.Errorf("sqlite migration age_group: %w", err)
+	}
+
 	return &DB{db: sqlDB}, nil
 }
 

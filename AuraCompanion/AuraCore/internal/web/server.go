@@ -9,6 +9,8 @@ import (
 	"fmt"
 	"net"
 	"net/http"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"time"
@@ -92,15 +94,28 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/admin/server/restart", s.requireAdmin(s.adminServerAction("restart")))
 	mux.Handle("POST /api/v1/admin/server/quit", s.requireAdmin(s.adminServerAction("quit")))
 	mux.Handle("POST /api/v1/devices/code", s.requireAdmin(s.adminNewCode))
+	mux.Handle("GET /api/v1/logs", s.requireAdmin(s.getLogs))
 
 	// AuraConnect Device Pairing API
 	mux.HandleFunc("GET /api/v1/link/info", s.linkInfo)
+	mux.HandleFunc("GET /api/link/info", s.linkInfo)
 	mux.HandleFunc("POST /api/v1/link/claim", s.linkClaim)
+	mux.HandleFunc("POST /api/link/claim", s.linkClaim)
+	mux.Handle("POST /api/v1/link/invite", s.requireDevice(s.deviceNewCode))
 	mux.Handle("GET /api/v1/link/me", s.requireDevice(s.linkMe))
+	mux.Handle("GET /api/link/me", s.requireDevice(s.linkMe))
 
-	// Delta Sync API
-	mux.Handle("GET /api/v1/sync", s.requireDevice(s.getSyncEvents))
-	mux.Handle("POST /api/v1/sync/progress", s.requireDevice(s.postProgress))
+	// Delta Sync API & AuraSync Module
+	if s.AuraSync != nil {
+		s.AuraSync.SetAdminChecker(func(r *http.Request) bool {
+			_, ok := s.loggedIn(r)
+			return ok
+		})
+		s.AuraSync.RegisterRoutes(mux)
+	} else {
+		mux.Handle("GET /api/v1/sync", s.requireDevice(s.getSyncEvents))
+		mux.Handle("POST /api/v1/sync/progress", s.requireDevice(s.postProgress))
+	}
 
 	// AuraStreams API
 	mux.Handle("GET /api/v1/aiostreams/profile", s.requireDevice(s.aiostreamsProfile))
@@ -109,7 +124,12 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/v1/aiostreams/config", s.requireAdmin(s.putAIOConfig))
 
 	// Profiles & TMDB Rules API
-	mux.Handle("GET /api/v1/profiles", s.requireDevice(s.listProfiles))
+	mux.Handle("GET /api/v1/profiles", s.requireProfileManager(s.listProfiles))
+	mux.Handle("GET /api/v1/sync/manage/profiles", s.requireProfileManager(s.listManagedProfiles))
+	mux.Handle("DELETE /api/v1/sync/manage/profiles/{id}", s.requireProfileManager(s.manageSyncProfile))
+	mux.Handle("DELETE /api/v1/sync/manage/profiles/{id}/{operation}", s.requireProfileManager(s.manageSyncProfile))
+	mux.Handle("POST /api/v1/sync/manage/profiles/{id}/restore", s.requireProfileManager(s.restoreDeletedSyncProfile))
+	mux.Handle("POST /api/v1/sync/manage/merge", s.requireProfileManager(s.mergeSyncProfiles))
 	mux.Handle("POST /api/v1/profiles", s.requireDevice(s.saveProfile))
 	mux.Handle("PUT /api/v1/profiles/{id}", s.requireDevice(s.putProfile))
 	mux.Handle("GET /api/v1/profiles/{id}/aiostreams", s.requireDevice(s.getProfileAIOStreams))
@@ -124,15 +144,25 @@ func (s *Server) Handler() http.Handler {
 
 	// Embedded AMC Module
 	if s.AMC != nil {
-		s.AMC.RegisterRoutes(mux, s.requireDevice, s.requireAdmin, deviceFrom, func(r *http.Request) bool {
+		s.AMC.RegisterRoutes(mux, s.requireDevice, s.requireAdmin, func(r *http.Request) config.Device {
+			dev := deviceFrom(r)
+			if dev.ID == "" {
+				if _, ok := s.loggedIn(r); ok {
+					return config.Device{
+						ID:          "admin",
+						Name:        "Administrator",
+						Type:        "ADMIN",
+						CanStream:   true,
+						CanDownload: true,
+						CanRemote:   true,
+					}
+				}
+			}
+			return dev
+		}, func(r *http.Request) bool {
 			_, ok := s.loggedIn(r)
 			return ok
 		})
-	}
-
-	// Embedded AuraSync Module
-	if s.AuraSync != nil {
-		s.AuraSync.RegisterRoutes(mux)
 	}
 
 	return mux
@@ -283,10 +313,14 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get()
+	serverType := "CORE"
+	if strings.HasPrefix(r.URL.Path, "/api/link") && !strings.HasPrefix(r.URL.Path, "/api/v1/link") {
+		serverType = "SERVER"
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"server_id":   cfg.ServerID,
 		"server_name": cfg.ServerName,
-		"type":        "CORE",
+		"type":        serverType,
 		"api":         1,
 		"version":     s.Version,
 	})
@@ -306,25 +340,62 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 	}
 	token, dev, err := s.devices.ClaimCode(in.Code, in.DeviceID, in.Name, in.Type)
 	if err != nil {
+		if errors.Is(err, auth.ErrBadCode) {
+			writeJSON(w, http.StatusForbidden, map[string]string{
+				"error":  "wrong_code",
+				"detail": "Ugyldig eller utløpt paringskode.",
+			})
+			return
+		}
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
 
 	cfg := s.store.Get()
+	serverType := "CORE"
+	if strings.HasPrefix(r.URL.Path, "/api/link") && !strings.HasPrefix(r.URL.Path, "/api/v1/link") {
+		serverType = "SERVER"
+	}
+
 	writeJSON(w, http.StatusOK, map[string]any{
 		"token": token,
 		"server": map[string]any{
 			"server_id":   cfg.ServerID,
 			"server_name": cfg.ServerName,
-			"type":        "CORE",
+			"type":        serverType,
+			"api":         1,
+			"version":     s.Version,
 		},
-		"device": dev,
+		"device": map[string]any{
+			"device_id":    dev.ID,
+			"name":         dev.Name,
+			"type":         dev.Type,
+			"can_invite":   dev.CanInvite,
+			"can_download": dev.CanDownload,
+			"can_stream":   dev.CanStream,
+			"can_remote":   dev.CanRemote,
+		},
 	})
 }
 
 func (s *Server) linkMe(w http.ResponseWriter, r *http.Request) {
 	dev := deviceFrom(r)
 	writeJSON(w, http.StatusOK, map[string]any{"device": dev})
+}
+
+func (s *Server) deviceNewCode(w http.ResponseWriter, r *http.Request) {
+	dev := deviceFrom(r)
+	if !dev.CanInvite {
+		writeErr(w, http.StatusForbidden, "Enheten har ikke tilgang til å invitere.")
+		return
+	}
+	code, err := s.devices.NewCode(dev.ID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Kunne ikke generere enhetskode.")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, code)
 }
 
 func (s *Server) adminNewCode(w http.ResponseWriter, r *http.Request) {
@@ -358,8 +429,25 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		if in.AMC.Indexer.APIKey == "" && c.AMC.Indexer.APIKey != "" {
 			in.AMC.Indexer.APIKey = c.AMC.Indexer.APIKey
 		}
+		if in.AMC.Indexer.SlskdAPIKey == "" && c.AMC.Indexer.SlskdAPIKey != "" {
+			in.AMC.Indexer.SlskdAPIKey = c.AMC.Indexer.SlskdAPIKey
+		}
 		c.AMC = in.AMC
 		c.AuraSync = in.AuraSync
+		if in.MusicQuality != "" {
+			c.MusicQuality = in.MusicQuality
+		}
+		if in.SyncFrequency > 0 {
+			c.SyncFrequency = in.SyncFrequency
+		}
+		c.SubtitlesEnabled = in.SubtitlesEnabled
+		if in.StreamsMode != "" {
+			c.StreamsMode = in.StreamsMode
+		}
+		c.EnableLocalSync = in.EnableLocalSync
+		if in.AuraBox.DisplayOutput != "" {
+			c.AuraBox = in.AuraBox
+		}
 		return nil
 	})
 	if err != nil {
@@ -370,6 +458,20 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		_ = s.TailscaleNode.UpdateConfig(r.Context(), cfg.Tailscale, s.Handler())
 	}
 	writeJSON(w, http.StatusOK, cfg)
+}
+
+func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
+	logPath := filepath.Join(filepath.Dir(s.store.Path()), "auracore.log")
+	b, err := os.ReadFile(logPath)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"logs": "Ingen loggfil funnet enda."})
+		return
+	}
+	lines := strings.Split(string(b), "\n")
+	if len(lines) > 200 {
+		lines = lines[len(lines)-200:]
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"logs": strings.Join(lines, "\n")})
 }
 
 func (s *Server) tailscaleStatus(w http.ResponseWriter, r *http.Request) {
@@ -582,6 +684,20 @@ func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	if s.AuraSync != nil {
+		aliases, err := s.AuraSync.ProfileAliases(r.Context())
+		if err != nil {
+			writeErr(w, 500, "Kunne ikke lese profilkoblinger.")
+			return
+		}
+		active := profiles[:0]
+		for _, profile := range profiles {
+			if _, retired := aliases[profile.ProfileID]; !retired {
+				active = append(active, profile)
+			}
+		}
+		profiles = active
+	}
 	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
 }
 
@@ -592,6 +708,9 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if in.ProfileID == "" {
 		writeErr(w, http.StatusBadRequest, "Mangler profile_id")
+		return
+	}
+	if !s.activeSyncProfile(w, r, in.ProfileID) {
 		return
 	}
 	if err := s.db.SaveUserProfile(r.Context(), in); err != nil {
@@ -618,6 +737,9 @@ func (s *Server) putProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.Name) > 80 {
 		in.Name = in.Name[:80]
+	}
+	if !s.activeSyncProfile(w, r, in.ProfileID) {
+		return
 	}
 	if err := s.db.SaveUserProfile(r.Context(), in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
@@ -806,7 +928,10 @@ func (s *Server) requireDevice(h http.HandlerFunc) http.Handler {
 		token := auth.BearerToken(r)
 		dev, ok := s.devices.AuthenticateToken(token)
 		if !ok {
-			writeErr(w, http.StatusUnauthorized, "Du må koble til enheten.")
+			writeJSON(w, http.StatusUnauthorized, map[string]string{
+				"error":  "unpaired",
+				"detail": "Du må koble til enheten via AuraCore.",
+			})
 			return
 		}
 		r = r.WithContext(context.WithValue(r.Context(), deviceKey, dev))

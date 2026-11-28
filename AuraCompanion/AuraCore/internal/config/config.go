@@ -30,6 +30,23 @@ type Config struct {
 	DownloadDir   string                   `json:"download_dir"`
 	AMC           AMCConfig                `json:"amc"`
 	AuraSync      AuraSyncConfig           `json:"aurasync"`
+
+	// Core & Engine settings (matches settings dashboard)
+	MusicQuality     string          `json:"music_quality,omitempty"`
+	SyncFrequency    int             `json:"sync_frequency,omitempty"`
+	SubtitlesEnabled bool            `json:"subtitles_enabled"`
+	StreamsMode      string          `json:"streams_mode,omitempty"`
+	EnableLocalSync  bool            `json:"enable_local_sync"`
+	AuraBox          AuraBoxSettings `json:"aurabox"`
+}
+
+// AuraBoxSettings controls the TV & Display settings for AuraBox.
+type AuraBoxSettings struct {
+	DisplayOutput string  `json:"display_output"`
+	UIScale       float64 `json:"ui_scale"`
+	EnableUI      bool    `json:"enable_ui"`
+	DeviceID      string  `json:"device_id"`
+	Version       string  `json:"version"`
 }
 
 // AMCConfig controls the embedded AuraMusic Companion module.
@@ -48,12 +65,19 @@ type MetadataConfig struct {
 	Contact     string `json:"contact,omitempty"`
 }
 
-// IndexerConfig controls music indexers (Knaben torrents, Prowlarr).
+// IndexerConfig controls music indexers (Knaben torrents, Prowlarr, Soulseek, YouTube).
 type IndexerConfig struct {
-	NoKnaben bool   `json:"no_knaben,omitempty"`
-	Enabled  bool   `json:"enabled"`
-	URL      string `json:"url,omitempty"`
-	APIKey   string `json:"api_key,omitempty"`
+	NoKnaben        bool   `json:"no_knaben"`
+	Enabled         bool   `json:"enabled"` // Prowlarr enabled
+	URL             string `json:"url,omitempty"`
+	APIKey          string `json:"api_key,omitempty"`
+	SoulseekEnabled bool   `json:"soulseek_enabled"`
+	SlskdURL        string `json:"slskd_url,omitempty"`
+	SlskdAPIKey     string `json:"slskd_api_key,omitempty"`
+	YouTubeEnabled  bool   `json:"youtube_enabled"`
+	YtDlpPath       string `json:"ytdlp_path,omitempty"`
+	AudioFormat     string `json:"audio_format,omitempty"`
+	CobaltURL       string `json:"cobalt_url,omitempty"`
 }
 
 // AuraSyncConfig controls the embedded AuraSync state event journal module.
@@ -202,6 +226,24 @@ func Open(path string) (*Store, error) {
 	}
 	if cfg.AMC.Metadata == (MetadataConfig{}) {
 		cfg.AMC.Metadata = MetadataConfig{MusicBrainz: true, CoverArt: true}
+	}
+	if cfg.AuraBox.DisplayOutput == "" {
+		cfg.AuraBox = AuraBoxSettings{
+			DisplayOutput: "1080p",
+			UIScale:       1.0,
+			EnableUI:      true,
+			DeviceID:      "AuraBox-LivingRoom",
+			Version:       "1.1.2-beta",
+		}
+	}
+	if cfg.MusicQuality == "" {
+		cfg.MusicQuality = "High Quality"
+	}
+	if cfg.SyncFrequency == 0 {
+		cfg.SyncFrequency = 30
+	}
+	if cfg.StreamsMode == "" {
+		cfg.StreamsMode = "TorBox Active"
 	}
 	s.cfg = cfg
 	return s, nil

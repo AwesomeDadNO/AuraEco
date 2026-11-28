@@ -98,7 +98,7 @@ data class AmcSearchResult(
 object AmcManager {
     private const val DISCOVERY_PORT = 47132
 
-    /** Broadcasts AURA-DISCOVER|1 on UDP port 47132 to discover AMC (AuraMusic Companion) servers. */
+    /** Broadcasts AURA-DISCOVER|1 on UDP port 47132 to discover AuraCore & AMC servers. */
     suspend fun discoverServers(timeoutMs: Long = 3000): List<AmcServerInfo> = withContext(Dispatchers.IO) {
         val servers = mutableListOf<AmcServerInfo>()
         var socket: DatagramSocket? = null
@@ -119,11 +119,11 @@ object AmcManager {
                     socket.receive(recvPacket)
                     val msg = String(recvPacket.data, 0, recvPacket.length, Charsets.UTF_8).trim()
                     val parts = msg.split("|")
-                    if (parts.size >= 6 && parts[0] == "AURA-HERE" && parts[4] == "SERVER") {
+                    if (parts.size >= 6 && parts[0] == "AURA-HERE" && (parts[4] == "SERVER" || parts[4] == "CORE")) {
                         val apiVer = parts[1].toIntOrNull() ?: 1
                         val serverId = parts[2]
                         val serverName = parts[3]
-                        val port = parts[5].toIntOrNull() ?: 8484
+                        val port = parts[5].toIntOrNull() ?: 8989
                         val ip = recvPacket.address.hostAddress ?: continue
                         val baseUrl = "http://$ip:$port"
                         if (servers.none { it.serverId == serverId || it.baseUrl == baseUrl }) {
@@ -140,7 +140,7 @@ object AmcManager {
         servers
     }
 
-    /** Claims a 6-digit pairing code from AMC via POST /api/link/claim. */
+    /** Claims a 6-digit pairing code from AuraCore / AMC via POST /api/link/claim. */
     suspend fun claimCode(
         baseUrl: String,
         code: String,
@@ -188,14 +188,14 @@ object AmcManager {
             val json = JSONObject(responseText)
             val token = json.optString("token")
             val serverObj = json.optJSONObject("server")
-            val serverId = serverObj?.optString("server_id") ?: "amc_server"
-            val serverName = serverObj?.optString("server_name") ?: "AuraMusic Companion"
+            val serverId = serverObj?.optString("server_id") ?: json.optString("server_id", "auracore")
+            val serverName = serverObj?.optString("server_name") ?: json.optString("server_name", "AuraCore")
 
-            if (token.isBlank()) return@withContext Result.failure(Exception("Ingen enhetstoken mottatt fra AMC."))
+            if (token.isBlank()) return@withContext Result.failure(Exception("Ingen enhetstoken mottatt fra AuraCore."))
 
             Result.success(AmcPairResult(token, serverId, serverName, cleanUrl))
         } catch (e: Exception) {
-            Result.failure(Exception("Kunne ikke koble til AMC server: ${e.message}"))
+            Result.failure(Exception("Kunne ikke koble til AuraCore server: ${e.message}"))
         }
     }
 

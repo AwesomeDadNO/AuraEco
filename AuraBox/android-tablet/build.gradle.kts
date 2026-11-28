@@ -10,7 +10,7 @@ android {
         applicationId = "no.aura.box.tablet"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
+        versionCode = providers.gradleProperty("aura.buildNumber").get().toInt()
         versionName = "1.0.0"
     }
     buildTypes {

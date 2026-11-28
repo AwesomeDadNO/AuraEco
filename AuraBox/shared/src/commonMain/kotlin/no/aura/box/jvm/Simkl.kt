@@ -103,6 +103,28 @@ internal class Simkl(env: JvmEnv) {
         if (success) sync()
     }
 
+    private data class PlaybackUpdate(val ref: TitleRef, val season: Int?, val episode: Int?, val fraction: Float)
+    private val playbackUpdates = kotlinx.coroutines.channels.Channel<PlaybackUpdate>(32,
+        kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
+    fun playbackEnded(ref: TitleRef, season: Int?, episode: Int?, position: Long, duration: Long) {
+        if (connected && position >= 5_000 && duration > 0) {
+            playbackUpdates.trySend(PlaybackUpdate(ref, season, episode, (position.toDouble() / duration).toFloat()))
+        }
+    }
+
+    suspend fun sendPlaybackUpdates() {
+        for (update in playbackUpdates) {
+            val sent = mutex.withLock {
+                if (!connected) return@withLock false
+                val bundle = withContext(Dispatchers.IO) { tokens.get(ServerProfile) } ?: return@withLock false
+                client.reportPlayback(bundle, update.ref, update.season, update.episode, update.fraction) { credentials ->
+                    withContext(Dispatchers.IO) { tokens.save(ServerProfile, credentials) }
+                }
+            }
+            if (sent) sync()
+        }
+    }
+
     suspend fun disconnect() = mutex.withLock {
         val saved = withContext(Dispatchers.IO) {
             val bundle = tokens.get(ServerProfile)

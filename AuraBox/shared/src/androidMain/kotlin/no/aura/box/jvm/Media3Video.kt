@@ -43,29 +43,43 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
     val next = session.nextEpisode
     val context = LocalContext.current
     val player = remember(session) { newPlayer(context) }
+    var fractionPending by remember(session) { mutableStateOf(session.startPositionMs == 0L && session.startFraction > 0f) }
     var index by remember(session) { mutableIntStateOf(0) }
-    var resume by remember(session) { mutableLongStateOf(0L) }
+    var resume by remember(session) { mutableLongStateOf(session.startPositionMs) }
     var message by remember(session) { mutableStateOf<String?>(t("Starting …")) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
+    no.aura.box.RecordPlayback(playing, session.playbackMedium)
     var refresh by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
             override fun onPlayerError(error: PlaybackException) {
                 if (player.currentPosition > 0) resume = player.currentPosition
-                if (index < session.sources.lastIndex) { index++; message = t("The source failed. Trying the next one …") }
+                if (session.canTry(index + 1)) { index++; message = t("The source failed. Trying the next one …") }
                 else message = t("No source could be played.")
             }
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_READY) message = null }
+            override fun onPlaybackStateChanged(state: Int) {
+                if (state == Player.STATE_READY) {
+                    message = null
+                    if (fractionPending && player.duration > 0) {
+                        fractionPending = false
+                        player.seekTo((player.duration * session.startFraction.coerceIn(0f, .95f)).toLong())
+                    }
+                }
+            }
         }
         player.addListener(listener)
-        onDispose { player.removeListener(listener); player.release() }
+        onDispose {
+            player.removeListener(listener)
+            session.playbackEnded?.invoke(player.currentPosition, player.duration)
+            player.release()
+        }
     }
     LaunchedEffect(session, index) {
-        val url = session.sources.getOrNull(index)?.resolve()
+        val url = session.sourceAt(index)?.resolve()
         if (url == null) {
-            if (index < session.sources.lastIndex) index++ else message = t("No source could be played.")
+            if (session.canTry(index + 1)) index++ else message = t("No source could be played.")
             return@LaunchedEffect
         }
         val item = MediaItem.Builder().setUri(url)
@@ -88,6 +102,7 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
             position = player.currentPosition.coerceAtLeast(0)
             duration = player.duration.takeIf { it != C.TIME_UNSET }?.coerceAtLeast(0) ?: 0L
             playing = player.isPlaying
+            if (playing) session.savePosition?.invoke(position, duration)
             refresh++
             delay(250)
         }

@@ -60,6 +60,16 @@ func (s *Service) searchServices() []indexer.Source {
 	if ix := cfg.AMC.Indexer; ix.Enabled && ix.URL != "" && ix.APIKey != "" {
 		out = append(out, s.newProwlarr(ix))
 	}
+	if ix := cfg.AMC.Indexer; ix.SoulseekEnabled {
+		if ix.SlskdURL != "" {
+			out = append(out, indexer.NewSlskd(ix.SlskdURL, ix.SlskdAPIKey))
+		} else {
+			out = append(out, indexer.NewSoulseekNative())
+		}
+	}
+	if ix := cfg.AMC.Indexer; ix.YouTubeEnabled {
+		out = append(out, indexer.NewYtDlp(ix.YtDlpPath, ix.AudioFormat, ix.CobaltURL))
+	}
 	return out
 }
 
@@ -456,6 +466,19 @@ func (s *Service) registerMusicRoutes(
 	requireDevice func(http.HandlerFunc) http.Handler,
 	requireAdmin func(http.HandlerFunc) http.Handler,
 ) {
+	reqReader := func(h http.HandlerFunc) http.Handler {
+		byToken := requireDevice(h)
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if authHdr := r.Header.Get("Authorization"); authHdr == "" {
+				if s.adminLogged != nil && s.adminLogged(r) {
+					h(w, r)
+					return
+				}
+			}
+			byToken.ServeHTTP(w, r)
+		})
+	}
+
 	register := func(pattern string, handler http.Handler) {
 		mux.Handle(pattern, handler)
 		if strings.HasPrefix(pattern, "GET /api/") {
@@ -467,17 +490,20 @@ func (s *Service) registerMusicRoutes(
 		}
 	}
 
-	register("GET /api/music/status", requireDevice(s.musicStatus))
-	register("GET /api/music/discover", requireDevice(s.musicDiscover))
-	register("GET /api/music/search", requireDevice(s.musicSearch))
-	register("GET /api/events", requireDevice(s.appEvents))
-	register("GET /api/music/sources", requireDevice(s.musicSources))
-	register("GET /api/music/downloads", requireDevice(s.musicDownloads))
-	register("POST /api/music/downloads", requireDevice(s.musicDownloadRequest))
-	register("GET /api/music/downloads/{id}", requireDevice(s.musicDownload))
-	register("DELETE /api/music/downloads/{id}", requireDevice(s.musicDownloadCancel))
+	register("GET /api/music/status", reqReader(s.musicStatus))
+	register("GET /api/music/discover", reqReader(s.musicDiscover))
+	register("GET /api/music/search", reqReader(s.musicSearch))
+	register("GET /api/events", reqReader(s.appEvents))
+	register("GET /api/music/sources", reqReader(s.musicSources))
+	register("GET /api/music/downloads", reqReader(s.musicDownloads))
+	register("POST /api/music/downloads", reqReader(s.musicDownloadRequest))
+	register("GET /api/music/downloads/{id}", reqReader(s.musicDownload))
+	register("DELETE /api/music/downloads/{id}", reqReader(s.musicDownloadCancel))
 
 	register("POST /api/indexer/test", requireAdmin(s.indexerTest))
+	register("POST /api/soulseek/test", requireAdmin(s.soulseekTest))
+	register("POST /api/youtube/test", requireAdmin(s.youtubeTest))
+	register("GET /api/metadata/search", requireAdmin(s.metadataSearch))
 	register("GET /api/admin/sources", requireAdmin(s.adminSources))
 	register("GET /api/admin/downloads", requireAdmin(s.adminDownloads))
 	register("POST /api/admin/downloads", requireAdmin(s.adminDownloadRequest))
@@ -490,7 +516,7 @@ func (s *Service) registerMusicRoutes(
 func (s *Service) musicStatus(w http.ResponseWriter, r *http.Request) {
 	dev := s.deviceFrom(r)
 	caps := s.musicCaps()
-	caps["can_download"] = dev.CanDownload
+	caps["can_download"] = dev.CanDownload || (s.adminLogged != nil && s.adminLogged(r))
 	writeJSON(w, http.StatusOK, caps)
 }
 
@@ -651,6 +677,63 @@ func (s *Service) indexerTest(w http.ResponseWriter, r *http.Request) {
 		detail = fmt.Sprintf("Prowlarr %s svarer, men har ingen aktive indeksere. Legg til en i Prowlarr.", ver)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": n > 0, "detail": detail})
+}
+
+func (s *Service) soulseekTest(w http.ResponseWriter, r *http.Request) {
+	ix := s.store.Get().AMC.Indexer
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	if ix.SlskdURL != "" {
+		slsk := indexer.NewSlskd(ix.SlskdURL, ix.SlskdAPIKey)
+		ver, err := slsk.Status(ctx)
+		if err != nil {
+			writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("Slskd feil: %v", err)})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": fmt.Sprintf("Slskd %s er tilkoblet og klar.", ver)})
+		return
+	}
+	native := indexer.NewSoulseekNative()
+	status, err := native.Status(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("Innebygd Soulseek feil: %v", err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": status})
+}
+
+func (s *Service) youtubeTest(w http.ResponseWriter, r *http.Request) {
+	ix := s.store.Get().AMC.Indexer
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	yt := indexer.NewYtDlp(ix.YtDlpPath, ix.AudioFormat, ix.CobaltURL)
+	status, err := yt.Status(ctx)
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"ok": false, "detail": fmt.Sprintf("YouTube feil: %v", err)})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": status})
+}
+
+func (s *Service) metadataSearch(w http.ResponseWriter, r *http.Request) {
+	m := s.store.Get().AMC.Metadata
+	if !m.MusicBrainz {
+		writeErr(w, http.StatusConflict, "MusicBrainz er slått av.")
+		return
+	}
+	q := strings.TrimSpace(r.URL.Query().Get("q"))
+	if q == "" || len(q) > 200 {
+		writeErr(w, http.StatusBadRequest, "Skriv inn et søk.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	albums, err := s.musicBrainz(m).SearchAlbums(ctx, q, 8)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"albums": albums})
 }
 
 func (s *Service) musicDownloads(w http.ResponseWriter, r *http.Request) {

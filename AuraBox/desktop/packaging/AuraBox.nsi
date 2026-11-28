@@ -2,7 +2,7 @@
 ; Installs for the current user in %LOCALAPPDATA%\Programs\AuraBox (Java and libVLC included), adds Start menu and
 ; desktop shortcuts and an entry under Settings > Apps > Installed apps. Running it again updates AuraBox; settings
 ; and sign-ins (%APPDATA%\AuraBox) are kept. Built on the Mac by build-installers.sh (makensis).
-; Defines from the command line: VERSION, JAR, RUNTIME, LIBVLC, ICON, OUTFILE, [WIZARD].
+; Defines from the command line: VERSION, BUILD, JAR, RUNTIME, LIBVLC, ICON, OUTFILE, [WIZARD].
 
 Unicode true
 ManifestDPIAware true
@@ -16,11 +16,14 @@ SetCompressorDictSize 64
 Name "AuraBox"
 OutFile "${OUTFILE}"
 InstallDir "$LOCALAPPDATA\Programs\AuraBox"
-BrandingText "AuraBox ${VERSION}"
-VIProductVersion "${VERSION}.0"
+!ifndef BUILD
+  !error "Pass the build number from Gradle with -DBUILD"
+!endif
+BrandingText "AuraBox ${VERSION} (build ${BUILD})"
+VIProductVersion "${VERSION}.${BUILD}"
 VIAddVersionKey /LANG=0 "ProductName" "AuraBox"
 VIAddVersionKey /LANG=0 "FileDescription" "AuraBox Setup"
-VIAddVersionKey /LANG=0 "FileVersion" "${VERSION}"
+VIAddVersionKey /LANG=0 "FileVersion" "${VERSION}.${BUILD}"
 VIAddVersionKey /LANG=0 "ProductVersion" "${VERSION}"
 VIAddVersionKey /LANG=0 "CompanyName" "Aura"
 VIAddVersionKey /LANG=0 "LegalCopyright" "Aura"

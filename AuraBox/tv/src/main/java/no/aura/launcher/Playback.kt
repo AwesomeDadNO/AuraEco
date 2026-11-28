@@ -9,6 +9,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.window.DialogWindowProvider
+import android.view.WindowManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
@@ -29,6 +32,7 @@ import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import no.aura.corelink.*
 import no.aura.os.v2.tmdb.MediaType
@@ -36,9 +40,13 @@ import no.aura.os.v2.tmdb.TmdbResult
 import no.aura.os.v2.tmdb.TitleRef
 import no.aura.os.v2.ultramax.*
 
-internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null) {
+internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null, val auraProfile: String = "p_admin", val preferences: () -> no.aura.box.AuraPlaybackPreferences = { no.aura.box.AuraPlaybackPreferences() }, val autoSync: () -> Boolean = { true }) {
     private val prefs = context.getSharedPreferences("aura_playback", 0)
-    private val store = KeystoreUltraCodeStore(prefs)
+    private val store = KeystoreUltraCodeStore(context)
+    private val legacyStore = KeystoreUltraCodeStore(prefs)
+    private fun activeCode() = store.load() ?: legacyStore.load()?.also {
+        if (store.save(it)) legacyStore.clear()
+    }
     var initialized by mutableStateOf(false)
         private set
     var connected by mutableStateOf(false)
@@ -47,7 +55,7 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     val client = UltraMaxClient(UrlConnectionUltraHttp())
 
     suspend fun refresh() {
-        connected = withContext(Dispatchers.IO) { store.load() != null }
+        connected = withContext(Dispatchers.IO) { activeCode() != null }
         initialized = true
     }
 
@@ -60,20 +68,21 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     }
 
     suspend fun disconnect() {
-        withContext(Dispatchers.IO) { store.clear() }
+        withContext(Dispatchers.IO) { store.clear(); legacyStore.clear() }
         connected = false
     }
 
-    suspend fun sources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
-        if (auraCore?.server != null) {
-            val mediaId = coreMediaId(ref.key, season, episode)
-            if (mediaId != null) {
-                val imdbId = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
-                val streams = auraCore.resolve(mediaId, profileId = "p_admin", imdbId = imdbId).directStreams()
-                if (streams.isNotEmpty()) return streams.map { UltraStream(it.label, "AuraCore", Quality.detect(it.quality), it.url) }
-            }
+    suspend fun coreSources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
+        val core = auraCore?.takeIf { it.server != null } ?: return emptyList()
+        val mediaId = coreMediaId(ref.key, season, episode) ?: return emptyList()
+        val imdbId = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
+        return core.resolve(mediaId, profileId = auraProfile, imdbId = imdbId).directStreams().map {
+            UltraStream(it.label, "AuraCore", Quality.detect(it.quality), it.url)
         }
-        val code = withContext(Dispatchers.IO) { store.load() } ?: return emptyList()
+    }
+
+    suspend fun ultraSources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
+        val code = withContext(Dispatchers.IO) { activeCode() } ?: return emptyList()
         val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
             ?.takeIf { UltraRoute.IMDB.matches(it) } ?: return emptyList()
         val route = if (ref.type == MediaType.MOVIE) UltraRoute.Movie(imdb)
@@ -81,6 +90,7 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
             episode?.takeIf { it in 1..9999 } ?: return emptyList())
         return (client.streams(code, route) as? UltraResult.Ok)?.value.orEmpty()
     }
+
 }
 
 internal data class PlaySelection(
@@ -92,23 +102,37 @@ internal data class PlaySelection(
 @Composable
 internal fun AuraBoxPlayer(
     selection: PlaySelection, settings: PlaybackSettings,
-    serverSource: Pair<ServerMatch, ServerPlayback>?, nextEpisode: (() -> Unit)? = null, close: () -> Unit,
+    serverSource: Pair<ServerMatch, ServerPlayback>?, syncScope: kotlinx.coroutines.CoroutineScope, nextEpisode: (() -> Unit)? = null, close: () -> Unit,
 ) {
     val context = LocalContext.current
+    val auraCore = settings.auraCore
+    val coreMediaId = coreMediaId(selection.ref.key, selection.season, selection.episode)
     val history = LocalViewingHistory.current
+    val simkl = LocalSimkl.current.takeIf { LocalProfiles.current?.active == "main" }
     val rating by produceState<no.aura.os.v2.tmdb.TmdbDetails?>(null, selection.ref) {
         value = (Catalog.details(selection.ref) as? no.aura.os.v2.tmdb.TmdbResult.Ok)?.value
     }
     val serverPlayback = LocalMediaServers.current?.service?.libraryPlayback
     var useServer by remember(serverSource) { mutableStateOf(serverSource != null && serverPlayback != null) }
     var streams by remember(selection) { mutableStateOf<List<UltraStream>?>(null) }
+    var ultraPending by remember(selection) { mutableStateOf(true) }
     var sourceIndex by remember(selection) { mutableIntStateOf(0) }
     var reloadSource by remember(selection) { mutableIntStateOf(0) }
     var playOnSwitch by remember(selection) { mutableStateOf(true) }
-    val player = remember { ExoPlayer.Builder(context).setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true).build() }
+    val player = remember {
+        ExoPlayer.Builder(context).setAudioAttributes(androidx.media3.common.AudioAttributes.DEFAULT, true).build().also { player ->
+            val preferred = settings.preferences()
+            player.trackSelectionParameters = player.trackSelectionParameters.buildUpon()
+                .setPreferredAudioLanguage(preferred.audio.ifBlank { null })
+                .setPreferredTextLanguage(preferred.subtitles.ifBlank { null })
+                .setTrackTypeDisabled(androidx.media3.common.C.TRACK_TYPE_TEXT, preferred.subtitles.isBlank())
+                .setMaxVideoSize(Int.MAX_VALUE, preferred.height)
+                .build()
+        }
+    }
     var resumePosition by remember { mutableLongStateOf(selection.startMs) }
     var fractionPending by remember { mutableStateOf(selection.startMs == 0L && selection.startFraction > 0f) }
-    val empty = !useServer && streams?.let { sourceIndex >= it.size } == true
+    val empty = !useServer && !ultraPending && streams?.let { sourceIndex >= it.size } == true
     fun switchSource(index: Int) {
         if (player.currentPosition > 0) resumePosition = player.currentPosition
         playOnSwitch = player.playWhenReady
@@ -129,7 +153,15 @@ internal fun AuraBoxPlayer(
                 .createMediaSource(MediaItem.fromUri(handle.url)), if (fractionPending) 0L else resumePosition.takeIf { it > 0 } ?: handle.entry.resumeMs ?: 0L)
             player.prepare()
             player.play()
-        } else streams = settings.sources(selection.ref, selection.season, selection.episode)
+        } else streams = settings.coreSources(selection.ref, selection.season, selection.episode)
+    }
+    LaunchedEffect(useServer, streams, sourceIndex, ultraPending) {
+        val sources = streams ?: return@LaunchedEffect
+        if (!useServer && ultraPending && sourceIndex >= sources.size) {
+            val fallback = settings.ultraSources(selection.ref, selection.season, selection.episode)
+            streams = sources + fallback
+            ultraPending = false
+        }
     }
     // Ambient mode must never start over a film or episode.
     DisposableEffect(Unit) {
@@ -162,6 +194,17 @@ internal fun AuraBoxPlayer(
         onDispose {
             player.removeListener(listener)
             history?.save(selection, player.currentPosition, player.duration, player.playbackState == Player.STATE_ENDED)
+            simkl?.playbackEnded(selection.ref, selection.season, selection.episode, player.currentPosition, player.duration)
+            val position = player.currentPosition
+            val duration = player.duration
+            val completed = player.playbackState == Player.STATE_ENDED
+            if (auraCore?.server != null && coreMediaId != null && settings.autoSync() && duration > 0 && position >= 5_000) {
+                val status = if (completed || position.toDouble() / duration >= .95) "COMPLETED" else "PAUSED"
+                syncScope.launch {
+                    auraCore.syncProgress(coreMediaId, if (selection.season == null) "movie" else "tv", selection.title,
+                        selection.season, selection.episode, position, duration, status, settings.auraProfile)
+                }
+            }
             player.release()
         }
     }
@@ -177,8 +220,6 @@ internal fun AuraBoxPlayer(
         player.playWhenReady = playOnSwitch
         player.prepare()
     }
-    val auraCore = settings.auraCore
-    val coreMediaId = coreMediaId(selection.ref.key, selection.season, selection.episode)
     LaunchedEffect(player, auraCore?.server, coreMediaId) {
         if (auraCore?.server == null || coreMediaId == null) return@LaunchedEffect
         var savedProgress: Pair<Long, Boolean>? = null
@@ -199,9 +240,11 @@ internal fun AuraBoxPlayer(
             }
             val completed = player.playbackState == Player.STATE_ENDED
             val progress = position to completed
-            if (duration > 0 && (completed || position >= 5_000) && savedProgress != progress &&
-                (completed || !playing || now - lastSavedAt >= 30_000)) {
-                if (auraCore.progress(coreMediaId, if (completed) "COMPLETED" else "WATCHING", position, duration, now) is CoreResult.Ok) {
+            if (settings.autoSync() && duration > 0 && (completed || position >= 5_000) && savedProgress != progress &&
+                (completed || !playing || now - lastSavedAt >= 10_000)) {
+                if (auraCore.syncProgress(coreMediaId, if (selection.season == null) "movie" else "tv", selection.title,
+                    selection.season, selection.episode, position, duration,
+                    if (completed) "COMPLETED" else if (playing) "WATCHING" else "PAUSED", settings.auraProfile) is CoreResult.Ok) {
                     savedProgress = progress
                     lastSavedAt = now
                 }
@@ -235,6 +278,12 @@ internal fun AuraBoxPlayer(
         }
     }
     Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        val view = LocalView.current
+        DisposableEffect(view) {
+            val window = (view.parent as? DialogWindowProvider)?.window
+            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        }
         TvViewport {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             AndroidView(factory = {
@@ -243,10 +292,11 @@ internal fun AuraBoxPlayer(
                     setShutterBackgroundColor(android.graphics.Color.BLACK)
                     this.player = player
                     useController = false
+                    keepScreenOn = true
                     isFocusable = false
                 }
             }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
-            if (!useServer && (streams == null || empty)) {
+            if (!useServer && (streams == null || streams?.let { sourceIndex >= it.size } == true)) {
                 Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text(if (empty) "AuraBox fant ingen kilde som kunne spilles." else "Henter avspillingskilde …")
@@ -255,6 +305,9 @@ internal fun AuraBoxPlayer(
             VideoControls(player, selection, streams.orEmpty(), sourceIndex,
                 selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification,
                 descriptors = rating?.certificationDescriptors.orEmpty())
+            Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
+                no.aura.box.LocalSportsBanner.current?.invoke()
+            }
         }
         }
     }

@@ -37,7 +37,7 @@ internal fun AuraConnectPrompts(amp: AmpConnections) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(t("Check that %s shows the same number:", name))
                     Text(amp.requestSas.orEmpty(), fontSize = 34.sp, fontFamily = FontFamily.Monospace, fontWeight = FontWeight.Bold, color = Color(0xFFFE6800))
-                    Text(t("It can then play music here and control playback."), color = Color.LightGray)
+                    Text(t("Confirm the code to connect these devices. Profile sharing requires a separate approval."), color = Color.LightGray)
                 }
             },
             confirmButton = { Pill(t("Allow"), primary = true) { amp.decide(true) } },

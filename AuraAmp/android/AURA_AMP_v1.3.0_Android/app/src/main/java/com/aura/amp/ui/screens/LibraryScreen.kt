@@ -330,13 +330,13 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("AuraMusic ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                        Text("Companion", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                        Text("AuraCore ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                        Text("Music Engine", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
                     }
                     Text(
-                        text = if (amcTracks.size > 20) "Åpne server (${amcTracks.size}) →" else amcServerName,
+                        text = if (amcTracks.size > 20) "Åpne server (${amcTracks.size}) →" else amcServerName.ifBlank { "AuraCore" },
                         style = TextStyle(fontSize = 13.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold),
-                        modifier = Modifier.clickable { onOpenServer("AuraMusic") }
+                        modifier = Modifier.clickable { onOpenServer("AuraCore") }
                     )
                 }
 

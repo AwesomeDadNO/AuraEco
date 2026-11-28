@@ -42,6 +42,7 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
     var resume by remember(session) { mutableLongStateOf(0L) }
     var message by remember(session) { mutableStateOf<String?>(t("Starting …")) }
     var playing by remember { mutableStateOf(false) }
+    no.aura.box.RecordPlayback(playing, session.playbackMedium)
     val player = remember(session) {
         bridge.createPlayer().also { p ->
             p.setListener(object : NativePlayerListener {
@@ -58,7 +59,7 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
     LaunchedEffect(failedAt) {
         if (failedAt >= 0 && failedAt == index) {
             resume = player.positionMs().coerceAtLeast(resume)
-            if (index < session.sources.lastIndex) { message = t("The source failed. Trying the next one …"); index++ }
+            if (session.canTry(index + 1)) { message = t("The source failed. Trying the next one …"); index++ }
             else message = t("No source could be played.")
         }
     }
@@ -66,9 +67,9 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
     var preferenceSubtitleApplied by remember(session, index) { mutableStateOf(false) }
     var loadedIndex by remember(session) { mutableIntStateOf(-1) }
     LaunchedEffect(session, index) {
-        val url = session.sources.getOrNull(index)?.resolve()
+        val url = session.sourceAt(index)?.resolve()
         if (url == null) {
-            if (index < session.sources.lastIndex) index++ else message = t("No source could be played.")
+            if (session.canTry(index + 1)) index++ else message = t("No source could be played.")
             return@LaunchedEffect
         }
         val start = resume

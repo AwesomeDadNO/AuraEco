@@ -270,12 +270,13 @@ internal object TmdbParser {
         val ratings = if (movie) o["release_dates"].obj()?.get("results").list().mapNotNull { it.obj() }
             else o["content_ratings"].obj()?.get("results").list().mapNotNull { it.obj() }
         val field = if (movie) "certification" else "rating"
-        val selectedRating = Certification.PREFERRED.firstNotNullOfOrNull { country ->
+        fun regionalRating(country: String): Map<String, Any?>? {
             val regional = ratings.filter { it.str("iso_3166_1") == country }
             val candidates = if (movie) regional.flatMap { it["release_dates"].list().mapNotNull { date -> date.obj() } }
                 else regional
-            candidates.firstOrNull { !it.str(field).isNullOrBlank() }
+            return candidates.firstOrNull { !it.str(field).isNullOrBlank() }
         }
+        val selectedRating = Certification.PREFERRED.firstNotNullOfOrNull(::regionalRating)
         val cert = selectedRating?.str(field)?.trim()
         val descriptors = selectedRating?.get("descriptors").list().mapNotNull { (it as? String)?.trim()?.takeIf(String::isNotEmpty) }
             .distinct().take(6)
@@ -288,6 +289,7 @@ internal object TmdbParser {
             (if (movie) o.str("imdb_id") else o["external_ids"].obj()?.str("imdb_id"))?.takeIf { it.matches(Regex("tt[0-9]{1,10}")) },
             cast = cast(o["credits"].obj()?.get("cast")), crew = crew(o, movie),
             certificationDescriptors = descriptors,
+            norwegianCertification = regionalRating("NO")?.str(field)?.trim(),
             seasonPosters = o["seasons"].list().mapNotNull { value ->
                 val season = value.obj() ?: return@mapNotNull null
                 val number = season.int("season_number")?.takeIf { it > 0 } ?: return@mapNotNull null

@@ -43,6 +43,7 @@ import coil3.compose.setSingletonImageLoaderFactory
 import coil3.network.ktor3.KtorNetworkFetcherFactory
 import coil3.request.crossfade
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import no.aura.box.ui.*
 import no.aura.box.resources.aurabox_film_mark
 import org.jetbrains.compose.resources.painterResource
@@ -58,7 +59,7 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
     Shows("TV Shows", "Shows", Icons.Rounded.Tv),
     Movies("Movies", "Movies", Icons.Rounded.Movie),
     Music("AuraAmp", "AuraAmp", AuraAmpGlyph),
-    Anime("Anime", "Anime", Icons.Rounded.Animation),
+    Anime("Anime", "Anime", AnimeHeadIcon),
     Servers("Media servers", "Servers", Icons.Rounded.Dns),
     List("My List", "List", Icons.Rounded.Bookmark),
     Likes("Liked", "Liked", Icons.Rounded.Favorite),
@@ -71,11 +72,11 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
 }
 
 /** Pages this device has. t("All apps") only where the platform can list and start apps. */
-internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true): List<Destination> =
+internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true, animeEnabled: Boolean = true): List<Destination> =
     Destination.entries.filter {
         it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
             (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
-            (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled)
+            (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled)
     }
 
 /** On a phone-width screen the bottom bar holds five pages; the rest sit under t("More"). */
@@ -86,7 +87,7 @@ internal fun compactBar(platform: AuraPlatform, sportsEnabled: Boolean = true, a
 
 /** The whole AuraBox app. Each platform's entry point (window, activity, view controller) calls this. */
 @Composable
-fun AuraBoxApp(platform: AuraPlatform, startPage: String? = null) {
+fun AuraBoxApp(platform: AuraPlatform, startPage: String? = null, homeRequest: Int = 0) {
     setSingletonImageLoaderFactory { context ->
         ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
     }
@@ -98,9 +99,29 @@ fun AuraBoxApp(platform: AuraPlatform, startPage: String? = null) {
                     Font(Res.font.poppins_semibold, FontWeight.SemiBold),
                     Font(Res.font.poppins_bold, FontWeight.Bold),
                 )
-                defaults.copy(bodyLarge = defaults.bodyLarge.copy(fontFamily = family))
+                defaults.copy(
+                    displayLarge = defaults.displayLarge.copy(fontFamily = family),
+                    displayMedium = defaults.displayMedium.copy(fontFamily = family),
+                    displaySmall = defaults.displaySmall.copy(fontFamily = family),
+                    headlineLarge = defaults.headlineLarge.copy(fontFamily = family),
+                    headlineMedium = defaults.headlineMedium.copy(fontFamily = family),
+                    headlineSmall = defaults.headlineSmall.copy(fontFamily = family),
+                    titleLarge = defaults.titleLarge.copy(fontFamily = family),
+                    titleMedium = defaults.titleMedium.copy(fontFamily = family),
+                    titleSmall = defaults.titleSmall.copy(fontFamily = family),
+                    bodyLarge = defaults.bodyLarge.copy(fontFamily = family),
+                    bodyMedium = defaults.bodyMedium.copy(fontFamily = family),
+                    bodySmall = defaults.bodySmall.copy(fontFamily = family),
+                    labelLarge = defaults.labelLarge.copy(fontFamily = family),
+                    labelMedium = defaults.labelMedium.copy(fontFamily = family),
+                    labelSmall = defaults.labelSmall.copy(fontFamily = family),
+                )
             }) {
-            CompositionLocalProvider(LocalContentColor provides Color.White) { Shell(platform, startPage) }
+            CompositionLocalProvider(LocalContentColor provides Color.White) {
+                SharedProfileGate(platform) { scoped, profile, switchProfile, onAmpChanged ->
+                    Shell(scoped, startPage, profile.name, !profile.child, switchProfile, onAmpChanged, homeRequest)
+                }
+            }
         }
     }
 }
@@ -129,22 +150,49 @@ fun SharedAuraAmp(platform: AuraPlatform, modifier: Modifier = Modifier, query: 
 }
 
 @Composable
-private fun Shell(platform: AuraPlatform, startPage: String?) {
-    remember(platform) {
-        I18n.language = platform.store.get("language")?.let { code -> Language.entries.firstOrNull { it.code == code } }
-            ?: Language.EN
+private fun Shell(platform: AuraPlatform, startPage: String?, profileName: String, profileAllowsMusic: Boolean, switchProfile: () -> Unit, onAmpChanged: (Boolean) -> Unit, homeRequest: Int) {
+    val remoteProfile = LocalAuraRemoteProfile.current
+    val syncScope = rememberCoroutineScope()
+    val syncChanges = remember(platform) { kotlinx.coroutines.channels.Channel<Triple<String, Boolean, Boolean>>(64) }
+    val library = remember(platform, LocalAuraProfileRevision.current) { Library(platform.store) { key, list, enabled ->
+        syncChanges.trySend(Triple(key, list, enabled))
+    } }
+    val syncExtensions = platform.extensions
+    val autoSync = syncExtensions?.auraAutoSync == true
+    val syncServer = syncExtensions?.auraSyncServer?.takeIf { autoSync }
+    var syncRunning by remember { mutableStateOf(false) }
+    suspend fun refreshAuraSync() {
+        if (syncRunning || syncServer == null) return
+        syncRunning = true
+        try {
+            val state = syncExtensions.fetchAuraVideoSync(remoteProfile) ?: return
+            val bootstrap = "aurasync.$syncServer.$remoteProfile.importedLocalLibrary"
+            if (platform.store.get(bootstrap) != "true") {
+                val saved = (library.saved - state.saved).map { syncExtensions.pushAuraVideoChange(it, true, true, remoteProfile) }
+                val liked = (library.liked - state.liked).map { syncExtensions.pushAuraVideoChange(it, false, true, remoteProfile) }
+                if ((saved + liked).all { it }) platform.store.put(bootstrap, "true")
+            }
+            library.mergeAuraSync("$syncServer.$remoteProfile", state)
+        }
+        finally { syncRunning = false }
     }
-    val library = remember(platform) { Library(platform.store) }
+    LaunchedEffect(syncExtensions, syncChanges) {
+        for ((key, list, value) in syncChanges) syncExtensions?.takeIf { it.auraAutoSync }?.pushAuraVideoChange(key, list, value, remoteProfile)
+    }
+    LaunchedEffect(syncServer) {
+        while (syncServer != null) { refreshAuraSync(); delay(10_000) }
+    }
     val weather = remember(platform) { LocalWeather(platform) }
     val sports = remember(platform) { Sports(platform) }
+    LaunchedEffect(LocalAuraProfileRevision.current) { sports.reloadProfilePreferences() }
+    var animeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.anime") != "false") }
     var sportsEnabled by remember(platform) { mutableStateOf(platform.store.get("module.sports") != "false") }
-    var ampEnabled by remember(platform) { mutableStateOf(platform.store.get("module.amp") != "false") }
+    var ampEnabled by remember(platform) { mutableStateOf(profileAllowsMusic && platform.store.get("module.amp") != "false") }
     var weatherReload by remember { mutableIntStateOf(0) }
     LaunchedEffect(platform.locationPermissionResult) { if (platform.locationPermissionResult == true) weatherReload++ }
     LaunchedEffect(weather, weatherReload) {
         while (true) { weather.refresh(); delay(30 * 60_000L) }
     }
-    LaunchedEffect(sports, sportsEnabled) { if (sportsEnabled && sports.configured) sports.refresh() }
     var catalog by remember { mutableStateOf<Sections?>(null) }
     var reload by remember { mutableIntStateOf(0) }
     LaunchedEffect(reload, I18n.language) { catalog = Catalog.load() }
@@ -152,7 +200,8 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
     LaunchedEffect(I18n.language) { genres = Catalog.genres(MediaType.TV) + Catalog.genres(MediaType.MOVIE) }
 
     val extensions = platform.extensions
-    val savedForAlerts = library.saved + extensions?.importedWatchlist.orEmpty() +
+    val sharedWatchlist = extensions?.localSharedWatchlist(remoteProfile).orEmpty()
+    val savedForAlerts = library.saved + sharedWatchlist + extensions?.importedWatchlist.orEmpty() +
         extensions?.seriesInProgress.orEmpty() + library.watchedEpisodes.map { it.substringBefore(":s") }
     var page by remember { mutableStateOf(Destination.entries.firstOrNull { it.name == startPage } ?: Destination.Home) }
     var search by remember { mutableStateOf(false) }
@@ -160,12 +209,20 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
     var genre by remember { mutableStateOf<Pair<WheelGenre, List<MediaType>>?>(null) }
     val details = remember { mutableStateListOf<TmdbTitle>() }
 
-    val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled)
+    LaunchedEffect(sports, sportsEnabled, page, sports.providerRevision, sports.euro.configured) {
+        while (sportsEnabled && sports.configured && page == Destination.Home) {
+            sports.refresh()
+            delay(120_000)
+        }
+    }
+    val settingsAccess = LocalProfileSettingsAccess.current
+    val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled, animeEnabled)
+        .filter { it != Destination.Settings || settingsAccess }
     val compactBar = compactBar(platform, sportsEnabled, ampEnabled)
     LaunchedEffect(destinations, page) { if (page !in destinations && page != Destination.Home) page = Destination.Home }
-    platform.extensions?.Startup(ampEnabled)
     fun open(title: TmdbTitle) { details.add(title) }
-    fun navigate(to: Destination) { search = false; query = ""; genre = null; details.clear(); page = to }
+    fun navigate(to: Destination) { if (to == Destination.Settings && !settingsAccess) return; search = false; query = ""; genre = null; details.clear(); page = to }
+    LaunchedEffect(homeRequest) { if (homeRequest > 0) navigate(Destination.Home) }
     fun back(): Boolean = when {
         details.isNotEmpty() -> { details.removeAt(details.lastIndex); true }
         search -> { search = false; query = ""; true }
@@ -193,7 +250,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
         else back()
     }) {
         val metrics = metricsFor(maxWidth, maxHeight)
-        CompositionLocalProvider(LocalMetrics provides metrics) {
+        CompositionLocalProvider(LocalMetrics provides metrics, LocalAnimeEnabled provides animeEnabled, LocalHeroLibrary provides library) {
             val content: @Composable () -> Unit = {
                 Column(Modifier.fillMaxSize().padding(horizontal = metrics.gutter)) {
                     // In AuraAmp the field searches music; elsewhere films and series.
@@ -202,7 +259,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
                         query = q
                         if (!musicSearch) { search = q.isNotBlank(); if (search) { genre = null; details.clear() } }
                     }, if (musicSearch) t("Search by artists, songs or albums") else t("Search movies, series or music"), metrics.compact,
-                        platform, savedForAlerts, ampEnabled,
+                        platform, savedForAlerts, ampEnabled, profileName, switchProfile,
                         onAlert = { alert ->
                             alert.video?.let {
                                 search = false; query = ""; genre = null; details.clear()
@@ -227,7 +284,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
                             g != null -> GenreBrowse(g.first, g.second, { genre = null }, ::open)
                             else -> when (page) {
                                 Destination.Home -> HomePage(catalog, genres, sports, sportsEnabled, ampEnabled, library, { catalog = null; reload++ }, ::open,
-                                    { w, t -> genre = w to t }) { navigate(Destination.Sports) }
+                                    { w, t -> genre = w to t })
                                 Destination.Popular -> PopularPage(genres, library, ::open) { w, t -> genre = w to t }
                                 Destination.ComingSoon -> ComingSoonPage(genres, library, ::open)
                                 Destination.Movies -> MediaPage(MediaType.MOVIE, genres, library, ::open) { w, t -> genre = w to t }
@@ -235,13 +292,20 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
                                 Destination.Music -> platform.extensions?.MusicPage({ navigate(Destination.Settings) }, query)
                                 Destination.Anime -> GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), { navigate(Destination.Home) }, ::open)
                                 Destination.Servers -> platform.extensions?.ServersPage(::open) { navigate(Destination.Settings) }
-                                Destination.List -> SavedPage(t("My List"), library.saved + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open)
-                                Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open)
+                                Destination.List -> SavedPage(t("My List"), library.saved + sharedWatchlist + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open, watchlist = true, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
+                                Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Sports -> SportsPage(sports) { navigate(Destination.Settings) }
                                 Destination.Apps -> platform.apps?.let { AppsPage(it) }
-                                Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled,
+                                Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled, animeEnabled,
+                                    onAnimeEnabled = { animeEnabled = it; platform.store.put("module.anime", it.toString()) },
                                     onSportsEnabled = { enabled -> sportsEnabled = enabled; platform.store.put("module.sports", enabled.toString()) },
-                                    onAmpEnabled = { enabled -> ampEnabled = enabled; platform.store.put("module.amp", enabled.toString()) }) { weatherReload++ }
+                                    onAmpEnabled = { enabled ->
+                                        if (profileAllowsMusic) {
+                                            ampEnabled = enabled
+                                            platform.store.put("module.amp", enabled.toString())
+                                            onAmpChanged(enabled)
+                                        }
+                                    }) { weatherReload++ }
                                 Destination.More -> MorePage(destinations.filter { it !in compactBar && it !in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, ::navigate)
                             }
                         }
@@ -286,6 +350,8 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
                 else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = SideMenuWidth)
                 Box(Modifier.fillMaxSize().then(inset)) { ext.Overlay() }
                 ext.ConnectPrompts()
+                SportsLiveBanner(sports, sportsEnabled && (ext.videoExpanded || VideoActivity.active || ext.ambientActive),
+                    Modifier.align(Alignment.TopEnd).padding(top = if (ext.ambientActive) 70.dp else 20.dp, end = 20.dp))
             }
         }
     }
@@ -294,7 +360,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?) {
 internal val SideMenuWidth = 264.dp
 
 @Composable
-private fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, resume: @Composable () -> Unit) {
+internal fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, homeLabel: String = Destination.Home.label, resume: @Composable () -> Unit) {
     Column(Modifier.width(SideMenuWidth).fillMaxHeight()
         .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -313,7 +379,7 @@ private fun SideMenu(destinations: List<Destination>, current: Destination?, nav
                 .padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(destination.icon, null, Modifier.size(19.dp), tint = ink)
-                Text(destination.label, color = ink, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+                Text(if (destination == Destination.Home) homeLabel else destination.label, color = ink, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -323,9 +389,10 @@ private fun SideMenu(destinations: List<Destination>, current: Destination?, nav
 
 /** The top bar: the search field (type straight into it), weather and clock. */
 @Composable
-private fun TopBar(
+internal fun TopBar(
     page: Destination, navigate: (Destination) -> Unit, query: String, onQuery: (String) -> Unit, placeholder: String, compact: Boolean,
-    platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, onAlert: (ReleaseAlert) -> Unit,
+    platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, profileName: String,
+    switchProfile: () -> Unit, onAlert: (ReleaseAlert) -> Unit, restrictedLabel: String? = null,
 ) {
     var categories by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf(false) }
@@ -333,11 +400,11 @@ private fun TopBar(
         horizontalArrangement = Arrangement.spacedBy(14.dp)) {
         if (compact) Icon(painterResource(Res.drawable.aurabox_film_mark), "AuraBox", Modifier.size(34.dp), tint = Color.Unspecified)
         Box {
-            Surface(onClick = { categories = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
+            Surface(onClick = { if (restrictedLabel != null) navigate(Destination.Home) else categories = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
                 Row(Modifier.height(if (compact) 44.dp else 50.dp).padding(horizontal = if (compact) 10.dp else 16.dp),
                     verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label)
-                    Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+                    Text(restrictedLabel ?: if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label)
+                    if (restrictedLabel == null) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
                 }
             }
             DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
@@ -357,20 +424,17 @@ private fun TopBar(
             }
             if (query.isNotEmpty()) Icon(Icons.Outlined.Close, t("Clear"), Modifier.size(18.dp).clip(CircleShape).clickable { onQuery("") }, tint = Muted)
         }
-        ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact, onAlert)
-        if (!compact) {
-            Box {
-                Surface(onClick = { profile = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
-                    Row(Modifier.height(50.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(9.dp)) {
-                        Icon(Icons.Outlined.AccountCircle, null, Modifier.size(25.dp))
-                        Text(t("Profile"), fontSize = 13.sp)
-                        Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(16.dp))
-                    }
+        if (restrictedLabel == null) ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact, onAlert)
+        Box {
+            val portrait = LocalProfilePortrait.current
+            ProfileAvatarButton(portrait.avatar, portrait.photo, t("Profile") + " · " + profileName,
+                if (compact) 42.dp else 46.dp) { profile = true }
+            DropdownMenu(expanded = profile, onDismissRequest = { profile = false }) {
+                LocalOpenProfileManager.current?.let { open ->
+                    DropdownMenuItem(text = { Text(t("My profile")) }, onClick = { profile = false; open() })
                 }
-                DropdownMenu(expanded = profile, onDismissRequest = { profile = false }) {
-                    DropdownMenuItem(text = { Text(Destination.Settings.label) }, onClick = { profile = false; navigate(Destination.Settings) })
-                }
+                DropdownMenuItem(text = { Text(t("Switch profile")) }, onClick = { profile = false; switchProfile() })
+                if (LocalProfileSettingsAccess.current) DropdownMenuItem(text = { Text(Destination.Settings.label) }, onClick = { profile = false; navigate(Destination.Settings) })
             }
         }
     }

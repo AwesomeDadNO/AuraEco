@@ -5,7 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 /** Min liste and Likte: TMDB keys ("tmdb:movie:603"), stored on the device as on the TV. */
-internal class Library(private val store: KeyValueStore) {
+internal class Library(private val store: KeyValueStore, private val change: (String, Boolean, Boolean) -> Unit = { _, _, _ -> }) {
     var saved by mutableStateOf(read("watchlist"))
         private set
     var liked by mutableStateOf(read("liked"))
@@ -18,10 +18,29 @@ internal class Library(private val store: KeyValueStore) {
 
     private fun write(key: String, value: Set<String>) = store.put(key, value.joinToString(","))
 
-    fun toggleSaved(key: String) { saved = if (key in saved) saved - key else saved + key; write("watchlist", saved) }
-    fun toggleLiked(key: String) { liked = if (key in liked) liked - key else liked + key; write("liked", liked) }
+    fun toggleSaved(key: String) { saved = if (key in saved) saved - key else saved + key; write("watchlist", saved); change(key, true, key in saved) }
+    fun toggleLiked(key: String) { liked = if (key in liked) liked - key else liked + key; write("liked", liked); change(key, false, key in liked) }
+    fun mergeAuraSync(server: String, state: AuraVideoSync) {
+        fun merge(kind: String, local: Set<String>, remote: Set<String>): Set<String> {
+            val source = "aurasync.$server.$kind"
+            val merged = (local - read(source)) + remote
+            write(source, remote)
+            write(kind, merged)
+            return merged
+        }
+        saved = merge("watchlist", saved, state.saved)
+        liked = merge("liked", liked, state.liked)
+    }
     fun toggleEpisodeWatched(key: String) {
-        watchedEpisodes = if (key in watchedEpisodes) watchedEpisodes - key else watchedEpisodes + key
+        markEpisodes(listOf(key), key !in watchedEpisodes)
+    }
+
+    fun markEpisodes(keys: Collection<String>, seen: Boolean) {
+        watchedEpisodes = if (seen) watchedEpisodes + keys else watchedEpisodes - keys.toSet()
         write("watched-episodes", watchedEpisodes)
     }
 }
+
+/** Alternate up to ten titles of each type, preserving their order within each type. */
+fun <T : Any> mixedWatchlist(movies: List<T>, series: List<T>): List<T> =
+    (0 until 10).flatMap { index -> listOfNotNull(movies.getOrNull(index), series.getOrNull(index)) }

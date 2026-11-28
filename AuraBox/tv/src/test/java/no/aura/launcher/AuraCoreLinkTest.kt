@@ -22,6 +22,8 @@ class AuraCoreLinkTest {
                     "/link/info" -> MediaResponse(200, """{"server_id":"core-one","server_name":"Home","type":"CORE","api":1}""")
                     "/link/claim" -> MediaResponse(200, """{"token":"$token","server":{"server_id":"core-one","type":"CORE"}}""")
                     "/link/me" -> MediaResponse(200, """{"device":{"id":"tv-one"}}""")
+                    "/profiles/retired" -> MediaResponse(409, """{"error":"Profilen er fjernet. Oppdater AuraSync-profiler."}""")
+                    "/sync/state" -> MediaResponse(409, """{"error":"retired_profile","canonical_profile_id":"kept"}""")
                     else -> MediaResponse(200, "{}")
                 }
             }
@@ -40,6 +42,11 @@ class AuraCoreLinkTest {
         assertEquals("Bearer $token", requests.last().headers["Authorization"])
         assertIs<CoreResult.Ok>(client.resolve("tmdb:tv:123:s2e4", profileId = "p_admin"))
         assertTrue(requests.last().url.endsWith("media_id=tmdb%3Atv%3A123%3As2e4&profile_id=p_admin"))
+        val profileConflict = assertIs<CoreResult.Error>(client.saveProfile("retired", mapOf("name" to "Former profile")))
+        assertEquals(409, profileConflict.status)
+        assertEquals("AuraCore har slått sammen eller slettet denne profilen. Oppdater AuraSync-profiler på enheten.",
+            profileConflict.description)
+        assertEquals(profileConflict, client.syncState("retired"))
         assertEquals(200, client.remoteEvents {})
         assertTrue(client.forget())
         assertNull(vault.get("pairing"))

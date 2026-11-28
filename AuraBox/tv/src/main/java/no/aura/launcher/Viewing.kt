@@ -101,10 +101,18 @@ internal class ViewingHistory(context: Context, profiles: Profiles) {
             data.optLong("position"), data.optDouble("progress", 0.0).toFloat())
     }.sortedByDescending { it.updatedAt }.take(ContinueHistoryLimit)
 
-    fun mark(key: String, seen: Boolean) {
-        watched = if (seen) watched + key else watched - key
+    fun mark(key: String, seen: Boolean) = mark(listOf(key), seen)
+
+    fun mark(keys: Collection<String>, seen: Boolean) {
+        val changed = keys.toSet()
+        watched = if (seen) watched + changed else watched - changed
         watchedPrefs.edit().putStringSet("seen", watched).apply()
-        if (seen) remove(key)
+        if (seen) {
+            val edit = prefs.edit()
+            changed.forEach { edit.remove(it) }
+            edit.apply()
+            items = items.filterNot { it.id in changed }
+        }
     }
 
     private fun remove(key: String) {
@@ -198,9 +206,10 @@ internal fun ContinueShelf(
     items: List<ResumeItem>, menu: FocusRequester, onFocused: (FocusRequester) -> Unit, onOpen: (ResumeItem) -> Unit,
 ) {
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Icon(painterResource(R.drawable.aura_resume), null, Modifier.size(17.dp), tint = Color(0xFF959CA3))
-            Text(t("Continue watching"), color = Color(0xFF959CA3), fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Icon(painterResource(R.drawable.aura_resume), null, Modifier.size(16.dp), tint = Color(0xFF959CA3))
+            Text(t("Continue watching"), color = Color(0xFF959CA3), fontSize = 12.sp, fontWeight = FontWeight.Medium,
+                maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         items.take(ContinueSidebarLimit).forEach { item ->
             key(item.id) {

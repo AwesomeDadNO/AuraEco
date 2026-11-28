@@ -1,11 +1,15 @@
 package com.aura.amp.data
 
 import android.content.Context
+import com.aura.amp.repository.AuraSyncManager
 import com.aura.amp.ui.model.Playlist
 import com.aura.amp.ui.model.Track
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -13,6 +17,8 @@ object PlaylistManager {
     private const val PREF_FAVORITES = "aura_favorites_json"
     private const val PREF_PLAYLISTS = "aura_playlists_json"
     private const val PREF_PLAYLIST_TRACKS = "aura_playlist_tracks_json"
+
+    private val scope = CoroutineScope(Dispatchers.IO)
 
     private val _likedTracks = MutableStateFlow<List<Track>>(emptyList())
     val likedTracks: StateFlow<List<Track>> = _likedTracks.asStateFlow()
@@ -28,6 +34,13 @@ object PlaylistManager {
         loadFavorites(context)
         loadPlaylists(context)
         loadPlaylistTracks(context)
+
+        // Automatically sync with AuraCore / AuraSync if connected
+        if (UserPreferences.isAuraCoreConnected(context)) {
+            scope.launch {
+                AuraSyncManager.pullAndMerge(context)
+            }
+        }
     }
 
     /** Tracks currently in a playlist. */
@@ -43,6 +56,9 @@ object PlaylistManager {
         _playlistTracks.value = map
         savePlaylistTracks(context, map)
         updateCount(context, playlistId, existing.size)
+
+        // Sync with AuraCore / AuraSync
+        AuraSyncManager.syncPlaylistItem(context, playlistId, track, isDelete = false)
         return true
     }
 
@@ -59,11 +75,17 @@ object PlaylistManager {
     fun removeTrackFromPlaylist(context: Context, playlistId: String, trackId: String) {
         val map = _playlistTracks.value.toMutableMap()
         val existing = map[playlistId]?.toMutableList() ?: return
+        val removed = existing.find { it.id == trackId }
         existing.removeAll { it.id == trackId }
         map[playlistId] = existing
         _playlistTracks.value = map
         savePlaylistTracks(context, map)
         updateCount(context, playlistId, existing.size)
+
+        // Sync with AuraCore / AuraSync
+        removed?.let { track ->
+            AuraSyncManager.syncPlaylistItem(context, playlistId, track, isDelete = true)
+        }
     }
 
     /** Swap in an edited copy of a track (same id) in every playlist and in Liked Songs. */
@@ -121,6 +143,10 @@ object PlaylistManager {
 
         _likedTracks.value = current
         saveFavorites(context, current)
+
+        // Sync with AuraCore / AuraSync
+        AuraSyncManager.syncLike(context, track, newIsLiked)
+
         return newIsLiked
     }
 
@@ -131,6 +157,10 @@ object PlaylistManager {
         current.add(0, newPlaylist)
         _userPlaylists.value = current
         savePlaylists(context, current)
+
+        // Sync with AuraCore / AuraSync
+        AuraSyncManager.syncPlaylist(context, newPlaylist, isDelete = false)
+
         return newPlaylist
     }
 
@@ -141,16 +171,91 @@ object PlaylistManager {
         current[index] = playlist.copy(trackCount = tracksOf(playlist.id).size)
         _userPlaylists.value = current
         savePlaylists(context, current)
+
+        // Sync with AuraCore / AuraSync
+        AuraSyncManager.syncPlaylist(context, playlist, isDelete = false)
     }
 
     fun deletePlaylist(context: Context, playlistId: String) {
         val current = _userPlaylists.value.toMutableList()
+        val toDelete = current.find { it.id == playlistId }
         current.removeAll { it.id == playlistId }
         _userPlaylists.value = current
         savePlaylists(context, current)
         // Drop its tracks too.
         val map = _playlistTracks.value.toMutableMap()
         if (map.remove(playlistId) != null) { _playlistTracks.value = map; savePlaylistTracks(context, map) }
+
+        // Sync with AuraCore / AuraSync
+        toDelete?.let { pl ->
+            AuraSyncManager.syncPlaylist(context, pl, isDelete = true)
+        }
+    }
+
+    /** Merge incoming likes from AuraCore without overwriting existing local ones. */
+    fun mergeRemoteLikes(context: Context, remoteTracks: List<Track>) {
+        if (remoteTracks.isEmpty()) return
+        val current = _likedTracks.value.toMutableList()
+        val currentIds = current.map { it.id }.toSet()
+        var added = 0
+        for (track in remoteTracks) {
+            if (track.id !in currentIds) {
+                current.add(track.copy(isLiked = true))
+                added++
+            }
+        }
+        if (added > 0) {
+            _likedTracks.value = current
+            saveFavorites(context, current)
+        }
+    }
+
+    /** Merge incoming playlists and tracks from AuraCore. */
+    fun mergeRemotePlaylists(
+        context: Context,
+        remotePlaylists: List<Playlist>,
+        remoteTracksMap: Map<String, List<Track>>
+    ) {
+        if (remotePlaylists.isEmpty()) return
+        val currentLists = _userPlaylists.value.toMutableList()
+        val currentListIds = currentLists.map { it.id }.toSet()
+        val currentMap = _playlistTracks.value.toMutableMap()
+        var changed = false
+
+        for (remotePl in remotePlaylists) {
+            val tracks = remoteTracksMap[remotePl.id] ?: emptyList()
+            if (remotePl.id !in currentListIds) {
+                currentLists.add(remotePl.copy(trackCount = tracks.size))
+                currentMap[remotePl.id] = tracks
+                changed = true
+            } else {
+                val existingTracks = currentMap[remotePl.id] ?: emptyList()
+                val existingIds = existingTracks.map { it.id }.toSet()
+                val merged = existingTracks.toMutableList()
+                var tracksAdded = 0
+                for (t in tracks) {
+                    if (t.id !in existingIds) {
+                        merged.add(t)
+                        tracksAdded++
+                    }
+                }
+                if (tracksAdded > 0) {
+                    currentMap[remotePl.id] = merged
+                    val idx = currentLists.indexOfFirst { it.id == remotePl.id }
+                    if (idx >= 0) {
+                        currentLists[idx] = currentLists[idx].copy(trackCount = merged.size)
+                    }
+                    changed = true
+                }
+            }
+        }
+
+        if (changed) {
+            _userPlaylists.value = currentLists
+            _playlistTracks.value = currentMap
+            savePlaylists(context, currentLists)
+            savePlaylistTracks(context, currentMap)
+        }
     }
 
     private fun trackToJson(t: Track): JSONObject = JSONObject().apply {

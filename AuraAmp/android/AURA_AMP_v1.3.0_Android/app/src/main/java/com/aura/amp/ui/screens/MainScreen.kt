@@ -189,7 +189,7 @@ fun MainScreen() {
                     showProfileScreen -> {
                         ProfileScreen(onClose = { showProfileScreen = false })
                     }
-                    selectedServerName == "AuraMusic" || selectedServerName == "AM" -> {
+                    selectedServerName == "AuraCore" || selectedServerName == "AuraMusic" || selectedServerName == "AM" -> {
                         AmcServerScreen(
                             onClose = { selectedServerName = null },
                             onTrackSelect = { showFullPlayer = true }

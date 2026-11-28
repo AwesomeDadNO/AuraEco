@@ -1,13 +1,13 @@
 package no.aura.launcher
 
-import android.content.Context
+import no.aura.box.t
+
 import android.net.Uri
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import no.aura.cortex.AndroidKeystoreStorage
 import no.aura.os.v2.mediaserver.JsonOut
 import no.aura.os.v2.mediaserver.MediaRequest
 import no.aura.os.v2.mediaserver.UrlConnectionMediaHttp
@@ -15,11 +15,7 @@ import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
-import java.net.DatagramPacket
-import java.net.DatagramSocket
-import java.net.InetAddress
 import java.net.URI
-import java.util.UUID
 
 internal val LocalAmc = staticCompositionLocalOf<AmcConnection?> { null }
 
@@ -133,14 +129,10 @@ private fun resolveAmcUrl(baseUrl: String, value: String): String? {
     return resolved.toString().takeIf { resolved.host == base.host && resolved.port == base.port && resolved.scheme == base.scheme }
 }
 
-internal class AmcConnection(context: Context) {
-    private val vault = AndroidKeystoreStorage(context, "aura_amc")
+internal class AmcConnection(private val core: no.aura.corelink.AuraCoreClient) {
     // Music search asks MusicBrainz (one lookup a second, with retries when it
     // is busy), so AMC can take well over the default 12 s to answer.
     private val http = UrlConnectionMediaHttp(4 * 1024 * 1024, readTimeoutMs = 30_000)
-    private val deviceId = vault.get("device-id") ?: UUID.randomUUID().toString().also { vault.put("device-id", it) }
-    var servers by mutableStateOf<List<AmcServer>>(emptyList())
-        private set
     var tracks by mutableStateOf<List<AmpTrack>>(emptyList())
         private set
     var releases by mutableStateOf<List<AmcRelease>>(emptyList())
@@ -151,94 +143,23 @@ internal class AmcConnection(context: Context) {
         private set
     var downloads by mutableStateOf<List<AmcDownload>>(emptyList())
         private set
-    var busy by mutableStateOf(false)
-        private set
     var message by mutableStateOf<String?>(null)
         private set
-    val connected get() = vault.get("token") != null && vault.get("base-url") != null
-    val serverName get() = vault.get("server-name")
-
-    suspend fun discover() {
-        busy = true
-        message = "Søker etter AuraMusic Companion …"
-        val found = withContext(Dispatchers.IO) {
-            runCatching {
-                DatagramSocket().use { socket ->
-                    socket.broadcast = true
-                    socket.soTimeout = 450
-                    val probe = "AURA-DISCOVER|1".toByteArray()
-                    socket.send(DatagramPacket(probe, probe.size, InetAddress.getByName("255.255.255.255"), 47132))
-                    val result = linkedMapOf<String, AmcServer>()
-                    val end = System.currentTimeMillis() + 3_000
-                    while (System.currentTimeMillis() < end) {
-                        val buffer = ByteArray(512)
-                        val packet = DatagramPacket(buffer, buffer.size)
-                        try {
-                            socket.receive(packet)
-                            parseAmcDiscovery(String(packet.data, 0, packet.length), packet.address.hostAddress.orEmpty())
-                                ?.let { result[it.id] = it }
-                        } catch (_: java.net.SocketTimeoutException) { }
-                    }
-                    result.values.toList()
-                }
-            }.getOrDefault(emptyList())
-        }
-        servers = found
-        message = if (found.isEmpty()) "Fant ingen server automatisk. Du kan skrive inn adressen." else null
-        busy = false
-    }
-
-    suspend fun pair(rawAddress: String, code: String): Boolean {
-        busy = true
-        message = null
-        val base = normalizeAddress(rawAddress)
-        if (base == null || !code.trim().matches(Regex("[0-9]{6}"))) {
-            message = "Sjekk serveradresse og den sekssifrede koden."
-            busy = false
-            return false
-        }
-        return try {
-            val infoReply = http.send(MediaRequest("GET", "$base/api/link/info"))
-            val info = infoReply.body?.let(::JSONObject)
-            if (infoReply.code !in 200..299 || info?.optString("type") != "SERVER") {
-                message = "Fant ikke AuraMusic Companion på adressen."
-                false
-            } else {
-                val reply = http.send(MediaRequest("POST", "$base/api/link/claim", jsonBody = JsonOut.obj(
-                    "code" to code.trim(), "device_id" to deviceId, "name" to "AuraOS TV", "type" to "TV")))
-                val body = reply.body?.let(::JSONObject)
-                val token = body?.optString("token")?.takeIf(String::isNotBlank)
-                if (reply.code !in 200..299 || token == null) {
-                    message = if (reply.code == 403) "Feil eller utløpt kode." else "Kunne ikke koble til AMC."
-                    false
-                } else {
-                    val server = body.optJSONObject("server")
-                    vault.put("base-url", base)
-                    vault.put("token", token)
-                    vault.put("server-name", server?.optString("server_name")?.takeIf(String::isNotBlank) ?: "AuraMusic Companion")
-                    message = "Tilkoblet ${serverName}."
-                    refresh()
-                    refreshMusicState()
-                    true
-                }
-            }
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            message = "AMC svarte ikke."
-            false
-        } finally { busy = false }
-    }
+    private var rejected by mutableStateOf<no.aura.corelink.AuraCoreClient.Pairing?>(null)
+    private val session get() = core.musicSession?.takeUnless { it === rejected }
+    val connected get() = session != null
+    val connection get() = core.musicSession
+    val serverName get() = session?.server?.name
 
     suspend fun refresh(query: String = "") {
-        val base = vault.get("base-url") ?: return
-        val token = vault.get("token") ?: return
-        val path = if (query.isBlank()) "/api/library/tracks?limit=100" else "/api/library/search?q=${Uri.encode(query)}&limit=100"
+        val current = session ?: return
+        val base = current.server.address
+        val token = current.token
+        val path = if (query.isBlank()) "/api/v1/library/tracks?limit=100" else "/api/v1/library/search?q=${Uri.encode(query)}&limit=100"
         val reply = http.send(MediaRequest("GET", base + path, mapOf("Authorization" to "Bearer $token")))
+        if (session !== current) return
         if (reply.code == 401) {
-            vault.remove("token")
-            tracks = emptyList()
-            message = "AMC-paringen er utløpt. Koble til på nytt."
+            expirePairing(current)
             return
         }
         val body = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
@@ -251,10 +172,13 @@ internal class AmcConnection(context: Context) {
     suspend fun discoverMusic(query: String) {
         val clean = query.trim()
         if (clean.length < 2) { releases = emptyList(); songs = emptyList(); return }
-        val base = vault.get("base-url") ?: return
-        val token = vault.get("token") ?: return
-        val reply = http.send(MediaRequest("GET", "$base/api/music/search?q=${Uri.encode(clean)}",
+        val current = session ?: return
+        val base = current.server.address
+        val token = current.token
+        val reply = http.send(MediaRequest("GET", "$base/api/v1/music/search?q=${Uri.encode(clean)}",
             mapOf("Authorization" to "Bearer $token")))
+        if (session !== current) return
+        if (reply.code == 401) { expirePairing(current); return }
         val body = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
         if (reply.code in 200..299 && body != null) {
             val result = parseAmcMusicSearch(body, base)
@@ -271,24 +195,32 @@ internal class AmcConnection(context: Context) {
     }
 
     suspend fun refreshMusicState() {
-        val base = vault.get("base-url") ?: return
-        val token = vault.get("token") ?: return
+        val current = session ?: return
+        val base = current.server.address
+        val token = current.token
         val headers = mapOf("Authorization" to "Bearer $token")
-        val statusReply = http.send(MediaRequest("GET", "$base/api/music/status", headers))
+        val statusReply = http.send(MediaRequest("GET", "$base/api/v1/music/status", headers))
+        if (session !== current) return
+        if (statusReply.code == 401) { expirePairing(current); return }
+        if (statusReply.code == 404) { message = t("AMC is unavailable on this AuraCore server."); return }
         statusReply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?.takeIf { statusReply.code in 200..299 }?.let { musicStatus = parseAmcMusicStatus(it) }
-        val downloadsReply = http.send(MediaRequest("GET", "$base/api/music/downloads", headers))
+        val downloadsReply = http.send(MediaRequest("GET", "$base/api/v1/music/downloads", headers))
+        if (session !== current) return
         downloadsReply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
             ?.takeIf { downloadsReply.code in 200..299 }?.let { downloads = parseAmcDownloads(it) }
-        if (statusReply.code == 401 || downloadsReply.code == 401) expirePairing()
+        if (downloadsReply.code == 401) expirePairing(current)
     }
 
     suspend fun requestDownload(release: AmcRelease): Boolean {
-        val base = vault.get("base-url") ?: return false
-        val token = vault.get("token") ?: return false
-        val reply = http.send(MediaRequest("POST", "$base/api/music/downloads",
+        val current = session ?: return false
+        val base = current.server.address
+        val token = current.token
+        val reply = http.send(MediaRequest("POST", "$base/api/v1/music/downloads",
             mapOf("Authorization" to "Bearer $token"), JsonOut.obj("release_id" to release.id)))
         val body = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
+        if (session !== current) return false
+        if (reply.code == 401) { expirePairing(current); return false }
         val ok = reply.code in 200..299
         message = if (ok) "${release.title} er lagt i nedlastingskøen på AMC."
         else body?.optString("error")?.takeIf(String::isNotBlank) ?: "AMC kunne ikke starte nedlastingen."
@@ -303,15 +235,18 @@ internal class AmcConnection(context: Context) {
             } catch (cancel: CancellationException) {
                 throw cancel
             } catch (_: Exception) {
-                if (connected) delay(5_000)
+                // A temporarily unavailable event stream is retried below.
             }
+            if (connected) delay(5_000)
         }
     }
 
     private suspend fun readEventStream() = withContext(Dispatchers.IO) {
-        val base = vault.get("base-url") ?: return@withContext
-        val token = vault.get("token") ?: return@withContext
-        val connection = (URI("$base/api/events").toURL().openConnection() as HttpURLConnection).apply {
+        val current = session ?: return@withContext
+        val base = current.server.address
+        val token = current.token
+        val connection = (URI("$base/api/v1/events").toURL().openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = false
             requestMethod = "GET"
             setRequestProperty("Authorization", "Bearer $token")
             setRequestProperty("Accept", "text/event-stream")
@@ -320,7 +255,7 @@ internal class AmcConnection(context: Context) {
         }
         try {
             if (connection.responseCode == 401) {
-                withContext(Dispatchers.Main) { expirePairing() }
+                withContext(Dispatchers.Main) { expirePairing(current) }
                 return@withContext
             }
             if (connection.responseCode !in 200..299) return@withContext
@@ -335,7 +270,7 @@ internal class AmcConnection(context: Context) {
                         line.isBlank() && event.isNotBlank() -> {
                             val name = event
                             val payload = data.toString()
-                            withContext(Dispatchers.Main) { applyEvent(name, payload) }
+                            withContext(Dispatchers.Main) { if (session === current) applyEvent(name, payload) }
                             event = ""
                             data = StringBuilder()
                         }
@@ -364,30 +299,20 @@ internal class AmcConnection(context: Context) {
         }
     }
 
-    private fun expirePairing() {
-        vault.remove("token")
-        tracks = emptyList()
-        releases = emptyList()
-        songs = emptyList()
-        downloads = emptyList()
-        message = "AMC-paringen er utløpt. Koble til på nytt."
+    private fun expirePairing(current: no.aura.corelink.AuraCoreClient.Pairing) {
+        if (session !== current) return
+        rejected = current
+        reset()
+        message = t("AuraCore pairing has expired. Pair again in Settings.")
     }
 
-    fun disconnect() {
-        listOf("token", "base-url", "server-name").forEach(vault::remove)
+    fun reset() {
         tracks = emptyList()
         releases = emptyList()
         songs = emptyList()
         downloads = emptyList()
         musicStatus = AmcMusicStatus(false, false, false, "", emptyList())
-        servers = emptyList()
         message = null
     }
 
-    private fun normalizeAddress(raw: String): String? {
-        val text = raw.trim().let { if (it.startsWith("http://") || it.startsWith("https://")) it else "http://$it" }
-        val uri = runCatching { URI(text) }.getOrNull() ?: return null
-        if (uri.scheme !in setOf("http", "https") || uri.userInfo != null || uri.query != null || uri.fragment != null || uri.host == null) return null
-        return "${uri.scheme}://${if (':' in uri.host) "[${uri.host}]" else uri.host}${if (uri.port > 0) ":${uri.port}" else ""}"
-    }
 }

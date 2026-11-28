@@ -34,6 +34,13 @@ internal object DesktopEnv : JvmEnv {
             else -> File(System.getenv("XDG_DATA_HOME") ?: "$home/.local/share", "aurabox")
         }.apply { mkdirs() }
     }
+    private val auraTailnet by lazy { DesktopTailnet(dataDir, vault("aura_tailnet")) }
+    override fun auraCoreRoute(base: String) = auraTailnet.route(base)
+    override suspend fun startAuraTailnet() = auraTailnet.start()
+    override fun tailnetInvite() = auraTailnet.invite()
+    override suspend fun applyTailnetInvite(data: String) = auraTailnet.acceptInvite(data)
+    @Composable override fun AuraTailnetSettings() = auraTailnet.Settings()
+
     override val deviceName = "AuraBox " + (runCatching { InetAddress.getLocalHost().hostName.substringBefore('.') }.getOrNull() ?: "PC").take(30)
     override val deviceType = AuraConnect.DeviceType.DESKTOP
     private val vaults = HashMap<String, AuraGuard.SecureStorage>()
@@ -43,11 +50,21 @@ internal object DesktopEnv : JvmEnv {
         private val node = Preferences.userRoot().node("no/aura/box/$namespace")
         override fun getString(key: String): String? = node.get(key, null)
         override fun putString(key: String, value: String?): Boolean {
-            if (value == null) node.remove(key) else if (value.length > Preferences.MAX_VALUE_LENGTH) {
-                // Long values (playlists) go to a file next to the vault.
-                File(dataDir, "prefs").mkdirs(); File(dataDir, "prefs/$namespace.$key").writeText(value); node.put(key, "@file")
-            } else node.put(key, value)
-            return runCatching { node.flush(); true }.getOrDefault(false)
+            return runCatching {
+                if (value == null) node.remove(key) else if (value.length > Preferences.MAX_VALUE_LENGTH || value == "@file") {
+                    val dir = File(dataDir, "prefs").apply { mkdirs() }
+                    val destination = File(dir, "$namespace.$key")
+                    val temp = File.createTempFile("pref-", ".tmp", dir)
+                    try {
+                        temp.writeText(value)
+                        java.nio.file.Files.move(temp.toPath(), destination.toPath(),
+                            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+                    } finally { temp.delete() }
+                    node.put(key, "@file")
+                } else node.put(key, value)
+                node.flush()
+                true
+            }.getOrDefault(false)
         }
     }.let { base ->
         object : JvmPrefs by base {

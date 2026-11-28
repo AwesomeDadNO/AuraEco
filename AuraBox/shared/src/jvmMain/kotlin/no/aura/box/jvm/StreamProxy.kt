@@ -25,7 +25,7 @@ internal actual class StreamProxy actual constructor() {
 
     @Synchronized private fun start(): Int {
         server?.let { return it.localPort }
-        val s = ServerSocket(0, 16, InetAddress.getLoopbackAddress())
+        val s = ServerSocket(0, 16, InetAddress.getByName("127.0.0.1"))
         server = s
         pool.execute {
             while (!s.isClosed) {

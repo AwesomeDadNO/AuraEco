@@ -112,14 +112,14 @@ private val movieGenreOrder = listOf(28, 35, 18, 53, 27, 878, 10749, 16, 99, 80,
 private val tvGenreOrder = listOf(10759, 35, 18, 80, 10765, 99, 16, 9648, 10751, 10764, 10762, 10768, 37)
 
 /** The genre wheel under a hero: the best known genres first, then the rest A–Å, then Anime. */
-internal fun genreWheel(genres: Map<Int, String>, type: MediaType): List<WheelGenre> {
+internal fun genreWheel(genres: Map<Int, String>, type: MediaType, animeEnabled: Boolean = true): List<WheelGenre> {
     // Empty until the genres have loaded: a wheel holding only "Anime" would
     // anchor the row on it and open scrolled to the end.
     if (genres.isEmpty()) return emptyList()
     val order = if (type == MediaType.MOVIE) movieGenreOrder else tvGenreOrder
     val known = order.mapNotNull { id -> genres[id]?.let { WheelGenre(id, it) } }
     val rest = genres.filterKeys { it !in order }.map { (id, name) -> WheelGenre(id, name) }.sortedBy { it.name }
-    return known + rest + WheelGenre(AnimeGenre, "Anime")
+    return known + rest + listOfNotNull(WheelGenre(AnimeGenre, "Anime").takeIf { animeEnabled })
 }
 
 /** TMDB uses other genre ids for series; the Hot & New wheel (film genres) maps them here. */
@@ -428,16 +428,19 @@ internal fun GenreBrowse(
     onOpen: (TmdbTitle) -> Unit,
 ) {
     var rows by remember(genre, types) { mutableStateOf<List<Pair<String, List<TmdbTitle>>>?>(null) }
-    LaunchedEffect(genre, types) {
+    val profiles = LocalProfiles.current
+    LaunchedEffect(genre, types, profiles?.active) {
         rows = kotlinx.coroutines.coroutineScope {
             types.map { type ->
                 val id = if (type == MediaType.TV && types.size > 1) tvGenreFor(genre.id) else genre.id
                 (if (type == MediaType.MOVIE) t("Movies") else t("TV Shows")) to
-                    async { titles(Catalog.browse(type, id, latest = false)) }
+                    async { titles(Catalog.browse(type, id, latest = false, profiles = profiles)) }
             }.map { (name, items) -> name to items.await() }
         }
     }
     androidx.activity.compose.BackHandler(onBack = onBack)
+    val animeHero = rows.orEmpty().flatMap { it.second }.distinctBy { it.ref }.filter { it.backdropPath != null }.take(4)
+    val categoryFocus = remember { FocusRequester() }
     androidx.compose.foundation.lazy.LazyColumn(verticalArrangement = Arrangement.spacedBy(14.dp),
         contentPadding = PaddingValues(bottom = 28.dp)) {
         item("header") {
@@ -446,6 +449,10 @@ internal fun GenreBrowse(
                     .onFocusChanged { if (it.isFocused) onFocused(entry) }, onClick = onBack)
                 Text(genre.name, fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
             }
+        }
+        if (genre.id == AnimeGenre && animeHero.isNotEmpty()) item("anime-hero") {
+            HomeHeroCarousel(animeHero, emptyMap(), menu, null, onFocused, liked = emptySet(), onLike = {},
+                categoryFocus = categoryFocus, onOpen = onOpen)
         }
         val loaded = rows
         if (loaded == null) item("loading") { Text(t("Loading %s …", genre.name), color = Color.LightGray) }
