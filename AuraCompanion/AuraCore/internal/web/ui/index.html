@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="nb">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="dark">
+<title>AuraCore</title>
+<link rel="stylesheet" href="/ui/app.css">
+</head>
+<body>
+<div class="app">
+  <aside class="hero" aria-label="Server">
+    <div class="hero-top">
+      <div class="brand"><span class="logo">A</span><span>AuraCore</span></div>
+      <a class="icon-btn" href="/legacy" title="Gammelt grensesnitt" aria-label="Gammelt grensesnitt">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7M3 4v5h5"/></svg>
+      </a>
+    </div>
+    <div class="hero-title">
+      <h2 id="hero-name">AuraCore</h2>
+      <span class="muted" id="hero-sub">Kobler til …</span>
+    </div>
+    <div class="chips" id="hero-chips"></div>
+    <div class="hero-pair" id="hero-pair"></div>
+    <div class="hero-foot" id="hero-foot"></div>
+  </aside>
+
+  <main class="main">
+    <header class="topbar">
+      <nav class="tabs" id="tabs" aria-label="Hovedmeny"></nav>
+      <div class="topbar-right">
+        <span class="muted" id="clock"></span>
+        <button type="button" class="icon-btn" id="refresh" aria-label="Oppdater">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a9 9 0 1 1-3-6.7M21 4v5h-5"/></svg>
+        </button>
+      </div>
+    </header>
+    <div class="title-row">
+      <h1 id="page-title">Oversikt</h1>
+      <span class="save-state" id="save-state" role="status" aria-live="polite"></span>
+    </div>
+    <div id="page" class="grid"></div>
+  </main>
+</div>
+
+<div class="overlay" id="login" hidden>
+  <form class="card login-card" id="login-form">
+    <h2>Logg inn</h2>
+    <p class="muted">Logg inn med administratorkontoen for AuraCore.</p>
+    <label class="field"><span>Brukernavn</span><input name="username" autocomplete="username" required></label>
+    <label class="field"><span>Passord</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <p class="error" id="login-error" role="alert"></p>
+    <button type="submit" class="btn primary">Logg inn</button>
+  </form>
+</div>
+
+<script src="/ui/app.js"></script>
+</body>
+</html>

@@ -3,10 +3,11 @@ package web
 
 import (
 	"context"
-	_ "embed"
+	"embed"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io/fs"
 	"net"
 	"net/http"
 	"os"
@@ -26,8 +27,15 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/stream"
 )
 
+// The previous dashboard, kept unchanged at /legacy until the new one covers everything.
+//
 //go:embed index.html
 var indexHTML []byte
+
+// The current dashboard (ui/index.html, app.css, app.js), served at / and /ui/.
+//
+//go:embed ui
+var uiFiles embed.FS
 
 //go:embed setup.html
 var setupHTML []byte
@@ -75,6 +83,15 @@ func (s *Server) Handler() http.Handler {
 
 	// Web UI Pages
 	mux.HandleFunc("GET /{$}", s.serveIndex)
+	mux.HandleFunc("GET /legacy", s.serveLegacy)
+	if ui, err := fs.Sub(uiFiles, "ui"); err == nil {
+		files := http.StripPrefix("/ui/", http.FileServerFS(ui))
+		mux.HandleFunc("GET /ui/", func(w http.ResponseWriter, r *http.Request) {
+			// Embedded files carry no modification time, so make browsers revalidate after an update.
+			w.Header().Set("Cache-Control", "no-cache")
+			files.ServeHTTP(w, r)
+		})
+	}
 	mux.HandleFunc("GET /setup", s.serveSetup)
 
 	// API Status & Setup
@@ -171,6 +188,20 @@ func (s *Server) Handler() http.Handler {
 // ---- UI Handlers ---------------------------------------------------------
 
 func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
+	if !s.store.Get().SetupComplete {
+		http.Redirect(w, r, "/setup", http.StatusFound)
+		return
+	}
+	page, err := uiFiles.ReadFile("ui/index.html")
+	if err != nil {
+		page = indexHTML
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(page)
+}
+
+func (s *Server) serveLegacy(w http.ResponseWriter, r *http.Request) {
 	if !s.store.Get().SetupComplete {
 		http.Redirect(w, r, "/setup", http.StatusFound)
 		return
