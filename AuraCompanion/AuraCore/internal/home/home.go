@@ -56,6 +56,7 @@ type Snapshot struct {
 	Devices    []Device          `json:"devices"`
 	Scenes     []Device          `json:"scenes"`
 	Cinema     config.CinemaMode `json:"cinema"`
+	Hue        HueStatus         `json:"hue"`
 	UpdatedAt  time.Time         `json:"updated_at"`
 }
 
@@ -167,49 +168,16 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 		Cinema:     sh.Cinema,
 		UpdatedAt:  time.Now(),
 	}
-	if !snap.Configured || !sh.Enabled {
-		return snap
+	if snap.Configured && sh.Enabled {
+		s.homeAssistantPart(ctx, sh, &snap)
 	}
-	data, err := s.request(ctx, sh, http.MethodGet, "/api/states", nil)
-	if err != nil {
-		snap.Error = err.Error()
-		return snap
-	}
-	var states []haState
-	if err := json.Unmarshal(data, &states); err != nil {
-		snap.Error = "unexpected answer from Home Assistant"
-		return snap
-	}
-	snap.Connected = true
-	areas := s.areaNames(ctx, sh)
-	s.mu.Lock()
-	version := s.version
-	s.mu.Unlock()
-	if version == "" {
-		if v, err := s.Test(ctx, sh); err == nil {
-			version = v
-			s.mu.Lock()
-			s.version = v
-			s.mu.Unlock()
-		}
-	}
-	snap.Version = version
+	s.huePart(ctx, sh.Hue, &snap)
 
 	rooms := map[string]bool{}
-	for _, st := range states {
-		d, ok := st.device()
-		if !ok {
-			continue
-		}
-		d.Room = areas[d.ID]
-		if d.Kind == "scene" || d.Kind == "script" {
-			snap.Scenes = append(snap.Scenes, d)
-			continue
-		}
+	for _, d := range snap.Devices {
 		if d.Room != "" {
 			rooms[d.Room] = true
 		}
-		snap.Devices = append(snap.Devices, d)
 	}
 	for r := range rooms {
 		snap.Rooms = append(snap.Rooms, r)
@@ -226,6 +194,46 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	byName(snap.Devices)
 	byName(snap.Scenes)
 	return snap
+}
+
+// homeAssistantPart adds Home Assistant's devices and scenes to snap.
+func (s *Service) homeAssistantPart(ctx context.Context, sh config.SmartHome, snap *Snapshot) {
+	data, err := s.request(ctx, sh, http.MethodGet, "/api/states", nil)
+	if err != nil {
+		snap.Error = err.Error()
+		return
+	}
+	var states []haState
+	if err := json.Unmarshal(data, &states); err != nil {
+		snap.Error = "unexpected answer from Home Assistant"
+		return
+	}
+	snap.Connected = true
+	areas := s.areaNames(ctx, sh)
+	s.mu.Lock()
+	version := s.version
+	s.mu.Unlock()
+	if version == "" {
+		if v, err := s.Test(ctx, sh); err == nil {
+			version = v
+			s.mu.Lock()
+			s.version = v
+			s.mu.Unlock()
+		}
+	}
+	snap.Version = version
+	for _, st := range states {
+		d, ok := st.device()
+		if !ok {
+			continue
+		}
+		d.Room = areas[d.ID]
+		if d.Kind == "scene" || d.Kind == "script" {
+			snap.Scenes = append(snap.Scenes, d)
+		} else {
+			snap.Devices = append(snap.Devices, d)
+		}
+	}
 }
 
 // areaNames maps entity ids to Home Assistant area names with one template call, cached for five minutes.
@@ -357,6 +365,9 @@ type Action struct {
 
 // Do runs an action in Home Assistant.
 func (s *Service) Do(ctx context.Context, a Action) error {
+	if strings.HasPrefix(a.EntityID, huePrefix) {
+		return s.hueDo(ctx, a)
+	}
 	if !entityID.MatchString(a.EntityID) {
 		return ErrBadArgs
 	}
@@ -424,7 +435,7 @@ func (s *Service) Do(ctx context.Context, a Action) error {
 func (s *Service) OnPlayback(deviceID string, playing, hasMedia bool) {
 	sh := s.settings()
 	c := sh.Cinema
-	if !sh.Enabled || !c.Enabled || (c.DeviceID != "" && c.DeviceID != deviceID) {
+	if !c.Enabled || (c.DeviceID != "" && c.DeviceID != deviceID) {
 		return
 	}
 	now := "stop"

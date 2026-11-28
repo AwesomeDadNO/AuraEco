@@ -309,7 +309,7 @@
 
   // ---- Smart home helpers ----------------------------------------------------
 
-  const homeReady = () => store.home && store.home.connected;
+  const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -396,6 +396,53 @@
       }, 'primary')));
   }
 
+  /** Philips Hue: find the bridge, press its button, connect. AuraCore then talks to the bridge directly. */
+  function hueSetupCard(cls = '') {
+    const hue = (store.home && store.home.hue) || {};
+    if (hue.configured) {
+      const n = store.home.devices.filter((d) => d.id.startsWith('hue:')).length;
+      return card({ title: 'Philips Hue', sub: t('Lights, rooms and scenes straight from the bridge'), cls,
+        head: hue.connected ? pill(t('Connected'), 'ok') : pill(t('Error'), 'err') },
+        hue.error ? h('span', { class: 'result err' }, hue.error) : null,
+        h('div', { class: 'rows' }, row(t('Bridge'), hue.name || 'Hue'), row(t('IP address'), hue.address), hue.connected ? row(t('Devices'), num(n)) : null),
+        h('div', { class: 'actions' }, btn(t('Disconnect'), async () => {
+          if (!confirm(t('Disconnect the Hue bridge from AuraCore?'))) return;
+          store.home = await api('/api/v1/home/hue', { method: 'DELETE' });
+          renderHero(); renderPage();
+        }, 'danger')));
+    }
+    const addr = input('', null, { placeholder: '192.168.1.20' });
+    const out = h('span', { class: 'result' });
+    return card({ title: 'Philips Hue', sub: t('Lights, rooms and scenes straight from the bridge'), cls, head: pill(t('Not set up')) },
+      empty(t('Press the round button on the Hue bridge, then connect within 30 seconds.')),
+      h('div', { class: 'inline' }, field(t('IP address'), addr), btn(t('Find bridge'), async () => {
+        out.className = 'result'; out.textContent = t('Searching …');
+        try {
+          const d = await api('/api/v1/home/hue/discover', { method: 'POST' });
+          const list = d.bridges || [];
+          if (list.length) { addr.value = list[0].address; out.className = 'result ok'; out.textContent = t('Hue bridge found.'); }
+          else { out.className = 'result err'; out.textContent = t('No Hue bridge found on the network. Enter its IP address.'); }
+        } catch (e) {
+          if (e instanceof LoginNeeded) return showLogin();
+          out.className = 'result err'; out.textContent = e.message;
+        }
+      })),
+      out,
+      h('div', { class: 'actions' }, btn(t('Connect'), async () => {
+        if (!addr.value.trim()) { out.className = 'result err'; out.textContent = t('No Hue bridge found on the network. Enter its IP address.'); return; }
+        out.className = 'result'; out.textContent = t('Connecting');
+        try {
+          store.home = await api('/api/v1/home/hue/pair', { method: 'POST', body: { address: addr.value.trim() } });
+          setSave(t('Saved'), 'ok');
+          renderHero(); renderPage();
+        } catch (e) {
+          if (e instanceof LoginNeeded) return showLogin();
+          out.className = 'result err';
+          out.textContent = /link button/i.test(e.message) ? t('The link button was not pressed. Press it and click Connect again.') : e.message;
+        }
+      }, 'primary')));
+  }
+
   // ---- Sidebar, top bar & quick menu ---------------------------------------
 
   function renderHero() {
@@ -405,7 +452,7 @@
       h('span', { class: 'dot' + (ok ? ' ok' : '') }), h('span', { class: 'label' }, label), h('span', { class: 'val' }, value));
     $('#status-list').replaceChildren(
       status(t('Devices'), num(st.devices_count), st.devices_count > 0, 'enheter'),
-      status('Home Assistant', hm && hm.connected ? t('On') : hm && hm.configured ? t('Error') : t('Off'), hm && hm.connected, 'hjem'),
+      status(t('Smart home'), homeReady() ? t('On') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? t('Error') : t('Off'), homeReady(), 'hjem'),
       status('Tailscale', onOff(st.tailscale_active), st.tailscale_active, 'integrasjoner'),
       status(t('Music (AMC)'), onOff(st.amc_active), st.amc_active, 'media'),
       status('AuraSync', onOff(st.aurasync_active), st.aurasync_active, 'synk'));
@@ -457,7 +504,7 @@
     await load(); // fresh status before answering
     const st = store.state || {}, ts = store.ts || {}, lib = store.lib, aio = store.aio || {}, hm = store.home;
     if (has(/light|lamp|lys|smart|home assistant|hjem|room|rom/)) {
-      if (!hm || !hm.connected) return say('bot', hm && hm.error ? t('Home Assistant does not answer: {error}', { error: hm.error }) : t('Home Assistant is not connected. Set it up under Integrations.'));
+      if (!homeReady()) return say('bot', hm && hm.error ? t('Home Assistant does not answer: {error}', { error: hm.error }) : t('Home Assistant is not connected. Set it up under Integrations.'));
       const on = homeLights().filter((d) => d.on);
       return say('bot', on.length ? t('{n} lights are on:', { n: on.length }) + '\n' + on.map((d) => '• ' + d.name + (d.room ? ' (' + d.room + ')' : '')).join('\n') : t('All lights are off.'));
     }
@@ -571,10 +618,10 @@
             row(t('Version'), st.version || '–'), row(t('Remote access'), st.tailscale_active ? 'Tailscale' : t('Local network only'))),
           h('div', { class: 'actions', style: 'margin-top:auto' }, btn(t('Connect device'), newCode, 'primary'), btn(t('See devices'), () => go('enheter')))),
 
-        card({ title: t('Smart home'), sub: hm && hm.connected ? tn(hm.devices.length, '{n} device', '{n} devices') + ' · ' + tn(hm.rooms.length, '{n} room', '{n} rooms') : t('Rooms, lights and scenes'),
-          head: hm && hm.connected ? pill(t('Connected'), 'ok') : hm && hm.configured ? pill(t('Error'), 'err') : pill(t('Not set up')) },
-          hm && hm.connected ? big(num(lightsOn), lightsOn === 1 ? t('light on') : t('lights on')) : empty(hm && hm.error ? hm.error : t('Connect Home Assistant to see rooms, lights and scenes here.')),
-          h('div', { class: 'actions' }, btn(hm && hm.connected ? t('Open Home') : t('Set up'), () => go('hjem'), hm && hm.connected ? '' : 'primary'))),
+        card({ title: t('Smart home'), sub: homeReady() ? tn(hm.devices.length, '{n} device', '{n} devices') + ' · ' + tn(hm.rooms.length, '{n} room', '{n} rooms') : t('Rooms, lights and scenes'),
+          head: homeReady() ? pill(t('Connected'), 'ok') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? pill(t('Error'), 'err') : pill(t('Not set up')) },
+          homeReady() ? big(num(lightsOn), lightsOn === 1 ? t('light on') : t('lights on')) : empty(hm && (hm.error || (hm.hue && hm.hue.error)) || t('Connect Home Assistant to see rooms, lights and scenes here.')),
+          h('div', { class: 'actions' }, btn(homeReady() ? t('Open Home') : t('Set up'), () => go('hjem'), homeReady() ? '' : 'primary'))),
 
         card({ title: t('Music (AMC)'), sub: lib ? t('{albums} albums · {artists} artists', { albums: num(lib.albums), artists: num(lib.artists) }) : t('The music library'),
           head: lib ? pill(lib.scanning ? t('Scanning') : t('Running'), lib.scanning ? 'warn' : 'ok') : pill(t('Off')) },
@@ -601,21 +648,22 @@
 
     hjem() {
       const hm = store.home;
-      if (!hm || !hm.configured || !hm.enabled) {
+      if (!homeReady()) {
+        // Nothing connected yet: the two ways in (Home Assistant or a Hue bridge) side by side.
+        const failing = hm && ((hm.configured && hm.enabled) || (hm.hue && hm.hue.configured));
         return [
+          failing ? card({ title: t('Smart home'), cls: 'wide', head: pill(t('Error'), 'err') },
+            h('span', { class: 'result err' }, hm.error || (hm.hue && hm.hue.error) || t('No answer')),
+            h('div', { class: 'actions' }, btn(t('Try again'), async () => { await refreshHome(); renderPage(); }, 'primary'))) : null,
           homeSetupCard(),
+          hueSetupCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
             h('div', { class: 'rows' },
-              row(t('Rooms and devices'), t('Imported from Home Assistant')),
+              row(t('Rooms and devices'), 'Home Assistant · Philips Hue'),
               row(t('Lights and scenes'), t('On, off and dimming from AuraCore, AuraBox and AuraAmp')),
               row(t('Cinema mode'), t('Lights dim when a movie starts on AuraBox')),
-              row('Philips Hue, Matter', t('Coming later')))),
+              row('Matter', t('Coming later')))),
         ];
-      }
-      if (!hm.connected) {
-        return [card({ title: 'Home Assistant', sub: hm.address, head: pill(t('Error'), 'err') },
-          h('span', { class: 'result err' }, hm.error || t('No answer')),
-          h('div', { class: 'actions' }, btn(t('Try again'), async () => { await refreshHome(); renderPage(); }, 'primary'), btn(t('Settings'), () => go('integrasjoner'))))];
       }
       if (store.room && !hm.rooms.includes(store.room)) store.room = '';
       const roomPill = (label, value) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(store.room === value), onClick: () => { store.room = value; renderPage(); } }, label);
@@ -632,7 +680,7 @@
           scenes.length ? h('div', { class: 'room-pills' }, scenes.map((d) =>
             h('button', { type: 'button', class: 'scene-pill', onClick: () => homeDo(d, 'activate') }, svg(ICON.scene), d.name))) : null),
         ...(list.length ? list.map(deviceTile) : [card({ title: t('No devices'), cls: 'wide' }, empty(t('Home Assistant has no lights, switches or sensors in this room.')))]),
-        card({ title: t('Cinema mode'), sub: t('Runs a Home Assistant scene when a movie starts, pauses or stops'), cls: 'wide',
+        card({ title: t('Cinema mode'), sub: t('Runs a scene when a movie starts, pauses or stops'), cls: 'wide',
           head: pill(cin.enabled ? t('On') : t('Off'), cin.enabled ? 'ok' : '') },
           sw(t('Cinema mode'), cin.enabled, (on) => setCinema({ enabled: on })),
           h('div', { class: 'fields' },
@@ -640,7 +688,7 @@
             field(t('When a movie starts'), select(sceneOpts, cin.on_play || '', (v) => setCinema({ on_play: v }))),
             field(t('When paused'), select(sceneOpts, cin.on_pause || '', (v) => setCinema({ on_pause: v }))),
             field(t('When stopped'), select(sceneOpts, cin.on_stop || '', (v) => setCinema({ on_stop: v })))),
-          hm.scenes.length ? null : empty(t('Create scenes in Home Assistant first, for example "Movie" and "Normal".'))),
+          hm.scenes.length ? null : empty(t('Create scenes in Home Assistant or the Hue app first, for example "Movie" and "Normal".'))),
       ];
     },
 
@@ -851,6 +899,7 @@
 
       return [
         homeSetupCard(),
+        hueSetupCard(),
 
         card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
@@ -886,7 +935,6 @@
 
         card({ title: t('More smart home'), sub: t('Coming later') },
           h('div', { class: 'rows' },
-            soon('Philips Hue', t('Locally through the Hue bridge')),
             soon('Matter', t('From Google Home and Apple Home')),
             soon('Zigbee (MQTT)', t('Through zigbee2mqtt')))),
       ];

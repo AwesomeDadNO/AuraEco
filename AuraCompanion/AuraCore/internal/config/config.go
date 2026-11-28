@@ -144,6 +144,15 @@ type SmartHome struct {
 	Address string     `json:"address,omitempty"`
 	APIKey  string     `json:"api_key,omitempty"`
 	Cinema  CinemaMode `json:"cinema"`
+	Hue     HueBridge  `json:"hue"`
+}
+
+// HueBridge is a Philips Hue bridge on the home network, used directly over its local API.
+// Username is the key the bridge hands out after its link button is pressed.
+type HueBridge struct {
+	Address  string `json:"address,omitempty"` // IP or host name, no scheme
+	Username string `json:"username,omitempty"`
+	Name     string `json:"name,omitempty"`
 }
 
 // CinemaMode runs a Home Assistant scene or script when video playback on an
