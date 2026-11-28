@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import no.aura.os.v2.mediaserver.ServerPlayback
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
@@ -55,6 +56,7 @@ internal fun TitleDetails(
     item: TmdbTitle, settings: PlaybackSettings, resume: ResumeItem?, loved: Boolean, onLove: () -> Unit, saved: Boolean, imported: Boolean, onWatchlist: () -> Unit,
     nav: FocusRequester, primary: FocusRequester, modifier: Modifier,
     onRelated: (TmdbTitle) -> Unit, onClose: () -> Unit,
+    onPlay: ((PlaySelection, Pair<ServerMatch, ServerPlayback>?) -> Unit)? = null,
 ) {
     key(item.ref) {
         val context = LocalContext.current
@@ -131,8 +133,12 @@ internal fun TitleDetails(
                 servers.open(servers.matches(item), target.season, target.episode)
             } else null
             when {
-                local != null -> { serverSource = local; playing = target }
-                settings.videoSourceConnected && !needEpisode -> { serverSource = null; playing = target }
+                local != null -> {
+                    if (onPlay != null) onPlay(target, local) else { serverSource = local; playing = target }
+                }
+                settings.videoSourceConnected && !needEpisode -> {
+                    if (onPlay != null) onPlay(target, null) else { serverSource = null; playing = target }
+                }
                 settings.videoSourceConnected -> message = t("No episode is available to play in AuraBox.")
                 !availabilityLoaded -> return@LaunchedEffect
                 !isChild && installed.any(::launchApp) -> Unit
@@ -160,7 +166,8 @@ internal fun TitleDetails(
                     .distinctBy { it.ref }.filter { it.ref != item.ref }
                 value = Catalog.allowedForProfile(candidates, profiles)
             }
-            Box(modifier.fillMaxWidth().background(Night)) {
+            Box(modifier.fillMaxWidth().background(if (playing != null) Color.Black else Night)) {
+                if (playing == null) {
                     val backdrop = detail?.backdropPath ?: item.backdropPath
                     AsyncImage(TmdbImages.url(TmdbImages.HERO, backdrop), null,
                         Modifier.align(Alignment.TopEnd).fillMaxWidth().height(440.dp),
@@ -352,6 +359,7 @@ internal fun TitleDetails(
                             ContentRow(t("Similar titles"), related, nav, null, { _, _ -> }, portrait = true, open = onRelated)
                         }
                     }
+                }
             }
             LaunchedEffect(Unit) { withFrameNanos { }; runCatching { primary.requestFocus() } }
             pendingPlay?.takeIf { settings.videoSourceConnected || servers?.accounts?.isNotEmpty() == true }?.let { request ->

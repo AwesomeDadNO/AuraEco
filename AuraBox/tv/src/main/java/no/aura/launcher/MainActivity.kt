@@ -8,6 +8,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import no.aura.box.SharedAuraAmp
 import no.aura.box.SharedAuraAmpSidebar
+import no.aura.os.v2.mediaserver.ServerPlayback
 import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -93,6 +94,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+        window.decorView.setBackgroundColor(android.graphics.Color.BLACK)
         no.aura.os.v2.tmdb.UrlConnectionTmdbHttp.DiskCache.dir = java.io.File(cacheDir, "tmdb")
         setContent {
             val playingVideo = no.aura.box.VideoActivity.active
@@ -370,6 +373,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     }
     var homeGenres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     LaunchedEffect(I18n.language) { homeGenres = Catalog.genres(MediaType.TV) + Catalog.genres(MediaType.MOVIE) }
+    var activePlayback by remember { mutableStateOf<Pair<PlaySelection, Pair<ServerMatch, ServerPlayback>?>?>(null) }
     var details by remember { mutableStateOf<TmdbTitle?>(null) }
     var resume by remember { mutableStateOf<ResumeItem?>(null) }
     var resumeError by remember { mutableStateOf(false) }
@@ -500,7 +504,32 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         }
     }
 
-    Box(Modifier.fillMaxSize().background(Night)) {
+    val isPlayingVideo = no.aura.box.VideoActivity.active
+    Box(Modifier.fillMaxSize().background(if (isPlayingVideo || activePlayback != null) Color.Black else Night)) {
+        if (activePlayback != null) {
+            val (target, serverSource) = activePlayback!!
+            val nextEpisodeTarget by produceState<PlaySelection?>(null, target) {
+                val currentSeason = target.season ?: return@produceState
+                val currentEpisode = target.episode ?: return@produceState
+                val current = (Catalog.episodes(target.ref, currentSeason) as? TmdbResult.Ok)?.value.orEmpty()
+                val sameSeason = current.firstOrNull { it.number > currentEpisode }
+                val nextSeason = currentSeason + 1
+                val seasonCount = (Catalog.details(target.ref) as? TmdbResult.Ok)?.value?.seasons ?: 0
+                val following = sameSeason ?: if (nextSeason <= seasonCount)
+                    (Catalog.episodes(target.ref, nextSeason) as? TmdbResult.Ok)?.value?.firstOrNull()
+                    else null
+                value = following?.let { target.copy(season = if (sameSeason != null) currentSeason else nextSeason,
+                    episode = it.number, artwork = TmdbImages.url(TmdbImages.CARD_BACKDROP, it.stillPath),
+                    startMs = 0L, startFraction = 0f) }
+            }
+            key(target) {
+                AuraBoxPlayer(
+                    target, playback, serverSource, scope,
+                    nextEpisode = nextEpisodeTarget?.let { next -> { activePlayback = Pair(next, null) } },
+                    close = { activePlayback = null }
+                )
+            }
+        } else {
         if (!search && page == Destination.Sports) {
             val art = R.drawable.hero_football
             Box(Modifier.align(Alignment.TopEnd).fillMaxWidth().height(324.dp)) {
@@ -584,6 +613,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         resume = null
                         details = detailParents.removeLastOrNull()
                         if (details == null) scope.launch { withFrameNanos { }; returnToContent() }
+                    }, onPlay = { selection, server ->
+                        activePlayback = Pair(selection, server)
                     })
                 }
             } else if (search && page != Destination.Music) {
@@ -819,6 +850,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     if (page == destination) resetPagePosition() else page = destination
                 }
             }
+        }
         }
     }
     if (editingFavoriteApps) EditFavoriteApps(installedApps, favoriteApps, ::saveFavoriteApps) {

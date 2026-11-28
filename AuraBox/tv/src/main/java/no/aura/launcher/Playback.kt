@@ -16,8 +16,7 @@ import androidx.compose.ui.window.DialogWindowProvider
 import android.view.WindowManager
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.activity.compose.BackHandler
 import android.net.Uri
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -210,6 +209,11 @@ internal fun AuraBoxPlayer(
                         selection.season, selection.episode, position, duration, status, settings.auraProfile)
                 }
             }
+            // Tell AuraCore playback has stopped (no media), so cinema mode can run its "stopped" scene.
+            if (auraCore?.server != null && coreMediaId != null) syncScope.launch {
+                auraCore.publishRemoteState(mapOf("position_ms" to 0L, "duration_ms" to 0L, "is_playing" to false,
+                    "hlc_timestamp" to System.currentTimeMillis()))
+            }
             player.release()
         }
     }
@@ -282,65 +286,43 @@ internal fun AuraBoxPlayer(
             if (player.isPlaying) history?.save(selection, player.currentPosition, player.duration)
         }
     }
+    BackHandler(onBack = close)
     var resizeMode by remember { mutableIntStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
-    Dialog(
-        onDismissRequest = close,
-        properties = DialogProperties(
-            usePlatformDefaultWidth = false,
-            decorFitsSystemWindows = false
+    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+        AndroidView(
+            factory = { ctx ->
+                PlayerView(ctx).apply {
+                    setBackgroundColor(android.graphics.Color.BLACK)
+                    setShutterBackgroundColor(android.graphics.Color.BLACK)
+                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame)?.setBackgroundColor(android.graphics.Color.BLACK)
+                    this.resizeMode = resizeMode
+                    this.player = player
+                    useController = false
+                    keepScreenOn = true
+                    isFocusable = false
+                }
+            },
+            update = {
+                if (it.resizeMode != resizeMode) {
+                    it.resizeMode = resizeMode
+                }
+                it.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame)?.setBackgroundColor(android.graphics.Color.BLACK)
+            },
+            modifier = Modifier.fillMaxSize(),
+            onRelease = { it.player = null }
         )
-    ) {
-        val view = LocalView.current
-        DisposableEffect(view) {
-            val window = (view.parent as? DialogWindowProvider)?.window
-            window?.apply {
-                setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
-                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
-                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
-                setDimAmount(0f)
-                addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-                addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
-                decorView.setBackgroundColor(android.graphics.Color.BLACK)
-                decorView.setPadding(0, 0, 0, 0)
-            }
-            onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
+        if (!hasFrame && !empty) {
+            no.aura.box.ui.VideoLoadingSplash("AuraOS", selection.artwork ?:
+                no.aura.os.v2.tmdb.TmdbImages.url(no.aura.os.v2.tmdb.TmdbImages.HERO, rating?.backdropPath ?: rating?.posterPath))
         }
-        TvViewport {
-        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            AndroidView(
-                factory = {
-                    PlayerView(it).apply {
-                        setBackgroundColor(android.graphics.Color.BLACK)
-                        setShutterBackgroundColor(android.graphics.Color.BLACK)
-                        this.resizeMode = resizeMode
-                        this.player = player
-                        useController = false
-                        keepScreenOn = true
-                        isFocusable = false
-                    }
-                },
-                update = {
-                    if (it.resizeMode != resizeMode) {
-                        it.resizeMode = resizeMode
-                    }
-                },
-                modifier = Modifier.fillMaxSize(),
-                onRelease = { it.player = null }
-            )
-            if (!hasFrame && !empty) {
-                no.aura.box.ui.VideoLoadingSplash("AuraOS", selection.artwork ?:
-                    no.aura.os.v2.tmdb.TmdbImages.url(no.aura.os.v2.tmdb.TmdbImages.HERO, rating?.backdropPath ?: rating?.posterPath))
-            }
-            if (empty) Text(no.aura.box.t("No source could be played."), color = Color.White)
-            VideoControls(player, selection, streams.orEmpty(), sourceIndex,
-                selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification.takeIf { hasFrame },
-                descriptors = rating?.certificationDescriptors.orEmpty(),
-                resizeMode = resizeMode,
-                onSelectResizeMode = { resizeMode = it })
-            Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
-                no.aura.box.LocalSportsBanner.current?.invoke()
-            }
-        }
+        if (empty) Text(no.aura.box.t("No source could be played."), color = Color.White)
+        VideoControls(player, selection, streams.orEmpty(), sourceIndex,
+            selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification.takeIf { hasFrame },
+            descriptors = rating?.certificationDescriptors.orEmpty(),
+            resizeMode = resizeMode,
+            onSelectResizeMode = { resizeMode = it })
+        Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
+            no.aura.box.LocalSportsBanner.current?.invoke()
         }
     }
 }

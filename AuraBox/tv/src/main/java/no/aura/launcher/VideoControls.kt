@@ -131,7 +131,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
     }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) false
-        else if (event.key in setOf(Key.Menu, Key.F) && onSelectResizeMode != null) {
+        else if ((event.key in setOf(Key.Menu, Key.F) || (!shown && event.key == Key.DirectionUp)) && onSelectResizeMode != null) {
             val next = when (resizeMode) {
                 androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
                 androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
@@ -143,7 +143,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
             interaction++
             true
         }
-        else if (!shown && event.key in setOf(Key.DirectionCenter, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Enter)) {
+        else if (!shown && event.key in setOf(Key.DirectionCenter, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Enter)) {
             shown = true
             true
         } else {

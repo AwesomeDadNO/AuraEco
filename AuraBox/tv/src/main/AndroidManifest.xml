@@ -15,7 +15,7 @@
     <application android:usesCleartextTraffic="true" android:label="AuraOS"
         android:icon="@drawable/aurabox_launcher_icon"
         android:banner="@drawable/hero_nattlys"
-        android:theme="@android:style/Theme.Material.NoActionBar">
+        android:theme="@style/Theme.AuraOS">
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
