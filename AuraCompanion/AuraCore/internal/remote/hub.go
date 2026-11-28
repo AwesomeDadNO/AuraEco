@@ -62,6 +62,7 @@ type Hub struct {
 	clients  map[string]Client                 // deviceID -> Client
 	states   map[string]*SessionState          // deviceID -> latest SessionState
 	channels map[string]chan []byte            // deviceID -> channel for SSE/WS
+	listener func(SessionState)
 }
 
 func NewHub() *Hub {
@@ -106,6 +107,7 @@ func (h *Hub) PublishState(state SessionState) error {
 		"type":  TypeSessionState,
 		"state": state,
 	})
+	listener := h.listener
 	h.mu.Unlock()
 
 	if err != nil {
@@ -113,7 +115,18 @@ func (h *Hub) PublishState(state SessionState) error {
 	}
 
 	h.Broadcast(payload)
+	if listener != nil {
+		listener(state)
+	}
 	return nil
+}
+
+// OnState sets a function called after every published session state (for example
+// AuraCore's cinema mode). It runs on the publishing goroutine and must not block.
+func (h *Hub) OnState(fn func(SessionState)) {
+	h.mu.Lock()
+	h.listener = fn
+	h.mu.Unlock()
 }
 
 // SendCommand routes a remote command to the target device.

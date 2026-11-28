@@ -22,6 +22,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/debrid"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/remote"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/stream"
@@ -48,6 +49,7 @@ type Server struct {
 	providers      []debrid.Provider
 	sessions       *auth.Sessions
 	remoteHub      *remote.Hub
+	home           *home.Service
 	streamEngine   *stream.Engine
 	streamsRuntime *stream.Runtime
 	TailscaleNode  *network.TailscaleNode
@@ -66,7 +68,7 @@ func New(store *config.Store, db *database.DB, providers []debrid.Provider, mana
 	if len(managed) > 0 {
 		runtime = managed[0]
 	}
-	return &Server{
+	s := &Server{
 		store:          store,
 		db:             db,
 		devices:        auth.NewDeviceManager(store),
@@ -75,7 +77,13 @@ func New(store *config.Store, db *database.DB, providers []debrid.Provider, mana
 		remoteHub:      remote.NewHub(),
 		streamEngine:   stream.NewEngine(store, db, runtime),
 		streamsRuntime: runtime,
+		home:           home.New(store),
 	}
+	// Cinema mode: Aura playback devices publish their state here; the home module reacts to it.
+	s.remoteHub.OnState(func(st remote.SessionState) {
+		s.home.OnPlayback(st.DeviceID, st.IsPlaying, st.MediaID != "" || st.Title != "")
+	})
+	return s
 }
 
 func (s *Server) Handler() http.Handler {
@@ -153,6 +161,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/v1/profiles/{id}/aiostreams", s.requireDevice(s.putProfileAIOStreams))
 	mux.Handle("GET /api/v1/profiles/{id}/tmdb_rules", s.requireDevice(s.getProfileTMDBRules))
 	mux.Handle("PUT /api/v1/profiles/{id}/tmdb_rules", s.requireDevice(s.putProfileTMDBRules))
+
+	// Smart home (Home Assistant) and cinema mode
+	s.registerHomeRoutes(mux)
 
 	// AuraRemote (ARC) Stream
 	mux.Handle("GET /api/v1/remote/stream", s.requireDevice(s.remoteStream))

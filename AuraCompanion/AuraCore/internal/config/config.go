@@ -137,11 +137,23 @@ type AIOStreams struct {
 	SyncOnPairing bool   `json:"sync_on_pairing"` // auto-sync profiles to new devices
 }
 
-// SmartHome controls smart home integration.
+// SmartHome controls smart home integration. Address and APIKey are a Home Assistant
+// base URL and long-lived access token.
 type SmartHome struct {
-	Enabled bool   `json:"enabled"`
-	Address string `json:"address,omitempty"`
-	APIKey  string `json:"api_key,omitempty"`
+	Enabled bool       `json:"enabled"`
+	Address string     `json:"address,omitempty"`
+	APIKey  string     `json:"api_key,omitempty"`
+	Cinema  CinemaMode `json:"cinema"`
+}
+
+// CinemaMode runs a Home Assistant scene or script when video playback on an
+// Aura device starts, pauses or stops. Each field is a scene.* or script.* entity id.
+type CinemaMode struct {
+	Enabled  bool   `json:"enabled"`
+	DeviceID string `json:"device_id,omitempty"` // empty: any playback device
+	OnPlay   string `json:"on_play,omitempty"`
+	OnPause  string `json:"on_pause,omitempty"`
+	OnStop   string `json:"on_stop,omitempty"`
 }
 
 // Clone returns a deep copy of c.
