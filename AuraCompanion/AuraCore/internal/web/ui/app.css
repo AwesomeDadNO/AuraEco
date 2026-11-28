@@ -1,29 +1,38 @@
-/* AuraCore dashboard — Aura colour spec (same as AuraAmp / AuraBox). Light text on orange, never dark. */
+/* AuraCore dashboard — the same colours and sizes as AuraBox (AuraBox/shared/.../ui/Components.kt and SideMenu in App.kt),
+   so the admin page feels like part of the same system. Light text on orange, never dark. */
 :root {
-  --canvas-top: #1f2b2f;
-  --canvas-bottom: #0d1518;
-  --nav: #141c1f;
-  --card: #192226;
-  --pill: #2b2d2f;
-  --accent: #ff7a00;
-  --on-accent: #eef3f5;
-  --text: #eef3f5;
-  --text-2: #8a9ba1;
+  --canvas-top: #202b30;   /* AuraBox Backdrop: #202B30 → Night */
+  --canvas-bottom: #0e1518; /* AuraBox Night */
+  --nav: rgba(14,21,24,.5); /* deeper surface inside a panel: Night over the panel */
+  --card: #252e32;          /* AuraBox PanelColor */
+  --pill: #2a2d2f;          /* AuraBox PillDark */
+  --pill-hover: #383c3f;    /* AuraBox pill highlight */
+  --accent: #ff7a1a;        /* AuraBox Orange */
+  --brand: #ff822b;         /* AuraBox Brand: active and hovered menu item */
+  --on-accent: #ffffff;
+  --text: #ffffff;
+  --text-2: #959ca3;        /* AuraBox Muted */
   --green: #22c55e;
-  --red: #f87171;
-  --radius: 28px;
+  --red: #ff4d5e;           /* AuraBox Heart */
+  --radius: 28px;           /* AuraBox PanelShape */
 }
+
+/* Poppins, the same three files AuraBox ships (SIL Open Font License, see fonts/Poppins-OFL.txt). */
+@font-face { font-family: "Poppins"; src: url("/ui/fonts/poppins_regular.ttf") format("truetype"); font-weight: 100 549; font-style: normal; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("/ui/fonts/poppins_semibold.ttf") format("truetype"); font-weight: 550 649; font-style: normal; font-display: swap; }
+@font-face { font-family: "Poppins"; src: url("/ui/fonts/poppins_bold.ttf") format("truetype"); font-weight: 650 900; font-style: normal; font-display: swap; }
 
 * { box-sizing: border-box; }
 html, body { margin: 0; min-height: 100%; }
+/* Scroll everywhere, but never show a scrollbar (as in AuraBox). */
+* { scrollbar-width: none; }
+*::-webkit-scrollbar { display: none; }
 body {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+  font-family: "Poppins", -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, system-ui, sans-serif;
   color: var(--text);
-  background:
-    linear-gradient(135deg, rgba(31,43,47,.5), rgba(13,21,24,.5)),
-    linear-gradient(225deg, rgba(31,43,47,.5), rgba(13,21,24,.5)),
-    linear-gradient(180deg, var(--canvas-top), var(--canvas-bottom));
+  background: linear-gradient(180deg, var(--canvas-top) 0%, var(--canvas-bottom) 50%, var(--canvas-bottom) 100%);
   background-attachment: fixed;
+  background-color: var(--canvas-bottom);
   font-size: 15px;
 }
 a { color: var(--accent); }
@@ -36,24 +45,25 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .app { min-height: 100vh; display: flex; }
 
 /* Sidebar — same layout as AuraBox: logo, menu, a status section, server at the bottom. */
+/* No panel of its own: the menu sits on the same backdrop as the pages, like AuraBox's SideMenu (264 px, 43 px rows). */
 .sidebar {
-  flex: 0 0 272px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
-  background: var(--nav); padding: 28px 18px 24px;
-  display: flex; flex-direction: column; gap: 28px;
+  flex: 0 0 264px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: transparent; padding: 16px 18px 20px;
+  display: flex; flex-direction: column; gap: 4px;
 }
-.brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700; padding: 0 10px; }
-.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+.brand { display: flex; align-items: center; gap: 10px; height: 48px; font-size: 21px; font-weight: 700; margin-bottom: 10px; }
+.logo { width: 32px; height: 32px; border-radius: 9px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 700; font-size: 16px; }
 .nav { display: flex; flex-direction: column; gap: 4px; }
-.nav-item { display: flex; align-items: center; gap: 16px; height: 50px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: var(--text-2); font-size: 17px; cursor: pointer; text-align: left; white-space: nowrap; }
-.nav-item svg { width: 22px; height: 22px; flex-shrink: 0; }
-.nav-item:hover { color: var(--text); }
-.nav-item[aria-current="page"] { color: var(--accent); font-weight: 600; }
-.side-section { display: flex; flex-direction: column; gap: 12px; }
-.side-head { display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 17px; color: var(--text); }
-.side-head svg { width: 20px; height: 20px; }
+.nav-item { display: flex; align-items: center; gap: 12px; height: 43px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text-2); font-size: 16px; cursor: pointer; text-align: left; white-space: nowrap; }
+.nav-item svg { width: 19px; height: 19px; flex-shrink: 0; }
+.nav-item:hover, .nav-item:focus-visible { color: var(--brand); outline: none; }
+.nav-item[aria-current="page"] { color: var(--brand); font-weight: 600; }
+.side-section { display: flex; flex-direction: column; gap: 10px; margin-top: 16px; }
+.side-head { display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 16px; color: var(--text); }
+.side-head svg { width: 19px; height: 19px; }
 .status-list { display: flex; flex-direction: column; gap: 8px; }
-.status-item { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; border-radius: 18px; background: var(--card); color: var(--text); cursor: pointer; text-align: left; font-size: 14px; }
-.status-item:hover { background: var(--pill); }
+.status-item { display: flex; align-items: center; gap: 12px; padding: 13px 16px; border: 0; border-radius: 18px; background: var(--card); color: var(--text); cursor: pointer; text-align: left; font-size: 14px; }
+.status-item:hover { background: var(--pill-hover); }
 .status-item .label { flex: 1; min-width: 0; }
 .status-item .val { color: var(--text-2); font-size: 13px; }
 .side-foot { margin-top: auto; padding: 0 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
@@ -63,12 +73,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .dot.warn { background: var(--accent); }
 
 /* Main */
-.main { flex: 1 1 auto; min-width: 0; padding: 28px 36px 120px; display: flex; flex-direction: column; gap: 24px; }
-.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
+.main { flex: 1 1 auto; min-width: 0; padding: 16px 28px 120px 10px; display: flex; flex-direction: column; gap: 24px; }
+.topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; justify-content: space-between; min-height: 72px; }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
-.server-chip { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 999px; background: var(--pill); font-size: 14px; max-width: 260px; }
+.server-chip { display: inline-flex; align-items: center; gap: 8px; height: 50px; padding: 0 18px; border-radius: 14px; background: var(--card); font-size: 14px; max-width: 260px; }
 .server-chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--pill); color: var(--text); display: grid; place-items: center; cursor: pointer; text-decoration: none; flex-shrink: 0; }
+.icon-btn { width: 46px; height: 46px; border-radius: 50%; border: 0; background: var(--card); color: var(--text); display: grid; place-items: center; cursor: pointer; text-decoration: none; flex-shrink: 0; }
 .icon-btn:hover { color: var(--accent); }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px; }
 .title-row h1 { margin: 0; font-size: 44px; font-weight: 300; letter-spacing: -.03em; }
@@ -81,7 +91,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .quick h2 { margin: 0; font-size: 17px; font-weight: 500; }
 .quick-links { display: flex; flex-direction: column; gap: 4px; }
 .quick-link { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: var(--text); font-size: 15px; cursor: pointer; text-decoration: none; text-align: left; }
-.quick-link:hover { background: var(--nav); color: var(--text); }
+.quick-link:hover { background: var(--pill-hover); color: var(--text); }
 .quick-link svg { color: var(--text-2); }
 .quick { width: min(400px, calc(100vw - 32px)); }
 .quick-head { display: flex; align-items: center; gap: 12px; }
@@ -94,7 +104,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .msg.me .bubble { background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; }
 .chat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
 .chat-pill { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--pill); color: var(--text); font-size: 13px; cursor: pointer; }
-.chat-pill:hover { color: var(--accent); }
+.chat-pill:hover { background: var(--pill-hover); }
 .chat-form { display: flex; gap: 8px; }
 .chat-form .input { border-radius: 999px; }
 .send { background: var(--accent); color: var(--on-accent); }
@@ -105,7 +115,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 
 /* Cards */
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); grid-auto-flow: dense; gap: 16px; align-items: start; }
-.card { background: var(--card); border-radius: var(--radius); padding: 24px; display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.card { background: var(--card); border-radius: var(--radius); padding: 22px; display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 .card.tall { grid-row: span 2; }
 .card.wide { grid-column: 1 / -1; }
 .card-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
@@ -125,12 +135,13 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .empty { color: var(--text-2); font-size: 14px; line-height: 1.5; }
 
 .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-.btn { height: 44px; padding: 0 20px; border-radius: 999px; border: 0; background: var(--pill); color: var(--text); font-size: 14px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
-.btn:hover { filter: brightness(1.15); }
+.btn { height: 46px; padding: 0 22px; border-radius: 999px; border: 0; background: var(--pill); color: var(--text); font-size: 15px; font-weight: 500; cursor: pointer; display: inline-flex; align-items: center; gap: 8px; text-decoration: none; }
+.btn:hover { background: var(--pill-hover); }
+.btn.primary:hover { background: var(--brand); }
 .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .btn.danger { color: var(--red); }
 .btn:disabled { opacity: .5; cursor: default; filter: none; }
-.btn.small { height: 36px; padding: 0 14px; font-size: 13px; }
+.btn.small { height: 38px; padding: 0 18px; font-size: 14px; }
 
 .pill { font-size: 12px; font-weight: 600; padding: 5px 10px; border-radius: 999px; white-space: nowrap; background: var(--pill); color: var(--text-2); }
 .pill.ok { background: rgba(34,197,94,.14); color: var(--green); }
@@ -143,7 +154,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* Forms */
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }
 .field input, .field select, .input {
-  height: 44px; padding: 0 16px; border-radius: 14px; border: 1px solid var(--pill); background: var(--nav); color: var(--text); font-size: 14px; width: 100%; min-width: 0;
+  height: 48px; padding: 0 16px; border-radius: 14px; border: 0; background: var(--nav); color: var(--text); font-size: 14px; width: 100%; min-width: 0;
 }
 .field input:focus, .field select:focus, .input:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
 .field .help { font-size: 12px; }
@@ -181,7 +192,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 /* Narrow screens: the sidebar becomes a top bar with a scrolling menu; status moves into the cards. */
 @media (max-width: 900px) {
   .app { flex-direction: column; }
-  .sidebar { position: sticky; top: 0; height: auto; flex: none; padding: 14px 12px 8px; gap: 10px; z-index: 5; }
+  .sidebar { position: sticky; top: 0; height: auto; flex: none; padding: 10px 12px 6px; gap: 6px; z-index: 5; background: var(--canvas-top); }
+  .brand { margin-bottom: 0; height: 40px; }
   .nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 2px; }
   .nav::-webkit-scrollbar { display: none; }
   .nav-item { height: 42px; font-size: 15px; gap: 8px; padding: 0 12px; }
