@@ -32,9 +32,20 @@
   // ---- State & API ---------------------------------------------------------
 
   const TABS = [
-    ['oversikt', 'Oversikt'], ['hjem', 'Hjem'], ['media', 'Media'], ['enheter', 'Enheter'],
-    ['synk', 'Synk'], ['integrasjoner', 'Integrasjoner'], ['system', 'System'],
+    ['oversikt', 'Oversikt', 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
+    ['hjem', 'Hjem', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
+    ['media', 'Media', 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
+    ['enheter', 'Enheter', 'M4 5h16v10H4zM8 19h8M12 15v4'],
+    ['synk', 'Synk', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
+    ['integrasjoner', 'Integrasjoner', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
+    ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
+  const ICON = {
+    link: 'M12 5v14M5 12h14',
+    library: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+    legacy: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
+    logout: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11',
+  };
   const store = { tab: 'oversikt', needLogin: false, code: null, syncProfile: null, syncState: null, logs: null };
 
   class LoginNeeded extends Error {}
@@ -224,33 +235,141 @@
     }
   }
 
-  // ---- Hero & chrome ---------------------------------------------------------
+  // ---- Sidebar, top bar & quick menu ---------------------------------------
 
   function renderHero() {
     const st = store.state || {}, cfg = store.settings || {};
-    $('#hero-name').textContent = cfg.server_name || st.server_name || 'AuraCore';
-    $('#hero-sub').textContent = 'AuraCore ' + (st.version || '') + ' · ' + location.host;
-    const chip = (text, ok) => h('span', { class: 'chip' }, h('span', { class: 'dot' + (ok ? ' ok' : '') }), text);
-    $('#hero-chips').replaceChildren(
-      chip(num(st.devices_count) + (st.devices_count === 1 ? ' enhet' : ' enheter'), st.devices_count > 0),
-      chip('Tailscale ' + (st.tailscale_active ? 'på' : 'av'), st.tailscale_active),
-      chip('AMC ' + (st.amc_active ? 'på' : 'av'), st.amc_active),
-      chip('AuraSync ' + (st.aurasync_active ? 'på' : 'av'), st.aurasync_active));
-    $('#hero-pair').replaceChildren(...[
-      h('div', { style: 'font-size:17px;font-weight:500' }, 'Koble til ny enhet'),
-      h('span', { class: 'muted', style: 'font-size:13px;line-height:1.5' }, 'Lag en kode og skriv den inn i AuraAmp eller AuraBox. Koden virker én gang.'),
-      codeView(),
-      h('div', { class: 'actions' }, btn(store.code ? 'Ny kode' : 'Lag paringskode', newCode, 'primary')),
-    ].filter(Boolean));
-    $('#hero-foot').replaceChildren(
-      linkBtn('Musikkbibliotek', '/library', 'small'),
-      linkBtn('Gammelt grensesnitt', '/legacy', 'small'),
-      btn('Logg ut', logout, 'small'));
+    const name = cfg.server_name || st.server_name || 'AuraCore';
+    const status = (label, value, ok, tab) => h('button', { type: 'button', class: 'status-item', onClick: () => go(tab) },
+      h('span', { class: 'dot' + (ok ? ' ok' : '') }), h('span', { class: 'label' }, label), h('span', { class: 'val' }, value));
+    $('#status-list').replaceChildren(
+      status('Enheter', num(st.devices_count), st.devices_count > 0, 'enheter'),
+      status('Tailscale', st.tailscale_active ? 'På' : 'Av', st.tailscale_active, 'integrasjoner'),
+      status('Musikk (AMC)', st.amc_active ? 'På' : 'Av', st.amc_active, 'media'),
+      status('AuraSync', st.aurasync_active ? 'På' : 'Av', st.aurasync_active, 'synk'));
+    $('#side-foot').replaceChildren(h('strong', {}, name), h('span', {}, 'AuraCore ' + (st.version || '') + ' · ' + location.host));
+    $('#server-chip').replaceChildren(h('span', { class: 'dot ok' }), h('span', {}, name));
+    $('#server-chip').title = 'AuraCore ' + (st.version || '') + ' kjører';
+    renderQuick();
+  }
+
+  // The quick menu is a small assistant: shortcut pills plus a text field for status questions.
+  // It answers from AuraCore's own data (rules below) — no external AI service.
+  store.chat = [{ from: 'bot', text: 'Hei! Spør meg om noe er oppe, eller velg en snarvei.' }];
+
+  const say = (from, text, extra) => { store.chat.push({ from, text, ...extra }); if (store.chat.length > 40) store.chat.shift(); };
+
+  function statusSummary() {
+    const st = store.state || {}, lib = store.lib, ts = store.ts || {}, aio = store.aio || {};
+    const rt = (aio.runtime || {}).state;
+    const down = [];
+    if (!st.amc_active) down.push('musikk (AMC)');
+    if (!st.aurasync_active) down.push('AuraSync');
+    if (rt && rt !== 'running' && rt !== 'not bundled') down.push('AuraStreams');
+    const lines = [
+      'AuraCore ' + (st.version || '') + ' kjører.',
+      'Enheter: ' + num(st.devices_count) + ' paret.',
+      'Fjerntilgang: ' + (ts.running ? 'Tailscale er på' + (ts.magic_dns ? ' (' + ts.magic_dns + ')' : '') : 'av, kun hjemmenettet') + '.',
+      'Musikk: ' + (lib ? num(lib.tracks) + ' spor' + (lib.scanning ? ', skanner nå' : '') : 'av') + '.',
+      'AuraStreams: ' + runtimeText(rt).toLowerCase() + '.',
+      'AuraSync: ' + (st.aurasync_active ? 'på' + (store.profiles ? ', ' + store.profiles.length + ' profiler' : '') : 'av') + '.',
+    ];
+    return (down.length ? 'Ikke alt er oppe – sjekk ' + down.join(', ') + '.\n' : 'Alt ser ut til å være oppe.\n') + lines.join('\n');
+  }
+
+  async function answer(q) {
+    const t = q.toLowerCase();
+    const has = (re) => re.test(t);
+    if (has(/logg ?ut/)) return logout();
+    if (has(/kode|pare|paring|koble til/)) {
+      await newCode();
+      return say('bot', 'Her er en ny paringskode. Skriv den inn i AuraAmp eller AuraBox.', { code: true });
+    }
+    if (has(/skann/)) {
+      await scanLibrary();
+      return say('bot', 'Skanning av musikkbiblioteket er startet.');
+    }
+    if (has(/start.*på nytt|restart|omstart/)) return serverAction('restart');
+    if (has(/logg|log/)) { go('system'); return say('bot', 'Logger åpnet under System.'); }
+
+    await load(); // fresh status before answering
+    const st = store.state || {}, ts = store.ts || {}, lib = store.lib, aio = store.aio || {};
+    if (has(/tailscale|fjern|utenfra|borte/)) {
+      return say('bot', ts.running ? 'Tailscale er på' + (ts.magic_dns ? ': ' + ts.magic_dns : '') + (ts.ip ? ' (' + ts.ip + ')' : '') + '.'
+        : 'Tailscale er av' + (ts.error ? ': ' + ts.error : '') + '. AuraCore er bare tilgjengelig på hjemmenettet.');
+    }
+    if (has(/amc|musikk|bibliotek|spor|album/)) {
+      return say('bot', lib ? 'Musikkbiblioteket er oppe: ' + num(lib.tracks) + ' spor, ' + num(lib.albums) + ' album og ' + num(lib.artists) + ' artister. Sist skannet ' + fmtDate(lib.scanned_at) + '.'
+        : 'Musikk (AMC) er av. Du kan slå den på under Media.');
+    }
+    if (has(/stream|aio|debrid|film|serie/)) {
+      const n = (aio.debrid_accounts || []).filter((a) => a.configured).length;
+      return say('bot', 'AuraStreams: ' + runtimeText((aio.runtime || {}).state).toLowerCase() + '. ' + (n ? n + ' Debrid-konto koblet til.' : 'Ingen Debrid-konto er koblet til.'));
+    }
+    if (has(/synk|sync|profil/)) {
+      return say('bot', st.aurasync_active ? 'AuraSync er på' + (store.profiles ? ' med ' + store.profiles.length + ' profiler' : '') + '.' : 'AuraSync er av.');
+    }
+    if (has(/enhet|tv|telefon|ipad|mac|paret/)) {
+      const list = devices();
+      return say('bot', list.length ? list.length + ' enheter er paret:\n' + list.map((d) => '• ' + (d.name || d.id) + ' (' + (DEVICE_TYPES[d.type] || d.type) + ')').join('\n') : 'Ingen enheter er paret ennå.');
+    }
+    if (has(/versjon|version/)) return say('bot', 'AuraCore ' + (st.version || 'ukjent versjon') + '.');
+    if (has(/oppe|status|kjører|virker|fungerer|nede|alt|ok/)) return say('bot', statusSummary());
+    return say('bot', 'Det kan jeg ikke svare på ennå. Prøv «er alt oppe?», «kjører Tailscale?», «hvor mange spor har jeg?» eller «lag paringskode».');
+  }
+
+  async function ask(q) {
+    q = q.trim();
+    if (!q) return;
+    say('me', q);
+    renderQuick();
+    try { await answer(q); } catch (e) {
+      if (e instanceof LoginNeeded) return showLogin();
+      say('bot', 'Noe gikk galt: ' + e.message);
+    }
+    renderQuick();
+    const inp = $('#quick input');
+    if (inp && !$('#quick').hidden) inp.focus();
+  }
+
+  function renderQuick() {
+    const pills = [
+      ['Er alt oppe?', () => ask('Er alt oppe?')],
+      ['Lag paringskode', () => ask('Lag paringskode')],
+      ['Skann musikk', () => ask('Skann musikk')],
+      ['Vis logger', () => ask('Vis logger')],
+    ];
+    const link = (label, icon, href) => h('a', { class: 'quick-link', href }, svg(icon), label);
+    const log = h('div', { class: 'chat-log', 'aria-live': 'polite' }, store.chat.map((m) =>
+      h('div', { class: 'msg ' + m.from }, h('div', { class: 'bubble' }, m.text), m.code ? codeView() : null)));
+    const field = h('input', { class: 'input', placeholder: 'Spør om noe …', 'aria-label': 'Spør AuraCore', autocomplete: 'off' });
+    const form = h('form', { class: 'chat-form' }, field,
+      h('button', { type: 'submit', class: 'icon-btn send', 'aria-label': 'Send' }, svg('M5 12h14M13 6l6 6-6 6')));
+    form.addEventListener('submit', (ev) => { ev.preventDefault(); const v = field.value; field.value = ''; ask(v); });
+    $('#quick').replaceChildren(
+      h('div', { class: 'quick-head' }, h('span', { class: 'logo small' }, 'A'),
+        h('div', {}, h('h2', {}, 'AuraCore'), h('span', { class: 'muted', style: 'font-size:12px' }, 'Spør om status eller velg en snarvei'))),
+      log,
+      h('div', { class: 'chat-pills' }, pills.map(([label, fn]) => h('button', { type: 'button', class: 'chat-pill', onClick: fn }, label))),
+      form,
+      h('div', { class: 'quick-links' },
+        link('Musikkbibliotek', ICON.library, '/library'),
+        link('Gammelt grensesnitt', ICON.legacy, '/legacy'),
+        h('button', { type: 'button', class: 'quick-link', onClick: logout }, svg(ICON.logout), 'Logg ut')));
+    requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
+  }
+
+  function toggleQuick(open) {
+    const fab = $('#fab'), quick = $('#quick');
+    open = open ?? quick.hidden;
+    quick.hidden = !open;
+    fab.setAttribute('aria-expanded', String(open));
+    if (open) { renderQuick(); setTimeout(() => { const i = $('#quick input'); if (i) i.focus(); }, 0); }
   }
 
   function renderTabs() {
-    $('#tabs').replaceChildren(...TABS.map(([id, label]) =>
-      h('button', { type: 'button', class: 'tab', 'aria-current': id === store.tab ? 'page' : null, onClick: () => go(id) }, label)));
+    $('#tabs').replaceChildren(...TABS.map(([id, label, icon]) =>
+      h('button', { type: 'button', class: 'nav-item', 'aria-current': id === store.tab ? 'page' : null, onClick: () => go(id) }, svg(icon), label)));
   }
 
   function go(tab) {
@@ -627,6 +746,11 @@
     $('#clock').textContent = new Date().toLocaleString('nb-NO', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
   }
   $('#refresh').addEventListener('click', () => { load(); });
+  $('#fab').addEventListener('click', () => toggleQuick());
+  document.addEventListener('click', (ev) => {
+    if (!$('#quick').hidden && !ev.target.closest('#quick, #fab')) toggleQuick(false);
+  });
+  $('#quick').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { toggleQuick(false); $('#fab').focus(); } });
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
   store.tab = TABS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'oversikt';
   tick();

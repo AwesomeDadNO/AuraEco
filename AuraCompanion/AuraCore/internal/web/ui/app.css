@@ -33,40 +33,72 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 [hidden] { display: none !important; }
 .muted { color: var(--text-2); }
 
-.app { min-height: 100vh; display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; }
+.app { min-height: 100vh; display: flex; }
 
-/* Hero / server panel */
-.hero {
-  flex: 1 1 320px; max-width: 100%;
-  background: var(--nav); border-radius: 32px; padding: 28px;
-  display: flex; flex-direction: column; gap: 20px;
+/* Sidebar — same layout as AuraBox: logo, menu, a status section, server at the bottom. */
+.sidebar {
+  flex: 0 0 272px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
+  background: var(--nav); padding: 28px 18px 24px;
+  display: flex; flex-direction: column; gap: 28px;
 }
-@media (min-width: 960px) { .hero { flex: 0 0 340px; position: sticky; top: 16px; height: calc(100vh - 32px); } }
-.hero-top { display: flex; justify-content: space-between; align-items: center; }
-.brand { display: flex; align-items: center; gap: 10px; font-size: 20px; font-weight: 500; }
-.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 700; }
-.hero-title { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
-.hero-title h2 { margin: 0; font-size: 52px; font-weight: 300; letter-spacing: -.03em; line-height: 1.05; overflow-wrap: anywhere; }
-.chips { display: flex; flex-wrap: wrap; gap: 8px; }
-.chip { padding: 8px 14px; border-radius: 999px; background: var(--pill); font-size: 13px; display: inline-flex; align-items: center; gap: 8px; }
+.brand { display: flex; align-items: center; gap: 12px; font-size: 22px; font-weight: 700; padding: 0 10px; }
+.logo { width: 36px; height: 36px; border-radius: 10px; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; font-weight: 700; font-size: 18px; }
+.nav { display: flex; flex-direction: column; gap: 4px; }
+.nav-item { display: flex; align-items: center; gap: 16px; height: 50px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: var(--text-2); font-size: 17px; cursor: pointer; text-align: left; white-space: nowrap; }
+.nav-item svg { width: 22px; height: 22px; flex-shrink: 0; }
+.nav-item:hover { color: var(--text); }
+.nav-item[aria-current="page"] { color: var(--accent); font-weight: 600; }
+.side-section { display: flex; flex-direction: column; gap: 12px; }
+.side-head { display: flex; align-items: center; gap: 12px; padding: 0 12px; font-size: 17px; color: var(--text); }
+.side-head svg { width: 20px; height: 20px; }
+.status-list { display: flex; flex-direction: column; gap: 8px; }
+.status-item { display: flex; align-items: center; gap: 12px; padding: 14px 16px; border: 0; border-radius: 18px; background: var(--card); color: var(--text); cursor: pointer; text-align: left; font-size: 14px; }
+.status-item:hover { background: var(--pill); }
+.status-item .label { flex: 1; min-width: 0; }
+.status-item .val { color: var(--text-2); font-size: 13px; }
+.side-foot { margin-top: auto; padding: 0 12px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; color: var(--text-2); overflow-wrap: anywhere; }
+.side-foot strong { color: var(--text); font-size: 15px; font-weight: 600; }
 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--text-2); flex-shrink: 0; }
 .dot.ok { background: var(--green); }
 .dot.warn { background: var(--accent); }
-.hero-pair { flex: 1; min-height: 160px; background: var(--card); border-radius: 24px; padding: 20px; display: flex; flex-direction: column; gap: 12px; justify-content: center; }
-.hero-foot { display: flex; flex-wrap: wrap; gap: 8px; }
 
 /* Main */
-.main { flex: 999 1 560px; min-width: 0; padding: 8px 8px 40px; display: flex; flex-direction: column; gap: 24px; }
+.main { flex: 1 1 auto; min-width: 0; padding: 28px 36px 120px; display: flex; flex-direction: column; gap: 24px; }
 .topbar { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: space-between; }
-.tabs { display: flex; flex-wrap: wrap; gap: 2px; }
-.tab { height: 44px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-2); cursor: pointer; font-size: 14px; }
-.tab:hover { color: var(--text); }
-.tab[aria-current="page"] { color: var(--accent); font-weight: 600; }
 .topbar-right { display: flex; align-items: center; gap: 10px; }
+.server-chip { display: inline-flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; border-radius: 999px; background: var(--pill); font-size: 14px; max-width: 260px; }
+.server-chip span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .icon-btn { width: 44px; height: 44px; border-radius: 50%; border: 0; background: var(--pill); color: var(--text); display: grid; place-items: center; cursor: pointer; text-decoration: none; flex-shrink: 0; }
 .icon-btn:hover { color: var(--accent); }
 .title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 16px; }
 .title-row h1 { margin: 0; font-size: 44px; font-weight: 300; letter-spacing: -.03em; }
+
+/* Floating quick button and its menu */
+.fab { position: fixed; right: 28px; bottom: 28px; width: 64px; height: 64px; border-radius: 50%; border: 0; background: var(--accent); color: var(--on-accent); display: grid; place-items: center; cursor: pointer; z-index: 6; box-shadow: 0 8px 24px rgba(0,0,0,.35); }
+.fab svg { width: 26px; height: 26px; stroke-width: 2.2; transition: transform .2s; }
+.fab[aria-expanded="true"] svg { transform: rotate(45deg); }
+.quick { position: fixed; right: 28px; bottom: 108px; width: min(360px, calc(100vw - 32px)); max-height: calc(100vh - 140px); overflow-y: auto; background: var(--card); border-radius: 24px; padding: 20px; z-index: 6; display: flex; flex-direction: column; gap: 14px; box-shadow: 0 12px 40px rgba(0,0,0,.45); }
+.quick h2 { margin: 0; font-size: 17px; font-weight: 500; }
+.quick-links { display: flex; flex-direction: column; gap: 4px; }
+.quick-link { display: flex; align-items: center; gap: 14px; height: 48px; padding: 0 12px; border: 0; border-radius: 14px; background: transparent; color: var(--text); font-size: 15px; cursor: pointer; text-decoration: none; text-align: left; }
+.quick-link:hover { background: var(--nav); color: var(--text); }
+.quick-link svg { color: var(--text-2); }
+.quick { width: min(400px, calc(100vw - 32px)); }
+.quick-head { display: flex; align-items: center; gap: 12px; }
+.logo.small { width: 32px; height: 32px; font-size: 15px; border-radius: 9px; }
+.chat-log { display: flex; flex-direction: column; gap: 10px; max-height: 320px; overflow-y: auto; padding-right: 2px; }
+.msg { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.msg.me { align-items: flex-end; }
+.bubble { max-width: 88%; padding: 10px 14px; border-radius: 18px; font-size: 14px; line-height: 1.5; white-space: pre-line; overflow-wrap: anywhere; background: var(--nav); }
+.msg.bot .bubble { border-bottom-left-radius: 6px; }
+.msg.me .bubble { background: var(--accent); color: var(--on-accent); border-bottom-right-radius: 6px; }
+.chat-pills { display: flex; flex-wrap: wrap; gap: 6px; }
+.chat-pill { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--pill); color: var(--text); font-size: 13px; cursor: pointer; }
+.chat-pill:hover { color: var(--accent); }
+.chat-form { display: flex; gap: 8px; }
+.chat-form .input { border-radius: 999px; }
+.send { background: var(--accent); color: var(--on-accent); }
+.send:hover { color: var(--on-accent); filter: brightness(1.1); }
 .save-state { font-size: 13px; color: var(--text-2); }
 .save-state.ok { color: var(--green); }
 .save-state.err { color: var(--red); }
@@ -129,8 +161,8 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .subhead { font-size: 12px; font-weight: 600; color: var(--text-2); text-transform: uppercase; letter-spacing: .08em; margin: 8px 0 -4px; }
 .code { display: flex; gap: 8px; flex-wrap: wrap; }
 .code span { width: 44px; height: 56px; border-radius: 12px; background: var(--nav); display: grid; place-items: center; font-size: 26px; font-weight: 600; }
-.hero-pair .code { gap: 6px; flex-wrap: nowrap; }
-.hero-pair .code span { background: var(--pill); width: 38px; height: 50px; font-size: 22px; }
+.quick .code { gap: 6px; flex-wrap: nowrap; }
+.quick .code span { background: var(--nav); width: 40px; height: 52px; font-size: 22px; }
 .logbox { background: var(--canvas-bottom); border-radius: 16px; padding: 16px; font: 12px/1.7 ui-monospace, Menlo, Consolas, monospace; color: var(--text-2); max-height: 520px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
 .result { font-size: 13px; color: var(--text-2); }
 .result.ok { color: var(--green); }
@@ -146,13 +178,21 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .login-card p { margin: 0; }
 .error { color: var(--red); font-size: 13px; min-height: 1em; }
 
+/* Narrow screens: the sidebar becomes a top bar with a scrolling menu; status moves into the cards. */
+@media (max-width: 900px) {
+  .app { flex-direction: column; }
+  .sidebar { position: sticky; top: 0; height: auto; flex: none; padding: 14px 12px 8px; gap: 10px; z-index: 5; }
+  .nav { flex-direction: row; overflow-x: auto; scrollbar-width: none; gap: 2px; }
+  .nav::-webkit-scrollbar { display: none; }
+  .nav-item { height: 42px; font-size: 15px; gap: 8px; padding: 0 12px; }
+  .nav-item svg { width: 18px; height: 18px; }
+  .side-section, .side-foot { display: none; }
+  .main { padding: 20px 16px 120px; }
+}
 @media (max-width: 600px) {
-  .app { padding: 10px; gap: 10px; }
-  .hero { padding: 20px; border-radius: 24px; gap: 14px; }
-  .hero-title { margin-top: 4px; }
-  .hero-title h2 { font-size: 36px; }
-  /* On a phone the pairing box and links live on Enheter and System instead. */
-  .hero-pair, .hero-foot { display: none; }
+  .clock, .server-chip { display: none; }
+  .fab { right: 18px; bottom: 18px; }
+  .quick { right: 16px; bottom: 94px; }
   .title-row h1 { font-size: 34px; }
   .card { padding: 20px; border-radius: 22px; }
   .grid { grid-template-columns: 1fr; }
