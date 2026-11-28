@@ -1,10 +1,13 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Rect
+import android.graphics.drawable.AdaptiveIconDrawable
 import android.graphics.drawable.Drawable
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -44,7 +47,7 @@ import java.util.Locale
 
 /** An app on the TV with the 16:9 banner it shows in Google TV (from its Play Store listing). */
 internal class TvApp(val label: String, val packageName: String, val banner: Drawable?, val icon: Drawable?,
-    val cardColors: AppCardColors = fallbackAppCardColors,
+    val cardColors: AppCardColors = fallbackAppCardColors, val logo: Drawable? = icon,
 )
 
 internal data class AppCardColors(val top: Color, val bottom: Color, val text: Color) {
@@ -113,8 +116,9 @@ internal suspend fun loadTvApps(context: Context, filter: (String) -> Boolean = 
             if (!filter(label)) return@mapNotNull null
             val banner = runCatching { info.activityInfo.loadBanner(pm) }.getOrNull()
                 ?: runCatching { pm.getApplicationBanner(info.activityInfo.packageName) }.getOrNull()
-            val icon = if (banner == null) runCatching { info.loadIcon(pm) }.getOrNull() else null
-            TvApp(label, info.activityInfo.packageName, banner, icon, appCardColors(banner ?: icon))
+            val icon = runCatching { info.loadIcon(pm) }.getOrNull()
+            val foreground = (icon as? AdaptiveIconDrawable)?.foreground
+            TvApp(label, info.activityInfo.packageName, banner, icon, appCardColors(banner ?: icon), foreground ?: icon)
         }
         .sortedBy { it.label.lowercase(Locale.ROOT) }
 }
@@ -171,11 +175,11 @@ internal fun TopBarAction(
     var focused by remember { mutableStateOf(false) }
     val tint = if (focused || active) Orange else Color.White
     Row(modifier.height(33.dp).onFocusChanged { focused = it.isFocused }
-        .clickable(onClickLabel = label ?: "Alle apper", interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        .clickable(onClickLabel = label ?: t("All apps"), interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = onClick)
         .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        androidx.compose.material3.Icon(icon, if (label == null) "Alle apper" else null, Modifier.size(20.dp), tint = tint)
+        androidx.compose.material3.Icon(icon, if (label == null) t("All apps") else null, Modifier.size(20.dp), tint = tint)
         if (label != null) Text(label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }
@@ -192,9 +196,9 @@ internal fun AllAppsPage(menu: FocusRequester, entry: FocusRequester, onFocused:
         verticalArrangement = Arrangement.spacedBy(14.dp), contentPadding = PaddingValues(top = 4.dp, bottom = 28.dp)) {
         item(span = { GridItemSpan(maxLineSpan) }) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text("Alle apper", fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
-                Text(failed?.let { "Kunne ikke åpne $it." } ?: when (val list = apps) {
-                    null -> "Henter apper …"
+                Text(t("All apps"), fontSize = 34.sp, fontWeight = FontWeight.ExtraBold)
+                Text(failed?.let { t("Could not open %s.", it) } ?: when (val list = apps) {
+                    null -> t("Loading apps …")
                     else -> "${list.size} apper"
                 }, color = if (failed != null) Orange else Color.LightGray)
             }
@@ -219,12 +223,12 @@ internal fun LivePage(menu: FocusRequester, entry: FocusRequester) {
     var failure by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text("Live", fontSize = 38.sp, fontWeight = FontWeight.Bold)
-        Text("Direkte nå", fontSize = 21.sp)
-        Text("Ingen programkilde er koblet til ennå.", color = Color.LightGray)
-        Text("Live-apper", fontSize = 21.sp)
+        Text(t("Live now"), fontSize = 21.sp)
+        Text(t("No programme source is connected yet."), color = Color.LightGray)
+        Text(t("Live apps"), fontSize = 21.sp)
         val list = apps
         if (list != null && list.isEmpty()) {
-            Text("Ingen støttede live-apper funnet.",
+            Text(t("No supported live apps found."),
                 Modifier.focusRequester(entry).focusProperties { left = menu }.clickable { })
         }
         LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -234,7 +238,7 @@ internal fun LivePage(menu: FocusRequester, entry: FocusRequester) {
                 }
             }
         }
-        if (failure) Text("Kunne ikke åpne appen.", color = Orange)
+        if (failure) Text(t("Could not open the app."), color = Orange)
     }
     // The apps arrive after the page asked for focus; give it to the first card then.
     LaunchedEffect(apps != null) { if (apps != null) { withFrameNanos { }; runCatching { entry.requestFocus() } } }

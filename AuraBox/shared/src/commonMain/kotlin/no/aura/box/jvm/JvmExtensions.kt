@@ -289,6 +289,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     // Video plays inside the app's window: the shell draws [Overlay] over the content (or over everything in fullscreen).
     private var video by mutableStateOf<VideoSession?>(null)
+    private var preparingVideo by mutableStateOf<WatchRequest?>(null)
     private data class WatchRequest(
         val ref: TitleRef, val title: String, val year: String?, val season: Int?, val episode: Int?,
         val episodeTitle: String?, val artwork: String?,
@@ -368,6 +369,9 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     onDispose { env.setMusicFullscreen(false) }
                 }
                 AmpFullscreenPlayer(player, mode, env, screensaverSettings, onModeChange = { ampPlayerMode = it })
+            }
+            preparingVideo?.let { request ->
+                VideoLoadingSplash("AuraBox", request.artwork)
             }
             playbackNotice?.let { notice ->
                 AlertDialog(
@@ -690,6 +694,12 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     }
 
     private suspend fun startVideo(request: WatchRequest): String? {
+        preparingVideo = request
+        return try { resolveVideo(request) }
+        finally { if (preparingVideo === request) preparingVideo = null }
+    }
+
+    private suspend fun resolveVideo(request: WatchRequest): String? {
         val detail = (no.aura.box.Catalog.details(request.ref) as? TmdbResult.Ok)?.value
         val fromServers = servers.matches(request.ref, request.title, request.year).map { match ->
             VideoSource(match.account.kind.title, match.account.serverName, "") {
@@ -745,7 +755,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             },
             playbackMedium = if (request.ref.type == MediaType.MOVIE) no.aura.box.PlaybackMedium.Movie else no.aura.box.PlaybackMedium.Series,
             subtitle = request.episodeTitle ?: if (request.season != null) "S${request.season} · E${request.episode}" else request.year,
-            artwork = request.artwork,
+            artwork = request.artwork ?: TmdbImages.url(TmdbImages.HERO, detail?.backdropPath ?: detail?.posterPath),
             audioLanguage = audioLanguage.ifBlank { null },
             subtitleLanguage = subtitleLanguage.ifBlank { null },
             certification = detail?.certification,

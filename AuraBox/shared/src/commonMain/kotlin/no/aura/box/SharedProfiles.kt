@@ -10,7 +10,6 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.tween
 import androidx.compose.material3.Icon
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.unit.sp
 import no.aura.box.resources.Res
 import no.aura.box.resources.profile_clouds
@@ -352,12 +351,7 @@ internal fun SharedProfileGate(
     SideEffect { profile?.let { platform.extensions?.selectMusicProfile(it.id) } }
     platform.extensions?.Startup(allowMusic && !splash && !picker && profile?.child == false)
     if (splash) {
-        Box(Modifier.fillMaxSize().background(Backdrop), contentAlignment = Alignment.Center) {
-            Icon(painterResource(Res.drawable.aurabox_film_mark), null,
-                Modifier.offset(x = (-112 * progress.value).dp).size(58.dp), tint = Color.Unspecified)
-            Text("AuraBox", Modifier.offset(x = (42 + 24 * (1 - progress.value)).dp).alpha(progress.value),
-                fontSize = 48.sp, color = Color.White)
-        }
+        BrandSplash("AuraBox", progress.value, Backdrop)
         return
     }
     val ext = platform.extensions

@@ -11,7 +11,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -21,7 +20,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -451,17 +449,14 @@ internal fun ProfileStartup(profiles: Profiles, core: no.aura.corelink.AuraCoreC
     if (!splash && (!profiles.hasPin || ready)) CompositionLocalProvider(LocalAuraCore provides core) { TvAuraProfileRestore(profiles, false) }
     when {
         ready && profiles.active in profiles.users -> content()
-        splash -> Box(Modifier.fillMaxSize().background(Night), contentAlignment = Alignment.Center) {
-            Icon(painterResource(R.drawable.aurabox_film_mark), null,
-                Modifier.offset(x = (-108 * alpha.value).dp).size(58.dp), tint = Color.Unspecified)
-            Text("AuraOS", Modifier.offset(x = (44 + 24 * (1 - alpha.value)).dp).alpha(alpha.value),
-                color = Color.White, fontSize = 48.sp, fontWeight = FontWeight.Bold)
-        }
+        splash -> no.aura.box.ui.BrandSplash("AuraOS", alpha.value, androidx.compose.ui.graphics.SolidColor(Night))
         else -> Box(Modifier.fillMaxSize().background(Night).padding(36.dp), contentAlignment = Alignment.Center) {
-            Column(Modifier.widthIn(max = 720.dp), horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                Text(t("Who is watching?"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
-                ProfileControls(profiles, manage = false, startup = true) { ready = true }
+            CompositionLocalProvider(androidx.compose.material3.LocalContentColor provides Color.White) {
+                Column(Modifier.widthIn(max = 720.dp), horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                    Text(t("Who is watching?"), color = Color.White, fontSize = 32.sp, fontWeight = FontWeight.Bold)
+                    ProfileControls(profiles, manage = false, startup = true) { ready = true }
+                }
             }
         }
     }
@@ -507,11 +502,11 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProfileAvatar(profiles.avatar(id))
                 val role = when {
-                    id == "main" -> " · Hovedbruker"
+                    id == "main" -> " · " + t("Main profile")
                     profiles.isChild(id) -> " · ${t(profiles.options(id).age.label)}"
                     else -> ""
                 }
-                val default = if (id == profiles.defaultProfile) " · Standard" else ""
+                val default = if (id == profiles.defaultProfile) " · " + t("Default") else ""
                 Pill("$label$role$default", primary = id == profiles.active, modifier = if (index == 0) Modifier.focusRequester(first) else Modifier) {
                     if (profiles.needsPin(id)) selecting = id
                     else if (profiles.select(id)) onSelected()
@@ -526,7 +521,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         if ((manage || startup) && profiles.mayCreate()) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 if (!startup || !profiles.hasPin) Pill(t("Add profile")) { editing = "" }
-                if (manage) Pill(if (profiles.hasPin) "Endre PIN" else "Opprett PIN") { editingPin = true }
+                if (manage) Pill(if (profiles.hasPin) t("Change PIN") else t("Set PIN")) { editingPin = true }
             }
         }
     }
@@ -536,9 +531,9 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         var pin by remember(id) { mutableStateOf("") }
         var wrong by remember(id) { mutableStateOf(false) }
         val input = remember(id) { FocusRequester() }
-        AlertDialog(onDismissRequest = { selecting = null }, title = { Text("PIN for ${profiles.users[id]}") },
+        AlertDialog(onDismissRequest = { selecting = null }, title = { Text(t("PIN for %s", profiles.users[id])) },
             text = { PinField(pin, { pin = it; wrong = false }, "PIN", Modifier.focusRequester(input), wrong) },
-            confirmButton = { Pill("Åpne") {
+            confirmButton = { Pill(t("Open")) {
                 if (profiles.select(id, pin)) { selecting = null; onSelected() } else wrong = true
             } }, dismissButton = { Pill(t("Cancel")) { selecting = null } })
         LaunchedEffect(id) { withFrameNanos { }; input.requestFocus() }
@@ -548,11 +543,11 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         var options by remember(id) { mutableStateOf(profiles.options(id)) }
         var avatar by remember(id) { mutableIntStateOf(profiles.avatar(id)) }
         var invalid by remember(id) { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { editing = null }, title = { Text(if (id.isBlank()) "Legg til profil" else "Rediger profil") },
+        AlertDialog(onDismissRequest = { editing = null }, title = { Text(if (id.isBlank()) t("Add profile") else t("Edit profile")) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    OutlinedTextField(name, { name = it.take(28); invalid = false }, label = { Text("Navn") },
-                        singleLine = true, isError = invalid, supportingText = { if (invalid) Text("Velg et unikt profilnavn.") })
+                    OutlinedTextField(name, { name = it.take(28); invalid = false }, label = { Text(t("Name")) },
+                        singleLine = true, isError = invalid, supportingText = { if (invalid) Text(t("Choose a unique profile name.")) })
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                         ProfileAvatar(avatar)
                         ProfileAvatarPicker(avatar) { avatar = it }
@@ -560,7 +555,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                     no.aura.box.ProfileOptionsFields(options, canChooseAge = canManage && id != "main",
                         canGrantSettings = canManage && id != "main", canSetAnime = canManage) { options = it }
                     if (options.restricted && !profiles.hasPin) Text(t("Set a parental PIN before saving a kids or teen profile."))
-                    if (canManage && id.isNotBlank()) Pill(if (profiles.defaultProfile == id) "Fjern som standard" else "Bruk som standard") {
+                    if (canManage && id.isNotBlank()) Pill(if (profiles.defaultProfile == id) t("Clear default profile") else t("Set as default profile")) {
                         profiles.setDefault(id.takeUnless { profiles.defaultProfile == id })
                     }
                 }
@@ -583,21 +578,21 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         var pin by remember { mutableStateOf("") }
         var repeat by remember { mutableStateOf("") }
         var invalid by remember { mutableStateOf(false) }
-        AlertDialog(onDismissRequest = { editingPin = false }, title = { Text("Voksen-PIN") },
+        AlertDialog(onDismissRequest = { editingPin = false }, title = { Text(t("Parental PIN")) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Bruk fire til åtte siffer. PIN kreves for å åpne voksenprofiler.")
-                if (profiles.hasPin) PinField(current, { current = it }, "Gjeldende PIN")
-                PinField(pin, { pin = it }, "Ny PIN")
-                PinField(repeat, { repeat = it }, "Gjenta ny PIN")
-                if (invalid) Text("Kontroller gjeldende PIN og at ny PIN er lik i begge feltene.", color = Orange)
+                Text(t("Use four to eight digits. The PIN is required to open adult profiles."))
+                if (profiles.hasPin) PinField(current, { current = it }, t("Current PIN"))
+                PinField(pin, { pin = it }, t("New PIN"))
+                PinField(repeat, { repeat = it }, t("Confirm new PIN"))
+                if (invalid) Text(t("Check the current PIN and enter the same new PIN twice."), color = Orange)
             } },
             confirmButton = { Pill(t("Save")) {
                 if (pin == repeat && profiles.savePin(pin, current)) editingPin = false else invalid = true
             } }, dismissButton = { Pill(t("Cancel")) { editingPin = false } })
     }
     deleting?.let { id ->
-        AlertDialog(onDismissRequest = { deleting = null }, title = { Text("Slett ${profiles.users[id]}?") },
-            confirmButton = { Pill("Slett profil") { profiles.remove(id); deleting = null } },
+        AlertDialog(onDismissRequest = { deleting = null }, title = { Text(t("Delete %s?", profiles.users[id])) },
+            confirmButton = { Pill(t("Delete profile")) { profiles.remove(id); deleting = null } },
             dismissButton = { Pill(t("Cancel")) { deleting = null } })
     }
     stats?.let { id ->
@@ -613,7 +608,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         if (id == profiles.active || canManage) {
                             Pill(t("Edit")) { stats = null; editing = id }
-                            if (canManage) Pill(if (profiles.hasPin) "Endre PIN" else "Opprett PIN") { stats = null; editingPin = true }
+                            if (canManage) Pill(if (profiles.hasPin) t("Change PIN") else t("Set PIN")) { stats = null; editingPin = true }
                         }
                     }
                     if (id == profiles.active) {
@@ -641,5 +636,5 @@ private fun PinField(value: String, onValueChange: (String) -> Unit, label: Stri
     OutlinedTextField(value, { onValueChange(it.filter { char -> char in '0'..'9' }.take(8)) }, modifier = modifier,
         label = { Text(label) }, singleLine = true, visualTransformation = PasswordVisualTransformation(),
         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword), isError = error,
-        supportingText = { if (error) Text("Feil PIN.") })
+        supportingText = { if (error) Text(t("Incorrect PIN.")) })
 }

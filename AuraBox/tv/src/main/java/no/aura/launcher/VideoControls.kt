@@ -1,14 +1,22 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.key.*
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.media3.common.C
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -34,7 +42,9 @@ private data class VideoTrack(val group: Tracks.Group?, val index: Int, val labe
 @Composable
 internal fun VideoControls(player: Player, selection: PlaySelection, streams: List<UltraStream>, sourceIndex: Int,
     selectSource: (Int) -> Unit, close: () -> Unit, nextEpisode: (() -> Unit)?,
-    certification: String? = null, descriptors: List<String> = emptyList()) {
+    certification: String? = null, descriptors: List<String> = emptyList(),
+    resizeMode: Int = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
+    onSelectResizeMode: ((Int) -> Unit)? = null) {
     var playing by remember(player) { mutableStateOf(player.isPlaying) }
     no.aura.box.RecordPlayback(playing, if (selection.ref.type == no.aura.os.v2.tmdb.MediaType.MOVIE)
         no.aura.box.PlaybackMedium.Movie else no.aura.box.PlaybackMedium.Series)
@@ -78,7 +88,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
     }
     fun choices(type: Int): List<VideoTrack> = buildList {
         add(VideoTrack(null, 0, "Automatisk"))
-        if (type == C.TRACK_TYPE_TEXT) add(VideoTrack(null, 0, "Av", enabled = false))
+        if (type == C.TRACK_TYPE_TEXT) add(VideoTrack(null, 0, t("Off"), enabled = false))
         tracks.groups.filter { it.type == type }.forEach { group ->
             repeat(group.length) { index ->
                 if (group.isTrackSupported(index)) {
@@ -86,7 +96,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
                     val language = format.language?.takeUnless { it == "und" }?.let {
                         Locale.forLanguageTag(it).getDisplayName(Locale.forLanguageTag("nb")).replaceFirstChar(Char::uppercase)
                     }
-                    val label = listOfNotNull(language, format.label).distinct().joinToString(" · ").ifBlank { "Ukjent språk" }
+                    val label = listOfNotNull(language, format.label).distinct().joinToString(" · ").ifBlank { t("Unknown language") }
                     add(VideoTrack(group, index, label))
                 }
             }
@@ -105,8 +115,34 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
     }
     val audio = choices(C.TRACK_TYPE_AUDIO)
     val text = choices(C.TRACK_TYPE_TEXT)
+    val resizeOptions = remember {
+        listOf(
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT to "Tilpass (Original)",
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM to "Fyll skjerm (Zoom - ingen stolper)",
+            androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL to "Strekk (16:9)"
+        )
+    }
+    var bannerText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(bannerText) {
+        if (bannerText != null) {
+            delay(2_500L)
+            bannerText = null
+        }
+    }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent { event ->
         if (event.type != KeyEventType.KeyDown) false
+        else if (event.key in setOf(Key.Menu, Key.F) && onSelectResizeMode != null) {
+            val next = when (resizeMode) {
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FILL
+                else -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT
+            }
+            onSelectResizeMode(next)
+            val lbl = resizeOptions.firstOrNull { it.first == next }?.second ?: ""
+            bannerText = "Bildeformat: $lbl"
+            interaction++
+            true
+        }
         else if (!shown && event.key in setOf(Key.DirectionCenter, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Enter)) {
             shown = true
             true
@@ -116,6 +152,17 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         }
     }) {
         VideoCertification(certification, descriptors, time, Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
+        bannerText?.let { banner ->
+            Box(
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 28.dp)
+                    .background(Color(0xEE111822), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 22.dp, vertical = 11.dp)
+            ) {
+                Text(banner, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
         if (!shown) Box(Modifier.fillMaxSize().focusRequester(wake).clickable { shown = true })
         else VideoPlayerControls(
             title = selection.title, subtitle = selection.episode?.let { "S${selection.season} · E$it" }, artwork = selection.artwork,
@@ -128,6 +175,13 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
             selectSubtitle = { changeTrack(text, C.TRACK_TYPE_TEXT, it) },
             sources = streams.mapIndexed { index, source -> videoSourceLabel(index, source.quality.label, source.label, source.detail) },
             selectedSource = sourceIndex, selectSource = selectSource,
+            aspectRatioOptions = resizeOptions,
+            selectedAspectRatio = resizeMode,
+            onSelectAspectRatio = { mode ->
+                onSelectResizeMode?.invoke(mode)
+                val lbl = resizeOptions.firstOrNull { it.first == mode }?.second ?: ""
+                bannerText = "Bildeformat: $lbl"
+            },
             seekTo = ::seek, skipBack = { seek(seekVideoPosition(time, -10_000L, duration)) },
             skipForward = { seek(seekVideoPosition(time, 10_000L, duration)) },
             togglePlay = {

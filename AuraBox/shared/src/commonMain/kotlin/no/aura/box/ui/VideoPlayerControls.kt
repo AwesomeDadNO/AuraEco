@@ -47,6 +47,9 @@ fun VideoPlayerControls(
     close: () -> Unit,
     nextEpisode: (() -> Unit)? = null,
     toggleFullscreen: (() -> Unit)? = null,
+    aspectRatioOptions: List<Pair<Int, String>> = emptyList(),
+    selectedAspectRatio: Int = 0,
+    onSelectAspectRatio: ((Int) -> Unit)? = null,
     playButtonModifier: Modifier = Modifier,
     onOptionsChanged: (Boolean) -> Unit = {},
 ) {
@@ -104,6 +107,10 @@ fun VideoPlayerControls(
                     }
                     VideoOptionMenu(t("Source"), Icons.Outlined.Settings,
                         sources.mapIndexed { i, label -> i to label }, selectedSource, t("No alternative sources."), selectSource, onOptionsChanged)
+                    if (aspectRatioOptions.isNotEmpty() && onSelectAspectRatio != null) {
+                        VideoOptionMenu(t("Aspect ratio"), Icons.Outlined.AspectRatio,
+                            aspectRatioOptions, selectedAspectRatio, "", onSelectAspectRatio, onOptionsChanged)
+                    }
                     if (toggleFullscreen != null) IconButton(onClick = toggleFullscreen, modifier = Modifier.size(38.dp)) {
                         Icon(Icons.Outlined.Fullscreen, t("Fullscreen"), tint = Color.White)
                     }

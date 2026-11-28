@@ -46,7 +46,9 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
     var fractionPending by remember(session) { mutableStateOf(session.startPositionMs == 0L && session.startFraction > 0f) }
     var index by remember(session) { mutableIntStateOf(0) }
     var resume by remember(session) { mutableLongStateOf(session.startPositionMs) }
-    var message by remember(session) { mutableStateOf<String?>(t("Starting …")) }
+    var message by remember(session) { mutableStateOf<String?>(null) }
+    var hasFrame by remember(session) { mutableStateOf(false) }
+    var exhausted by remember(session) { mutableStateOf(false) }
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
@@ -54,10 +56,12 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
     var refresh by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() { hasFrame = true }
+
             override fun onPlayerError(error: PlaybackException) {
                 if (player.currentPosition > 0) resume = player.currentPosition
                 if (session.canTry(index + 1)) { index++; message = t("The source failed. Trying the next one …") }
-                else message = t("No source could be played.")
+                else { exhausted = true; message = t("No source could be played.") }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {
@@ -77,9 +81,10 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
         }
     }
     LaunchedEffect(session, index) {
+        exhausted = false
         val url = session.sourceAt(index)?.resolve()
         if (url == null) {
-            if (session.canTry(index + 1)) index++ else message = t("No source could be played.")
+            if (session.canTry(index + 1)) index++ else { exhausted = true; message = t("No source could be played.") }
             return@LaunchedEffect
         }
         val item = MediaItem.Builder().setUri(url)
@@ -145,7 +150,8 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
             setShutterBackgroundColor(android.graphics.Color.BLACK)
             this.player = player; useController = false; keepScreenOn = true
         } }, Modifier.fillMaxSize())
-        VideoCertification(session.certification, session.certificationDescriptors, position,
+        if (!hasFrame && !exhausted) no.aura.box.ui.VideoLoadingSplash("AuraBox", session.artwork)
+        VideoCertification(session.certification.takeIf { hasFrame }, session.certificationDescriptors, position,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
         VideoPlayerControls(
             title = session.title, subtitle = session.subtitle, artwork = session.artwork,

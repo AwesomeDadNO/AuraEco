@@ -1,5 +1,7 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
 import android.content.Context
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
@@ -60,11 +62,11 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     }
 
     suspend fun connect(raw: String): String {
-        val code = UltraCode.parse(raw) ?: return "Skriv inn en gyldig UltraMax-kode."
-        if (client.verify(code) !is UltraResult.Ok) return "Kunne ikke bekrefte UltraMax-koden."
+        val code = UltraCode.parse(raw) ?: return t("Enter a valid UltraMax code.")
+        if (client.verify(code) !is UltraResult.Ok) return t("Could not verify the UltraMax code.")
         val saved = withContext(Dispatchers.IO) { store.save(code) }
         if (saved) connected = true
-        return if (saved) "UltraMax er tilkoblet." else "Kunne ikke lagre forbindelsen."
+        return if (saved) t("UltraMax is connected.") else "Kunne ikke lagre forbindelsen."
     }
 
     suspend fun disconnect() {
@@ -132,6 +134,7 @@ internal fun AuraBoxPlayer(
     }
     var resumePosition by remember { mutableLongStateOf(selection.startMs) }
     var fractionPending by remember { mutableStateOf(selection.startMs == 0L && selection.startFraction > 0f) }
+    var hasFrame by remember(selection) { mutableStateOf(false) }
     val empty = !useServer && !ultraPending && streams?.let { sourceIndex >= it.size } == true
     fun switchSource(index: Int) {
         if (player.currentPosition > 0) resumePosition = player.currentPosition
@@ -170,6 +173,8 @@ internal fun AuraBoxPlayer(
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
+            override fun onRenderedFirstFrame() { hasFrame = true }
+
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY && fractionPending && player.duration > 0) {
                     fractionPending = false
@@ -277,34 +282,61 @@ internal fun AuraBoxPlayer(
             if (player.isPlaying) history?.save(selection, player.currentPosition, player.duration)
         }
     }
-    Dialog(onDismissRequest = close, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+    var resizeMode by remember { mutableIntStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
+    Dialog(
+        onDismissRequest = close,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
         val view = LocalView.current
         DisposableEffect(view) {
             val window = (view.parent as? DialogWindowProvider)?.window
-            window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            window?.apply {
+                setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
+                setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
+                clearFlags(WindowManager.LayoutParams.FLAG_DIM_BEHIND)
+                setDimAmount(0f)
+                addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                addFlags(WindowManager.LayoutParams.FLAG_LAYOUT_NO_LIMITS)
+                decorView.setBackgroundColor(android.graphics.Color.BLACK)
+                decorView.setPadding(0, 0, 0, 0)
+            }
             onDispose { window?.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
         }
         TvViewport {
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
-            AndroidView(factory = {
-                PlayerView(it).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    this.player = player
-                    useController = false
-                    keepScreenOn = true
-                    isFocusable = false
-                }
-            }, modifier = Modifier.fillMaxSize(), onRelease = { it.player = null })
-            if (!useServer && (streams == null || streams?.let { sourceIndex >= it.size } == true)) {
-                Column(Modifier.fillMaxWidth().padding(horizontal = 32.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (empty) "AuraBox fant ingen kilde som kunne spilles." else "Henter avspillingskilde …")
-                }
+            AndroidView(
+                factory = {
+                    PlayerView(it).apply {
+                        setBackgroundColor(android.graphics.Color.BLACK)
+                        setShutterBackgroundColor(android.graphics.Color.BLACK)
+                        this.resizeMode = resizeMode
+                        this.player = player
+                        useController = false
+                        keepScreenOn = true
+                        isFocusable = false
+                    }
+                },
+                update = {
+                    if (it.resizeMode != resizeMode) {
+                        it.resizeMode = resizeMode
+                    }
+                },
+                modifier = Modifier.fillMaxSize(),
+                onRelease = { it.player = null }
+            )
+            if (!hasFrame && !empty) {
+                no.aura.box.ui.VideoLoadingSplash("AuraOS", selection.artwork ?:
+                    no.aura.os.v2.tmdb.TmdbImages.url(no.aura.os.v2.tmdb.TmdbImages.HERO, rating?.backdropPath ?: rating?.posterPath))
             }
+            if (empty) Text(no.aura.box.t("No source could be played."), color = Color.White)
             VideoControls(player, selection, streams.orEmpty(), sourceIndex,
-                selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification,
-                descriptors = rating?.certificationDescriptors.orEmpty())
+                selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification.takeIf { hasFrame },
+                descriptors = rating?.certificationDescriptors.orEmpty(),
+                resizeMode = resizeMode,
+                onSelectResizeMode = { resizeMode = it })
             Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
                 no.aura.box.LocalSportsBanner.current?.invoke()
             }

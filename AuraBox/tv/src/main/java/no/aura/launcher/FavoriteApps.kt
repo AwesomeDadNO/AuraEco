@@ -10,6 +10,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Add
+import androidx.compose.material.icons.outlined.Apps
 import androidx.compose.material.icons.outlined.ChevronLeft
 import androidx.compose.material.icons.outlined.ChevronRight
 import androidx.compose.material.icons.outlined.Remove
@@ -21,7 +22,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.text.style.TextAlign
 import coil.compose.AsyncImage
 import no.aura.box.t
 import androidx.compose.ui.focus.onFocusChanged
@@ -62,27 +62,21 @@ internal fun FavoriteAppsRow(
             itemsIndexed(visible, key = { _, app -> app.packageName }) { index, app ->
                 val target = remember { FocusRequester() }
                 var focused by remember { mutableStateOf(false) }
-                Column(tileSize
+                Box(tileSize
                     .shadow(if (focused) 8.dp else 0.dp, tileShape)
                     .clip(tileShape).background(app.cardColors.background())
                     .then(if (index == 0 && entry != null) Modifier.focusRequester(entry) else Modifier)
                     .focusRequester(target).focusProperties { if (index == 0) left = menu }
                     .onFocusChanged { focused = it.isFocused; if (focused) onFocused(target) }
-                    .clickable { unavailable = if (launchTvApp(context, app.packageName)) null else app.label }
-                    .border(if (focused) 3.dp else 0.dp, if (focused) Color(0xFFFF7A00) else Color.Transparent, tileShape)
-                    .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterVertically),
-                    horizontalAlignment = Alignment.CenterHorizontally) {
-                    val image = app.banner ?: app.icon
-                    if (image != null) {
-                        val banner = app.banner != null
-                        AsyncImage(image, null,
-                            Modifier.fillMaxWidth(if (banner) 1f else .62f)
-                                .aspectRatio(if (banner) 16f / 9f else 1f).clip(RoundedCornerShape(8.dp)),
-                            contentScale = ContentScale.Fit)
+                    .clickable(onClickLabel = app.label) { unavailable = if (launchTvApp(context, app.packageName)) null else app.label }
+                    .border(if (focused) 3.dp else 0.dp, if (focused) Orange else Color.Transparent, tileShape),
+                    contentAlignment = Alignment.Center) {
+                    val logo = app.logo
+                    if (logo != null) {
+                        AsyncImage(logo, app.label, Modifier.fillMaxWidth(.86f).aspectRatio(1f), contentScale = ContentScale.Fit)
+                    } else {
+                        Icon(Icons.Outlined.Apps, app.label, Modifier.size(32.dp), tint = app.cardColors.text)
                     }
-                    Text(app.label, color = app.cardColors.text, textAlign = TextAlign.Center,
-                        maxLines = 2, fontSize = 12.sp, overflow = TextOverflow.Ellipsis)
                 }
             }
             item("edit-favorite-apps") {
@@ -99,7 +93,7 @@ internal fun FavoriteAppsRow(
                 }
             }
         }
-        unavailable?.let { Text("Kunne ikke åpne $it.", color = Orange) }
+        unavailable?.let { Text(t("Could not open %s.", it), color = Orange) }
     }
 }
 
@@ -114,30 +108,30 @@ internal fun EditFavoriteApps(apps: List<TvApp>?, favorites: List<String>, save:
             verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Edit favorite apps"), Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                Pill("Ferdig", modifier = Modifier.focusRequester(finish), onClick = close)
+                Pill(t("Done"), modifier = Modifier.focusRequester(finish), onClick = close)
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                item("ordered") { Text("På Hjem · bruk pilene for å flytte", fontWeight = FontWeight.SemiBold) }
-                if (favorites.isEmpty()) item("empty") { Text("Legg til apper fra listen under.") }
+                item("ordered") { Text(t("On Home · use the arrows to reorder"), fontWeight = FontWeight.SemiBold) }
+                if (favorites.isEmpty()) item("empty") { Text(t("Add apps from the list below.")) }
                 itemsIndexed(favorites, key = { _, id -> "favorite:$id" }) { index, id ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(byId[id]?.label ?: id, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        if (index > 0) Pill("Flytt til venstre", Icons.Outlined.ChevronLeft) {
+                        if (index > 0) Pill(t("Move left"), Icons.Outlined.ChevronLeft) {
                             save(moveFavoriteApp(favorites, id, -1))
                         }
-                        if (index < favorites.lastIndex) Pill("Flytt til høyre", Icons.Outlined.ChevronRight) {
+                        if (index < favorites.lastIndex) Pill(t("Move right"), Icons.Outlined.ChevronRight) {
                             save(moveFavoriteApp(favorites, id, 1))
                         }
-                        Pill("Fjern", Icons.Outlined.Remove) { save(favorites - id) }
+                        Pill(t("Remove"), Icons.Outlined.Remove) { save(favorites - id) }
                     }
                 }
-                item("available") { Text("Tilgjengelige apper", fontWeight = FontWeight.SemiBold) }
-                if (apps == null) item("loading") { Text("Henter apper …") }
-                else if (available.none { it.packageName !in favorites }) item("none") { Text("Ingen flere apper å legge til.") }
+                item("available") { Text(t("Available apps"), fontWeight = FontWeight.SemiBold) }
+                if (apps == null) item("loading") { Text(t("Loading apps …")) }
+                else if (available.none { it.packageName !in favorites }) item("none") { Text(t("No more apps to add.")) }
                 itemsIndexed(available.filterNot { it.packageName in favorites }, key = { _, app -> "app:${app.packageName}" }) { _, app ->
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(app.label, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                        Pill("Legg til", Icons.Outlined.Add) { save(favorites + app.packageName) }
+                        Pill(t("Add"), Icons.Outlined.Add) { save(favorites + app.packageName) }
                     }
                 }
             }

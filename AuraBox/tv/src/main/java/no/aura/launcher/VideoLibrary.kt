@@ -119,7 +119,7 @@ internal fun VideoLibrary(
         }
         if (page != null && page?.shelves.isNullOrEmpty()) item("empty") {
             Text("Kunne ikke laste ${if (type == MediaType.MOVIE) "filmer" else "TV-serier"}.", color = Color.LightGray)
-            Pill("Prøv igjen") { retry++ }
+            Pill(t("Try again")) { retry++ }
         }
     }
 }
@@ -187,7 +187,7 @@ internal fun WatchlistPage(
                 saved.isEmpty() -> if (isLikes) "Filmer og serier du liker, vises her." else "Legg til en film eller serie fra detaljsiden."
                 else -> "Kunne ikke laste de lagrede titlene."
             }, color = Color.LightGray)
-            if (!loading && visibleKeys.size == filteredSaved.size) Pill("Utforsk film og serier",
+            if (!loading && visibleKeys.size == filteredSaved.size) Pill(t("Explore movies and TV shows"),
                 modifier = if (isLikes) Modifier else Modifier.focusRequester(entry).focusProperties { left = menu }, onClick = onBrowse)
         } else if (!isLikes) {
             val (movies, series) = loaded.partition { it.ref.type == MediaType.MOVIE }
@@ -212,7 +212,7 @@ internal fun WatchlistPage(
             ContinueRow(continueItems, menu, onFocused, onResume)
         }
         if (visibleKeys.size < filteredSaved.size) item {
-            Pill("Vis flere", modifier = Modifier
+            Pill(t("Show more"), modifier = Modifier
                 .then(if (loaded.isEmpty()) Modifier.focusRequester(entry) else Modifier)
                 .focusProperties { left = menu }) { limit += 14 }
         }

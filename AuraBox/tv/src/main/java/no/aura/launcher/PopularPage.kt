@@ -1,5 +1,7 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
 import no.aura.box.I18n
 import kotlinx.coroutines.launch
 
@@ -64,7 +66,7 @@ internal fun PopularPage(
         }
         if (page != null && page?.shelves.isNullOrEmpty()) item("empty") {
             Text("Kunne ikke laste populært og nytt.", color = Color.LightGray)
-            Pill("Prøv igjen") { retry++ }
+            Pill(t("Try again")) { retry++ }
         }
     }
 }
@@ -104,7 +106,7 @@ internal fun ComingSoonPage(
         contentPadding = PaddingValues(bottom = 28.dp)) {
         item("filters") {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                listOf(null to "Alle", MediaType.MOVIE to "Filmer", MediaType.TV to "TV-serier").forEachIndexed { i, (choice, title) ->
+                listOf(null to t("All"), MediaType.MOVIE to t("Movies"), MediaType.TV to t("TV Shows")).forEachIndexed { i, (choice, title) ->
                     FilterButton(title, !calendar && type == choice, modifier = if (i == 0) Modifier.focusRequester(firstFilter)
                         .then(if (calendar || hero.isEmpty()) Modifier.focusRequester(entry) else Modifier)
                         .focusProperties { left = menu; up = parentCategory } else Modifier) { calendar = false; type = choice }
@@ -131,7 +133,7 @@ internal fun ComingSoonPage(
             HomeHeroCarousel(hero, genres, menu, entry, onFocused, listState, liked, onLike, firstFilter, onOpen)
         }
         if (type != MediaType.TV && movies.isNotEmpty()) item("upcoming-movies") {
-            EditorialPosterShelf(EditorialShelf("future-movies", "Filmer", movies.sortedBy { it.date }), menu, null,
+            EditorialPosterShelf(EditorialShelf("future-movies", t("Movies"), movies.sortedBy { it.date }), menu, null,
                 { requester, _ -> onFocused(requester) }, onOpen)
         }
         if (type != MediaType.MOVIE && series.isNotEmpty()) item("upcoming-series") {
@@ -140,7 +142,7 @@ internal fun ComingSoonPage(
         }
         if (shown.isEmpty()) item("empty") {
             Text(if (data == null) "Henter kommende titler …" else "Ingen kommende titler tilgjengelig.", color = Color.LightGray)
-            if (data != null) Pill("Prøv igjen") { data = null; retry++ }
+            if (data != null) Pill(t("Try again")) { data = null; retry++ }
         }
     }
 }

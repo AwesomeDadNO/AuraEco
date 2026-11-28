@@ -130,7 +130,9 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
     var index by remember(session) { mutableIntStateOf(0) }
     var failedAt by remember(session) { mutableIntStateOf(-1) }
     var resume by remember(session) { mutableLongStateOf(session.startPositionMs) }
-    var message by remember(session) { mutableStateOf<String?>(no.aura.box.t("Starting …")) }
+    var message by remember(session) { mutableStateOf<String?>(null) }
+    val hasFrame by remember(video) { derivedStateOf { video.frame != 0 } }
+    var exhausted by remember(session) { mutableStateOf(false) }
     val player = remember(session) {
         factory.mediaPlayers().newEmbeddedMediaPlayer().also { mp ->
             mp.videoSurface().set(factory.videoSurfaces().newVideoSurface(video, video, true))
@@ -154,13 +156,14 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
         if (failedAt >= 0 && failedAt == index) {
             resume = player.status().time().coerceAtLeast(resume)
             if (session.canTry(index + 1)) { message = no.aura.box.t("The source failed. Trying the next one …"); index++ }
-            else message = no.aura.box.t("No source could be played.")
+            else { exhausted = true; message = no.aura.box.t("No source could be played.") }
         }
     }
     LaunchedEffect(session, index) {
+        exhausted = false
         val url = session.sourceAt(index)?.resolve()
         if (url == null) {
-            if (session.canTry(index + 1)) index++ else message = no.aura.box.t("No source could be played.")
+            if (session.canTry(index + 1)) index++ else { exhausted = true; message = no.aura.box.t("No source could be played.") }
             return@LaunchedEffect
         }
         val start = resume
@@ -226,8 +229,9 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
                 drawImage(img, dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()))
             }
         }
+        if (!hasFrame && !exhausted) no.aura.box.ui.VideoLoadingSplash("AuraBox", session.artwork)
         message?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(14.dp), color = Color.White) }
-        VideoCertification(session.certification, session.certificationDescriptors, time,
+        VideoCertification(session.certification.takeIf { hasFrame }, session.certificationDescriptors, time,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
         VideoPlayerControls(
             title = session.title, subtitle = session.subtitle, artwork = session.artwork,

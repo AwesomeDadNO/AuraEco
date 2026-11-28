@@ -129,7 +129,7 @@ internal fun SettingsPanel(
                                     }, color = Color.LightGray)
                                     if (canManageTvAccess) {
                                         SettingsToggle("Vis historikk fra Android TV", tvEnabled, setTvAccess)
-                                        if (tvEnabled && tvHistory.blocked) Pill("Be om tilgang") { setTvAccess(true) }
+                                        if (tvEnabled && tvHistory.blocked) Pill(t("Request access")) { setTvAccess(true) }
                                     }
                                 }
                             }
@@ -149,20 +149,20 @@ internal fun SettingsPanel(
                             SettingsSection.About -> item {
                                 SettingsCard("AuraOS · Aura System") {
                                     Text("AuraOS samler film, serier, musikk og live-innhold i én TV-opplevelse.")
-                                    Text("Versjon ${BuildConfig.VERSION_NAME} · Bygg ${BuildConfig.VERSION_CODE}")
+                                    Text(t("Version %s · Build %s", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
                                     Text("Oppdateringer installeres med et nytt AuraOS-bygg.", color = Color.LightGray)
                                 }
                             }
                             SettingsSection.Status -> {
                                 item {
-                                    SettingsCard("Tilkoblingsstatus") {
+                                    SettingsCard(t("Connection status")) {
                                         Text(if (tmdbConnected) "TMDB · Katalog lastet" else "TMDB · Katalogen er ikke lastet")
-                                        Text("AuraMax · " + if (playback.connected) "Tilkoblet" else "Frakoblet")
+                                        Text("AuraMax · " + if (playback.connected) t("Connected") else t("Disconnected"))
                                         if (profiles?.active == "main") Pill("Se AuraAmp-tilkoblinger", onClick = openMusicSettings)
-                                        Text("SIMKL · " + if (simkl?.connected == true) "Tilkoblet" else "Frakoblet")
+                                        Text("SIMKL · " + if (simkl?.connected == true) t("Connected") else t("Disconnected"))
                                         listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
                                             val names = servers.accounts.filter { it.kind == kind }.joinToString { it.serverName }
-                                            Text("${kind.title} · " + names.ifEmpty { "Frakoblet" })
+                                            Text("${kind.title} · " + names.ifEmpty { t("Disconnected") })
                                         }
                                     }
                                 }
@@ -176,18 +176,18 @@ internal fun SettingsPanel(
                                     item(kind) {
                                         SettingsCard(kind.title) {
                                             val accounts = servers.accounts.filter { it.kind == kind }
-                                            if (accounts.isEmpty()) Text("Ingen tilkobling", color = Color.LightGray)
+                                            if (accounts.isEmpty()) Text(t("No connection"), color = Color.LightGray)
                                             accounts.forEach { account ->
                                                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                                     Text("${account.serverName} · ${account.userName}", Modifier.weight(1f))
-                                                    Pill("Koble fra") {
+                                                    Pill(t("Disconnect")) {
                                                         scope.launch {
-                                                            notice = if (servers.remove(account)) null else "Kunne ikke fjerne tilkoblingen."
+                                                            notice = if (servers.remove(account)) null else t("Could not remove the connection.")
                                                         }
                                                     }
                                                 }
                                             }
-                                            Pill(if (kind == ServerKind.PLEX) "Koble til med PIN" else "Koble til") {
+                                            Pill(if (kind == ServerKind.PLEX) t("Connect with PIN") else t("Connect")) {
                                                 notice = null
                                                 current = kind
                                             }
@@ -209,7 +209,7 @@ internal fun SettingsPanel(
 private fun SettingsToggle(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label)
-        FilterButton(if (enabled) "På" else "Av", selected = enabled) { change(!enabled) }
+        FilterButton(if (enabled) t("On") else t("Off"), selected = enabled) { change(!enabled) }
     }
 }
 
@@ -233,11 +233,11 @@ private fun UltraMaxSection(playback: PlaybackSettings) {
     val scope = rememberCoroutineScope()
     val focus = remember { FocusRequester() }
     SettingsCard("AuraMax · UltraMax") {
-        Text(if (playback.connected) "Tilkoblet" else "Ingen tilkobling", color = Color.LightGray)
+        Text(if (playback.connected) t("Connected") else t("No connection"), color = Color.LightGray)
         if (edit) {
             SettingsField("UltraMax-kode", value, { value = it.take(UltraCode.LENGTH) }, focus, secret = true)
             LaunchedEffect(Unit) { focus.requestFocus() }
-            Pill(if (busy) "Kobler til …" else "Bekreft kode") {
+            Pill(if (busy) t("Connecting …") else t("Confirm code")) {
                 if (!busy) scope.launch {
                     busy = true
                     message = playback.connect(value)
@@ -246,8 +246,8 @@ private fun UltraMaxSection(playback: PlaybackSettings) {
                 }
             }
         } else if (playback.connected) {
-            Pill("Koble fra") { scope.launch { playback.disconnect(); message = null } }
-        } else Pill("Legg inn kode") { edit = true }
+            Pill(t("Disconnect")) { scope.launch { playback.disconnect(); message = null } }
+        } else Pill(t("Enter code")) { edit = true }
         message?.let { Text(it, color = Color.LightGray) }
     }
 }
@@ -258,7 +258,7 @@ private fun ConnectServer(kind: ServerKind, servers: MediaServers, close: () -> 
     SettingsCard("Koble til ${kind.title}") {
         if (kind == ServerKind.PLEX) PlexConnect(servers, focus, close)
         else ServerPasswordConnect(kind, servers, focus, close)
-        Pill("Avbryt", onClick = close)
+        Pill(t("Cancel"), onClick = close)
     }
 }
 
@@ -272,13 +272,13 @@ private fun ServerPasswordConnect(kind: ServerKind, servers: MediaServers, focus
     var status by remember { mutableStateOf<String?>(null) }
     val scope = rememberCoroutineScope()
     SettingsField("Serveradresse", address, { address = it.take(ServerAddress.MAX); status = null }, focus)
-    SettingsField("Brukernavn", user, { user = it.take(128) })
-    SettingsField("Passord", password, { password = it.take(256) }, secret = true)
+    SettingsField(t("Username"), user, { user = it.take(128) })
+    SettingsField(t("Password"), password, { password = it.take(256) }, secret = true)
     LaunchedEffect(Unit) { withFrameNanos { }; focus.requestFocus() }
     if (approval) {
         Text("Serveren bruker HTTP på hjemmenettet. Innloggingen sendes ukryptert på dette nettverket.", color = Color.LightGray)
     }
-    Pill(if (busy) "Kobler til …" else if (approval) "Godta HTTP og koble til" else "Koble til") {
+    Pill(if (busy) t("Connecting …") else if (approval) "Godta HTTP og koble til" else t("Connect")) {
         if (!busy) when (val parsed = ServerAddress.parse(address, approval)) {
             is ServerAddress.Parse.NeedsLanHttpApproval -> approval = true
             is ServerAddress.Parse.Rejected -> status = parsed.reason
@@ -287,7 +287,7 @@ private fun ServerPasswordConnect(kind: ServerKind, servers: MediaServers, focus
                 when (val result = servers.signIn(kind, parsed.address, approval, user.trim(), password)) {
                     is MediaResult.Failure -> status = result.error.message()
                     is MediaResult.Ok -> if (servers.add(result.value)) close() else {
-                        status = "Kunne ikke lagre tilkoblingen."
+                        status = t("Could not save the connection.")
                     }
                 }
                 busy = false
@@ -324,7 +324,7 @@ internal fun TvSettingsField(
         .clickable { draft = value; editing = true }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.LightGray)
-        Text(if (secret && value.isNotEmpty()) "••••••••" else value.ifBlank { "Klikk for å skrive" },
+        Text(if (secret && value.isNotEmpty()) "••••••••" else value.ifBlank { t("Select to type") },
             color = if (value.isBlank()) Color(0xFF87939A) else Color.White, maxLines = 1)
     }
     if (editing) SettingsEditDialog(label, draft, { draft = it }, secret,
@@ -357,8 +357,8 @@ internal fun SettingsEditDialog(
                 singleLine = true, shape = RoundedCornerShape(10.dp),
                 visualTransformation = if (secret) PasswordVisualTransformation() else VisualTransformation.None)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Pill("Lagre", primary = true, onClick = save)
-                Pill("Avbryt", onClick = cancel)
+                Pill(t("Save"), primary = true, onClick = save)
+                Pill(t("Cancel"), onClick = cancel)
             }
         }
         LaunchedEffect(Unit) { withFrameNanos { }; inputFocus.requestFocus() }
@@ -393,7 +393,7 @@ private fun PlexConnect(servers: MediaServers, focus: FocusRequester, close: () 
                 is MediaResult.Ok -> {
                     owner = result.value
                     homeUsers = plex.homeUsers(result.value)
-                    status = "Velg Plex-bruker"
+                    status = t("Choose a Plex user")
                     break
                 }
                 is MediaResult.Failure -> if (result.error != MediaError.PENDING) {
@@ -454,7 +454,7 @@ private fun PlexConnect(servers: MediaServers, focus: FocusRequester, close: () 
                     }
                 }
             }
-            Pill("Velg annen bruker") { if (!busy) { selectedUser = null; available = emptyList(); status = "Velg Plex-bruker" } }
+            Pill(t("Choose another user")) { if (!busy) { selectedUser = null; available = emptyList(); status = t("Choose a Plex user") } }
         }
         owner != null -> {
             val account = owner ?: return
@@ -467,14 +467,14 @@ private fun PlexConnect(servers: MediaServers, focus: FocusRequester, close: () 
             }
             protectedUser?.let { member ->
                 SettingsField("PIN for ${member.name}", profilePin, { profilePin = it.filter(Char::isDigit).take(4) }, secret = true)
-                Pill("Bruk profil") { switch(account, member, profilePin) }
+                Pill(t("Use profile")) { switch(account, member, profilePin) }
             }
         }
         link != null -> {
             Text("Gå til plex.tv/link på mobilen og skriv inn koden.")
             Text(link?.code.orEmpty(), fontSize = 34.sp, fontWeight = FontWeight.Bold)
         }
-        request >= 0 -> Pill("Be om ny kode") { request++ }
+        request >= 0 -> Pill(t("Request a new code")) { request++ }
     }
     Text(status, color = Color.LightGray)
 }

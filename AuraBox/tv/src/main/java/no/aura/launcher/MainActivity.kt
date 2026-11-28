@@ -516,7 +516,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 var categories by remember { mutableStateOf(false) }
                 Box {
-                    HeaderControl(if (child) t(profiles.options(profiles.active).age.label) else if (page == Destination.Shows) "TV-serier" else "Filmer", Icons.Outlined.KeyboardArrowDown, modifier = Modifier.focusRequester(categoryFocus)) { if (child) page = Destination.Home else categories = true }
+                    HeaderControl(if (child) t(profiles.options(profiles.active).age.label) else if (page == Destination.Shows) t("TV Shows") else t("Movies"), Icons.Outlined.KeyboardArrowDown, modifier = Modifier.focusRequester(categoryFocus)) { if (child) page = Destination.Home else categories = true }
                     DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
                         listOf(Destination.Movies, Destination.Shows).forEach { destination ->
                             DropdownMenuItem(text = { Text(destination.label) }, onClick = {
@@ -620,7 +620,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         portrait = true, open = { details = it })
                 } else if (term.length >= 2) {
                     val failure = (results?.movies as? TmdbResult.Failure) ?: (results?.series as? TmdbResult.Failure)
-                    Text(failure?.error?.message() ?: if (results == null) "Søker …" else "Ingen treff.",
+                    Text(failure?.error?.message() ?: if (results == null) t("Searching …") else t("No results."),
                         Modifier.padding(top = 16.dp), color = Color.LightGray)
                 }
                 if (!child && modules.flags.amp && term.length >= 2 && amc?.connected == true) {
@@ -734,7 +734,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         val choices = genreWheel(homeGenres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, modules.flags.anime)
                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             item("trending") {
-                                FilterButton("Trendende", selected = true, modifier = Modifier.focusProperties { left = menu }) {
+                                FilterButton(t("Trending"), selected = true, modifier = Modifier.focusProperties { left = menu }) {
                                     scope.launch { homeState.scrollToItem(0) }
                                 }
                             }
@@ -781,8 +781,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     val failure = (catalog?.movies as? TmdbResult.Failure) ?: (catalog?.series as? TmdbResult.Failure)
                     if (failure != null || firstPopulated < 0) item {
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text(failure?.error?.message() ?: if (catalog == null) "Henter titler fra TMDB …" else "Ingen titler funnet.")
-                            if (catalog != null) Pill("Prøv igjen", modifier = Modifier
+                            Text(failure?.error?.message() ?: if (catalog == null) t("Loading titles from TMDB …") else t("No titles found."))
+                            if (catalog != null) Pill(t("Try again"), modifier = Modifier
                                 .then(if (firstPopulated < 0) Modifier.focusRequester(entry) else Modifier)
                                 .focusProperties { left = menu }) {
                                 catalog = null
@@ -829,15 +829,15 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         profiles.applyArchive(id, archive).also { if (it) profiles.reloadRestoredProfile() }
     }
     if (profilePicker) AlertDialog(onDismissRequest = { profilePicker = false },
-        title = { Text("Velg profil") }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        title = { Text(t("Choose profile")) }, text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
             ProfileControls(profiles, manage = false, playlists = musicPlatform.extensions.homeMusicPlaylists.size, transfer = musicPlatform.extensions)
-        } }, confirmButton = { Pill("Lukk") { profilePicker = false } })
+        } }, confirmButton = { Pill(t("Close")) { profilePicker = false } })
     if (askTvAccess) AlertDialog(
         onDismissRequest = { setTvAccess(false) },
-        title = { Text("Fortsett å se fra Android TV") },
-        text = { Text("Vil du vise det du har begynt å se i andre TV-apper? Du kan endre dette under Innstillinger → Fortsett å se.") },
-        confirmButton = { Pill("Gi tilgang") { setTvAccess(true) } },
-        dismissButton = { Pill("Ikke nå") { setTvAccess(false) } },
+        title = { Text(t("Continue watching from Android TV")) },
+        text = { Text(t("Show what you started watching in other TV apps? You can change this under Settings → Continue watching.")) },
+        confirmButton = { Pill(t("Allow access")) { setTvAccess(true) } },
+        dismissButton = { Pill(t("Not now")) { setTvAccess(false) } },
     )
     if (settings && canSettings) SettingsPanel(playback, catalog?.firstTitle != null, systemHistory, modules,
         tvEnabled = tvEnabled, canManageTvAccess = owner, setTvAccess = ::setTvAccess, openSports = sportSettings,
@@ -865,9 +865,9 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         openMusicSettings = { settings = false; ampSettings = true }) { settings = false; sportSettings = false }
     if (resumeError) androidx.compose.material3.AlertDialog(
         onDismissRequest = { resumeError = false },
-        title = { Text("Fortsett å se") },
-        text = { Text("Kunne ikke åpne tittelen.") },
-        confirmButton = { Pill("Lukk") { resumeError = false } },
+        title = { Text(t("Continue watching")) },
+        text = { Text(t("Could not open the title.")) },
+        confirmButton = { Pill(t("Close")) { resumeError = false } },
     )
 }
 
@@ -1077,7 +1077,7 @@ internal fun Pill(
         horizontalArrangement = Arrangement.spacedBy(7.dp),
     ) {
         if (icon != null) Icon(icon, null, Modifier.size(17.dp))
-        Text(label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+        Text(label, color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
     }
 }
 

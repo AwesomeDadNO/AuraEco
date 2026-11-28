@@ -1,5 +1,7 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
 import no.aura.os.v2.tmdb.MediaType
 import no.aura.os.v2.tmdb.TmdbTitle
 
@@ -31,10 +33,10 @@ internal fun popularEditorialPage(
     latestTv: List<TmdbTitle>,
 ): EditorialPage {
     val shelves = listOf(
-        EditorialShelf("popular_movies", "Populære filmer", popularMovies.editorialItems(MediaType.MOVIE, 20)),
-        EditorialShelf("popular_tv", "Populære serier", popularTv.editorialItems(MediaType.TV, 20)),
-        EditorialShelf("latest_movies", "Nye filmer", latestMovies.editorialItems(MediaType.MOVIE, 20)),
-        EditorialShelf("latest_tv", "Nye serier", latestTv.editorialItems(MediaType.TV, 20)),
+        EditorialShelf("popular_movies", t("Popular movies"), popularMovies.editorialItems(MediaType.MOVIE, 20)),
+        EditorialShelf("popular_tv", t("Popular TV shows"), popularTv.editorialItems(MediaType.TV, 20)),
+        EditorialShelf("latest_movies", t("New movies"), latestMovies.editorialItems(MediaType.MOVIE, 20)),
+        EditorialShelf("latest_tv", t("New TV shows"), latestTv.editorialItems(MediaType.TV, 20)),
     ).filter { it.items.isNotEmpty() }
     return EditorialPage(shelves.firstOrNull()?.items?.firstOrNull(), shelves)
 }
@@ -53,7 +55,7 @@ internal fun mediaEditorialPage(
 
     val shelves = buildList {
         add(shelf("for_you", "For deg", forYou))
-        add(shelf("continue", "Fortsett å se", continueItems, EditorialShelfLayout.LANDSCAPE))
+        add(shelf("continue", t("Continue watching"), continueItems, EditorialShelfLayout.LANDSCAPE))
         add(shelf("todays_picks", "Dagens utvalg", todaysPicks))
         add(shelf("server", "Nylig fra medieserver", serverItems))
         val genreEntries = genreShelves.mapNotNull { (_, items) -> items.firstOrNull { it.ref.type == type } }

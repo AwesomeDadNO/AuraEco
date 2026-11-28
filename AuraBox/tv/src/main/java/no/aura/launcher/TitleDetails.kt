@@ -107,7 +107,7 @@ internal fun TitleDetails(
         fun selection(number: Int? = episode?.number): PlaySelection {
             val still = episodes.firstOrNull { it.number == number }?.stillPath ?: detail?.backdropPath ?: item.backdropPath
             return PlaySelection(item.ref, item.title, season.takeIf { number != null }, number,
-                artwork = TmdbImages.url(TmdbImages.CARD_BACKDROP, still))
+                artwork = TmdbImages.url(TmdbImages.HERO, still ?: detail?.posterPath ?: item.posterPath))
         }
 
         fun watchKey(number: Int?) = resumeKey(item.ref, season, number)
@@ -133,13 +133,13 @@ internal fun TitleDetails(
             when {
                 local != null -> { serverSource = local; playing = target }
                 settings.videoSourceConnected && !needEpisode -> { serverSource = null; playing = target }
-                settings.videoSourceConnected -> message = "Ingen episode tilgjengelig for avspilling i AuraBox."
+                settings.videoSourceConnected -> message = t("No episode is available to play in AuraBox.")
                 !availabilityLoaded -> return@LaunchedEffect
                 !isChild && installed.any(::launchApp) -> Unit
                 else -> message = when {
-                    availability == null -> "Kunne ikke sjekke hvilke tjenester som har tittelen."
-                    installed.isEmpty() -> "Ingen avspillingskilde funnet. Koble til en server eller UltraMax i Innstillinger."
-                    else -> "Kunne ikke åpne en tilgjengelig tjeneste."
+                    availability == null -> t("Could not check which services offer this title.")
+                    installed.isEmpty() -> t("No playback source found. Connect a media server or UltraMax in Settings.")
+                    else -> t("Could not open an available service.")
                 }
             }
             pendingPlay = null
@@ -149,8 +149,8 @@ internal fun TitleDetails(
         if (profiles?.canWatchTitle(detail, item.genreIds) == false) {
             Box(modifier.fillMaxWidth().background(Night), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(if (result == null) "Sjekker aldersgrensen …" else "Tittelen er ikke tilgjengelig for barneprofiler.")
-                    Pill("Tilbake", modifier = Modifier.focusRequester(primary), onClick = onClose)
+                    Text(if (result == null) t("Checking age rating …") else t("This title is unavailable for this profile."))
+                    Pill(t("Back"), modifier = Modifier.focusRequester(primary), onClick = onClose)
                     LaunchedEffect(Unit) { withFrameNanos { }; runCatching { primary.requestFocus() } }
                 }
             }
@@ -209,7 +209,7 @@ internal fun TitleDetails(
                                             savedPosition != null && episode != null -> "Fortsett S${season}E${episode.number}"
                                             savedPosition != null -> "Fortsett"
                                             episode != null -> "Spill av S${season}E${episode.number}"
-                                            else -> "Spill av"
+                                            else -> t("Play")
                                         }
                                         DetailPlay(label, Modifier.focusRequester(primary).focusProperties {
                                             left = nav
@@ -239,11 +239,11 @@ internal fun TitleDetails(
                                             expandedSynopsis = !expandedSynopsis
                                         }
                                     }
-                                    if (pendingPlay != null) Text("Finner avspillingskilde …", color = Color.LightGray)
+                                    if (pendingPlay != null) Text(t("Finding a playback source …"), color = Color.LightGray)
                                     ServerBadges(serverMatches)
                                     (result as? TmdbResult.Failure)?.let { failure ->
                                         Text(failure.error.message(), color = Color.LightGray)
-                                        Pill("Last detaljene på nytt") { retry++ }
+                                        Pill(t("Reload details")) { retry++ }
                                     }
                                 }
                             }
@@ -284,7 +284,7 @@ internal fun TitleDetails(
                                     if (episodes.isEmpty()) {
                                         val failure = episodeResult as? TmdbResult.Failure
                                         Text(failure?.error?.message() ?: if (episodeResult == null) "Henter episoder …" else "Ingen episoder funnet.")
-                                        if (failure != null) Pill("Prøv igjen") { episodeRetry++ }
+                                        if (failure != null) Pill(t("Try again")) { episodeRetry++ }
                                     } else key(season) {
                                         LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                             items(episodes, key = { it.number }) { entry ->
@@ -349,11 +349,18 @@ internal fun TitleDetails(
                             }
                         }
                         if (related.isNotEmpty()) item("related") {
-                            ContentRow("Lignende innhold", related, nav, null, { _, _ -> }, portrait = true, open = onRelated)
+                            ContentRow(t("Similar titles"), related, nav, null, { _, _ -> }, portrait = true, open = onRelated)
                         }
                     }
             }
             LaunchedEffect(Unit) { withFrameNanos { }; runCatching { primary.requestFocus() } }
+            pendingPlay?.takeIf { settings.videoSourceConnected || servers?.accounts?.isNotEmpty() == true }?.let { request ->
+                androidx.compose.ui.window.Dialog(onDismissRequest = { pendingPlay = null },
+                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
+                    no.aura.box.ui.VideoLoadingSplash("AuraOS", request.artwork ?:
+                        TmdbImages.url(TmdbImages.HERO, detail?.backdropPath ?: item.backdropPath ?: item.posterPath))
+                }
+            }
             playing?.let { target ->
                 val next by produceState<PlaySelection?>(null, target, seasonCount) {
                     val currentSeason = target.season ?: return@produceState
@@ -375,8 +382,8 @@ internal fun TitleDetails(
                 }
             }
             message?.let { text ->
-                AlertDialog(onDismissRequest = { message = null }, title = { Text("Avspilling") },
-                    text = { Text(text) }, confirmButton = { Pill("Lukk") { message = null } })
+                AlertDialog(onDismissRequest = { message = null }, title = { Text(t("Playback")) },
+                    text = { Text(text) }, confirmButton = { Pill(t("Close")) { message = null } })
             }
         }
     }
@@ -391,7 +398,7 @@ private fun SeasonTile(number: Int, poster: String?, selected: Boolean, modifier
         .onFocusChanged { focused = it.isFocused }.clickable(onClick = select), contentAlignment = Alignment.BottomStart) {
         AsyncImage(TmdbImages.url(TmdbImages.DETAIL_POSTER, poster), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Night))))
-        Text("Sesong $number", Modifier.padding(8.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+        Text(t("Season %s", number), Modifier.padding(8.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold)
     }
 }
 

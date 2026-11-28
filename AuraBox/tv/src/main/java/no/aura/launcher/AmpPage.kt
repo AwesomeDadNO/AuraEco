@@ -1,5 +1,7 @@
 package no.aura.launcher
 
+import no.aura.box.t
+
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -43,7 +45,10 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import no.aura.os.v2.mediaserver.*
 
-private enum class AmpTab(val label: String) { Discover("Oppdag"), Playlists("Spillelister"), Library("Bibliotek") }
+private enum class AmpTab(private val title: String) {
+    Discover("Discover"), Playlists("Playlists"), Library("Library");
+    val label get() = t(title)
+}
 
 internal data class InitialAmpTarget(val tab: String, val playlistId: String?)
 internal fun initialAmpTarget(playlistId: String?) = InitialAmpTarget(
@@ -126,7 +131,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                             search = false
                         }
                     }
-                    FilterButton("Søk", search) {
+                    FilterButton(t("Search"), search) {
                         tab = AmpTab.Discover
                         search = !search
                     }
@@ -150,15 +155,15 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                     Box(Modifier.fillMaxSize().background(Brush.verticalGradient(
                         0f to Night.copy(alpha = .42f), .45f to Color.Transparent, 1f to Night.copy(alpha = .94f))))
                     Text(when {
-                        featured?.id == currentTrack?.id && currentTrack != null -> "Spilles nå"
-                        featured in releases -> "Populært album"
+                        featured?.id == currentTrack?.id && currentTrack != null -> t("Now playing")
+                        featured in releases -> t("Popular album")
                         else -> "Oppdag musikk"
                     },
                         Modifier.align(Alignment.TopStart).padding(16.dp).clip(CircleShape)
                             .background(Night.copy(alpha = .64f)).padding(horizontal = 11.dp, vertical = 5.dp), fontSize = 12.sp)
                     Row(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        if (featured != null) AmpMiniAction(if (currentTrack?.id == featured.id && player.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, "Spill av") {
+                        if (featured != null) AmpMiniAction(if (currentTrack?.id == featured.id && player.playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, t("Play")) {
                             when {
                                 currentTrack?.id == featured.id -> player.toggle()
                                 featured in releases -> release = featured
@@ -168,7 +173,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                         Column {
                             Text(featured?.title ?: "AuraAmp", fontSize = 22.sp, maxLines = 1,
                                 overflow = TextOverflow.Ellipsis, fontWeight = FontWeight.SemiBold)
-                            Text(featured?.artist ?: "Oppdag spor, album og spillelister.", color = Color(0xFFF9F8FF), fontSize = 13.sp)
+                            Text(featured?.artist ?: t("Discover songs, albums and playlists."), color = Color(0xFFF9F8FF), fontSize = 13.sp)
                         }
                     }
                     Row(Modifier.align(Alignment.TopEnd).padding(14.dp), horizontalArrangement = Arrangement.spacedBy(7.dp)) {
@@ -179,7 +184,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                 }
                 if (search && tab == AmpTab.Discover) {
                     val field = remember { FocusRequester() }
-                    OutlinedTextField(term, { term = it.take(100) }, Modifier.focusRequester(field), label = { Text("Spor eller artist") }, singleLine = true)
+                    OutlinedTextField(term, { term = it.take(100) }, Modifier.focusRequester(field), label = { Text(t("Song or artist")) }, singleLine = true)
                     LaunchedEffect(Unit) { field.requestFocus() }
                 }
                 LazyColumn(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -187,12 +192,12 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                         AmpTab.Discover -> {
                             item {
                                 val tracks = discovery
-                                Text(if (term.isBlank()) "Populært på Deezer" else "Søkeresultater", fontSize = 23.sp, fontWeight = FontWeight.Bold)
-                                if (tracks.isNullOrEmpty()) Text(if (tracks == null) "Henter musikk …" else "Ingen spor tilgjengelig.", color = Color.LightGray)
+                                Text(if (term.isBlank()) t("Popular on Deezer") else t("Search results"), fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                if (tracks.isNullOrEmpty()) Text(if (tracks == null) t("Loading music …") else t("No tracks available."), color = Color.LightGray)
                                 else AmpTrackRow(tracks, menu, miniPlayer) { i -> selected = tracks[i] to { player.play(tracks, i) } }
                             }
                             if (term.isBlank() && releases.isNotEmpty()) item {
-                                Text("Album, EP-er og singler", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                Text(t("Albums, EPs and singles"), fontSize = 23.sp, fontWeight = FontWeight.Bold)
                                 AmpTrackRow(releases, menu, miniPlayer) { release = releases[it] }
                             }
                             if (amc?.connected == true && amc.tracks.isNotEmpty()) item("amc-discover") {
@@ -203,14 +208,14 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                                 }
                             }
                             if (amc?.connected == true && amc.releases.isNotEmpty()) item("amc-new") {
-                                Text("Album fra AuraMusic", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                Text(t("Albums from AuraMusic"), fontSize = 23.sp, fontWeight = FontWeight.Bold)
                                 val rows = remember(amc.releases) { amc.releases.map { release ->
                                     AmpTrack("amc-release:${release.id}", release.title, release.artist, release.cover)
                                 } }
                                 AmpTrackRow(rows, menu, miniPlayer) { i -> download = amc.releases[i] }
                             }
                             if (amc?.connected == true && amc.songs.isNotEmpty()) item("amc-songs") {
-                                Text("Sanger fra AuraMusic", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                Text(t("Songs from AuraMusic"), fontSize = 23.sp, fontWeight = FontWeight.Bold)
                                 val rows = remember(amc.songs) { amc.songs.map { song ->
                                     AmpTrack("amc-song:${song.id}", song.title, song.artist, song.cover)
                                 } }
@@ -221,7 +226,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                                 }
                             }
                             if (amc?.connected == true && amc.downloads.isNotEmpty()) item("amc-downloads") {
-                                Text("Nedlastinger på AuraMusic", fontSize = 23.sp, fontWeight = FontWeight.Bold)
+                                Text(t("Downloads on AuraMusic"), fontSize = 23.sp, fontWeight = FontWeight.Bold)
                                 Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(7.dp)) {
                                     amc.downloads.take(5).forEach { job ->
                                         Column(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(10.dp)).padding(10.dp)) {
@@ -239,7 +244,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                         }
                         AmpTab.Playlists -> {
                             val lists = if (owner) amp.playlists else emptyList()
-                            if (lists.isEmpty()) item { Text("Send en spilleliste fra AuraAmp via AuraConnect.", color = Color.LightGray) }
+                            if (lists.isEmpty()) item { Text(t("Send a playlist from AuraAmp using AuraConnect."), color = Color.LightGray) }
                             if (lists.isNotEmpty()) item {
                                 val covers = listOf(R.drawable.hero_nattlys, R.drawable.cover_polarlys, R.drawable.cover_skumring, R.drawable.cover_fjellvind)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -264,13 +269,13 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                             val accounts = servers.accounts
                             if (amc?.connected == true) item("amc-library") {
                                 Text(amc.serverName ?: "AuraMusic Companion", fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                                if (amc.tracks.isEmpty()) Text("Biblioteket er tomt eller ikke skannet ennå.", color = Color.LightGray)
+                                if (amc.tracks.isEmpty()) Text(t("The library is empty or not scanned yet."), color = Color.LightGray)
                                 else AmpTrackRow(amc.tracks, menu, miniPlayer) { i ->
                                     selected = amc.tracks[i] to { player.play(amc.tracks, i) }
                                 }
                             }
                             if (accounts.isEmpty() && amc?.connected != true) item {
-                                Text("Koble til AMC, Plex, Jellyfin eller Emby i Innstillinger.", color = Color.LightGray)
+                                Text(t("Connect AMC, Plex, Jellyfin or Emby in Settings."), color = Color.LightGray)
                             }
                             accounts.forEach { account ->
                                 item(account.key) { AmpServerLibrary(servers, account, menu, miniPlayer) { track, play -> selected = track to { play(player) } } }
@@ -282,7 +287,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
             Column(Modifier.width(202.dp).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Column(Modifier.fillMaxWidth().background(SurfaceColor, RoundedCornerShape(18.dp)).padding(12.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("Spilles nå", Modifier.fillMaxWidth(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(t("Now playing"), Modifier.fillMaxWidth(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     if (currentTrack?.cover != null) {
                         AsyncImage(currentTrack.cover, null, Modifier.size(71.dp).clip(RoundedCornerShape(12.dp)),
                             contentScale = ContentScale.Crop)
@@ -291,18 +296,18 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                             Icon(Icons.Outlined.GraphicEq, null, Modifier.size(34.dp), tint = Orange)
                         }
                     }
-                    Text(currentTrack?.title ?: "Ingen musikk valgt", maxLines = 1, overflow = TextOverflow.Ellipsis,
+                    Text(currentTrack?.title ?: t("Nothing playing"), maxLines = 1, overflow = TextOverflow.Ellipsis,
                         fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                     currentTrack?.artist?.let { Text(it, color = Color(0xFF959CA3), fontSize = 11.sp, maxLines = 1) }
                     AmpTransportControls(player)
-                    if (currentTrack != null) FilterButton("Åpne spiller", false) { fullPlayer = true }
+                    if (currentTrack != null) FilterButton(t("Open player"), false) { fullPlayer = true }
                 }
                 Column(Modifier.weight(1f).fillMaxWidth().background(SurfaceColor, RoundedCornerShape(18.dp)).padding(12.dp),
                     verticalArrangement = Arrangement.spacedBy(7.dp)) {
-                    Text("Mitt bibliotek", fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                    Text(t("My Library"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        FilterButton("Spillelister", tab == AmpTab.Playlists) { search = false; tab = AmpTab.Playlists }
-                        FilterButton("Kø", false) { queueVisible = true }
+                        FilterButton(t("Playlists"), tab == AmpTab.Playlists) { search = false; tab = AmpTab.Playlists }
+                        FilterButton(t("Queue"), false) { queueVisible = true }
                     }
                     if (owner) amp.playlists.take(3).forEach { playlist ->
                         Text(playlist.title, Modifier.fillMaxWidth().clickable {
@@ -320,7 +325,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
             if (track?.cover != null) AsyncImage(track.cover, null, Modifier.size(33.dp).clip(RoundedCornerShape(5.dp)))
             else Icon(Icons.Outlined.GraphicEq, null, tint = Orange)
             Column(Modifier.weight(1f)) {
-                Text(track?.title ?: "Ingen musikk valgt", fontWeight = FontWeight.Bold, maxLines = 1)
+                Text(track?.title ?: t("Nothing playing"), fontWeight = FontWeight.Bold, maxLines = 1)
                 (player.message ?: track?.artist)?.let { Text(it, color = Color.LightGray, maxLines = 1) }
             }
             AmpTransportControls(player)
@@ -328,7 +333,7 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
                 val modifier = (if (index == 0) Modifier.focusRequester(miniPlayer) else Modifier)
                     .focusProperties { up = entry }
                 when (action) {
-                    AmpAction.EXPAND -> AmpMiniAction(Icons.Outlined.OpenInFull, "Utvid spiller", modifier) { fullPlayer = true }
+                    AmpAction.EXPAND -> AmpMiniAction(Icons.Outlined.OpenInFull, t("Expand player"), modifier) { fullPlayer = true }
                     AmpAction.QUEUE -> AmpMiniAction(Icons.AutoMirrored.Outlined.QueueMusic, "Kø · ${player.queue.size}", modifier) { queueVisible = true }
                     AmpAction.SCREENSAVER -> AmpMiniAction(Icons.Outlined.Wallpaper, "Skjermsparer", modifier) { ambientVisible = true }
                 }
@@ -350,26 +355,26 @@ internal fun AmpPage(menu: FocusRequester, entry: FocusRequester, player: AmpPla
     if (ambientVisible) AmpAmbient(ambient, player) { ambientVisible = false }
     selected?.let { (track, play) ->
         AlertDialog(onDismissRequest = { selected = null }, title = { Text(track.title) }, text = { Text(track.artist) },
-            confirmButton = { Pill("Spill av") { play(); selected = null; fullPlayer = true } },
-            dismissButton = { Pill("Legg i kø") { player.add(track); selected = null } })
+            confirmButton = { Pill(t("Play")) { play(); selected = null; fullPlayer = true } },
+            dismissButton = { Pill(t("Add to queue")) { player.add(track); selected = null } })
     }
     download?.let { release ->
         val onServer = release.inLibrary != null
         val canDownload = amc?.musicStatus?.download == true && amc.musicStatus.canDownload
         AlertDialog(onDismissRequest = { download = null }, title = { Text(release.title) },
             text = { Text(listOf(release.artist, release.subtitle, when {
-                onServer -> "På serveren"
-                !canDownload -> "Nedlasting er ikke tilgjengelig for denne enheten"
+                onServer -> t("On the server")
+                !canDownload -> t("Downloads are unavailable on this device")
                 else -> null
             }).filterNotNull().filter(String::isNotBlank).joinToString(" · ")) },
             confirmButton = {
-                if (canDownload && !onServer) Pill("Last ned til serveren") {
+                if (canDownload && !onServer) Pill(t("Download to server")) {
                     scope.launch { amc.requestDownload(release) }
                     download = null
-                } else Pill("Lukk") { download = null }
-            }, dismissButton = { if (canDownload && !onServer) Pill("Avbryt") { download = null } })
+                } else Pill(t("Close")) { download = null }
+            }, dismissButton = { if (canDownload && !onServer) Pill(t("Cancel")) { download = null } })
     }
-    if (queueVisible) AmpTrackList("Avspillingskø", player.queue, current = player.index,
+    if (queueVisible) AmpTrackList(t("Playback queue"), player.queue, current = player.index,
         play = { player.select(it); queueVisible = false; fullPlayer = true }, close = { queueVisible = false })
 
 }
@@ -400,7 +405,7 @@ private fun AmpServerLibrary(servers: MediaServers, account: ServerAccount, menu
     LaunchedEffect(account) { libraries = musicLibraries(servers, account) }
     Text("${account.kind.title} · ${account.serverName}", fontSize = 22.sp, fontWeight = FontWeight.Bold)
     val available = libraries
-    if (available.isNullOrEmpty()) Text(if (available == null) "Henter bibliotek …" else "Ingen musikkbibliotek funnet.")
+    if (available.isNullOrEmpty()) Text(if (available == null) t("Loading library …") else t("No music libraries found."))
     available.orEmpty().forEach { library ->
         key(library.id) {
             var tracks by remember { mutableStateOf<List<AmpTrack>>(emptyList()) }
@@ -420,9 +425,9 @@ private fun AmpServerLibrary(servers: MediaServers, account: ServerAccount, menu
             }
             Text(library.name, Modifier.padding(top = 5.dp), color = Color.LightGray)
             AmpTrackRow(tracks, menu, miniPlayer) { i -> open(tracks[i]) { player -> player.play(tracks, i) } }
-            if (failed) Pill("Prøv igjen") { retry++ }
-            else if (finished && tracks.isEmpty()) Text("Ingen spor i biblioteket.")
-            else if (!finished && next > offset) Pill("Vis flere") { offset = next }
+            if (failed) Pill(t("Try again")) { retry++ }
+            else if (finished && tracks.isEmpty()) Text(t("No tracks in this library."))
+            else if (!finished && next > offset) Pill(t("Show more")) { offset = next }
         }
     }
 }
