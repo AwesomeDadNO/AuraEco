@@ -512,7 +512,7 @@
       h('button', { type: 'submit', class: 'icon-btn send', 'aria-label': t('Send') }, svg('M5 12h14M13 6l6 6-6 6')));
     form.addEventListener('submit', (ev) => { ev.preventDefault(); const v = askField.value; askField.value = ''; ask(v); });
     $('#quick').replaceChildren(
-      h('div', { class: 'quick-head' }, h('span', { class: 'logo small' }, 'A'),
+      h('div', { class: 'quick-head' }, h('img', { class: 'logo small', src: '/ui/logo.svg', alt: '' }),
         h('div', {}, h('h2', {}, 'AuraCore'), h('span', { class: 'muted', style: 'font-size:12px' }, t('Ask about status or pick a shortcut')))),
       log,
       h('div', { class: 'chat-pills' }, pills.map((label) => h('button', { type: 'button', class: 'chat-pill', onClick: () => ask(label, t(label)) }, t(label)))),

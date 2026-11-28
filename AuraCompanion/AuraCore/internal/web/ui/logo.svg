@@ -1,0 +1,86 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="34 38 272 268" role="img" aria-label="AuraCore">
+<g id="auracore-icon" fill="none" stroke="#FF7A00" stroke-linecap="round" stroke-linejoin="round">
+    <path fill="#FF7A00" stroke="none" fill-rule="evenodd" d="
+      M 96,104
+      H 148
+      A 16,16 0 0 1 164,120
+      V 220
+      A 16,16 0 0 1 148,236
+      H 96
+      A 16,16 0 0 1 80,220
+      V 120
+      A 16,16 0 0 1 96,104
+      Z
+      M 105,127
+      H 139
+      A 5,5 0 0 1 144,132
+      V 156
+      A 5,5 0 0 1 139,161
+      H 105
+      A 5,5 0 0 1 100,156
+      V 132
+      A 5,5 0 0 1 105,127
+      Z
+      M 105,179
+      H 139
+      A 5,5 0 0 1 144,184
+      V 208
+      A 5,5 0 0 1 139,213
+      H 105
+      A 5,5 0 0 1 100,208
+      V 184
+      A 5,5 0 0 1 105,179
+      Z
+    " />
+    <path fill="#FF7A00" stroke="none" fill-rule="evenodd" d="
+      M 192,104
+      H 244
+      A 16,16 0 0 1 260,120
+      V 220
+      A 16,16 0 0 1 244,236
+      H 192
+      A 16,16 0 0 1 176,220
+      V 120
+      A 16,16 0 0 1 192,104
+      Z
+      M 201,127
+      H 235
+      A 5,5 0 0 1 240,132
+      V 156
+      A 5,5 0 0 1 235,161
+      H 201
+      A 5,5 0 0 1 196,156
+      V 132
+      A 5,5 0 0 1 201,127
+      Z
+      M 201,179
+      H 235
+      A 5,5 0 0 1 240,184
+      V 208
+      A 5,5 0 0 1 235,213
+      H 201
+      A 5,5 0 0 1 196,208
+      V 184
+      A 5,5 0 0 1 201,179
+      Z
+    " />
+    <line x1="170" y1="94" x2="170" y2="54" stroke-width="6.5" />
+    <circle cx="170" cy="48" r="8" fill="#FF7A00" stroke="none" />
+    <polyline points="145,94 145,76 125,62" stroke-width="6.5" />
+    <circle cx="120" cy="58" r="7.5" fill="#FF7A00" stroke="none" />
+    <polyline points="195,94 195,76 215,62" stroke-width="6.5" />
+    <circle cx="220" cy="58" r="7.5" fill="#FF7A00" stroke="none" />
+    <line x1="170" y1="246" x2="170" y2="286" stroke-width="6.5" />
+    <polygon points="170,300 160,282 180,282" fill="#FF7A00" stroke="none" />
+    <polyline points="145,246 145,268 124,268 124,282" stroke-width="6.5" />
+    <circle cx="124" cy="285" r="5" fill="#FF7A00" stroke="none" />
+    <polyline points="195,246 195,268 216,268 216,282" stroke-width="6.5" />
+    <circle cx="216" cy="285" r="5" fill="#FF7A00" stroke="none" />
+    <polyline points="70,144 56,144 46,130" stroke-width="6.5" />
+    <polygon points="40,121 55,129 44,137" fill="#FF7A00" stroke="none" />
+    <line x1="70" y1="178" x2="46" y2="178" stroke-width="6.5" />
+    <circle cx="43" cy="178" r="5" fill="#FF7A00" stroke="none" />
+    <polyline points="270,144 284,144 294,130" stroke-width="6.5" />
+    <polygon points="300,121 296,137 285,129" fill="#FF7A00" stroke="none" />
+  </g>
+</svg>
