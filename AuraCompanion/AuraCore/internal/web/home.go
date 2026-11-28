@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,6 +23,94 @@ func (s *Server) registerHomeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/home/hue/discover", s.requireAdmin(s.discoverHue))
 	mux.Handle("POST /api/v1/home/hue/pair", s.requireAdmin(s.pairHue))
 	mux.Handle("DELETE /api/v1/home/hue", s.requireAdmin(s.forgetHue))
+	mux.Handle("PUT /api/v1/home/matter", s.requireAdmin(s.putMatter))
+	mux.Handle("POST /api/v1/home/matter/commission", s.requireAdmin(s.commissionMatter))
+	mux.Handle("DELETE /api/v1/home/matter/{node}", s.requireAdmin(s.removeMatter))
+}
+
+// MatterControl is AuraCore's Matter controller helper (internal/matter.Helper).
+type MatterControl interface {
+	home.MatterBackend
+	Start(appDataDir string) error
+	Stop()
+	Commission(ctx context.Context, code string) (string, error)
+	Remove(ctx context.Context, node string) error
+}
+
+// SetMatter connects the Matter controller and starts it if Matter is turned on.
+func (s *Server) SetMatter(m MatterControl) {
+	s.matter = m
+	s.home.SetMatter(m)
+	if s.store.Get().SmartHome.Matter {
+		_ = m.Start(filepath.Dir(s.store.Path()))
+	}
+}
+
+// putMatter turns AuraCore's Matter controller on or off.
+func (s *Server) putMatter(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled bool `json:"enabled"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if s.matter == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Matter er ikke med i denne AuraCore.")
+		return
+	}
+	if _, err := s.store.Update(func(c *config.Config) error { c.SmartHome.Matter = in.Enabled; return nil }); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	if in.Enabled {
+		if err := s.matter.Start(filepath.Dir(s.store.Path())); err != nil {
+			writeErr(w, http.StatusServiceUnavailable, err.Error())
+			return
+		}
+	} else {
+		s.matter.Stop()
+	}
+	writeJSON(w, http.StatusOK, s.home.Snapshot(r.Context()))
+}
+
+// commissionMatter adds a Matter device to AuraCore by its pairing code (shared from Google Home or Apple Home).
+func (s *Server) commissionMatter(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Code string `json:"code"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if s.matter == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Matter er ikke med i denne AuraCore.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
+	defer cancel()
+	if _, err := s.matter.Commission(ctx, strings.TrimSpace(in.Code)); err != nil {
+		status := http.StatusBadGateway
+		if errors.Is(err, home.ErrMatterOff) {
+			status = http.StatusConflict
+		}
+		writeErr(w, status, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
+}
+
+func (s *Server) removeMatter(w http.ResponseWriter, r *http.Request) {
+	node := r.PathValue("node")
+	if s.matter == nil || strings.Trim(node, "0123456789") != "" || node == "" {
+		writeErr(w, http.StatusBadRequest, "Ugyldig enhet.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	if err := s.matter.Remove(ctx, node); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
 }
 
 func (s *Server) discoverHue(w http.ResponseWriter, r *http.Request) {

@@ -145,6 +145,7 @@ type SmartHome struct {
 	APIKey  string     `json:"api_key,omitempty"`
 	Cinema  CinemaMode `json:"cinema"`
 	Hue     HueBridge  `json:"hue"`
+	Matter  bool       `json:"matter"` // run AuraCore's Matter controller
 }
 
 // HueBridge is a Philips Hue bridge on the home network, used directly over its local API.

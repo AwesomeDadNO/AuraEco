@@ -50,6 +50,7 @@ type Server struct {
 	sessions       *auth.Sessions
 	remoteHub      *remote.Hub
 	home           *home.Service
+	matter         MatterControl
 	streamEngine   *stream.Engine
 	streamsRuntime *stream.Runtime
 	TailscaleNode  *network.TailscaleNode

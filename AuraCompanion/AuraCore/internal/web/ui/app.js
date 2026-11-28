@@ -309,7 +309,8 @@
 
   // ---- Smart home helpers ----------------------------------------------------
 
-  const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected));
+  const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected)
+    || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -394,6 +395,61 @@
         if (!hm.configured && !body.api_key) return setSave(t('Enter an access token.'), 'err');
         await saveHome(body);
       }, 'primary')));
+  }
+
+  /** Matter: AuraCore's own Matter controller. Devices shared from Google Home / Apple Home join with their pairing code. */
+  function matterCard(cls = '') {
+    const m = (store.home && store.home.matter) || { state: 'off' };
+    const stateText = { off: t('Off'), starting: t('Starting'), running: t('Running'), error: t('Error'), 'not bundled': t('Not included') }[m.state] || m.state;
+    const head = pill(m.enabled ? stateText : t('Not set up'), m.state === 'running' ? 'ok' : m.state === 'error' ? 'err' : m.state === 'starting' ? 'warn' : '');
+    const toggle = sw(t('Use Matter'), !!m.enabled, async (on) => {
+      try {
+        store.home = await api('/api/v1/home/matter', { method: 'PUT', body: { enabled: on } });
+        setSave(t('Saved'), 'ok');
+        // The controller needs a few seconds to start; look again afterwards.
+        if (on) setTimeout(async () => { await refreshHome(); renderHero(); if (['hjem', 'integrasjoner'].includes(store.tab)) renderPage(); }, 5000);
+      } catch (e) { handleError(e, t('Could not save')); }
+      renderHero(); renderPage();
+    });
+    const body = [toggle];
+    if (m.error) body.push(h('span', { class: 'result err' }, m.error));
+    if (m.enabled && m.state === 'running') {
+      const code = input('', null, { placeholder: '1234-567-8901' });
+      const out = h('span', { class: 'result' });
+      body.push(
+        empty(t('In Google Home: device settings → Linked Matter apps & services → Link apps & services. In Apple Home: device settings → Turn on pairing mode. Then enter the code here.')),
+        h('div', { class: 'inline' }, field(t('Pairing code'), code), btn(t('Add device'), async () => {
+          if (code.value.replace(/[^0-9]/g, '').length < 11 && !/^MT:/i.test(code.value.trim())) {
+            out.className = 'result err'; out.textContent = t('Enter the 11-digit pairing code.'); return;
+          }
+          out.className = 'result'; out.textContent = t('Adding the device … this can take up to a minute.');
+          try {
+            store.home = await api('/api/v1/home/matter/commission', { method: 'POST', body: { code: code.value.trim() } });
+            setSave(t('Device added.'), 'ok');
+            renderHero(); renderPage();
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            out.className = 'result err'; out.textContent = e.message;
+          }
+        }, 'primary')),
+        out);
+      const nodes = {};
+      for (const d of store.home.devices.filter((x) => x.id.startsWith('matter:'))) {
+        const node = d.id.split(':')[1];
+        nodes[node] = nodes[node] || d.name;
+      }
+      const ids = Object.keys(nodes);
+      if (ids.length) {
+        body.push(h('div', { class: 'rows' }, ids.map((node) => h('div', { class: 'row' },
+          h('span', { class: 'row-title' }, nodes[node]),
+          btn(t('Remove'), async () => {
+            if (!confirm(t('Remove {name} from AuraCore? It keeps working in Google Home and Apple Home.', { name: nodes[node] }))) return;
+            store.home = await api('/api/v1/home/matter/' + encodeURIComponent(node), { method: 'DELETE' });
+            renderHero(); renderPage();
+          }, 'small danger')))));
+      }
+    }
+    return card({ title: 'Matter', sub: t('Add devices that are already in Google Home or Apple Home'), cls, head }, ...body);
   }
 
   /** Philips Hue: find the bridge, press its button, connect. AuraCore then talks to the bridge directly. */
@@ -657,12 +713,12 @@
             h('div', { class: 'actions' }, btn(t('Try again'), async () => { await refreshHome(); renderPage(); }, 'primary'))) : null,
           homeSetupCard(),
           hueSetupCard(),
+          matterCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
             h('div', { class: 'rows' },
-              row(t('Rooms and devices'), 'Home Assistant · Philips Hue'),
+              row(t('Rooms and devices'), 'Home Assistant · Philips Hue · Matter'),
               row(t('Lights and scenes'), t('On, off and dimming from AuraCore, AuraBox and AuraAmp')),
-              row(t('Cinema mode'), t('Lights dim when a movie starts on AuraBox')),
-              row('Matter', t('Coming later')))),
+              row(t('Cinema mode'), t('Lights dim when a movie starts on AuraBox')))),
         ];
       }
       if (store.room && !hm.rooms.includes(store.room)) store.room = '';
@@ -900,6 +956,7 @@
       return [
         homeSetupCard(),
         hueSetupCard(),
+        matterCard(),
 
         card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
@@ -935,7 +992,6 @@
 
         card({ title: t('More smart home'), sub: t('Coming later') },
           h('div', { class: 'rows' },
-            soon('Matter', t('From Google Home and Apple Home')),
             soon('Zigbee (MQTT)', t('Through zigbee2mqtt')))),
       ];
     },

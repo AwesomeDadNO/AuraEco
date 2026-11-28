@@ -26,6 +26,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/debrid"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/matter"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/stream"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/web"
@@ -101,6 +102,10 @@ func run() string {
 	defer auraStreamsRuntime.Stop()
 
 	srv := web.New(store, db, debrid.All(nil), auraStreamsRuntime)
+	// Matter controller helper (matter.js on the bundled Node); runs only while Matter is turned on.
+	matterHelper := matter.New(log.Printf)
+	srv.SetMatter(matterHelper)
+	defer matterHelper.Stop()
 	srv.Port = port
 	srv.Version = version
 	srv.OnShutdown = stop

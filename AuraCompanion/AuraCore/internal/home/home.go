@@ -57,6 +57,7 @@ type Snapshot struct {
 	Scenes     []Device          `json:"scenes"`
 	Cinema     config.CinemaMode `json:"cinema"`
 	Hue        HueStatus         `json:"hue"`
+	Matter     MatterStatus      `json:"matter"`
 	UpdatedAt  time.Time         `json:"updated_at"`
 }
 
@@ -71,6 +72,7 @@ type Service struct {
 	areasFor string
 	version  string
 	playback map[string]string // device id -> "play", "pause" or "stop"
+	matter   MatterBackend
 }
 
 func New(store *config.Store) *Service {
@@ -172,6 +174,7 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 		s.homeAssistantPart(ctx, sh, &snap)
 	}
 	s.huePart(ctx, sh.Hue, &snap)
+	s.matterPart(ctx, sh.Matter, &snap)
 
 	rooms := map[string]bool{}
 	for _, d := range snap.Devices {
@@ -367,6 +370,9 @@ type Action struct {
 func (s *Service) Do(ctx context.Context, a Action) error {
 	if strings.HasPrefix(a.EntityID, huePrefix) {
 		return s.hueDo(ctx, a)
+	}
+	if strings.HasPrefix(a.EntityID, matterPrefix) {
+		return s.matterDo(ctx, a)
 	}
 	if !entityID.MatchString(a.EntityID) {
 		return ErrBadArgs

@@ -9,6 +9,12 @@ if [ -z "$BUNDLE" ] || [ ! -f "$BUNDLE/packages/server/dist/server.js" ] || [ ! 
   echo "Set AIOSTREAMS_BUNDLE to a built AuraStreams runtime bundle." >&2
   exit 1
 fi
+# The Matter controller helper runs on the same Node as AuraStreams. Its packages come from npm:
+#   cd matter && npm ci --ignore-scripts
+if [ ! -d matter/node_modules/@project-chip/matter.js ]; then
+  echo "Install the Matter helper's packages first: (cd matter && npm ci --ignore-scripts)" >&2
+  exit 1
+fi
 DIST="dist/$VERSION"
 if [ -e "$DIST" ]; then
   echo "Refusing to overwrite existing release directory: $DIST" >&2
@@ -25,6 +31,13 @@ xcrun --sdk macosx clang -fobjc-arc -O -target arm64-apple-macos12.0 \
   -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk \
   -framework Cocoa -o "$WORK/AuraCore.app/Contents/MacOS/AuraCore" mac/AuraCoreMenuBar.m
 cp -R "$BUNDLE" "$WORK/AuraCore.app/Contents/Resources/aurastreams"
+# Matter helper: the script plus its packages, without source maps, type files and CommonJS builds (it runs as ESM).
+MATTER="$WORK/AuraCore.app/Contents/Resources/matter"
+mkdir -p "$MATTER"
+cp matter/aura-matter.mjs matter/package.json "$MATTER/"
+cp -R matter/node_modules "$MATTER/node_modules"
+find "$MATTER/node_modules" \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.cts" -o -name "*.d.mts" \) -delete
+find "$MATTER/node_modules" -type d -path "*/dist/cjs" -prune -exec rm -rf {} +
 
 cat > "$WORK/AuraCore.app/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
