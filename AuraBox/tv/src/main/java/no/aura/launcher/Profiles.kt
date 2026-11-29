@@ -561,6 +561,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         val personalRequired = profiles.needsPersonalPin(id)
         AlertDialog(onDismissRequest = { selecting = null }, title = { Text(t("PIN for %s", profiles.users[id])) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                no.aura.box.KeepPinDialogPosition()
                 if (parentRequired) PinField(pin, { pin = it; wrong = false }, t("Parental PIN"), Modifier.focusRequester(input), wrong)
                 if (personalRequired) PinField(personalPin, { personalPin = it; wrong = false }, t("Profile PIN"),
                     if (parentRequired) Modifier else Modifier.focusRequester(input), wrong)

@@ -73,12 +73,12 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
 }
 
 /** Pages this device has. t("All apps") only where the platform can list and start apps. */
-internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true, animeEnabled: Boolean = true): List<Destination> =
+internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true, animeEnabled: Boolean = true, auraHomeEnabled: Boolean = true): List<Destination> =
     Destination.entries.filter {
         it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
             (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
             (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled) &&
-            (it != Destination.SmartHome || platform.extensions?.smartHome != null)
+            (it != Destination.SmartHome || auraHomeEnabled && platform.extensions?.smartHome != null)
     }
 
 /** On a phone-width screen the bottom bar holds five pages; the rest sit under t("More"). */
@@ -190,6 +190,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     var animeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.anime") != "false") }
     var sportsEnabled by remember(platform) { mutableStateOf(platform.store.get("module.sports") != "false") }
     var ampEnabled by remember(platform) { mutableStateOf(profileAllowsMusic && platform.store.get("module.amp") != "false") }
+    var auraHomeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.auraHome") != "false") }
     var weatherReload by remember { mutableIntStateOf(0) }
     LaunchedEffect(platform.locationPermissionResult) { if (platform.locationPermissionResult == true) weatherReload++ }
     LaunchedEffect(weather, weatherReload) {
@@ -217,7 +218,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
             delay(120_000)
         }
     }
-    val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled, animeEnabled)
+    val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled, animeEnabled, auraHomeEnabled)
     val compactBar = compactBar(platform, sportsEnabled, ampEnabled)
     LaunchedEffect(destinations, page) { if (page !in destinations && page != Destination.Home) page = Destination.Home }
     fun open(title: TmdbTitle) { details.add(title) }
@@ -297,7 +298,11 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 Destination.Sports -> SportsPage(sports) { navigate(Destination.Settings) }
                                 Destination.SmartHome -> no.aura.box.ui.SmartHomePage(platform.extensions?.smartHome)
                                 Destination.Apps -> platform.apps?.let { AppsPage(it) }
-                                Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled, animeEnabled,
+                                Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled, animeEnabled, auraHomeEnabled,
+                                    onAuraHomeEnabled = { enabled ->
+                                        auraHomeEnabled = enabled
+                                        platform.store.put("module.auraHome", enabled.toString())
+                                    },
                                     onAnimeEnabled = { animeEnabled = it; platform.store.put("module.anime", it.toString()) },
                                     onSportsEnabled = { enabled -> sportsEnabled = enabled; platform.store.put("module.sports", enabled.toString()) },
                                     onAmpEnabled = { enabled ->
@@ -351,7 +356,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = SideMenuWidth)
                 Box(Modifier.fillMaxSize().then(inset)) { ext.Overlay() }
                 ext.ConnectPrompts()
-                no.aura.box.ui.DoorbellAlert(ext.smartHome)
+                if (auraHomeEnabled) no.aura.box.ui.DoorbellAlert(ext.smartHome)
                 SportsLiveBanner(sports, sportsEnabled && (ext.videoExpanded || VideoActivity.active || ext.ambientActive),
                     Modifier.align(Alignment.TopEnd).padding(top = if (ext.ambientActive) 70.dp else 20.dp, end = 20.dp))
             }

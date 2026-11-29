@@ -54,19 +54,21 @@ class VideoSession(
     val savePosition: ((Long, Long) -> Unit)? = null,
     val playbackEnded: ((Long, Long) -> Unit)? = null,
     fallback: (suspend () -> List<VideoSource>)? = null,
+    additionalFallback: (suspend () -> List<VideoSource>)? = null,
 ) {
     var sources by mutableStateOf(sources)
         private set
-    private var fallbackLoader = fallback
+    private var fallbackLoaders by mutableStateOf(listOfNotNull(fallback, additionalFallback))
     private val fallbackLock = Mutex()
 
-    fun canTry(index: Int): Boolean = index in sources.indices || (index == sources.size && fallbackLoader != null)
+    fun canTry(index: Int): Boolean = index in sources.indices || (index == sources.size && fallbackLoaders.isNotEmpty())
 
     suspend fun sourceAt(index: Int): VideoSource? {
-        if (index == sources.size && fallbackLoader != null) fallbackLock.withLock {
-            if (index == sources.size) fallbackLoader?.let { load ->
-                sources = sources + load()
-                fallbackLoader = null
+        if (index == sources.size && fallbackLoaders.isNotEmpty()) fallbackLock.withLock {
+            while (index == sources.size && fallbackLoaders.isNotEmpty()) {
+                val loaded = fallbackLoaders.first().invoke()
+                sources = sources + loaded
+                fallbackLoaders = fallbackLoaders.drop(1)
             }
         }
         return sources.getOrNull(index)

@@ -44,7 +44,7 @@ import no.aura.os.v2.ultramax.*
 // On Google TV Streamer an sRGB backdrop can be lifted above black against HDR video.
 internal fun defaultTrueBlackBars(device: String): Boolean = device.equals("kirkwood", ignoreCase = true)
 
-internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null, val auraProfile: String = "p_admin", val preferences: () -> no.aura.box.AuraPlaybackPreferences = { no.aura.box.AuraPlaybackPreferences() }, val autoSync: () -> Boolean = { true }) {
+internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null, val auraProfile: String = "p_admin", val preferences: () -> no.aura.box.AuraPlaybackPreferences = { no.aura.box.AuraPlaybackPreferences() }, private val storeExtensions: no.aura.box.AuraExtensions? = null, val autoSync: () -> Boolean = { true }) {
     private val displayPreferences = context.getSharedPreferences("aura_video_output", 0)
     var trueBlackBars by mutableStateOf(displayPreferences.getBoolean("true_black_bars", defaultTrueBlackBars(android.os.Build.DEVICE)))
         private set
@@ -62,13 +62,16 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     }
     var initialized by mutableStateOf(false)
         private set
-    var connected by mutableStateOf(false)
-        private set
-    val videoSourceConnected get() = connected || auraCore?.server != null
+    val ultraMax = no.aura.box.UltraMaxPluginState(prefs.getString("ultramax_enabled", null)?.toBooleanStrictOrNull()) {
+        prefs.edit().putString("ultramax_enabled", it.toString()).commit()
+    }
+    val connected get() = ultraMax.connected
+    fun storeCanPlay(ref: TitleRef) = storeExtensions?.hasAuraStoreSourceFor(ref.key) == true
+    fun videoSourceConnected(ref: TitleRef) = connected || storeCanPlay(ref)
     val client = UltraMaxClient(UrlConnectionUltraHttp())
 
     suspend fun refresh() {
-        connected = withContext(Dispatchers.IO) { activeCode() != null }
+        ultraMax.configured = withContext(Dispatchers.IO) { activeCode() != null }
         initialized = true
     }
 
@@ -76,25 +79,25 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
         val code = UltraCode.parse(raw) ?: return t("Enter a valid UltraMax code.")
         if (client.verify(code) !is UltraResult.Ok) return t("Could not verify the UltraMax code.")
         val saved = withContext(Dispatchers.IO) { store.save(code) }
-        if (saved) connected = true
+        if (saved) ultraMax.configured = true
         return if (saved) t("UltraMax is connected.") else "Kunne ikke lagre forbindelsen."
     }
 
     suspend fun disconnect() {
         withContext(Dispatchers.IO) { store.clear(); legacyStore.clear() }
-        connected = false
+        ultraMax.configured = false
     }
 
-    suspend fun coreSources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
-        val core = auraCore?.takeIf { it.server != null } ?: return emptyList()
-        val mediaId = coreMediaId(ref.key, season, episode) ?: return emptyList()
-        val imdbId = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
-        return core.resolve(mediaId, profileId = auraProfile, imdbId = imdbId).directStreams().map {
-            UltraStream(it.label, "AuraCore", Quality.detect(it.quality), it.url)
+    suspend fun storeSources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
+        val store = storeExtensions ?: return emptyList()
+        val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
+        return store.auraStoreSources(ref.key, imdb, season, episode).map {
+            UltraStream(it.label, it.provider, Quality.detect("${it.height}p"), it.url)
         }
     }
 
     suspend fun ultraSources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
+        if (!ultraMax.enabled) return emptyList()
         val code = withContext(Dispatchers.IO) { activeCode() } ?: return emptyList()
         val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
             ?.takeIf { UltraRoute.IMDB.matches(it) } ?: return emptyList()
@@ -152,7 +155,8 @@ internal fun AuraBoxPlayer(
     val serverPlayback = LocalMediaServers.current?.service?.libraryPlayback
     var useServer by remember(serverSource) { mutableStateOf(serverSource != null && serverPlayback != null) }
     var streams by remember(selection) { mutableStateOf<List<UltraStream>?>(null) }
-    var ultraPending by remember(selection) { mutableStateOf(true) }
+    var ultraPending by remember(selection) { mutableStateOf(settings.connected) }
+    var storePending by remember(selection) { mutableStateOf(settings.storeCanPlay(selection.ref)) }
     var sourceIndex by remember(selection) { mutableIntStateOf(0) }
     var reloadSource by remember(selection) { mutableIntStateOf(0) }
     var playOnSwitch by remember(selection) { mutableStateOf(true) }
@@ -171,7 +175,7 @@ internal fun AuraBoxPlayer(
     var fractionPending by remember { mutableStateOf(selection.startMs == 0L && selection.startFraction > 0f) }
     var hasFrame by remember(selection) { mutableStateOf(false) }
     var colorTransfer by remember(player) { mutableStateOf(player.videoFormat?.colorInfo?.colorTransfer) }
-    val empty = !useServer && !ultraPending && streams?.let { sourceIndex >= it.size } == true
+    val empty = !useServer && !ultraPending && !storePending && streams?.let { sourceIndex >= it.size } == true
     fun switchSource(index: Int) {
         if (player.currentPosition > 0) resumePosition = player.currentPosition
         playOnSwitch = player.playWhenReady
@@ -193,16 +197,23 @@ internal fun AuraBoxPlayer(
             player.prepare()
             player.play()
         } else {
-            val raw = settings.coreSources(selection.ref, selection.season, selection.episode)
-            streams = sortStreamsForDisplay(raw, dvSupported)
+            streams = emptyList()
         }
     }
-    LaunchedEffect(useServer, streams, sourceIndex, ultraPending) {
+    LaunchedEffect(useServer, streams, sourceIndex, ultraPending, storePending) {
         val sources = streams ?: return@LaunchedEffect
-        if (!useServer && ultraPending && sourceIndex >= sources.size) {
-            val fallback = settings.ultraSources(selection.ref, selection.season, selection.episode)
-            streams = sortStreamsForDisplay(sources + fallback, dvSupported)
-            ultraPending = false
+        if (useServer || sourceIndex < sources.size) return@LaunchedEffect
+        when {
+            ultraPending -> {
+                val fallback = settings.ultraSources(selection.ref, selection.season, selection.episode)
+                streams = sources + sortStreamsForDisplay(fallback, dvSupported)
+                ultraPending = false
+            }
+            storePending -> {
+                val fallback = settings.storeSources(selection.ref, selection.season, selection.episode)
+                streams = sources + sortStreamsForDisplay(fallback, dvSupported)
+                storePending = false
+            }
         }
     }
     // Ambient mode must never start over a film or episode.

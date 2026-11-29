@@ -148,22 +148,9 @@ internal class AuraCoreClient(
     suspend fun profiles() = authenticated("GET", "/profiles")
     suspend fun createProfile(profile: CoreJson) = authenticated("POST", "/profiles", profile)
     suspend fun saveProfile(id: String, profile: CoreJson) = authenticated("PUT", "/profiles/${id.encoded()}", profile)
-    suspend fun streamPreferences(id: String) = authenticated("GET", "/profiles/${id.encoded()}/aiostreams")
-    suspend fun saveStreamPreferences(id: String, preferences: CoreJson) =
-        authenticated("PUT", "/profiles/${id.encoded()}/aiostreams", preferences)
     suspend fun tmdbRules(id: String) = authenticated("GET", "/profiles/${id.encoded()}/tmdb_rules")
     suspend fun saveTmdbRules(id: String, rules: CoreJson) =
         authenticated("PUT", "/profiles/${id.encoded()}/tmdb_rules", rules)
-
-    suspend fun streamingProfile() = authenticated("GET", "/aiostreams/profile")
-    suspend fun streamingConfig() = authenticated("GET", "/aiostreams/config")
-    suspend fun resolve(mediaId: String, profileId: String? = null, imdbId: String? = null,
-        preferredAudio: String? = null, preferredSubtitles: String? = null): CoreResult {
-        val query = listOf("media_id" to mediaId, "profile_id" to profileId, "imdb_id" to imdbId,
-            "preferred_audio" to preferredAudio, "preferred_subtitles" to preferredSubtitles)
-            .mapNotNull { (name, value) -> value?.let { "$name=${it.encoded()}" } }.joinToString("&")
-        return authenticated("GET", "/aiostreams/resolve?$query")
-    }
 
     suspend fun publishRemoteState(state: CoreJson) = authenticated("POST", "/remote/state", state)
     suspend fun sendRemoteCommand(command: CoreJson) = authenticated("POST", "/remote/command", command)
@@ -215,24 +202,9 @@ internal class AuraCoreClient(
     }
 }
 
-internal class CorePlayable(val label: String, val quality: String, val url: String) {
-    override fun toString() = "CorePlayable(url=redacted)"
-}
-
 internal fun coreMediaId(titleKey: String, season: Int?, episode: Int?): String? = when {
     titleKey.startsWith("tmdb:movie:") -> titleKey
     titleKey.startsWith("tmdb:tv:") && season != null && season > 0 && episode != null && episode > 0 ->
         "$titleKey:s${season}e$episode"
     else -> null
 }
-
-internal fun CoreResult.directStreams(): List<CorePlayable> =
-    ((this as? CoreResult.Ok)?.data?.get("streams") as? List<*>).orEmpty().mapNotNull { item ->
-        val stream = item as? Map<*, *> ?: return@mapNotNull null
-        if ((stream["request_headers"] as? Map<*, *>)?.isNotEmpty() == true) return@mapNotNull null
-        val url = (stream["url"] as? String)?.takeIf { it.startsWith("https://") && it.none(Char::isWhitespace) }
-            ?: return@mapNotNull null
-        if (ServerAddress.parse(url.substringBefore('?').substringBefore('#')) !is ServerAddress.Parse.Ok) return@mapNotNull null
-        CorePlayable((stream["title"] as? String).orEmpty().take(100).ifBlank { "AuraCore" },
-            (stream["quality"] as? String).orEmpty().take(24), url)
-    }.distinctBy { it.url }

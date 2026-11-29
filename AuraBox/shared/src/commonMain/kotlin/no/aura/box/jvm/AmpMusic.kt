@@ -6,6 +6,7 @@ import no.aura.box.t
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import no.aura.cortex.AuraTrackReference
 import no.aura.os.v2.mediaserver.MediaRequest
@@ -218,6 +219,10 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         get() = repeatOn
         set(value) { val r = remote; if (r != null) { r.repeat(value); repeatOn = value } else repeatOn = value }
     private var loadedRequest = -1
+    private var wantPlayback = false
+    private var localCastLoaded = false
+    private var localCastRetries = 0
+    private var recoveringLocalCast = false
     val inApp get() = remote != null || backend.inApp
 
     // ---- AuraPlay: playing on another device ----------------------------------------------------------------
@@ -262,7 +267,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         playing = false
         if (!resume.isNullOrEmpty()) {
             play(resume, 0, positionMs)
-            if (!play) pendingPause = true
+            if (!play) wantPlayback = false
         } else if (saved != null) {
             queue = saved.first
             index = saved.second
@@ -270,14 +275,26 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
             message = null
         }
     }
-    private var pendingPause = false
-
     init {
         backend.listener = object : AudioBackend.Listener {
             override fun playingChanged(playing: Boolean) { if (remote == null) this@AmpPlayer.playing = playing }
             override fun ended() { if (remote == null) advance++ }
-            override fun error() { message = t("Could not play the track.") }
+            override fun error() {
+                if (remote != null || loadedRequest != request) return
+                if (localCastLoaded && retryLocalCast(backend.position)) return
+                message = t("Could not play the track.")
+            }
         }
+    }
+
+    private fun retryLocalCast(positionMs: Long): Boolean {
+        if (!wantPlayback || localCastRetries >= 2) return false
+        localCastRetries++
+        recoveringLocalCast = true
+        pendingSeekMs = positionMs.coerceAtLeast(0L)
+        message = t("Reconnecting audio …")
+        request++
+        return true
     }
 
     /** Seek to apply once the next load has started (AuraPlay handoff "continue where the phone was"). */
@@ -311,7 +328,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         val wasCurrent = position == index
         queue = queue.toMutableList().apply { removeAt(position) }
         when {
-            queue.isEmpty() -> { backend.stop(); index = -1 }
+            queue.isEmpty() -> { wantPlayback = false; index = -1; backend.stop() }
             wasCurrent -> select(position.coerceAtMost(queue.lastIndex))
             position < index -> index--
         }
@@ -341,6 +358,10 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
     fun select(position: Int) {
         if (remote != null) return // jumping inside the other device's queue isn't part of AuraPlay yet
         if (position !in queue.indices) return
+        localCastLoaded = false
+        recoveringLocalCast = false
+        localCastRetries = 0
+        wantPlayback = true
         backend.stop()
         index = position
         message = t("Loading audio …")
@@ -366,6 +387,8 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
 
     fun selectLibrary(next: AmpLibrary) {
         if (library === next) return
+        wantPlayback = false
+        localCastLoaded = false
         backend.pause()
         remote = null
         remoteName = null
@@ -378,7 +401,11 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         library = next
     }
 
-    fun pause() { remote?.let { it.pause(); return }; backend.pause() }
+    fun pause() {
+        remote?.let { it.pause(); return }
+        wantPlayback = false
+        backend.pause()
+    }
     var volume by mutableFloatStateOf(1f)
         private set
     fun changeVolume(value: Float) { volume = value.coerceIn(0f, 1f); backend.setVolume(volume) }
@@ -402,10 +429,12 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
     fun toggle() {
         remote?.let { it.toggle(); return }
         if (loadedRequest != request || backend.failed) {
-            if (message != t("Loading audio …")) select(index)
+            if (message == t("Reconnecting audio …")) wantPlayback = !wantPlayback
+            else if (message != t("Loading audio …")) select(index)
             return
         }
-        if (playing) backend.pause() else {
+        if (playing) pause() else {
+            wantPlayback = true
             if (backend.ended) backend.seekTo(0)
             backend.play()
         }
@@ -415,10 +444,17 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         if (remote != null) return
         if (requestId == loadedRequest) return
         val track = queue.getOrNull(index) ?: return
-        library.played(track)
+        val reconnecting = recoveringLocalCast
+        if (reconnecting) delay(400L * localCastRetries) else library.played(track)
+        if (request != requestId || remote != null) return
         // Cast tracks (AuraPlay v2) try their own source first; if this device can't open it, fall through to the
         // Deezer match below (their id is non-numeric, so that searches on artist + title).
         val castUrl = if (track.cast != null) serverUrl(track) else null
+        if (request != requestId || remote != null || queue.getOrNull(index) !== track) return
+        if (reconnecting && castUrl == null) {
+            if (!retryLocalCast(pendingSeekMs)) message = t("Could not play the track.")
+            return
+        }
         val url = if (castUrl != null) castUrl else if (track.server != null || track.id.startsWith("amc:")) serverUrl(track) else if (track.directUrl != null) track.directUrl else {
             val deezerId = track.id.removePrefix("deezer:").takeIf { it.matches(Regex("[0-9]{1,18}")) }
             val arl = withContext(Dispatchers.IO) { amp.arl() }
@@ -432,16 +468,18 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
                 publicHttps(ampJson("https://api.deezer.com/track/$it")?.optString("preview"))
             }
         }
-        if (request != requestId) return
+        if (request != requestId || remote != null || queue.getOrNull(index) !== track) return
         if (url == null) { message = t("The track has no available audio source."); return }
-        backend.load(url)
+        localCastLoaded = castUrl != null && track.cast?.source == no.aura.cortex.AuraPlaySource.LOCAL
+        recoveringLocalCast = false
         loadedRequest = requestId
+        backend.load(url)
+        if (request != requestId) return
         message = if (backend.inApp) null else t("Playing in an external player.")
         val startAt = pendingSeekMs
         pendingSeekMs = 0L
         if (startAt > 0) backend.seekTo(startAt)
-        if (pendingPause) { pendingPause = false; return }
-        backend.play()
+        if (wantPlayback) backend.play()
     }
 
     fun release() = backend.release()

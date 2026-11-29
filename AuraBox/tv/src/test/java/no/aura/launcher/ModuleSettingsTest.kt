@@ -18,6 +18,12 @@ class ModuleSettingsTest {
     }
 
     @Test
+    fun `AuraHome is enabled by default and can be hidden`() {
+        assertTrue(Destination.SmartHome in visibleDestinations(ModuleFlags(), hasVideoServer = false))
+        assertFalse(Destination.SmartHome in visibleDestinations(ModuleFlags(auraHome = false), hasVideoServer = true))
+    }
+
+    @Test
     fun `active disabled module routes home`() {
         val visible = visibleDestinations(ModuleFlags(amp = false, sports = true, live = true), hasVideoServer = true)
         assertTrue(safeDestination(Destination.Music, visible) == Destination.Home)

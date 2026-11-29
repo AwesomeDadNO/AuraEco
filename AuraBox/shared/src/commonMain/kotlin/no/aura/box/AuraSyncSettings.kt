@@ -202,16 +202,16 @@ private fun ProfileSyncChoice(title: String, rows: List<AuraBackupProfile>, all:
         } }, confirmButton = { TextButton(onClick = close) { Text(t("Close")) } })
 }
 
-data class AuraPortableSettings(val language: Language, val amp: Boolean, val sports: Boolean, val anime: Boolean) {
+data class AuraPortableSettings(val language: Language, val amp: Boolean, val sports: Boolean, val anime: Boolean, val auraHome: Boolean = true) {
     fun encode(): String = org.json.JSONObject().put("language", language.code).put("amp", amp)
-        .put("sports", sports).put("anime", anime).toString()
+        .put("sports", sports).put("anime", anime).put("auraHome", auraHome).toString()
 
     companion object {
         fun decode(value: String): AuraPortableSettings? {
             val json = runCatching { org.json.JSONObject(value) }.getOrNull() ?: return null
             val language = Language.entries.firstOrNull { it.code == json.optString("language") } ?: return null
             if (listOf("amp", "sports", "anime").any { json.opt(it) !is Boolean }) return null
-            return AuraPortableSettings(language, json.optBoolean("amp"), json.optBoolean("sports"), json.optBoolean("anime"))
+            return AuraPortableSettings(language, json.optBoolean("amp"), json.optBoolean("sports"), json.optBoolean("anime"), json.optBoolean("auraHome", true))
         }
     }
 }

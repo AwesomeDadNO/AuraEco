@@ -37,6 +37,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // AuraStore's developer switch (local plugins): build with -Paura.developer=true.
+        no.aura.box.AuraStoreDeveloper.available = BuildConfig.AURA_DEVELOPER
         enableEdgeToEdge()
         var platform: TabletPlatform? = null
         val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->

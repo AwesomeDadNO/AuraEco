@@ -369,7 +369,10 @@ internal fun SharedProfileGate(
     }
 
     val profile = active?.let { selected -> profiles.entries.firstOrNull { it.id == selected.id } }
-    SideEffect { profile?.let { platform.extensions?.selectMusicProfile(it.id) } }
+    SideEffect {
+        platform.extensions?.setAuraStoreProfileRestricted(profile?.let { profiles.options(it).restricted } != false)
+        profile?.let { platform.extensions?.selectMusicProfile(it.id) }
+    }
     LaunchedEffect(profile?.id) {
         val id = profile?.id ?: return@LaunchedEffect
         I18n.language = Language.fromCode(profiles.storeFor(id).get("language") ?: platform.store.get("language").orEmpty())
@@ -482,7 +485,8 @@ internal fun SharedProfileGate(
                                 onRestored = profiles::reload,
                                 settings = {
                                     AuraPortableSettings(I18n.language, platform.store.get("module.amp") != "false",
-                                        platform.store.get("module.sports") != "false", platform.store.get("module.anime") != "false").encode()
+                                        platform.store.get("module.sports") != "false", platform.store.get("module.anime") != "false",
+                                        platform.store.get("module.auraHome") != "false").encode()
                                 },
                                 applySettings = { data ->
                                     val settings = AuraPortableSettings.decode(data)
@@ -491,6 +495,7 @@ internal fun SharedProfileGate(
                                         platform.store.put("module.amp", settings.amp.toString())
                                         platform.store.put("module.sports", settings.sports.toString())
                                         platform.store.put("module.anime", settings.anime.toString())
+                                        platform.store.put("module.auraHome", settings.auraHome.toString())
                                         I18n.language = settings.language
                                         allowMusic = settings.amp
                                         profiles.reload()
@@ -742,6 +747,7 @@ internal fun ParentPinDialog(setup: Boolean, dismiss: () -> Unit, personal: Bool
     var error by remember { mutableStateOf(false) }
     AlertDialog(onDismissRequest = dismiss, title = { Text(t(if (personal) "Profile PIN" else if (setup) "Set parental PIN" else "Enter parental PIN")) },
         text = {
+            KeepPinDialogPosition()
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PinField(pin, { pin = it; error = false }, t("PIN"), error)
                 if (setup) PinField(repeatPin, { repeatPin = it; error = false }, t("Confirm PIN"), error)

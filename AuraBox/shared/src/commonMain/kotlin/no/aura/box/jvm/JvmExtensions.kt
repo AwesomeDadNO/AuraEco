@@ -45,7 +45,6 @@ import no.aura.compat.JSONObject
 import no.aura.box.resources.*
 import no.aura.box.ui.*
 import no.aura.corelink.coreMediaId
-import no.aura.corelink.directStreams
 import no.aura.cortex.AuraConnect
 import no.aura.cortex.AuraPlaySource
 import no.aura.os.v2.simkl.SimklPin
@@ -208,7 +207,25 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         } finally { musicSyncBusy = false }
     }
     internal val spotify = SpotifyImport(env.spotify, amp, env.vault("aura_spotify"))
-    internal val playback = PlaybackSettings(env.ultraCodeStore)
+    internal val playback = PlaybackSettings(env.ultraCodeStore, env.prefs("aura_store"))
+    private val auraStore = AuraStoreApi(env.prefs("aura_store"), env.vault("aura_store"))
+    private var auraStoreRestricted by mutableStateOf(false)
+    override val hasAuraStore = true
+    override val installedAuraStorePlugins get() = auraStore.installedCount + if (playback.ultraMax.enabled) 1 else 0
+    override fun hasAuraStoreSourceFor(titleKey: String) = !auraStoreRestricted && auraStore.supports(titleKey)
+
+    override fun setAuraStoreProfileRestricted(restricted: Boolean) { auraStoreRestricted = restricted }
+
+    override suspend fun auraStoreSources(titleKey: String, imdb: String?, season: Int?, episode: Int?) =
+        if (auraStoreRestricted) emptyList() else auraStore.sources(titleKey, imdb, season, episode)
+
+    @Composable
+    override fun AuraStorePage(modules: List<no.aura.box.AuraStoreModule>,
+        ultraMax: no.aura.box.AuraStoreBuiltInPlugin?, urlField: (@Composable (String, (String) -> Unit) -> Unit)?) {
+        val plugin = ultraMax ?: no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled) { UltraMaxSettings() }
+        if (auraStore.supported) auraStore.Content(modules, plugin, urlField)
+        else plugin.content()
+    }
     internal val servers = MediaServers(env)
     private val ownerAmpLibrary = AmpLibrary(env.prefs("aura_amp_library"))
     private val profileMusicLibraries = mutableMapOf("main" to ownerAmpLibrary)
@@ -725,21 +742,21 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 VideoSource(stream.label, "UltraMax", stream.quality.label) { stream.playUrl() }
             }
         }) else null
-        val fromCore = if (auraCore.server != null) coreMediaId(request.ref.key, request.season, request.episode)?.let { id ->
-            auraCore.resolve(id, profileId = request.auraProfile, imdbId = detail?.imdbId,
-                preferredAudio = audioLanguage.ifBlank { null }, preferredSubtitles = subtitleLanguage.ifBlank { null }).directStreams().map {
-                VideoSource(it.label, "AuraCore", it.quality) { it.url }
+        val loadStore: (suspend () -> List<VideoSource>)? = if (hasAuraStoreSourceFor(request.ref.key)) ({
+            auraStoreSources(request.ref.key, detail?.imdbId, request.season, request.episode).map { source ->
+                VideoSource(source.label, source.provider, source.height.takeIf { it > 0 }?.let { "${it}p" }.orEmpty()) { source.url }
             }
-        }.orEmpty() else emptyList()
-        val sources = fromServers + fromCore
-        if (sources.isEmpty() && loadUltra == null) return if (auraCore.server != null || playback.connected || servers.accounts.isNotEmpty())
-            no.aura.box.t("No playable source was found.") else no.aura.box.t("Connect AuraCore, UltraMax or a media server in Settings to watch.")
+        }) else null
+        if (fromServers.isEmpty() && loadUltra == null && loadStore == null) {
+            return if (servers.accounts.isNotEmpty()) t("No playable source was found.")
+            else t("Connect a media server or add a source in AuraStore to watch.")
+        }
         val next = if (request.season != null && request.episode != null) nextEpisode(request) else null
         val previous = request.history?.let(::localResume)?.firstOrNull { it.id == request.resumeId }
         var savedAt = Long.MIN_VALUE
         var completed = false
         var lastAuraPosition = 0L
-        playVideo(VideoSession(request.title, sources, fallback = loadUltra,
+        playVideo(VideoSession(request.title, fromServers, fallback = loadUltra, additionalFallback = loadStore,
             playbackEnded = { position, duration ->
                 if (request.syncSimkl) simkl.playbackEnded(request.ref, request.season, request.episode, position, duration)
                 if (position >= 5_000 && duration > 0 && auraCore.server != null) {
@@ -924,7 +941,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         if (section == no.aura.box.AuraIntegrationSection.Connect) {
             Card("AuraConnect") { AuraConnectSettings() }
             Card("AuraMusic Engine · AuraMusic Companion") { AmcSettings() }
-            if (env.deviceType != AuraConnect.DeviceType.TV) Card("UltraMax") { UltraMaxSettings() }
             if (ampEnabled) Card(t("Ambient mode")) { AmbientSettingsPanel(screensaverSettings) }
             return
         }
@@ -979,17 +995,11 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     @Composable
     private fun UltraMaxSettings() {
-        val scope = rememberCoroutineScope()
-        var code by remember { mutableStateOf("") }
-        var note by remember { mutableStateOf<String?>(null) }
-        if (playback.connected) {
-            Text("Tilkoblet. Koden vises aldri etter lagring.", color = Color.LightGray)
-            Pill(t("Disconnect")) { scope.launch { playback.disconnect(); note = null } }
-        } else {
-            Field(t("UltraMax code (8 characters)"), code, { code = it.uppercase().filter { c -> no.aura.os.v2.ultramax.UltraCode.isValidChar(c) }.take(8) }, secret = true)
-            Pill(t("Connect"), primary = true) { scope.launch { note = playback.connect(code); if (playback.connected) code = "" } }
-        }
-        note?.let { Text(it, color = Color.LightGray) }
+        no.aura.box.UltraMaxPluginCard(playback.ultraMax, codeField = { code, change ->
+            Field(t("UltraMax code (8 characters)"), code, { value ->
+                change(value.uppercase().filter(no.aura.os.v2.ultramax.UltraCode::isValidChar).take(8))
+            }, secret = true)
+        }, connect = playback::connect, disconnect = playback::disconnect)
     }
 
     @Composable

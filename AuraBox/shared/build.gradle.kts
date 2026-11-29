@@ -95,6 +95,7 @@ kotlin {
         // Android + desktop: the TV app's JVM code (AuraConnect/Coretex, AMC, AuraAmp, SIMKL, Spotify import, UltraMax).
         val jvmMain by creating {
             dependsOn(commonMain.get())
+            dependencies { implementation("com.squareup.okhttp3:okhttp:5.5.1") }
         }
         commonTest.dependencies {
             implementation(kotlin("test"))

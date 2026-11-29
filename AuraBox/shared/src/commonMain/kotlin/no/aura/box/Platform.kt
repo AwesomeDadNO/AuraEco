@@ -57,6 +57,9 @@ interface AuraPlatform {
 @Composable
 expect fun PlatformBackHandler(enabled: Boolean, onBack: () -> Unit)
 
+@Composable
+expect fun KeepPinDialogPosition()
+
 /**
  * The integrations carried over from AuraOS TV. They are JVM code (sockets, JCA crypto, org.json, Media3), so Android
  * and desktop provide them; the UI calls them through this interface.
@@ -70,7 +73,24 @@ data class IncomingProfileBackup(val serverId: String, val profileId: String, va
 
 data class AuraPlaybackPreferences(val height: Int = Int.MAX_VALUE, val audio: String = "", val subtitles: String = "")
 
+data class AuraStoreModule(
+    val name: String, val description: String, val enabled: Boolean, val requirement: String? = null,
+    val toggle: (Boolean) -> Unit,
+)
+
+data class AuraStoreBuiltInPlugin(val enabled: Boolean, val content: @Composable () -> Unit)
+
+class AuraStoreSource(val label: String, val provider: String, val height: Int, val url: String)
+
 interface AuraExtensions {
+    val hasAuraStore: Boolean get() = false
+    val installedAuraStorePlugins: Int get() = 0
+    fun hasAuraStoreSourceFor(titleKey: String): Boolean = false
+    fun setAuraStoreProfileRestricted(restricted: Boolean) {}
+    suspend fun auraStoreSources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
+    @Composable fun AuraStorePage(modules: List<AuraStoreModule>,
+        ultraMax: AuraStoreBuiltInPlugin? = null,
+        urlField: (@Composable (String, (String) -> Unit) -> Unit)? = null) {}
     /** AuraCore's smart home while AuraBox is paired with AuraCore; null otherwise. */
     val smartHome: SmartHomeLink? get() = null
     fun selectMusicProfile(id: String) {}

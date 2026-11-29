@@ -12,11 +12,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.Alignment
-import androidx.compose.ui.graphics.Brush
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
@@ -25,6 +30,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
@@ -51,9 +58,8 @@ internal data class SettingsInputModel(
 }
 
 private enum class SettingsSection(private val labelKey: String) {
-    General("General"), Playback("Playback"), LocalSync("AuraSync"), Core("AuraCore"),
-    ContinueWatching("Continue watching"), Connections("Connections"), Launcher("Home app"),
-    Sports("Sports"), Users("Users"), Status("Status"), About("About");
+    General("General & interface"), Store("AuraStore"), Playback("Playback"), Core("AuraCore & Sync"),
+    Connections("Connections"), Users("Users & filters"), Sports("Sports"), About("System & About");
 
     val label get() = t(labelKey)
 }
@@ -63,7 +69,7 @@ internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
     tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
     weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
-    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, close: () -> Unit,
+    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
     val simkl = LocalSimkl.current
@@ -76,147 +82,203 @@ internal fun SettingsPanel(
     val owner = profiles?.mayCreate() == true
     val sections = if (owner) SettingsSection.entries else listOf(SettingsSection.General, SettingsSection.Playback, SettingsSection.About)
     var section by remember(owner) { mutableStateOf(if (owner && openSports) SettingsSection.Sports else SettingsSection.General) }
+    var generalDetail by remember { mutableStateOf<GeneralDetail?>(null) }
     val categories = remember { SettingsSection.entries.associateWith { FocusRequester() } }
     val density = LocalDensity.current
     Dialog(onDismissRequest = { if (current != null) current = null else close() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CompositionLocalProvider(LocalDensity provides Density(density.density * .82f, density.fontScale)) {
-            Column(Modifier.fillMaxSize().background(Color(0xFF0E1518)).padding(20.dp)) {
+            Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 30.dp, vertical = 22.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
-                    Text(t("Settings"), fontSize = 26.sp, fontWeight = FontWeight.ExtraBold)
-                    Pill(t("Close"), onClick = close)
+                    Row(horizontalArrangement = Arrangement.spacedBy(9.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text(t("Settings"), fontSize = 32.sp, fontWeight = FontWeight.ExtraBold)
+                        Text("AuraOS", color = SettingsMuted, fontSize = 20.sp)
+                    }
+                    var closeFocused by remember { mutableStateOf(false) }
+                    Text(t("Back to close"), color = if (closeFocused) Orange else SettingsMuted, fontSize = 15.sp,
+                        modifier = Modifier.onFocusChanged { closeFocused = it.isFocused }
+                            .clickable(role = Role.Button, onClick = close).padding(10.dp))
                 }
-                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(vertical = 12.dp)) {
-                    items(sections) { option ->
-                        FilterButton(option.label, selected = section == option,
-                            modifier = Modifier.focusRequester(categories.getValue(option))) {
-                            section = option
-                            current = null
+                Row(Modifier.weight(1f).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(28.dp)) {
+                    Column(
+                        Modifier.width(214.dp).fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
+                            .padding(end = 4.dp, bottom = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        sections.forEach { option ->
+                            SettingsCategory(option.label, section == option,
+                                Modifier.focusRequester(categories.getValue(option))) {
+                                section = option
+                                current = null
+                                generalDetail = null
+                            }
                         }
                     }
-                }
-                key(section) {
-                    LazyColumn(Modifier.weight(1f).fillMaxWidth().focusProperties { up = categories.getValue(section) },
-                        contentPadding = PaddingValues(horizontal = 24.dp, vertical = 24.dp),
-                        verticalArrangement = Arrangement.spacedBy(9.dp)) {
-                        item { Text(section.label, fontSize = 29.sp, fontWeight = FontWeight.ExtraBold) }
-                        when (section) {
-                            SettingsSection.LocalSync -> item {
-                                if (profiles?.active == "main") SettingsCard("AuraSync") { localSyncSettings() }
+                    key(section) {
+                        LazyColumn(Modifier.weight(1f).fillMaxHeight()
+                            .focusProperties { left = categories.getValue(section) },
+                            contentPadding = PaddingValues(end = 6.dp, bottom = 12.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                            item {
+                                Text(if (section == SettingsSection.Store) t("AuraStore & modules") else section.label,
+                                    fontSize = 29.sp, fontWeight = FontWeight.ExtraBold)
                             }
-                            SettingsSection.Core -> {
-                                if (auraCore != null && profiles?.active == "main") {
-                                    item { SettingsCard("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) } }
-                                    item { SettingsCard(t("AuraCore backup and sync")) { syncSettings() } }
-                                    item { connectSettings() }
-                                    item { UltraMaxSection(playback) }
-                                    if (ambientSettings != null) item { SettingsCard("Ambient-modus") { ambientSettings() } }
-                                } else item { Text(t("AuraCore is managed by the main profile.")) }
-                            }
+                            when (section) {
+                                SettingsSection.Store -> item { auraStore() }
+                                SettingsSection.Core -> {
+                                    if (profiles?.active == "main") item { SettingsCard("AuraSync") { localSyncSettings() } }
+                                    if (auraCore != null && profiles?.active == "main") {
+                                        item { SettingsCard("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) } }
+                                        item { SettingsCard(t("AuraCore backup and sync")) { syncSettings() } }
+                                        item { connectSettings() }
+                                    } else item { Text(t("AuraCore is managed by the main profile.")) }
+                                }
 
-                            SettingsSection.Playback -> {
-                                item { playbackOptions() }
-                                if (owner) item {
-                                    SettingsCard(t("True black bars")) {
-                                        SettingsToggle(t("True black bars"), playback.trueBlackBars, playback::updateTrueBlackBars)
+                                SettingsSection.Playback -> {
+                                    item { playbackOptions() }
+                                    if (owner && profiles?.active == "main" && ambientSettings != null) {
+                                        item { SettingsCard(t("Ambient mode")) { ambientSettings() } }
                                     }
-                                }
-                            }
-                            SettingsSection.ContinueWatching -> item {
-                                SettingsCard("Android TV") {
-                                    Text(when {
-                                        !canManageTvAccess -> "Delt seerhistorikk er tilgjengelig i hovedprofilen."
-                                        !tvEnabled -> "Viser historikk fra AuraBox og eventuelt SIMKL."
-                                        tvHistory.blocked -> "Android TV har ikke gitt tilgang til delt seerhistorikk."
-                                        tvHistory.items.isEmpty() -> "Ingen delte titler fra andre TV-apper akkurat nå."
-                                        else -> "%d titler tilgjengelig fra Android TV.".format(tvHistory.items.size)
-                                    }, color = Color.LightGray)
-                                    if (canManageTvAccess) {
-                                        SettingsToggle("Vis historikk fra Android TV", tvEnabled, setTvAccess)
-                                        if (tvEnabled && tvHistory.blocked) Pill(t("Request access")) { setTvAccess(true) }
+                                    if (owner) item {
+                                        SettingsCard(t("True black bars")) {
+                                            SettingsToggle(t("True black bars"), playback.trueBlackBars, playback::updateTrueBlackBars)
+                                        }
                                     }
-                                }
-                            }
-                            SettingsSection.General -> {
-                                item {
-                                    SettingsCard(t("Modules")) {
-                                        SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
-                                        SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
-                                        SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
-                                        SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
-                                    }
-                                }
-                                item {
-                                    SettingsCard(t("Language")) {
-                                        Language.entries.forEach { language ->
-                                            FilterButton(language.native, I18n.language == language) { onLanguageChange(language) }
+                                    if (owner) item {
+                                        SettingsCard("Android TV") {
+                                            Text(when {
+                                                !canManageTvAccess -> "Delt seerhistorikk er tilgjengelig i hovedprofilen."
+                                                !tvEnabled -> "Viser historikk fra AuraBox og eventuelt SIMKL."
+                                                tvHistory.blocked -> "Android TV har ikke gitt tilgang til delt seerhistorikk."
+                                                tvHistory.items.isEmpty() -> "Ingen delte titler fra andre TV-apper akkurat nå."
+                                                else -> "%d titler tilgjengelig fra Android TV.".format(tvHistory.items.size)
+                                            }, color = Color.LightGray)
+                                            if (canManageTvAccess) {
+                                                SettingsToggle("Vis historikk fra Android TV", tvEnabled, setTvAccess)
+                                                if (tvEnabled && tvHistory.blocked) Pill(t("Request access")) { setTvAccess(true) }
+                                            }
                                         }
                                     }
                                 }
-                                item {
-                                    SettingsCard(t("Weather by the clock")) {
-                                        SettingsField(t("City"), weatherCity, change = onWeatherCityChange)
+                                SettingsSection.General -> {
+                                    item { SettingsHeading(t("Interface & system")) }
+                                    item {
+                                        SettingsRow(t("Language"), I18n.language.native) {
+                                            generalDetail = generalDetail.toggle(GeneralDetail.Language)
+                                        }
                                     }
-                                }
-                            }
-                            SettingsSection.Launcher -> item { SettingsCard("AuraOS som hjemapp") { HomeSettings() } }
-                            SettingsSection.Sports -> item { sportsSettings() }
-                            SettingsSection.Users -> item {
-                                if (profiles != null) SettingsCard("Lokale profiler") { ProfileControls(profiles, manage = true) }
-                            }
-                            SettingsSection.About -> item {
-                                SettingsCard("AuraOS · Aura System") {
-                                    Text("AuraOS samler film, serier, musikk og live-innhold i én TV-opplevelse.")
-                                    Text(t("Version %s · Build %s", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
-                                    Text("Oppdateringer installeres med et nytt AuraOS-bygg.", color = Color.LightGray)
-                                }
-                            }
-                            SettingsSection.Status -> {
-                                item {
-                                    SettingsCard(t("Connection status")) {
-                                        Text(if (tmdbConnected) "TMDB · Katalog lastet" else "TMDB · Katalogen er ikke lastet")
-                                        Text("AuraMax · " + if (playback.connected) t("Connected") else t("Disconnected"))
-                                        if (profiles?.active == "main") Pill("Se AuraAmp-tilkoblinger", onClick = openMusicSettings)
-                                        Text("SIMKL · " + if (simkl?.connected == true) t("Connected") else t("Disconnected"))
-                                        listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
-                                            val names = servers.accounts.filter { it.kind == kind }.joinToString { it.serverName }
-                                            Text("${kind.title} · " + names.ifEmpty { t("Disconnected") })
+                                    if (generalDetail == GeneralDetail.Language) item {
+                                        SettingsCard(t("Language")) {
+                                            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                Language.entries.forEach { language ->
+                                                    FilterButton(language.native, I18n.language == language) { onLanguageChange(language) }
+                                                }
+                                            }
+                                        }
+                                    }
+                                    if (owner) {
+                                        item {
+                                            SettingsRow(t("Home app")) { generalDetail = generalDetail.toggle(GeneralDetail.Launcher) }
+                                        }
+                                        if (generalDetail == GeneralDetail.Launcher) item {
+                                            SettingsCard(t("Home app")) { HomeSettings() }
+                                        }
+                                    }
+                                    item {
+                                        SettingsRow(t("Weather by the clock"), weatherCity.ifBlank { null }) {
+                                            generalDetail = generalDetail.toggle(GeneralDetail.Weather)
+                                        }
+                                    }
+                                    if (generalDetail == GeneralDetail.Weather) item {
+                                        SettingsCard(t("Weather by the clock")) {
+                                            SettingsField(t("City"), weatherCity, change = onWeatherCityChange)
+                                        }
+                                    }
+                                    if (owner) {
+                                        val flags = modules.flags
+                                        val enabledModules = listOf(flags.amp, flags.sports, flags.auraHome, flags.anime, flags.live).count { it }
+                                        val core = auraCore?.server
+                                        item { SettingsHeading(t("Quick status")) }
+                                        item {
+                                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                                SettingsStatus("AuraCore",
+                                                    t(if (core == null) "Disconnected" else "Paired"),
+                                                    Modifier.weight(1f), connected = core != null)
+                                                SettingsStatus(t("Active plugins"), t("%s modules · %s source plugins", enabledModules, installedPluginCount),
+                                                    Modifier.weight(1f))
+                                            }
+                                        }
+                                    } else item {
+                                        SettingsCard(t("Modules")) {
+                                            SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
+                                            SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
+                                            SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
+                                            SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
+                                            SettingsToggle("AuraHome", modules.flags.auraHome, modules::setAuraHome)
+                                            Text(t("Requires AuraCore"), color = SettingsMuted, fontSize = 13.sp)
                                         }
                                     }
                                 }
+                                SettingsSection.Sports -> item { sportsSettings() }
+                                SettingsSection.Users -> item {
+                                    if (profiles != null) SettingsCard("Lokale profiler") { ProfileControls(profiles, manage = true) }
+                                }
+                                SettingsSection.About -> {
+                                    item {
+                                        SettingsCard("AuraOS · Aura System") {
+                                            Text("AuraOS samler film, serier, musikk og live-innhold i én TV-opplevelse.")
+                                            Text(t("Version %s · Build %s", BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE))
+                                            Text("Oppdateringer installeres med et nytt AuraOS-bygg.", color = Color.LightGray)
+                                        }
+                                    }
+                                    if (owner) item {
+                                        SettingsCard(t("Connection status")) {
+                                            Text(if (tmdbConnected) "TMDB · Katalog lastet" else "TMDB · Katalogen er ikke lastet")
+                                            Text("AuraMax · " + if (playback.connected) t("Connected") else t("Disconnected"))
+                                            if (profiles?.active == "main") Pill("Se AuraAmp-tilkoblinger", onClick = openMusicSettings)
+                                            Text("SIMKL · " + if (simkl?.connected == true) t("Connected") else t("Disconnected"))
+                                            listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
+                                                val names = servers.accounts.filter { it.kind == kind }.joinToString { it.serverName }
+                                                Text("${kind.title} · " + names.ifEmpty { t("Disconnected") })
+                                            }
+                                        }
+                                    }
 
-                            }
-                            SettingsSection.Connections -> if (current != null) item(key = current) {
-                                ConnectServer(current ?: return@item, servers) { current = null }
-                            } else {
-                                if (simkl != null && profiles?.active == "main") item("simkl") { SettingsCard("SIMKL") { SimklSettings(simkl) } }
-                                listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
-                                    item(kind) {
-                                        SettingsCard(kind.title) {
-                                            val accounts = servers.accounts.filter { it.kind == kind }
-                                            if (accounts.isEmpty()) Text(t("No connection"), color = Color.LightGray)
-                                            accounts.forEach { account ->
-                                                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                                    Text("${account.serverName} · ${account.userName}", Modifier.weight(1f))
-                                                    Pill(t("Disconnect")) {
-                                                        scope.launch {
-                                                            notice = if (servers.remove(account)) null else t("Could not remove the connection.")
+                                }
+                                SettingsSection.Connections -> if (current != null) item(key = current) {
+                                    ConnectServer(current ?: return@item, servers) { current = null }
+                                } else {
+                                    if (simkl != null && profiles?.active == "main") item("simkl") { SettingsCard("SIMKL") { SimklSettings(simkl) } }
+                                    listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
+                                        item(kind) {
+                                            SettingsCard(kind.title) {
+                                                val accounts = servers.accounts.filter { it.kind == kind }
+                                                if (accounts.isEmpty()) Text(t("No connection"), color = Color.LightGray)
+                                                accounts.forEach { account ->
+                                                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                                        Text("${account.serverName} · ${account.userName}", Modifier.weight(1f))
+                                                        Pill(t("Disconnect")) {
+                                                            scope.launch {
+                                                                notice = if (servers.remove(account)) null else t("Could not remove the connection.")
+                                                            }
                                                         }
                                                     }
                                                 }
-                                            }
-                                            Pill(if (kind == ServerKind.PLEX) t("Connect with PIN") else t("Connect")) {
-                                                notice = null
-                                                current = kind
+                                                Pill(if (kind == ServerKind.PLEX) t("Connect with PIN") else t("Connect")) {
+                                                    notice = null
+                                                    current = kind
+                                                }
                                             }
                                         }
                                     }
                                 }
                             }
+                            notice?.let { status -> item { Text(status, color = Color.LightGray) } }
                         }
-                        notice?.let { status -> item { Text(status, color = Color.LightGray) } }
                     }
                 }
             }
@@ -225,19 +287,78 @@ internal fun SettingsPanel(
     }
 }
 
+private val SettingsMuted = Color(0xFFB1B8BD)
+private enum class GeneralDetail { Language, Launcher, Weather }
+private fun GeneralDetail?.toggle(detail: GeneralDetail) = detail.takeUnless { it == this }
+
+@Composable
+private fun SettingsCategory(label: String, active: Boolean, modifier: Modifier = Modifier, select: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Box(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
+        .background(if (active || focused) SurfaceColor else Color.Transparent)
+        .border(2.dp, if (focused) Orange else Color.Transparent, shape)
+        .onFocusChanged { focused = it.isFocused }.semantics { selected = active }
+        .clickable(role = Role.Tab, onClick = select), contentAlignment = Alignment.CenterStart) {
+        if (active) Box(Modifier.matchParentSize()) {
+            Box(Modifier.fillMaxHeight().width(4.dp).background(Orange))
+        }
+        Text(label, Modifier.padding(horizontal = 16.dp, vertical = 9.dp),
+            color = if (active || focused) Color.White else SettingsMuted, fontSize = 16.sp,
+            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal, maxLines = 2)
+    }
+}
+
+@Composable
+private fun SettingsHeading(label: String) {
+    Text(label, Modifier.padding(top = 8.dp), color = SettingsMuted, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+}
+
+@Composable
+private fun SettingsRow(label: String, value: String? = null, open: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(SurfaceColor)
+        .border(2.dp, if (focused) Orange else Color.Transparent, shape)
+        .onFocusChanged { focused = it.isFocused }.clickable(role = Role.Button, onClick = open)
+        .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(label, Modifier.weight(1f), color = Color.White, fontSize = 17.sp)
+        if (value != null) Text(value, color = SettingsMuted, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("›", color = SettingsMuted, fontSize = 22.sp)
+    }
+}
+
+@Composable
+private fun SettingsStatus(title: String, value: String, modifier: Modifier, connected: Boolean? = null) {
+    Column(modifier.background(SurfaceColor, RoundedCornerShape(12.dp)).padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (connected != null) Box(Modifier.size(8.dp).background(
+                if (connected) Color(0xFF8CE1C4) else SettingsMuted, androidx.compose.foundation.shape.CircleShape))
+            Text(title, color = Color.White, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Text(value, color = SettingsMuted, fontSize = 14.sp)
+    }
+}
+
 @Composable
 private fun SettingsToggle(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(10.dp)
+    Row(Modifier.fillMaxWidth().clip(shape).border(2.dp, if (focused) Orange else Color.Transparent, shape)
+        .onFocusChanged { focused = it.isFocused }.toggleable(enabled, role = Role.Switch, onValueChange = change)
+        .padding(horizontal = 9.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label)
-        FilterButton(if (enabled) t("On") else t("Off"), selected = enabled) { change(!enabled) }
+        Switch(enabled, onCheckedChange = null, colors = SwitchDefaults.colors(
+            checkedThumbColor = Color.White, checkedTrackColor = Orange))
     }
 }
 
 @Composable
 private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> Unit) {
-    val shape = RoundedCornerShape(10.dp)
-    Column(Modifier.fillMaxWidth().background(SurfaceColor, shape)
-        .border(1.dp, Color(0x2FFFFFFF), shape).padding(15.dp),
+    val shape = RoundedCornerShape(14.dp)
+    Column(Modifier.fillMaxWidth().background(SurfaceColor, shape).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(title, fontSize = 19.sp, fontWeight = FontWeight.Bold)
         content()
@@ -245,31 +366,10 @@ private fun SettingsCard(title: String, content: @Composable ColumnScope.() -> U
 }
 
 @Composable
-private fun UltraMaxSection(playback: PlaybackSettings) {
-    var edit by remember { mutableStateOf(false) }
-    var value by remember { mutableStateOf("") }
-    var busy by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf<String?>(null) }
-    val scope = rememberCoroutineScope()
-    val focus = remember { FocusRequester() }
-    SettingsCard("AuraMax · UltraMax") {
-        Text(if (playback.connected) t("Connected") else t("No connection"), color = Color.LightGray)
-        if (edit) {
-            SettingsField("UltraMax-kode", value, { value = it.take(UltraCode.LENGTH) }, focus, secret = true)
-            LaunchedEffect(Unit) { focus.requestFocus() }
-            Pill(if (busy) t("Connecting …") else t("Confirm code")) {
-                if (!busy) scope.launch {
-                    busy = true
-                    message = playback.connect(value)
-                    busy = false
-                    if (playback.connected) { edit = false; value = "" }
-                }
-            }
-        } else if (playback.connected) {
-            Pill(t("Disconnect")) { scope.launch { playback.disconnect(); message = null } }
-        } else Pill(t("Enter code")) { edit = true }
-        message?.let { Text(it, color = Color.LightGray) }
-    }
+internal fun UltraMaxSection(playback: PlaybackSettings) {
+    no.aura.box.UltraMaxPluginCard(playback.ultraMax, codeField = { value, change ->
+        SettingsField(t("UltraMax code (8 characters)"), value, { input -> change(input.take(UltraCode.LENGTH)) }, secret = true)
+    }, connect = playback::connect, disconnect = playback::disconnect)
 }
 
 @Composable

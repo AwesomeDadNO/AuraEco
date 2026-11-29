@@ -96,6 +96,8 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        // AuraStore's developer switch (local plugins) exists in debug and preview builds only.
+        no.aura.box.AuraStoreDeveloper.available = BuildConfig.BUILD_TYPE != "release"
         window.setBackgroundDrawable(android.graphics.drawable.ColorDrawable(android.graphics.Color.BLACK))
         no.aura.os.v2.tmdb.UrlConnectionTmdbHttp.DiskCache.dir = java.io.File(cacheDir, "tmdb")
         setContent {
@@ -290,7 +292,11 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val auraCore = LocalAuraCore.current
     val remoteProfile = profiles.remoteId(profiles.active)
     val auraSync = musicPlatform.extensions
-    val playback = remember(context, auraCore, auraSync) { PlaybackSettings(context, auraCore, remoteProfile, auraSync::portablePlayback) { auraSync.auraAutoSync } }
+    val storeAllowed = !profiles.options(profiles.active).restricted
+    val playback = remember(context, auraCore, auraSync, remoteProfile, storeAllowed) {
+        PlaybackSettings(context, auraCore, remoteProfile, auraSync::portablePlayback,
+            storeExtensions = auraSync.takeIf { storeAllowed }) { auraSync.auraAutoSync }
+    }
     LaunchedEffect(playback) { playback.refresh() }
     val preferences = remember(context) { context.getSharedPreferences(profiles.preferencesName("aura"), 0) }
     val reactions = remember(context) { context.getSharedPreferences(profiles.preferencesName("aura_love"), 0) }
@@ -898,7 +904,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         editingFavoriteApps = false
     }
     TvMusicRuntime(musicPlatform, showSettings = ampSettings, closeSettings = { ampSettings = false })
-    DoorbellAlerts(auraCore)
+    if (modules.flags.auraHome && !child) DoorbellAlerts(auraCore)
     if (profiles.active == "main") no.aura.box.ProfileBackupReceiver(musicPlatform.extensions) { id, archive ->
         profiles.applyArchive(id, archive).also { if (it) profiles.reloadRestoredProfile() }
     }
@@ -927,7 +933,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             no.aura.box.AuraSyncSettings(auraSync, profiles.backupRows(), profiles::archiveByRemoteId,
                 profiles::applyArchive, removeLocal = profiles::removeByRemoteId, onRestored = profiles::reloadRestoredProfile, settings = {
                     val flags = modules.flags
-                    no.aura.box.AuraPortableSettings(no.aura.box.I18n.language, flags.amp, flags.sports, flags.anime).encode()
+                    no.aura.box.AuraPortableSettings(no.aura.box.I18n.language, flags.amp, flags.sports, flags.anime, flags.auraHome).encode()
                 }) { data ->
                 val backup = no.aura.box.AuraPortableSettings.decode(data)
                 if (backup == null) false else {
@@ -935,12 +941,24 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     modules.setAmp(backup.amp)
                     modules.setSports(backup.sports)
                     modules.setAnime(backup.anime)
+                    modules.setAuraHome(backup.auraHome)
                     true
                 }
             }
         },
         connectSettings = { musicPlatform.extensions.SettingsSections(modules.flags.amp, no.aura.box.AuraIntegrationSection.Connect) },
         sportsSettings = { sports.Preferences() },
+        installedPluginCount = auraSync.installedAuraStorePlugins + if (playback.ultraMax.enabled) 1 else 0,
+        auraStore = {
+            auraSync.AuraStorePage(listOf(
+                no.aura.box.AuraStoreModule("AuraAmp", "Music library and playback", modules.flags.amp, toggle = modules::setAmp),
+                no.aura.box.AuraStoreModule("AuraSports", "Football scores and match events", modules.flags.sports, toggle = modules::setSports),
+                no.aura.box.AuraStoreModule("AuraHome", "Smart home controls", modules.flags.auraHome,
+                    requirement = "Requires AuraCore", toggle = modules::setAuraHome),
+                no.aura.box.AuraStoreModule("Anime", "Anime hub", modules.flags.anime, toggle = modules::setAnime),
+                no.aura.box.AuraStoreModule("AuraLive", "Live channels", modules.flags.live, toggle = modules::setLive),
+            ), ultraMax = no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled) { UltraMaxSection(playback) }) { value, change -> SettingsField(t("Manifest URL"), value, change) }
+        },
         openMusicSettings = { settings = false; ampSettings = true }) { settings = false; sportSettings = false }
     if (resumeError) androidx.compose.material3.AlertDialog(
         onDismissRequest = { resumeError = false },

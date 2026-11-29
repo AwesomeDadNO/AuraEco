@@ -12,7 +12,9 @@ android {
         targetSdk = 37
         versionCode = providers.gradleProperty("aura.buildNumber").get().toInt()
         versionName = "1.0.0"
+        buildConfigField("boolean", "AURA_DEVELOPER", providers.gradleProperty("aura.developer").orNull ?: "false")
     }
+    buildFeatures { buildConfig = true }
     buildTypes {
         release {
             isMinifyEnabled = true

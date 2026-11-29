@@ -15,15 +15,17 @@ import no.aura.os.v2.tmdb.TmdbResult
 import no.aura.os.v2.ultramax.*
 
 /** The UltraMax setup exactly as on the TV (PlaybackSettings in Playback.kt): same code format, client, routes and storage contract. */
-internal class PlaybackSettings(private val store: UltraCodeStore) {
+internal class PlaybackSettings(private val store: UltraCodeStore, prefs: JvmPrefs) {
+    val ultraMax = no.aura.box.UltraMaxPluginState(prefs.getString("ultramax")?.toBooleanStrictOrNull()) {
+        prefs.putBoolean("ultramax", it)
+    }
     var initialized by mutableStateOf(false)
         private set
-    var connected by mutableStateOf(false)
-        private set
+    val connected get() = ultraMax.connected
     val client = UltraMaxClient(UrlConnectionUltraHttp())
 
     suspend fun refresh() {
-        connected = withContext(Dispatchers.IO) { store.load() != null }
+        ultraMax.configured = withContext(Dispatchers.IO) { store.load() != null }
         initialized = true
     }
 
@@ -31,16 +33,17 @@ internal class PlaybackSettings(private val store: UltraCodeStore) {
         val code = UltraCode.parse(raw) ?: return t("Enter a valid UltraMax code.")
         if (client.verify(code) !is UltraResult.Ok) return t("Could not verify the UltraMax code.")
         val saved = withContext(Dispatchers.IO) { store.save(code) }
-        if (saved) connected = true
+        if (saved) ultraMax.configured = true
         return if (saved) t("UltraMax is connected.") else t("Could not save the connection.")
     }
 
     suspend fun disconnect() {
         withContext(Dispatchers.IO) { store.clear() }
-        connected = false
+        ultraMax.configured = false
     }
 
     suspend fun sources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
+        if (!ultraMax.enabled) return emptyList()
         val code = withContext(Dispatchers.IO) { store.load() } ?: return emptyList()
         val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
             ?.takeIf { UltraRoute.IMDB.matches(it) } ?: return emptyList()

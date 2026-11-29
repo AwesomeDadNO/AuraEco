@@ -93,6 +93,8 @@ internal object DesktopPlatform : AuraPlatform {
 }
 
 fun main() = application {
+    // AuraStore's developer switch (local plugins): start with AURA_DEVELOPER=1 or -Daura.developer=true.
+    no.aura.box.AuraStoreDeveloper.available = System.getenv("AURA_DEVELOPER") == "1" || System.getProperty("aura.developer") == "true"
     val state = rememberWindowState(size = DpSize(1440.dp, 900.dp)).also { MainWindow.state = it }
     Window(onCloseRequest = ::exitApplication, state = state, title = "AuraBox") {
         window.minimumSize = java.awt.Dimension(420, 560)

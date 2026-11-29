@@ -48,11 +48,8 @@ internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> Li
                                 is CoreResult.Ok -> {
                                     val profiles = client.profiles() as? CoreResult.Ok
                                     val count = (profiles?.data?.get("profiles") as? List<*>)?.size
-                                    val streaming = client.streamingConfig()
-                                    val summary = listOfNotNull(count?.let { "$it profiler" },
-                                        if (streaming is CoreResult.Ok) "AuraStreams-konfigurasjon tilgjengelig" else null)
-                                    if (summary.isEmpty()) "AuraCore bekreftet tilkoblingen."
-                                    else "Tilkobling bekreftet · " + summary.joinToString(" · ")
+                                    if (count == null) "AuraCore bekreftet tilkoblingen."
+                                    else "Tilkobling bekreftet · $count profiler"
                                 }
                                 is CoreResult.Error -> result.description
                             }

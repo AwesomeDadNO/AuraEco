@@ -62,6 +62,7 @@ internal fun TitleDetails(
         val context = LocalContext.current
         val profiles = LocalProfiles.current
         val isChild = profiles?.isChild == true
+        val videoSourceConnected = settings.videoSourceConnected(item.ref)
         val servers = LocalMediaServers.current
         val serverMatches = rememberServerMatches(item)
         val history = LocalViewingHistory.current
@@ -112,7 +113,7 @@ internal fun TitleDetails(
 
         fun watchKey(number: Int?) = resumeKey(item.ref, season, number)
 
-        LaunchedEffect(pendingPlay, settings.initialized, settings.videoSourceConnected, availabilityLoaded,
+        LaunchedEffect(pendingPlay, settings.initialized, videoSourceConnected, availabilityLoaded,
             episode?.number, result, episodeResult, servers?.ready) {
             val requested = pendingPlay ?: return@LaunchedEffect
             if (isChild) {
@@ -125,20 +126,20 @@ internal fun TitleDetails(
             if (!settings.initialized || servers?.ready == false) return@LaunchedEffect
             val target = if (requested.episode == null && item.ref.type == MediaType.TV) selection() else requested
             val needEpisode = item.ref.type == MediaType.TV && target.episode == null
-            if (needEpisode && (settings.videoSourceConnected || servers?.accounts?.isNotEmpty() == true) &&
+            if (needEpisode && (videoSourceConnected || servers?.accounts?.isNotEmpty() == true) &&
                 (result == null || (seasonCount > 0 && episodeResult == null))) return@LaunchedEffect
             val local = if (!needEpisode && servers != null) {
                 servers.open(servers.matches(item), target.season, target.episode)
             } else null
             when {
                 local != null -> onPlay(target, local)
-                settings.videoSourceConnected && !needEpisode -> onPlay(target, null)
-                settings.videoSourceConnected -> message = t("No episode is available to play in AuraBox.")
+                videoSourceConnected && !needEpisode -> onPlay(target, null)
+                videoSourceConnected -> message = t("No episode is available to play in AuraBox.")
                 !availabilityLoaded -> return@LaunchedEffect
                 !isChild && installed.any(::launchApp) -> Unit
                 else -> message = when {
                     availability == null -> t("Could not check which services offer this title.")
-                    installed.isEmpty() -> t("No playback source found. Connect a media server or UltraMax in Settings.")
+                    installed.isEmpty() -> t("Connect a media server or add a source in AuraStore to watch.")
                     else -> t("Could not open an available service.")
                 }
             }
@@ -211,12 +212,34 @@ internal fun TitleDetails(
                                             episode != null -> "Spill av S${season}E${episode.number}"
                                             else -> t("Play")
                                         }
-                                        DetailPlay(label, Modifier.focusRequester(primary).focusProperties {
-                                            left = nav
-                                            if (seasonCount > 0) down = firstSeason
-                                        }, server = preferredServer) {
+                                        val watchApp = installed.firstOrNull().takeUnless { isChild }
+                                        fun playInAuraBox() {
                                             val target = selection()
-                                            pendingPlay = savedPosition?.let { target.copy(startMs = it.position, startFraction = it.progress) } ?: target
+                                            pendingPlay = savedPosition?.let {
+                                                target.copy(startMs = it.position, startFraction = it.progress)
+                                            } ?: target
+                                        }
+
+                                        DetailPlay(
+                                            label = if (watchApp == null) label else t("Watch now on"),
+                                            modifier = Modifier.focusRequester(primary).focusProperties {
+                                                left = nav
+                                                if (seasonCount > 0) down = firstSeason
+                                            },
+                                            server = preferredServer.takeIf { watchApp == null },
+                                            provider = watchApp?.provider,
+                                        ) {
+                                            if (watchApp == null) playInAuraBox()
+                                            else if (!launchApp(watchApp)) message = t("Could not open an available service.")
+                                        }
+                                        if (watchApp != null && (preferredServer != null || videoSourceConnected)) {
+                                            DetailPlay(
+                                                label = if (preferredServer != null || savedPosition != null) label else t("Watch now"),
+                                                modifier = Modifier,
+                                                server = preferredServer,
+                                                primary = false,
+                                                open = ::playInAuraBox,
+                                            )
                                         }
                                         if (item.ref.type == MediaType.MOVIE || episode != null) {
                                             val seen = episodeKey in watched
@@ -382,17 +405,32 @@ private fun DetailTag(text: String) {
 }
 
 @Composable
-private fun DetailPlay(label: String, modifier: Modifier, server: String? = null, open: () -> Unit) {
+private fun DetailPlay(
+    label: String, modifier: Modifier, server: String? = null, provider: WatchProvider? = null,
+    primary: Boolean = true, open: () -> Unit,
+) {
     var focused by remember { mutableStateOf(false) }
-    Row(modifier.height(37.dp).clip(CircleShape).background(Color.White)
+    var logoFailed by remember(provider?.logo) { mutableStateOf(false) }
+    val ink = if (primary) Night else Color.White
+    Row(modifier.height(37.dp).clip(CircleShape).background(if (primary) Color.White else SurfaceColor)
         .border(2.dp, if (focused) Orange else Color.Transparent, CircleShape)
         .onFocusChanged { focused = it.isFocused }.clickable(onClick = open)
         .padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {
         val logo = no.aura.box.mediaServerLogo(server)
         if (logo != null) Icon(logo, null, Modifier.size(18.dp), tint = Color.Unspecified)
-        else Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp), tint = Night)
-        Text(label, color = Night, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        else if (provider == null) Icon(Icons.Outlined.PlayArrow, null, Modifier.size(18.dp), tint = ink)
+        val showProviderLogo = provider?.logo != null && !logoFailed
+        val caption = if (provider != null && !showProviderLogo) "$label ${provider.name}" else label
+        Text(caption, color = ink, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+        if (provider != null && showProviderLogo) {
+            AsyncImage(
+                model = provider.logo,
+                contentDescription = provider.name,
+                modifier = Modifier.size(25.dp).clip(RoundedCornerShape(5.dp)),
+                onError = { logoFailed = true },
+            )
+        }
     }
 }
 

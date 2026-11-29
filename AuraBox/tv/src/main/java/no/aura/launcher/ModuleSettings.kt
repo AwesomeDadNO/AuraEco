@@ -5,7 +5,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
-internal data class ModuleFlags(val amp: Boolean = true, val sports: Boolean = true, val live: Boolean = true, val anime: Boolean = true)
+internal data class ModuleFlags(val amp: Boolean = true, val sports: Boolean = true, val live: Boolean = true, val anime: Boolean = true, val auraHome: Boolean = true)
 
 internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): List<Destination> =
     Destination.entries.filter { destination ->
@@ -14,6 +14,7 @@ internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): L
             Destination.Sports -> flags.sports
             Destination.Live -> flags.live
             Destination.Anime -> flags.anime
+            Destination.SmartHome -> flags.auraHome
             Destination.MediaServer -> hasVideoServer
             else -> true
         }
@@ -32,15 +33,18 @@ internal class ModuleSettings(context: Context, namespace: String = "aura_module
         sports = prefs.getBoolean("sports", defaults.sports),
         live = prefs.getBoolean("live", defaults.live),
         anime = prefs.getBoolean("anime", defaults.anime),
+        auraHome = prefs.getBoolean("auraHome", defaults.auraHome),
     )
 
     fun setAmp(enabled: Boolean) = update(flags.copy(amp = enabled))
     fun setSports(enabled: Boolean) = update(flags.copy(sports = enabled))
     fun setAnime(enabled: Boolean) = update(flags.copy(anime = enabled))
     fun setLive(enabled: Boolean) = update(flags.copy(live = enabled))
+    fun setAuraHome(enabled: Boolean) = update(flags.copy(auraHome = enabled))
 
     private fun update(next: ModuleFlags) {
         flags = next
-        prefs.edit().putBoolean("amp", next.amp).putBoolean("sports", next.sports).putBoolean("live", next.live).putBoolean("anime", next.anime).apply()
+        prefs.edit().putBoolean("amp", next.amp).putBoolean("sports", next.sports).putBoolean("live", next.live).putBoolean("anime", next.anime)
+            .putBoolean("auraHome", next.auraHome).apply()
     }
 }

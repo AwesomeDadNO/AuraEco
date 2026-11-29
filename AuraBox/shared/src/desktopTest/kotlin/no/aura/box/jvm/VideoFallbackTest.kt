@@ -25,6 +25,20 @@ class VideoFallbackTest {
     }
 
     @Test
+    fun asksAuraStoreOnlyAfterUltraMaxIsExhausted() = runBlocking {
+        val ultra = VideoSource("Reserve", "UltraMax", "") { "reserve" }
+        val plugin = VideoSource("Demo", "AuraStore", "") { "demo" }
+        var pluginCalls = 0
+        val session = VideoSession("Film", emptyList(), fallback = { listOf(ultra) },
+            additionalFallback = { pluginCalls++; listOf(plugin) })
+        assertEquals(ultra, session.sourceAt(0))
+        assertEquals(0, pluginCalls)
+        assertEquals(plugin, session.sourceAt(1))
+        assertEquals(1, pluginCalls)
+        assertFalse(session.canTry(2))
+    }
+
+    @Test
     fun triesUltraMaxImmediatelyIfThePrimaryProviderHasNoSources() = runBlocking {
         var requests = 0
         val session = VideoSession("Film", emptyList(), fallback = { requests++; emptyList() })

@@ -101,7 +101,11 @@ internal class VlcAudio(factory: MediaPlayerFactory) : AudioBackend {
             override fun paused(mediaPlayer: MediaPlayer) { listener?.playingChanged(false) }
             override fun stopped(mediaPlayer: MediaPlayer) { listener?.playingChanged(false) }
             override fun finished(mediaPlayer: MediaPlayer) { finished = true; listener?.playingChanged(false); listener?.ended() }
-            override fun error(mediaPlayer: MediaPlayer) { error = true; listener?.error() }
+            override fun error(mediaPlayer: MediaPlayer) {
+                error = true
+                // Enter the player thread before the listener reads position or schedules a reload.
+                javax.swing.SwingUtilities.invokeLater { if (error) listener?.error() }
+            }
         })
     }
     override fun load(url: String) { error = false; finished = false; player.media().prepare(url) }

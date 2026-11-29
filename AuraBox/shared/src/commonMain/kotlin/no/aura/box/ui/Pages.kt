@@ -763,19 +763,24 @@ internal fun AppsPage(apps: AppCatalog) {
 // ---- Innstillinger ---------------------------------------------------------------
 
 private enum class AuraSettingsSection(val label: String, val integration: AuraIntegrationSection? = null) {
-    General("General"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
+    General("General"), Store("AuraStore"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
     Connections("Connections", AuraIntegrationSection.Connections),
     Playback("Playback", AuraIntegrationSection.Playback), Sports("Sports"), Users("Users"), About("About"),
 }
 
 @Composable
-internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, animeEnabled: Boolean,
-    onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, onWeatherChanged: () -> Unit) {
+internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, animeEnabled: Boolean, auraHomeEnabled: Boolean,
+    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, onWeatherChanged: () -> Unit) {
     val profileSync = LocalAuraProfileSettings.current
     val openUsers = no.aura.box.LocalOpenUsers.current
     val owner = no.aura.box.LocalProfileSettingsAccess.current
-    val sections = if (owner) AuraSettingsSection.entries.filter { it != AuraSettingsSection.Users || openUsers != null }
-        else listOf(AuraSettingsSection.General, AuraSettingsSection.Playback, AuraSettingsSection.About)
+    val sections = if (owner) AuraSettingsSection.entries.filter {
+        when (it) {
+            AuraSettingsSection.Users -> openUsers != null
+            AuraSettingsSection.Store -> platform.extensions?.hasAuraStore == true
+            else -> true
+        }
+    } else listOf(AuraSettingsSection.General, AuraSettingsSection.Playback, AuraSettingsSection.About)
     var section by remember { mutableStateOf(AuraSettingsSection.General) }
     Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(t("Settings"), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
@@ -788,6 +793,14 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
             key(section) {
                 PageColumn {
                     item("title") { Text(t(section.label), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold) }
+                    if (section == AuraSettingsSection.Store) item("aurastore") {
+                        platform.extensions?.AuraStorePage(listOf(
+                            no.aura.box.AuraStoreModule("AuraAmp", "Music library and playback", ampEnabled, toggle = onAmpEnabled),
+                            no.aura.box.AuraStoreModule("AuraSports", "Football scores and match events", sportsEnabled, toggle = onSportsEnabled),
+                            no.aura.box.AuraStoreModule("AuraHome", "Smart home controls", auraHomeEnabled,
+                                requirement = "Requires AuraCore", toggle = onAuraHomeEnabled),
+                        ))
+                    }
                     if (section == AuraSettingsSection.Users && openUsers != null) item("users") {
                         Pill(t("Manage profiles"), onClick = openUsers)
                     }
@@ -804,6 +817,8 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
                         SettingsCard(t("Modules")) {
                             ModuleSwitch(t("Sports"), sportsEnabled, onSportsEnabled)
                             ModuleSwitch(t("Anime"), animeEnabled, onAnimeEnabled)
+                            ModuleSwitch("AuraHome", auraHomeEnabled, onAuraHomeEnabled)
+                            Text(t("Requires AuraCore"), color = Muted, fontSize = 13.sp)
                             if (platform.extensions != null) ModuleSwitch(t("AuraAmp and music features"), ampEnabled, onAmpEnabled)
                         }
                     }
