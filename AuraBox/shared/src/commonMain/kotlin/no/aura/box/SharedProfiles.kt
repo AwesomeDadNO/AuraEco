@@ -370,7 +370,8 @@ internal fun SharedProfileGate(
 
     val profile = active?.let { selected -> profiles.entries.firstOrNull { it.id == selected.id } }
     SideEffect {
-        platform.extensions?.setAuraStoreProfileRestricted(profile?.let { profiles.options(it).restricted } != false)
+        platform.extensions?.selectAuraStoreProfile(profile?.let { profiles.remoteId(it.id) } ?: "p_admin",
+            profile?.let { profiles.options(it).restricted } != false)
         profile?.let { platform.extensions?.selectMusicProfile(it.id) }
     }
     LaunchedEffect(profile?.id) {

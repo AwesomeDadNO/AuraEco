@@ -55,7 +55,8 @@ private fun Map<String, Any?>.plain(key: String, max: Int): String? =
     (get(key) as? String)?.trim()?.takeIf { it.isNotEmpty() && it.none(Char::isISOControl) }?.take(max)
 
 internal fun parsePluginSettings(root: Map<String, Any?>?): PluginSettings? {
-    if (root == null || root["schemaVersion"] != 1.0) return null
+    val schema = (root?.get("schemaVersion") as? Number)?.toDouble() ?: (if (root?.get("schemaVersion") == 1.0) 1.0 else null)
+    if (root == null || schema != 1.0) return null
     val sections = (root["sections"] as? List<*>).orEmpty().take(8).mapNotNull { raw ->
         val section = raw.obj() ?: return@mapNotNull null
         val fields = (section["fields"] as? List<*>).orEmpty().take(40).mapNotNull field@{ item ->
@@ -82,15 +83,20 @@ internal fun parsePluginSettings(root: Map<String, Any?>?): PluginSettings? {
 }
 
 @Composable
-internal fun PluginSettingsContent(store: AuraStore, plugin: StorePlugin) {
-    var settings by remember(plugin.id, plugin.origin) { mutableStateOf<PluginSettings?>(null) }
-    var failed by remember(plugin.id, plugin.origin) { mutableStateOf(false) }
-    var status by remember(plugin.id, plugin.origin) { mutableStateOf<String?>(null) }
-    var busy by remember(plugin.id, plugin.origin) { mutableStateOf(false) }
+internal fun PluginSettingsContent(
+    id: String,
+    origin: String,
+    load: suspend () -> PluginSettings?,
+    persist: suspend (Map<String, Any?>) -> Pair<PluginSettings?, String?>,
+) {
+    var settings by remember(id, origin) { mutableStateOf<PluginSettings?>(null) }
+    var failed by remember(id, origin) { mutableStateOf(false) }
+    var status by remember(id, origin) { mutableStateOf<String?>(null) }
+    var busy by remember(id, origin) { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
 
-    LaunchedEffect(plugin.id, plugin.origin) {
-        settings = store.loadSettings(plugin)
+    LaunchedEffect(id, origin) {
+        settings = load()
         failed = settings == null
     }
     fun save(values: Map<String, Any?>) {
@@ -98,7 +104,7 @@ internal fun PluginSettingsContent(store: AuraStore, plugin: StorePlugin) {
         busy = true
         status = t("Saving …")
         scope.launch {
-            val (next, error) = store.saveSettings(plugin, values)
+            val (next, error) = persist(values)
             if (next != null) settings = next
             status = when {
                 next != null -> t("Saved")
@@ -170,5 +176,32 @@ private fun PluginFieldRow(field: PluginField, busy: Boolean, save: (Map<String,
                 if (secret && field.set) Pill(t("Remove key")) { save(mapOf(field.id to null)) }
             }
         }
+    }
+}
+
+@Composable
+internal fun PluginTabs(names: Map<String, String>, content: @Composable (String) -> Unit) {
+    var selected by remember { mutableStateOf<String?>(null) }
+    val active = selected?.takeIf(names::containsKey) ?: names.keys.firstOrNull()
+    if (active == null) {
+        Text(t("No plugins installed."), color = Color.LightGray)
+        return
+    }
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            names.forEach { (id, title) ->
+                FilterButton(title, selected = active == id, selectedColor = Orange) { selected = id }
+            }
+        }
+        key(active) { content(active) }
+    }
+}
+
+@Composable
+internal fun UltraMaxStoreListing(plugin: no.aura.box.AuraStoreBuiltInPlugin) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text("UltraMax", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+        Text(t("Playback fallback"), color = Color.LightGray)
+        Pill(t(if (plugin.enabled) "Disable" else "Enable")) { plugin.setEnabled(!plugin.enabled) }
     }
 }

@@ -27,11 +27,17 @@ import no.aura.box.ui.Orange
 import no.aura.box.ui.Pill
 import no.aura.box.ui.SurfaceColor
 
-class UltraMaxPluginState(initial: Boolean?, private val save: (Boolean) -> Boolean) {
+class UltraMaxPluginState(initial: Boolean?, private var save: (Boolean) -> Boolean) {
     private var setting by mutableStateOf(initial)
     var configured by mutableStateOf(false)
     val enabled get() = setting ?: configured
     val connected get() = enabled && configured
+
+    internal fun restore(enabled: Boolean?, hasCode: Boolean, write: (Boolean) -> Boolean) {
+        save = write
+        setting = enabled
+        configured = hasCode
+    }
 
     fun setEnabled(enabled: Boolean): Boolean {
         if (!save(enabled)) return false

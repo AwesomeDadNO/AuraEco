@@ -58,7 +58,7 @@ internal data class SettingsInputModel(
 }
 
 private enum class SettingsSection(private val labelKey: String) {
-    General("General & interface"), Store("AuraStore"), Playback("Playback"), Core("AuraCore & Sync"),
+    General("General & interface"), Store("AuraStore"), Plugins("Plugins"), Playback("Playback"), Core("AuraCore & Sync"),
     Connections("Connections"), Users("Users & filters"), Sports("Sports"), About("System & About");
 
     val label get() = t(labelKey)
@@ -69,7 +69,7 @@ internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
     tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
     weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
-    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
+    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
     val simkl = LocalSimkl.current
@@ -128,6 +128,7 @@ internal fun SettingsPanel(
                             }
                             when (section) {
                                 SettingsSection.Store -> item { auraStore() }
+                                SettingsSection.Plugins -> item { plugins() }
                                 SettingsSection.Core -> {
                                     if (profiles?.active == "main") item { SettingsCard("AuraSync") { localSyncSettings() } }
                                     if (auraCore != null && profiles?.active == "main") {

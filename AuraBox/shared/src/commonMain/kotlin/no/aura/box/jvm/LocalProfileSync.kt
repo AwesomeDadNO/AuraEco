@@ -395,6 +395,11 @@ internal class LocalProfileSync(private val env: JvmEnv) {
             archive.put("data", data)
             if (binding.apply(link.profile, archive.toString())) {
                 observed = binding.read(link.profile)?.let(::values) ?: desired
+                val plugins = "data:$PluginProfileKey"
+                if (observed[plugins] != desired[plugins]) {
+                    val nextClock = maxOf(clock, fields.values.maxOfOrNull { it.clock } ?: 0) + 1
+                    fields[plugins] = Field(nextClock, link.profile + ":" + env.deviceName, observed[plugins])
+                }
                 binding.changed()
             }
         }
@@ -501,7 +506,7 @@ internal class LocalProfileSync(private val env: JvmEnv) {
         private fun isProjection(key: String) = key.matches(Regex("data:lan-import-(watch|resume)\\.[a-f0-9]{32}"))
         private fun allowedField(key: String): Boolean = isProjection(key) ||
             key.removePrefix("data:") in no.aura.box.portableSportsKeys ||
-            key in setOf("data:playback-quality", "data:audio-language", "data:subtitle-language") || key in setOf("name", "child", "avatar", "photo",
+            key in setOf("data:$PluginProfileKey", "data:playback-quality", "data:audio-language", "data:subtitle-language") || key in setOf("name", "child", "avatar", "photo",
             "data:watchlist", "data:liked", "data:watched-episodes", "data:video-resume",
             "data:music-favorites", "data:music-playlists", "data:music-artists") ||
             key.matches(Regex("data:playback\\.seconds\\.(Movie|Series|Music)(\\.day\\.-?[0-9]{1,8})?"))

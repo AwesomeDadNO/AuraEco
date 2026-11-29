@@ -52,8 +52,9 @@ internal object AuraStoreNetwork {
             (if (url.isLocal()) localJson else jsonClient).newCall(request).execute().use { response ->
                 val body = response.body
                 val type = body.contentType()
-                if (response.code != 200 || type?.type != "application" ||
-                    (type.subtype != "json" && !type.subtype.endsWith("+json"))) return@use null
+                val isJson = (type?.type == "application" && (type.subtype == "json" || type.subtype.endsWith("+json"))) ||
+                    (type?.type == "text" && (type.subtype == "plain" || type.subtype == "json"))
+                if (response.code != 200 || !isJson) return@use null
                 val buffer = body.source()
                 if (buffer.request(MAX_STORE_RESPONSE.toLong() + 1)) null else buffer.readUtf8()
             }

@@ -112,7 +112,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val registration = saveAuraProfileBackup(listOf(profile))
         if (registration is no.aura.box.AuraProfileBackupResult.Failed) return registration.message
         if (auraCore.musicSession !== connection) return t("AuraCore connection changed.")
-        val result = auraCore.writeProfileArchive(profile.id, JSONObject(archive).put("backup_device", env.deviceName).toString())
+        val body = readPluginArchive(profile.id, archive) ?: return t("Could not back up settings.")
+        val result = auraCore.writeProfileArchive(profile.id, JSONObject(body).put("backup_device", env.deviceName).toString())
         return (result as? no.aura.corelink.CoreResult.Error)?.description
     }
     override suspend fun managedAuraProfiles(): no.aura.box.AuraManagedProfiles? {
@@ -126,7 +127,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         auraCore.removeManagedProfile(id, backupOnly) is no.aura.corelink.CoreResult.Ok
     override suspend fun mergeAuraProfiles(keep: String, remove: String): String? =
         (auraCore.mergeManagedProfiles(keep, remove) as? no.aura.corelink.CoreResult.Ok)?.data?.get("profile_id") as? String
-    override suspend fun readProfileArchive(profileId: String) = auraCore.readProfileArchive(profileId)
+    override suspend fun readProfileArchive(profileId: String) =
+        auraCore.readProfileArchive(profileId)?.also { restorePluginArchive(profileId, it) }
     override val profileSyncDevices get() = amp.profileSyncDevices
     override val incomingProfileBackup get() = amp.incomingProfileBackup
     override fun dismissProfileBackupOffer() { amp.incomingProfileBackup = null }
@@ -141,10 +143,16 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         syncOptions.putBoolean("automatic", enabled)
         auraAutoSync = enabled
     }
-    override suspend fun writeAuraSettings(data: String) =
-        auraCore.writeProfileArchive("p_admin", data, "aurabox.shared-settings.v1") is no.aura.corelink.CoreResult.Ok
-    override suspend fun readAuraSettings() =
-        auraCore.readProfileArchive("p_admin", "aurabox.shared-settings.v1")
+    override suspend fun writeAuraSettings(data: String): Boolean {
+        val pluginData = pluginProfiles.snapshot("p_admin")
+        val portable = if (pluginData == null) data else JSONObject(data).put(PluginProfileKey, pluginData).toString()
+        return auraCore.writeProfileArchive("p_admin", portable, "aurabox.shared-settings.v1") is no.aura.corelink.CoreResult.Ok
+    }
+
+    override suspend fun readAuraSettings(): String? = auraCore.readProfileArchive("p_admin", "aurabox.shared-settings.v1")?.also {
+        val snapshot = runCatching { JSONObject(it).opt(PluginProfileKey) as? String }.getOrNull()
+        if (snapshot != null && pluginProfiles.merge("p_admin", snapshot) && pluginProfile == "p_admin") reloadPluginProfile()
+    }
 
     override val auraSyncServer get() = auraCore.server?.id
     private val auraResume = mutableStateMapOf<String, List<ResumeItem>>()
@@ -207,14 +215,69 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         } finally { musicSyncBusy = false }
     }
     internal val spotify = SpotifyImport(env.spotify, amp, env.vault("aura_spotify"))
-    internal val playback = PlaybackSettings(env.ultraCodeStore, env.prefs("aura_store"))
-    private val auraStore = AuraStoreApi(env.prefs("aura_store"), env.vault("aura_store"))
+    private val pluginDevicePrefs = env.prefs("aura_store")
+    private val pluginProfiles = PluginProfiles(env.vault("aura_plugins_profiles"), pluginDevicePrefs, env.vault("aura_store"))
+    private var pluginProfile by mutableStateOf("p_admin")
     private var auraStoreRestricted by mutableStateOf(false)
+    private var pluginRevision by mutableIntStateOf(0)
+    private fun profileCodeStore(id: String): no.aura.os.v2.ultramax.UltraCodeStore {
+        val prefs = pluginProfiles.prefs(id)
+        return object : no.aura.os.v2.ultramax.UltraCodeStore {
+            override fun load() = no.aura.os.v2.ultramax.UltraCode.parse(prefs.getString("ultramax-code"))
+            override fun save(code: no.aura.os.v2.ultramax.UltraCode) = prefs.putString("ultramax-code", code.value)
+            override fun clear() { prefs.putString("ultramax-code", null) }
+        }
+    }
+    internal val playback = PlaybackSettings({ profileCodeStore(pluginProfile) }, pluginProfiles.prefs(pluginProfile))
+    private var activePluginPrefs by mutableStateOf(pluginProfiles.prefs(pluginProfile))
+    private val auraStore = AuraStoreApi(activePluginPrefs)
+    override val profileIptvSettings get() = activePluginPrefs.takeIf {
+        !auraStoreRestricted && auraStore.installed("no.aura.iptv")
+    }
+    override val profileUltraMax get() = playback.ultraMax
+    override fun profileUltraMaxCode() = if (playback.ultraMax.connected) profileCodeStore(pluginProfile).load()?.value else null
+    override suspend fun connectProfileUltraMax(code: String) = playback.connect(code)
+    override suspend fun forgetProfileUltraMax() = playback.disconnect()
+    override fun importLegacyUltraMax(enabled: Boolean?, code: String?): Boolean {
+        val main = pluginProfiles.prefs("p_admin")
+        if (enabled != null && !pluginProfiles.hasField("p_admin", "ultramax") && !main.putBoolean("ultramax", enabled)) return false
+        val parsed = no.aura.os.v2.ultramax.UltraCode.parse(code)
+        if (parsed != null && !pluginProfiles.hasField("p_admin", "ultramax-code") && !main.putString("ultramax-code", parsed.value)) return false
+        if (pluginProfile == "p_admin") reloadPluginProfile()
+        return true
+    }
     override val hasAuraStore = true
     override val installedAuraStorePlugins get() = auraStore.installedCount + if (playback.ultraMax.enabled) 1 else 0
     override fun hasAuraStoreSourceFor(titleKey: String) = !auraStoreRestricted && auraStore.supports(titleKey)
 
-    override fun setAuraStoreProfileRestricted(restricted: Boolean) { auraStoreRestricted = restricted }
+    override fun selectAuraStoreProfile(id: String, restricted: Boolean) {
+        auraStoreRestricted = restricted
+        if (pluginProfile == id) return
+        pluginProfile = id
+        reloadPluginProfile()
+    }
+
+    private fun reloadPluginProfile() {
+        val prefs = pluginProfiles.prefs(pluginProfile)
+        activePluginPrefs = prefs
+        auraStore.select(prefs)
+        playback.ultraMax.restore(prefs.getString("ultramax")?.toBooleanStrictOrNull(), profileCodeStore(pluginProfile).load() != null) {
+            prefs.putBoolean("ultramax", it)
+        }
+        pluginRevision++
+    }
+
+    private fun readPluginArchive(id: String, archive: String): String? {
+        val payload = pluginProfiles.snapshot(id) ?: return archive
+        val document = runCatching { JSONObject(archive) }.getOrNull() ?: return null
+        val data = document.optJSONObject("data") ?: return null
+        return document.put("data", data.put(PluginProfileKey, payload)).toString()
+    }
+
+    private fun restorePluginArchive(id: String, archive: String) {
+        val raw = runCatching { JSONObject(archive).optJSONObject("data")?.opt(PluginProfileKey) as? String }.getOrNull() ?: return
+        if (pluginProfiles.merge(id, raw) && id == pluginProfile) reloadPluginProfile()
+    }
 
     override suspend fun auraStoreSources(titleKey: String, imdb: String?, season: Int?, episode: Int?) =
         if (auraStoreRestricted) emptyList() else auraStore.sources(titleKey, imdb, season, episode)
@@ -222,9 +285,15 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     @Composable
     override fun AuraStorePage(modules: List<no.aura.box.AuraStoreModule>,
         ultraMax: no.aura.box.AuraStoreBuiltInPlugin?, urlField: (@Composable (String, (String) -> Unit) -> Unit)?) {
-        val plugin = ultraMax ?: no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled) { UltraMaxSettings() }
+        val plugin = ultraMax ?: ultraMaxEntry()
         if (auraStore.supported) auraStore.Content(modules, plugin, urlField)
-        else plugin.content()
+        else UltraMaxStoreListing(plugin)
+    }
+
+    private fun ultraMaxEntry() = no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled, playback.ultraMax::setEnabled) { UltraMaxSettings() }
+
+    @Composable override fun PluginsPage(ultraMax: no.aura.box.AuraStoreBuiltInPlugin?) {
+        key(pluginProfile) { auraStore.Configure(ultraMax ?: ultraMaxEntry()) }
     }
     internal val servers = MediaServers(env)
     private val ownerAmpLibrary = AmpLibrary(env.prefs("aura_amp_library"))
@@ -454,7 +523,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val sync = amp.localProfileSync
         DisposableEffect(sync) {
             sync.profiles = LocalProfileSync.Profiles({ list() }, { id ->
-                val raw = reader(id)
+                val raw = reader(id)?.let { readPluginArchive(id, it) }
                 if (raw == null || id != "p_admin") raw else {
                     val archive = JSONObject(raw)
                     val data = archive.optJSONObject("data") ?: JSONObject()
@@ -479,6 +548,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 }
             }, { id, archive ->
                 val applied = writer(id, archive)
+                if (applied) restorePluginArchive(id, archive)
                 if (applied && id == "p_admin") {
                     val data = JSONObject(archive).optJSONObject("data")
                     (data?.opt("music-playlists") as? String)?.let(amp::restoreLocalPlaylists)
@@ -534,7 +604,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val address = invite?.data?.get("code") as? String
         return withContext(Dispatchers.IO) {
         JSONObject().put("version", 1)
-            .put("ultra", env.ultraCodeStore.load()?.value)
+            .put("ultra", pluginProfiles.prefs("p_admin").getString("ultramax-code"))
             .put("tailnet", env.tailnetInvite())
             .put("core", if (source != null && address != null) JSONObject()
                 .put("id", source.id).put("address", source.address).put("code", address).toString() else null)
@@ -573,8 +643,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         }
         apply("ultra") { value ->
             val code = no.aura.os.v2.ultramax.UltraCode.parse(value)
-            val saved = code != null && withContext(Dispatchers.IO) { env.ultraCodeStore.save(code) }
-            if (saved) playback.refresh()
+            val saved = code != null && pluginProfiles.prefs("p_admin").putString("ultramax-code", code.value)
+            if (saved && pluginProfile == "p_admin") reloadPluginProfile()
             saved
         }
         apply("simkl") { token ->
@@ -628,7 +698,27 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             if (videoOnScreen && ampPlayerMode == AmpPlayerMode.Screensaver) ampPlayerMode = null
         }
         LaunchedEffect(Unit) { env.startAuraTailnet() }
-        LaunchedEffect(Unit) { playback.refresh() }
+        LaunchedEffect(Unit) {
+            val old = withContext(Dispatchers.IO) { env.ultraCodeStore.load() }
+            if (old != null && importLegacyUltraMax(null, old.value)) withContext(Dispatchers.IO) { env.ultraCodeStore.clear() }
+            playback.refresh()
+        }
+        LaunchedEffect(auraCore.musicSession, auraAutoSync, pluginProfile, auraStoreRestricted, pluginRevision) {
+            val connection = auraCore.musicSession ?: return@LaunchedEffect
+            if (!auraAutoSync || auraStoreRestricted) return@LaunchedEffect
+            val id = pluginProfile
+            while (true) {
+                val state = auraCore.syncState(id) as? no.aura.corelink.CoreResult.Ok
+                if (auraCore.musicSession !== connection) return@LaunchedEffect
+                if (state != null) {
+                    val remote = (state.data["preferences"] as? Map<*, *>)?.get(PluginProfileKey) as? String
+                    if (remote != null && pluginProfiles.merge(id, remote)) reloadPluginProfile()
+                    val local = pluginProfiles.snapshot(id)
+                    if (local != null && local != remote) auraCore.writeProfileArchive(id, local, PluginProfileKey)
+                }
+                delay(15_000)
+            }
+        }
         LaunchedEffect(Unit) { servers.refresh() }
         LaunchedEffect(Unit) { for (write in musicSyncWrites) write() }
         LaunchedEffect(ampEnabled, auraCore.server) {

@@ -763,7 +763,7 @@ internal fun AppsPage(apps: AppCatalog) {
 // ---- Innstillinger ---------------------------------------------------------------
 
 private enum class AuraSettingsSection(val label: String, val integration: AuraIntegrationSection? = null) {
-    General("General"), Store("AuraStore"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
+    General("General"), Store("AuraStore"), Plugins("Plugins"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
     Connections("Connections", AuraIntegrationSection.Connections),
     Playback("Playback", AuraIntegrationSection.Playback), Sports("Sports"), Users("Users"), About("About"),
 }
@@ -777,7 +777,7 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
     val sections = if (owner) AuraSettingsSection.entries.filter {
         when (it) {
             AuraSettingsSection.Users -> openUsers != null
-            AuraSettingsSection.Store -> platform.extensions?.hasAuraStore == true
+            AuraSettingsSection.Store, AuraSettingsSection.Plugins -> platform.extensions?.hasAuraStore == true
             else -> true
         }
     } else listOf(AuraSettingsSection.General, AuraSettingsSection.Playback, AuraSettingsSection.About)
@@ -793,6 +793,7 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
             key(section) {
                 PageColumn {
                     item("title") { Text(t(section.label), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold) }
+                    if (section == AuraSettingsSection.Plugins) item("plugins") { platform.extensions?.PluginsPage() }
                     if (section == AuraSettingsSection.Store) item("aurastore") {
                         platform.extensions?.AuraStorePage(listOf(
                             no.aura.box.AuraStoreModule("AuraAmp", "Music library and playback", ampEnabled, toggle = onAmpEnabled),

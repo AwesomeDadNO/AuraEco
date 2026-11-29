@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import no.aura.cortex.AndroidKeystoreStorage
+import no.aura.plugins.iptv.IptvChannelWithEpg
 import org.json.JSONArray
 import org.json.JSONObject
 import java.time.Instant
@@ -618,6 +619,31 @@ private fun FootballProviderRow(match: FootballMatch, settings: FootballSettings
         loaded = true
     }
     val available = stations.orEmpty().take(6)
+    val iptvRepo = LocalIptvRepository.current
+    val iptvChannels = iptvRepo?.channels.orEmpty()
+    val liveLauncher = LocalLiveChannelLauncher.current
+    val matchingIptv = remember(available, match, iptvChannels) {
+        if (iptvRepo == null || iptvChannels.isEmpty()) null
+        else {
+            available.firstNotNullOfOrNull { station -> iptvRepo.findChannelForQuery(station.name) }
+                ?: iptvRepo.findChannelForQuery(match.home)
+                ?: iptvRepo.findChannelForQuery(match.away)
+        }
+    }
+
+    if (matchingIptv != null) {
+        Row(
+            Modifier.fillMaxWidth().padding(top = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Icon(Icons.Outlined.Sensors, contentDescription = null, tint = Orange, modifier = Modifier.size(16.dp))
+            Text("Direkte på ${matchingIptv.channel.name}", color = Orange, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+            Pill("Spill av", primary = true) {
+                liveLauncher(matchingIptv)
+            }
+        }
+    }
     if (!loaded) Text("Henter tilbydere …", color = Color.LightGray, fontSize = 11.sp)
     else if (stations == null) Pill("Prøv tilbydere igjen") { retry++ }
     else if (available.isNotEmpty()) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp),

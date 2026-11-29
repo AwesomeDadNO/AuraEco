@@ -44,7 +44,8 @@ import no.aura.os.v2.ultramax.*
 // On Google TV Streamer an sRGB backdrop can be lifted above black against HDR video.
 internal fun defaultTrueBlackBars(device: String): Boolean = device.equals("kirkwood", ignoreCase = true)
 
-internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null, val auraProfile: String = "p_admin", val preferences: () -> no.aura.box.AuraPlaybackPreferences = { no.aura.box.AuraPlaybackPreferences() }, private val storeExtensions: no.aura.box.AuraExtensions? = null, val autoSync: () -> Boolean = { true }) {
+internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null, val auraProfile: String = "p_admin", val preferences: () -> no.aura.box.AuraPlaybackPreferences = { no.aura.box.AuraPlaybackPreferences() }, private val storeExtensions: no.aura.box.AuraExtensions? = null,
+    private val profileExtensions: no.aura.box.AuraExtensions? = null, val autoSync: () -> Boolean = { true }) {
     private val displayPreferences = context.getSharedPreferences("aura_video_output", 0)
     var trueBlackBars by mutableStateOf(displayPreferences.getBoolean("true_black_bars", defaultTrueBlackBars(android.os.Build.DEVICE)))
         private set
@@ -62,20 +63,33 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     }
     var initialized by mutableStateOf(false)
         private set
-    val ultraMax = no.aura.box.UltraMaxPluginState(prefs.getString("ultramax_enabled", null)?.toBooleanStrictOrNull()) {
+    private val legacyUltraMax = no.aura.box.UltraMaxPluginState(prefs.getString("ultramax_enabled", null)?.toBooleanStrictOrNull()) {
         prefs.edit().putString("ultramax_enabled", it.toString()).commit()
     }
+    val ultraMax get() = profileExtensions?.profileUltraMax ?: legacyUltraMax
     val connected get() = ultraMax.connected
     fun storeCanPlay(ref: TitleRef) = storeExtensions?.hasAuraStoreSourceFor(ref.key) == true
     fun videoSourceConnected(ref: TitleRef) = connected || storeCanPlay(ref)
     val client = UltraMaxClient(UrlConnectionUltraHttp())
 
     suspend fun refresh() {
-        ultraMax.configured = withContext(Dispatchers.IO) { activeCode() != null }
+        if (profileExtensions == null) {
+            ultraMax.configured = withContext(Dispatchers.IO) { activeCode() != null }
+        } else {
+            val enabled = prefs.getString("ultramax_enabled", null)?.toBooleanStrictOrNull()
+            val code = withContext(Dispatchers.IO) { legacyStore.load()?.value }
+            if ((enabled != null || code != null) && profileExtensions.importLegacyUltraMax(enabled, code)) {
+                withContext(Dispatchers.IO) {
+                    prefs.edit().remove("ultramax_enabled").apply()
+                    legacyStore.clear()
+                }
+            }
+        }
         initialized = true
     }
 
     suspend fun connect(raw: String): String {
+        profileExtensions?.let { return it.connectProfileUltraMax(raw) }
         val code = UltraCode.parse(raw) ?: return t("Enter a valid UltraMax code.")
         if (client.verify(code) !is UltraResult.Ok) return t("Could not verify the UltraMax code.")
         val saved = withContext(Dispatchers.IO) { store.save(code) }
@@ -84,6 +98,7 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     }
 
     suspend fun disconnect() {
+        profileExtensions?.let { return it.forgetProfileUltraMax() }
         withContext(Dispatchers.IO) { store.clear(); legacyStore.clear() }
         ultraMax.configured = false
     }
@@ -98,7 +113,9 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
 
     suspend fun ultraSources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
         if (!ultraMax.enabled) return emptyList()
-        val code = withContext(Dispatchers.IO) { activeCode() } ?: return emptyList()
+        val code = if (profileExtensions == null) withContext(Dispatchers.IO) { activeCode() }
+            else UltraCode.parse(profileExtensions.profileUltraMaxCode())
+        if (code == null) return emptyList()
         val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
             ?.takeIf { UltraRoute.IMDB.matches(it) } ?: return emptyList()
         val route = if (ref.type == MediaType.MOVIE) UltraRoute.Movie(imdb)

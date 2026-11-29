@@ -56,6 +56,20 @@ internal fun AuraStoreContent(
     ultraMax: AuraStoreBuiltInPlugin? = null,
 ) {
     var tab by remember { mutableIntStateOf(0) }
+    var officialList by remember { mutableStateOf(OFFICIAL_PLUGINS) }
+    var communityList by remember { mutableStateOf(COMMUNITY_PLUGINS) }
+
+    LaunchedEffect(Unit) {
+        val remoteOfficial = store.fetchCatalog("https://awesomedadno.github.io/AuraStore/catalog.json", "Offisiell")
+        if (!remoteOfficial.isNullOrEmpty()) {
+            officialList = (OFFICIAL_PLUGINS + remoteOfficial).distinctBy { it.id }
+        }
+        val remoteCommunity = store.fetchCatalog("https://awesomedadno.github.io/AuraStore/community-catalog.json", "Community")
+        if (!remoteCommunity.isNullOrEmpty()) {
+            communityList = (COMMUNITY_PLUGINS + remoteCommunity).distinctBy { it.id }
+        }
+    }
+
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val installed = store.plugins.size + (if (store.demoInstalled) 1 else 0) + (if (ultraMax?.enabled == true) 1 else 0)
@@ -67,13 +81,25 @@ internal fun AuraStoreContent(
             0 -> {
                 StoreHeading(t("Aura modules"))
                 StoreGrid(modules.size) { index, modifier -> StoreModuleCard(modules[index], modifier) }
-                StoreHeading(t("Official & community plugins"))
-                StoreGrid(if (ultraMax != null) 3 else 2) { index, modifier ->
-                    when (index) {
-                        0 -> StoreDemoCard(store, modifier)
-                        1 -> if (ultraMax != null) Box(modifier) { ultraMax.content() }
-                            else AddCustomPlugin(modifier) { tab = 2 }
-                        else -> AddCustomPlugin(modifier) { tab = 2 }
+
+                StoreHeading(t("Official plugins"))
+                val displayOfficial = officialList.filterNot { it.id == StoreDemo.id || it.id == "org.peach.open-films" }
+                val officialTotal = displayOfficial.size + 1 + (if (ultraMax != null) 1 else 0)
+                StoreGrid(officialTotal) { index, modifier ->
+                    when {
+                        index < displayOfficial.size -> CatalogPluginCard(store, displayOfficial[index], modifier)
+                        index == displayOfficial.size -> StoreDemoCard(store, modifier)
+                        else -> Box(modifier) { ultraMax?.content() }
+                    }
+                }
+
+                StoreHeading(t("Community plugins"))
+                val communityTotal = communityList.size + 1
+                StoreGrid(communityTotal) { index, modifier ->
+                    if (index < communityList.size) {
+                        CatalogPluginCard(store, communityList[index], modifier)
+                    } else {
+                        AddCustomPlugin(modifier) { tab = 2 }
                     }
                 }
             }
@@ -82,24 +108,19 @@ internal fun AuraStoreContent(
                 store.plugins.forEach { plugin ->
                     key(plugin.id, plugin.origin) {
                         var error by remember { mutableStateOf(false) }
-                        var open by remember { mutableStateOf(false) }
                         val reachable = !plugin.local || store.localPlugins && AuraStoreDeveloper.available
                         val subtitle = listOfNotNull(plugin.publisher, plugin.origin, if (plugin.local) t("Local plugin") else null)
                         StoreCard(plugin.name, subtitle.joinToString(" · ")) {
                             Text(plugin.description, color = Color.LightGray)
                             if (!reachable) Text(t("Developer only: plugins on this computer or the home network, also over http."), color = Color.LightGray, fontSize = 13.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (plugin.settingsPath != null && reachable) {
-                                    FilterButton(t("Plugin settings"), selected = open, selectedColor = Orange) { open = !open }
-                                }
                                 Pill(t("Remove")) { error = !store.remove(plugin) }
                             }
                             if (error) Text(t("Could not save plugin changes."))
-                            if (open && reachable) PluginSettingsContent(store, plugin)
                         }
                     }
                 }
-                if (ultraMax?.enabled == true) ultraMax.content()
+                if (ultraMax?.enabled == true) UltraMaxStoreListing(ultraMax)
                 if (!store.available && ultraMax?.enabled != true) Text(t("No plugins installed."))
             }
             2 -> ImportStorePlugin(store, urlField) { tab = 1 }
@@ -268,5 +289,196 @@ private fun StoreCard(
             action?.invoke()
         }
         content()
+    }
+}
+
+@Composable
+private fun CatalogPluginCard(
+    store: AuraStore,
+    item: CatalogPluginItem,
+    modifier: Modifier = Modifier,
+) {
+    val installed = store.plugins.firstOrNull { it.id == item.id }
+    var loading by remember { mutableStateOf(false) }
+    var error by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
+
+    StoreCard(
+        title = item.name,
+        subtitle = "${t(item.badge)} · ${item.publisher}",
+        modifier = modifier,
+        action = {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (installed != null) {
+                    Pill(t("Remove")) {
+                        store.remove(installed)
+                    }
+                } else {
+                    Pill(if (loading) t("Loading …") else t("Install"), primary = !loading) {
+                        if (!loading) {
+                            loading = true
+                            error = null
+                            scope.launch {
+                                val candidate = store.preview(item.manifestUrl)
+                                    ?: item.bundledManifest?.let { store.preview(item.manifestUrl, it) }
+                                if (candidate != null) {
+                                    val ok = store.install(candidate)
+                                    if (!ok) error = t("Could not save plugin changes.")
+                                } else {
+                                    error = t("Could not load a valid AuraStore manifest.")
+                                }
+                                loading = false
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    ) {
+        Text(item.description, color = Color.LightGray)
+        if (error != null) {
+            Text(error!!, color = Orange, fontSize = 12.sp)
+        }
+    }
+}
+
+private const val BUNDLED_AURASTREAMS_MANIFEST = """{
+  "id": "no.aura.streams",
+  "name": "AuraStreams",
+  "version": "1.0.0",
+  "description": "Modulær flerkildeløser for film og serier med Debrid-akselerasjon, 7s timeout og TV-fargetilpasning.",
+  "publisher": "AuraSystems",
+  "resources": ["stream"],
+  "types": ["movie", "series"],
+  "idPrefixes": ["tt"],
+  "catalogs": [],
+  "behaviorHints": {
+    "configurable": true,
+    "configurationRequired": false
+  },
+  "aura": {
+    "settings": {
+      "path": "/aura/settings"
+    }
+  }
+}"""
+
+private const val BUNDLED_NORDIC_SUBS_MANIFEST = """{
+  "schemaVersion": 1,
+  "id": "org.community.subtitles.nordic",
+  "name": "Nordic Subtitles",
+  "version": "1.0.0",
+  "description": "Automatiske undertekster på norsk, svensk og dansk fra åpne kilder.",
+  "publisher": "Aura Community",
+  "capabilities": {
+    "streams": {
+      "path": "/v1/subtitles",
+      "mediaTypes": ["movie", "episode"],
+      "idNamespaces": ["tmdb", "imdb"],
+      "mediaOrigins": ["https://subtitles.community.example"]
+    }
+  }
+}"""
+
+private const val BUNDLED_TRAILERS_MANIFEST = """{
+  "schemaVersion": 1,
+  "id": "org.community.trailers",
+  "name": "Cinema Trailers 4K",
+  "version": "1.0.0",
+  "description": "Offisielle kinotrailere i 4K UHD for filmer og serier i katalogen.",
+  "publisher": "Community Trailers",
+  "capabilities": {
+    "streams": {
+      "path": "/v1/trailers",
+      "mediaTypes": ["movie", "episode"],
+      "idNamespaces": ["tmdb", "imdb"],
+      "mediaOrigins": ["https://trailers.community.example"]
+    }
+  }
+}"""
+
+private const val BUNDLED_AURAIPTV_MANIFEST = """{
+  "id": "no.aura.iptv",
+  "name": "AuraLive / IPTV",
+  "version": "1.0.0",
+  "description": "BYO-spilleliste for direktesendt TV (M3U/M3U8, Xtream Codes, HDHomeRun) med EPG-programguide, kanallogoer og kategorier.",
+  "publisher": "AuraSystems",
+  "resources": ["stream"],
+  "types": ["tv"],
+  "catalogs": [],
+  "behaviorHints": {
+    "configurable": true,
+    "configurationRequired": true
+  },
+  "aura": {
+    "settings": {
+      "path": "/aura/settings"
+    }
+  }
+}"""
+
+private val OFFICIAL_PLUGINS = listOf(
+    CatalogPluginItem(
+        id = "no.aura.streams",
+        name = "AuraStreams",
+        publisher = "AuraSystems",
+        description = "Modulær flerkildeløser for film og serier med Debrid-akselerasjon, 7s timeout og TV-fargetilpasning.",
+        manifestUrl = "https://awesomedadno.github.io/AuraStore/plugins/AuraStreams-v1/manifest.json",
+        badge = "Offisiell",
+        bundledManifest = BUNDLED_AURASTREAMS_MANIFEST,
+    ),
+    CatalogPluginItem(
+        id = "no.aura.iptv",
+        name = "AuraLive / IPTV",
+        publisher = "AuraSystems",
+        description = "BYO-spilleliste for direktesendt TV (M3U/M3U8, Xtream Codes, HDHomeRun) med EPG-programguide, kanallogoer og kategorier.",
+        manifestUrl = "https://awesomedadno.github.io/AuraStore/plugins/AuraIPTV/manifest.json",
+        badge = "Offisiell",
+        bundledManifest = BUNDLED_AURAIPTV_MANIFEST,
+    )
+)
+
+private val COMMUNITY_PLUGINS = listOf(
+    CatalogPluginItem(
+        id = "org.community.subtitles.nordic",
+        name = "Nordic Subtitles",
+        publisher = "Aura Community",
+        description = "Automatiske undertekster på norsk, svensk og dansk fra åpne kilder.",
+        manifestUrl = "https://awesomedadno.github.io/AuraStore/plugins/Community/subtitles-nordic.json",
+        badge = "Community",
+        bundledManifest = BUNDLED_NORDIC_SUBS_MANIFEST,
+    ),
+    CatalogPluginItem(
+        id = "org.community.trailers",
+        name = "Cinema Trailers 4K",
+        publisher = "Community Trailers",
+        description = "Offisielle kinotrailere i 4K UHD for filmer og serier i katalogen.",
+        manifestUrl = "https://awesomedadno.github.io/AuraStore/plugins/Community/trailers-4k.json",
+        badge = "Community",
+        bundledManifest = BUNDLED_TRAILERS_MANIFEST,
+    )
+)
+
+@Composable
+internal fun InstalledPluginTabs(store: AuraStore, ultraMax: AuraStoreBuiltInPlugin) {
+    val names = buildMap {
+        put("ultra", "UltraMax")
+        if (store.demoInstalled) put("demo", StoreDemo.name)
+        store.plugins.forEach { put(it.id + "|" + it.origin, it.name) }
+    }
+    PluginTabs(names) { selected ->
+        when (selected) {
+            "ultra" -> ultraMax.content()
+            "demo" -> Text(t("No configurable options."), color = Color.LightGray)
+            else -> {
+                val plugin = store.plugins.firstOrNull { it.id + "|" + it.origin == selected } ?: return@PluginTabs
+                when {
+                    plugin.local && !store.localPlugins -> Text(t("Enable local plugins on this device first."))
+                    plugin.id in setOf("no.aura.streams", "no.aura.iptv") || plugin.settingsPath != null ->
+                        PluginSettingsContent(plugin.id, plugin.origin, { store.loadSettings(plugin) }, { store.saveSettings(plugin, it) })
+                    else -> Text(t("No configurable options."), color = Color.LightGray)
+                }
+            }
+        }
     }
 }

@@ -68,6 +68,8 @@ import kotlinx.coroutines.delay
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import coil.compose.AsyncImage
+import no.aura.plugins.iptv.IptvChannelWithEpg
+import no.aura.plugins.iptv.IptvRepository
 import no.aura.os.v2.tmdb.MediaType
 import no.aura.os.v2.tmdb.TitleRef
 import no.aura.os.v2.tmdb.TmdbImages
@@ -174,6 +176,10 @@ class MainActivity : ComponentActivity() {
                         }
                     }
                     ProfileStartup(profiles, auraCore) {
+                        SideEffect {
+                            musicPlatform.extensions.selectAuraStoreProfile(profiles.remoteId(profiles.active),
+                                profiles.options(profiles.active).restricted)
+                        }
                         musicPlatform.extensions.BindLocalProfiles(profiles.active == "main", profiles::backupRows,
                             profiles::archiveByRemoteId, profiles::applyLocalArchive, profiles::refreshLocalSync, connectSimkl = simkl::connect,
                             portableStore = musicPlatform.store, connectionsChanged = {
@@ -295,7 +301,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val storeAllowed = !profiles.options(profiles.active).restricted
     val playback = remember(context, auraCore, auraSync, remoteProfile, storeAllowed) {
         PlaybackSettings(context, auraCore, remoteProfile, auraSync::portablePlayback,
-            storeExtensions = auraSync.takeIf { storeAllowed }) { auraSync.auraAutoSync }
+            storeExtensions = auraSync.takeIf { storeAllowed }, profileExtensions = auraSync) { auraSync.auraAutoSync }
     }
     LaunchedEffect(playback) { playback.refresh() }
     val preferences = remember(context) { context.getSharedPreferences(profiles.preferencesName("aura"), 0) }
@@ -390,6 +396,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     var homeGenres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     LaunchedEffect(I18n.language) { homeGenres = Catalog.genres(MediaType.TV) + Catalog.genres(MediaType.MOVIE) }
     var activePlayback by remember { mutableStateOf<Pair<PlaySelection, Pair<ServerMatch, ServerPlayback>?>?>(null) }
+    var activeLiveChannel by remember { mutableStateOf<IptvChannelWithEpg?>(null) }
     var details by remember { mutableStateOf<TmdbTitle?>(null) }
     var resume by remember { mutableStateOf<ResumeItem?>(null) }
     var resumeError by remember { mutableStateOf(false) }
@@ -540,11 +547,24 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             // Clear the HDR window buffer even when no Compose overlay is showing.
             drawRect(color = Color.Transparent, blendMode = BlendMode.Src)
         }
-        isPlayingVideo || activePlayback != null -> Modifier.background(Color.Black)
+        isPlayingVideo || activePlayback != null || activeLiveChannel != null -> Modifier.background(Color.Black)
         else -> Modifier.background(CanvasGradient)
     }
+    val iptvPrefs = auraSync.profileIptvSettings
+    val iptvRepo = remember(iptvPrefs) { IptvRepository() }
+    LaunchedEffect(iptvRepo, page, settings) {
+        if (!settings && iptvPrefs != null && page in setOf(Destination.Live, Destination.Sports) &&
+            iptvRepo.isConfigured(iptvPrefs)) iptvRepo.reload(iptvPrefs, this)
+    }
+    CompositionLocalProvider(LocalLiveChannelLauncher provides { activeLiveChannel = it }, LocalIptvRepository provides iptvRepo) {
     Box(Modifier.fillMaxSize().then(bgModifier)) {
-        if (activePlayback != null) {
+        if (activeLiveChannel != null) {
+            LiveChannelPlayer(
+                initialChannel = activeLiveChannel!!,
+                channelList = iptvRepo.channels.ifEmpty { listOf(activeLiveChannel!!) },
+                onClose = { activeLiveChannel = null }
+            )
+        } else if (activePlayback != null) {
             val (target, serverSource) = activePlayback!!
             val nextEpisodeTarget by produceState<PlaySelection?>(null, target) {
                 val currentSeason = target.season ?: return@produceState
@@ -709,7 +729,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             } else if (page == Destination.SmartHome) {
                 SmartHomePage(menu, entry)
             } else if (page == Destination.Live) {
-                LivePage(menu, entry)
+                LivePage(menu, entry, iptvRepo)
             } else if (page == Destination.Home && homeGenre != null) {
                 val selectedGenre = checkNotNull(homeGenre)
                 GenreBrowse(selectedGenre, listOf(MediaType.MOVIE, MediaType.TV), menu, entry,
@@ -900,6 +920,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         }
         }
     }
+    }
     if (editingFavoriteApps) EditFavoriteApps(installedApps, favoriteApps, ::saveFavoriteApps) {
         editingFavoriteApps = false
     }
@@ -948,7 +969,12 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         },
         connectSettings = { musicPlatform.extensions.SettingsSections(modules.flags.amp, no.aura.box.AuraIntegrationSection.Connect) },
         sportsSettings = { sports.Preferences() },
-        installedPluginCount = auraSync.installedAuraStorePlugins + if (playback.ultraMax.enabled) 1 else 0,
+        installedPluginCount = auraSync.installedAuraStorePlugins,
+        plugins = {
+            auraSync.PluginsPage(no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled, playback.ultraMax::setEnabled) {
+                UltraMaxSection(playback)
+            })
+        },
         auraStore = {
             auraSync.AuraStorePage(listOf(
                 no.aura.box.AuraStoreModule("AuraAmp", "Music library and playback", modules.flags.amp, toggle = modules::setAmp),
@@ -957,7 +983,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     requirement = "Requires AuraCore", toggle = modules::setAuraHome),
                 no.aura.box.AuraStoreModule("Anime", "Anime hub", modules.flags.anime, toggle = modules::setAnime),
                 no.aura.box.AuraStoreModule("AuraLive", "Live channels", modules.flags.live, toggle = modules::setLive),
-            ), ultraMax = no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled) { UltraMaxSection(playback) }) { value, change -> SettingsField(t("Manifest URL"), value, change) }
+            ), ultraMax = no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled, playback.ultraMax::setEnabled) { UltraMaxSection(playback) }) { value, change -> SettingsField(t("Manifest URL"), value, change) }
         },
         openMusicSettings = { settings = false; ampSettings = true }) { settings = false; sportSettings = false }
     if (resumeError) androidx.compose.material3.AlertDialog(

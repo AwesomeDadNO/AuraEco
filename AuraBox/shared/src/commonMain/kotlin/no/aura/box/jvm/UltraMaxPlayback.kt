@@ -15,7 +15,7 @@ import no.aura.os.v2.tmdb.TmdbResult
 import no.aura.os.v2.ultramax.*
 
 /** The UltraMax setup exactly as on the TV (PlaybackSettings in Playback.kt): same code format, client, routes and storage contract. */
-internal class PlaybackSettings(private val store: UltraCodeStore, prefs: JvmPrefs) {
+internal class PlaybackSettings(private val codeStore: () -> UltraCodeStore, prefs: JvmPrefs) {
     val ultraMax = no.aura.box.UltraMaxPluginState(prefs.getString("ultramax")?.toBooleanStrictOrNull()) {
         prefs.putBoolean("ultramax", it)
     }
@@ -25,11 +25,13 @@ internal class PlaybackSettings(private val store: UltraCodeStore, prefs: JvmPre
     val client = UltraMaxClient(UrlConnectionUltraHttp())
 
     suspend fun refresh() {
+        val store = codeStore()
         ultraMax.configured = withContext(Dispatchers.IO) { store.load() != null }
         initialized = true
     }
 
     suspend fun connect(raw: String): String {
+        val store = codeStore()
         val code = UltraCode.parse(raw) ?: return t("Enter a valid UltraMax code.")
         if (client.verify(code) !is UltraResult.Ok) return t("Could not verify the UltraMax code.")
         val saved = withContext(Dispatchers.IO) { store.save(code) }
@@ -38,12 +40,14 @@ internal class PlaybackSettings(private val store: UltraCodeStore, prefs: JvmPre
     }
 
     suspend fun disconnect() {
+        val store = codeStore()
         withContext(Dispatchers.IO) { store.clear() }
         ultraMax.configured = false
     }
 
     suspend fun sources(ref: TitleRef, season: Int?, episode: Int?): List<UltraStream> {
         if (!ultraMax.enabled) return emptyList()
+        val store = codeStore()
         val code = withContext(Dispatchers.IO) { store.load() } ?: return emptyList()
         val imdb = (Catalog.details(ref) as? TmdbResult.Ok)?.value?.imdbId
             ?.takeIf { UltraRoute.IMDB.matches(it) } ?: return emptyList()

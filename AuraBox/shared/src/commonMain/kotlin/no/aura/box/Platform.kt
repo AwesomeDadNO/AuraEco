@@ -78,7 +78,9 @@ data class AuraStoreModule(
     val toggle: (Boolean) -> Unit,
 )
 
-data class AuraStoreBuiltInPlugin(val enabled: Boolean, val content: @Composable () -> Unit)
+data class AuraStoreBuiltInPlugin(
+    val enabled: Boolean, val setEnabled: (Boolean) -> Boolean, val content: @Composable () -> Unit,
+)
 
 class AuraStoreSource(val label: String, val provider: String, val height: Int, val url: String)
 
@@ -86,7 +88,14 @@ interface AuraExtensions {
     val hasAuraStore: Boolean get() = false
     val installedAuraStorePlugins: Int get() = 0
     fun hasAuraStoreSourceFor(titleKey: String): Boolean = false
-    fun setAuraStoreProfileRestricted(restricted: Boolean) {}
+    fun selectAuraStoreProfile(id: String, restricted: Boolean) {}
+    val profileIptvSettings: no.aura.box.jvm.JvmPrefs? get() = null
+    val profileUltraMax: UltraMaxPluginState? get() = null
+    fun profileUltraMaxCode(): String? = null
+    suspend fun connectProfileUltraMax(code: String): String = t("Could not save the connection.")
+    suspend fun forgetProfileUltraMax() {}
+    fun importLegacyUltraMax(enabled: Boolean?, code: String?): Boolean = false
+    @Composable fun PluginsPage(ultraMax: AuraStoreBuiltInPlugin? = null) {}
     suspend fun auraStoreSources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
     @Composable fun AuraStorePage(modules: List<AuraStoreModule>,
         ultraMax: AuraStoreBuiltInPlugin? = null,

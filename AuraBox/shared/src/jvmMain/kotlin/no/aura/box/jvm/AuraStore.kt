@@ -121,17 +121,42 @@ internal class AuraStore(
         return true
     }
 
-    suspend fun loadSettings(plugin: StorePlugin): PluginSettings? =
-        plugin.settingsUrl?.let { url -> parsePluginSettings(parseStoreJson(settingsCall("GET", url, null)).obj()) }
+    suspend fun loadSettings(plugin: StorePlugin): PluginSettings? {
+        if (plugin.id == "no.aura.streams") {
+            return AuraStreamsProfileSettings(prefs).load()
+        }
+        if (plugin.id == "no.aura.iptv") {
+            return AuraIptvProfileSettings(prefs).load()
+        }
+        val url = plugin.settingsUrl ?: return null
+        val stored = prefs.getString(settingsKey(plugin))
+        val settings = stored?.let { fetchStoredSettings(url, it) }
+        return settings ?: parsePluginSettings(parseStoreJson(settingsCall("GET", url, null)).obj())
+    }
 
     /** Sends changed values; returns the plugin's new settings, or the plugin's own error text. */
     suspend fun saveSettings(plugin: StorePlugin, values: Map<String, Any?>): Pair<PluginSettings?, String?> {
+        if (plugin.id == "no.aura.streams") {
+            return AuraStreamsProfileSettings(prefs).save(values)
+        }
+        if (plugin.id == "no.aura.iptv") {
+            return AuraIptvProfileSettings(prefs).save(values) to null
+        }
         val url = plugin.settingsUrl ?: return null to null
         val answer = parseStoreJson(settingsCall("PUT", url, JsonOut.write(mapOf("values" to values)))).obj()
             ?: return null to null
         if (answer["ok"] != true) return null to (answer["error"] as? String)?.take(300)
-        return parsePluginSettings(answer["settings"].obj()) to null
+        val next = parsePluginSettings(answer["settings"].obj()) ?: return null to null
+        val previous = parseStoreJson(prefs.getString(settingsKey(plugin))).obj().orEmpty()
+        val acceptedIds = next.sections.flatMap { it.fields }.map { it.id }.toSet()
+        val synced = (previous + values).filter { (key, value) ->
+            key in acceptedIds && (value == null || value is Boolean || value is String && value.length <= 8192)
+        }
+        prefs.putString(settingsKey(plugin), JsonOut.write(synced))
+        return next to null
     }
+
+
 
     fun supports(titleKey: String): Boolean {
         val ref = TitleRef.parse(titleKey) ?: return false
@@ -143,6 +168,30 @@ internal class AuraStore(
         val address = if (url.startsWith("stremio://", ignoreCase = true)) "https://" + url.substring(10) else url
         val endpoint = storeUrl(address)?.takeIf { it.query == null } ?: return null
         return parse(endpoint.toString(), json ?: fetch(endpoint.toString()) ?: return null)
+    }
+
+    private fun settingsKey(plugin: StorePlugin) = "remote-settings.${plugin.id}|${plugin.origin}"
+
+    private suspend fun fetchStoredSettings(url: String, stored: String): PluginSettings? {
+        val values = parseStoreJson(stored).obj() ?: return null
+        val result = parseStoreJson(settingsCall("PUT", url, JsonOut.write(mapOf("values" to values)))).obj()
+        return if (result?.get("ok") == true) parsePluginSettings(result["settings"].obj()) else null
+    }
+
+    suspend fun fetchCatalog(url: String, defaultBadge: String): List<CatalogPluginItem>? {
+        val body = fetch(url) ?: return null
+        val root = parseStoreJson(body).obj() ?: return null
+        val list = root["catalog"] as? List<*> ?: return null
+        return list.mapNotNull { item ->
+            val row = item.obj() ?: return@mapNotNull null
+            val id = row.text("id", 120) ?: return@mapNotNull null
+            val name = row.text("name", 80) ?: return@mapNotNull null
+            val publisher = row.text("publisher", 80) ?: "Aura"
+            val description = row.text("description", 400) ?: ""
+            val manifestUrl = row.text("manifestUrl", 240) ?: return@mapNotNull null
+            val badge = row.text("badge", 40) ?: defaultBadge
+            CatalogPluginItem(id, name, publisher, description, manifestUrl, badge)
+        }
     }
 
     fun setDemo(enabled: Boolean): Boolean {
@@ -172,10 +221,69 @@ internal class AuraStore(
         val demo = if (demoInstalled && ref.type == MediaType.MOVIE && ref.id == 10378) {
             listOf(AuraStoreSource("Big Buck Bunny", StoreDemo.name, 0, relay(StoreDemo.video)))
         } else emptyList()
-        val imports = usable.mapNotNull { plugin ->
+
+        val auraStreamsInstalled = usable.any { it.id == "no.aura.streams" }
+        val auraStreamsDeferred = if (auraStreamsInstalled) {
+            async { resolveAuraStreamsSources(ref, imdb, season, episode) }
+        } else null
+
+        val imports = usable.filterNot { it.id == "no.aura.streams" }.mapNotNull { plugin ->
             plugin.request(ref, imdb, season, episode)?.let { request -> async { pluginSources(plugin, request) } }
         }
-        demo + imports.awaitAll().flatten()
+        val external = imports.awaitAll().flatten()
+        val internal = auraStreamsDeferred?.await().orEmpty()
+        demo + internal + external
+    }
+
+    private suspend fun resolveAuraStreamsSources(ref: TitleRef, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> {
+        val isMovie = ref.type == MediaType.MOVIE
+        if (!isMovie && (season == null || episode == null)) return emptyList()
+        val req = no.aura.plugins.aurastreams.StreamRequest(
+            type = if (isMovie) no.aura.plugins.aurastreams.StreamRequestType.MOVIE else no.aura.plugins.aurastreams.StreamRequestType.SERIES,
+            imdbId = imdb,
+            tmdbId = ref.id.toString(),
+            season = if (isMovie) null else season,
+            episode = if (isMovie) null else episode,
+        )
+        val debridKeys = mutableListOf<no.aura.plugins.aurastreams.DebridAccountConfig>()
+        listOf("torbox", "realdebrid", "alldebrid", "premiumize").forEach { id ->
+            val key = prefs.getString("aurastreams.key.$id")?.trim()
+            if (!key.isNullOrBlank()) {
+                debridKeys.add(no.aura.plugins.aurastreams.DebridAccountConfig(id, id.replaceFirstChar(Char::titlecase), key, true))
+            }
+        }
+        val providers = mutableListOf<no.aura.plugins.aurastreams.StreamProviderConfig>()
+        val debridPrefix = debridKeys.firstOrNull()?.let { "${it.providerId}=${it.apiKey}" } ?: ""
+        if (prefs.getBoolean("aurastreams.source.torrentio", true)) {
+            val tUrl = if (debridPrefix.isNotEmpty()) "https://torrentio.strem.fun/$debridPrefix/manifest.json" else "https://torrentio.strem.fun/manifest.json"
+            providers.add(no.aura.plugins.aurastreams.StreamProviderConfig("torrentio", "Torrentio", tUrl, true))
+        }
+        if (prefs.getBoolean("aurastreams.source.comet", true)) {
+            providers.add(no.aura.plugins.aurastreams.StreamProviderConfig("comet", "Comet", "https://comet.elfhosted.com/manifest.json", true))
+        }
+        if (prefs.getBoolean("aurastreams.source.mediafusion", false)) {
+            providers.add(no.aura.plugins.aurastreams.StreamProviderConfig("mediafusion", "MediaFusion", "https://mediafusion.elfhosted.com/manifest.json", true))
+        }
+        val cachedOnly = prefs.getBoolean("aurastreams.cachedOnly", true)
+        val samsungFix = prefs.getBoolean("aurastreams.samsungFix", true)
+        val res = no.aura.plugins.aurastreams.StreamResolution.detect(prefs.getString("aurastreams.maxResolution") ?: "2160p")
+
+        val cfg = no.aura.plugins.aurastreams.AuraStreamsConfig(
+            providers = providers,
+            debridAccounts = debridKeys,
+            cachedFirst = cachedOnly,
+            preferredResolution = res,
+            preferHdr10OnSamsung = samsungFix,
+            timeoutSeconds = 7
+        )
+        val repo = no.aura.plugins.aurastreams.AuraStreamsRepository(
+            storage = no.aura.plugins.aurastreams.InMemoryAuraStreamsStorage(cfg)
+        )
+        val streams = repo.resolveStreams(req).getOrNull().orEmpty()
+        return streams.map { source ->
+            val label = (if (source.isCached) "⚡ " else "") + source.title
+            AuraStoreSource(label, "AuraStreams", source.resolution.height, stremioRelay(source.url))
+        }
     }
 
     private suspend fun pluginSources(plugin: StorePlugin, request: String): List<AuraStoreSource> {
@@ -258,3 +366,13 @@ internal class AuraStore(
 }
 
 private fun parseStoreJson(body: String?): Any? = try { Json.parse(body) } catch (_: IllegalArgumentException) { null }
+
+internal data class CatalogPluginItem(
+    val id: String,
+    val name: String,
+    val publisher: String,
+    val description: String,
+    val manifestUrl: String,
+    val badge: String = "Offisiell",
+    val bundledManifest: String? = null,
+)

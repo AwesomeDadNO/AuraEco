@@ -40,6 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.material3.LinearProgressIndicator
+import no.aura.plugins.iptv.IptvChannelWithEpg
+import no.aura.plugins.iptv.IptvRepository
 import coil.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -214,32 +217,158 @@ internal fun AllAppsPage(menu: FocusRequester, entry: FocusRequester, onFocused:
     LaunchedEffect(apps != null) { if (apps?.isNotEmpty() == true) { withFrameNanos { }; runCatching { entry.requestFocus() } } }
 }
 
-/** Live: the live TV apps on this TV as 16:9 banner cards. */
+/** Live: the live TV apps on this TV and BYO-IPTV channels. */
 @Composable
-internal fun LivePage(menu: FocusRequester, entry: FocusRequester) {
+internal fun LivePage(menu: FocusRequester, entry: FocusRequester, repository: IptvRepository) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<TvApp>?>(null) }
     LaunchedEffect(Unit) { apps = loadTvApps(context, ::isLiveApp) }
+
+    val iptvChannels = repository.channels
+    val iptvCategories = repository.categories
+    val iptvLoading = repository.isLoading
+    val iptvError = repository.lastError
+    val liveLauncher = LocalLiveChannelLauncher.current
+
+    var selectedCategory by remember(repository) { mutableStateOf("Alle") }
     var failure by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Live", fontSize = 38.sp, fontWeight = FontWeight.Bold)
-        Text(t("Live now"), fontSize = 21.sp)
-        Text(t("No programme source is connected yet."), color = Color.LightGray)
-        Text(t("Live apps"), fontSize = 21.sp)
-        val list = apps
-        if (list != null && list.isEmpty()) {
-            Text(t("No supported live apps found."),
-                Modifier.focusRequester(entry).focusProperties { left = menu }.clickable { })
+
+    val filteredChannels = remember(iptvChannels, selectedCategory) {
+        if (selectedCategory == "Alle") iptvChannels
+        else iptvChannels.filter { it.channel.group == selectedCategory }
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text("Live TV", fontSize = 38.sp, fontWeight = FontWeight.Bold, color = Color.White)
+            if (iptvLoading) {
+                Text(t("Laster kanaler …"), color = IptvOrange, fontSize = 14.sp)
+            }
         }
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            itemsIndexed(list.orEmpty(), key = { _, app -> app.packageName }) { index, app ->
-                AppBannerCard(app, modifier = if (index == 0) Modifier.focusRequester(entry).focusProperties { left = menu } else Modifier) {
-                    failure = !launchTvApp(context, app.packageName)
+
+        if (iptvChannels.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                iptvCategories.forEach { category ->
+                    FilterButton(
+                        category,
+                        selected = selectedCategory == category
+                    ) {
+                        selectedCategory = category
+                    }
+                }
+            }
+
+            Text("${t("Kanaler")} (${filteredChannels.size})", fontSize = 20.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(filteredChannels, key = { _, item -> item.channel.id + item.channel.streamUrl }) { index, item ->
+                    LiveChannelCard(
+                        item = item,
+                        modifier = if (index == 0) Modifier.focusRequester(entry).focusProperties { left = menu } else Modifier,
+                        onClick = { liveLauncher(item) }
+                    )
+                }
+            }
+        } else {
+            Text(t("Live nå"), fontSize = 21.sp, color = Color.White)
+            if (iptvLoading) {
+                Text(t("Henter spilleliste og programguide …"), color = Color.LightGray)
+            } else {
+                Row(
+                    Modifier.fillMaxWidth().background(IptvSurface, RoundedCornerShape(14.dp)).padding(16.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(t("Ingen IPTV-spilleliste tilkoblet"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                        Text(t("Legg til din M3U, Xtream Codes eller HDHomeRun i AuraStore for å se direktesendt TV her."), color = Color.LightGray, fontSize = 13.sp)
+                        if (iptvError != null) Text(iptvError, color = IptvOrange, fontSize = 12.sp)
+                    }
                 }
             }
         }
-        if (failure) Text(t("Could not open the app."), color = Orange)
+
+        val list = apps
+        if (!list.isNullOrEmpty()) {
+            Text(t("Live-apper"), fontSize = 21.sp, color = Color.White)
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                itemsIndexed(list, key = { _, app -> app.packageName }) { index, app ->
+                    val isFirst = iptvChannels.isEmpty() && index == 0
+                    AppBannerCard(
+                        app,
+                        modifier = if (isFirst) Modifier.focusRequester(entry).focusProperties { left = menu } else Modifier
+                    ) {
+                        failure = !launchTvApp(context, app.packageName)
+                    }
+                }
+            }
+            if (failure) Text(t("Could not open the app."), color = IptvOrange)
+        }
     }
-    // The apps arrive after the page asked for focus; give it to the first card then.
-    LaunchedEffect(apps != null) { if (apps != null) { withFrameNanos { }; runCatching { entry.requestFocus() } } }
+
+    LaunchedEffect(apps != null, iptvChannels.isNotEmpty()) {
+        if (apps != null || iptvChannels.isNotEmpty()) {
+            withFrameNanos { }; runCatching { entry.requestFocus() }
+        }
+    }
 }
+
+@Composable
+private fun LiveChannelCard(
+    item: IptvChannelWithEpg,
+    modifier: Modifier = Modifier,
+    onClick: () -> Unit
+) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Column(
+        modifier
+            .width(220.dp)
+            .height(130.dp)
+            .clip(shape)
+            .background(IptvSurface)
+            .border(2.dp, if (focused) IptvOrange else Color.Transparent, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(onClick = onClick)
+            .padding(12.dp),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            val logo = item.channel.logoUrl
+            Box(
+                Modifier.size(36.dp).clip(RoundedCornerShape(8.dp)).background(IptvNight),
+                contentAlignment = Alignment.Center
+            ) {
+                if (!logo.isNullOrBlank()) {
+                    AsyncImage(
+                        model = logo,
+                        contentDescription = item.channel.name,
+                        modifier = Modifier.fillMaxSize().padding(4.dp),
+                        contentScale = ContentScale.Fit
+                    )
+                } else {
+                    Text(item.channel.name.take(3).uppercase(), color = IptvOrange, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+            Column(Modifier.weight(1f)) {
+                Text(item.channel.name, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 1)
+                Text(item.channel.group, color = Color.Gray, fontSize = 11.sp, maxLines = 1)
+            }
+        }
+
+        val nowProg = item.currentProgram
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            Text(nowProg?.title ?: "Direktesending", color = if (focused) Color.White else Color.LightGray, fontSize = 13.sp, maxLines = 1)
+            if (nowProg != null && nowProg.progressFraction > 0f) {
+                LinearProgressIndicator(
+                    progress = { nowProg.progressFraction },
+                    modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(2.dp)),
+                    color = IptvOrange,
+                    trackColor = Color(0x33FFFFFF)
+                )
+            }
+        }
+    }
+}
+
+internal val LocalIptvRepository = androidx.compose.runtime.staticCompositionLocalOf<IptvRepository?> { null }

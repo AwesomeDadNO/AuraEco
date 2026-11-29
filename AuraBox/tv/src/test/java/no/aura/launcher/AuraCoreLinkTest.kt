@@ -40,8 +40,9 @@ class AuraCoreLinkTest {
         assertTrue(requests.take(2).all { "Authorization" !in it.headers })
         assertEquals("000123", parseCoreJson(requests[1].jsonBody)?.get("code"))
         assertEquals("Bearer $token", requests.last().headers["Authorization"])
-        assertIs<CoreResult.Ok>(client.resolve("tmdb:tv:123:s2e4", profileId = "p_admin"))
-        assertTrue(requests.last().url.endsWith("media_id=tmdb%3Atv%3A123%3As2e4&profile_id=p_admin"))
+        assertIs<CoreResult.Ok>(client.syncProgress("tmdb:tv:123:s2e4", "tv", "Example", 2, 4, 5_000, 20_000, "PAUSED"))
+        assertTrue(requests.last().url.endsWith("/sync/progress"))
+        assertEquals("tmdb:tv:123:s2e4", parseCoreJson(requests.last().jsonBody)?.get("media_id"))
         val profileConflict = assertIs<CoreResult.Error>(client.saveProfile("retired", mapOf("name" to "Former profile")))
         assertEquals(409, profileConflict.status)
         assertEquals("AuraCore har slått sammen eller slettet denne profilen. Oppdater AuraSync-profiler på enheten.",
