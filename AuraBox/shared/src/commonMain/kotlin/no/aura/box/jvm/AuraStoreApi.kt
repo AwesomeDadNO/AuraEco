@@ -8,6 +8,8 @@ import no.aura.box.AuraStoreSource
 internal expect class AuraStoreApi(prefs: JvmPrefs) {
     val supported: Boolean
     val installedCount: Int
+    val pages: List<no.aura.box.AuraPluginPage>
+    suspend fun pageDocument(endpoint: String): String?
     fun select(prefs: JvmPrefs)
     fun installed(id: String): Boolean
     @Composable fun Configure(ultraMax: AuraStoreBuiltInPlugin)

@@ -1,5 +1,8 @@
 package no.aura.box.jvm
 
+import no.aura.box.AuraIptvManifest
+import no.aura.box.AuraIptvUrl
+
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -397,26 +400,6 @@ private const val BUNDLED_TRAILERS_MANIFEST = """{
   }
 }"""
 
-private const val BUNDLED_AURAIPTV_MANIFEST = """{
-  "id": "no.aura.iptv",
-  "name": "AuraLive / IPTV",
-  "version": "1.0.0",
-  "description": "BYO-spilleliste for direktesendt TV (M3U/M3U8, Xtream Codes, HDHomeRun) med EPG-programguide, kanallogoer og kategorier.",
-  "publisher": "AuraSystems",
-  "resources": ["stream"],
-  "types": ["tv"],
-  "catalogs": [],
-  "behaviorHints": {
-    "configurable": true,
-    "configurationRequired": true
-  },
-  "aura": {
-    "settings": {
-      "path": "/aura/settings"
-    }
-  }
-}"""
-
 private val OFFICIAL_PLUGINS = listOf(
     CatalogPluginItem(
         id = "no.aura.streams",
@@ -432,9 +415,9 @@ private val OFFICIAL_PLUGINS = listOf(
         name = "AuraLive / IPTV",
         publisher = "AuraSystems",
         description = "BYO-spilleliste for direktesendt TV (M3U/M3U8, Xtream Codes, HDHomeRun) med EPG-programguide, kanallogoer og kategorier.",
-        manifestUrl = "https://awesomedadno.github.io/AuraStore/plugins/AuraIPTV/manifest.json",
+        manifestUrl = AuraIptvUrl,
         badge = "Offisiell",
-        bundledManifest = BUNDLED_AURAIPTV_MANIFEST,
+        bundledManifest = AuraIptvManifest,
     )
 )
 

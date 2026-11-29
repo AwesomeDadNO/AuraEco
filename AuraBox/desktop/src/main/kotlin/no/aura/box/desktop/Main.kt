@@ -77,7 +77,7 @@ internal object DesktopPlatform : AuraPlatform {
     override val hasMouse = true
     override val extensions: AuraExtensions = JvmExtensions(DesktopEnv)
     override val notAvailable = listOf(
-        t("All apps, Live and TV channels: not available on PC/Mac."),
+        t("Android launcher apps are available on Android devices."),
         t("Multiple profiles (AuraBox has one profile)."),
         t("Location for the weather: set a city in Settings (otherwise the time zone's city)."),
     )

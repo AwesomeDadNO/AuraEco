@@ -1740,9 +1740,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/I18nTables.kt": {
-    "mtime": 1795953984.7382982,
-    "seen": 1795957440.192598,
-    "ast_hash": "30f38bbc5cc09723b4553a9c9e97d7fc",
+    "mtime": 1795966647.6836374,
+    "seen": 1795967774.14098,
+    "ast_hash": "c8d6a23d4599eea5cf874e98c30bbc27",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Library.kt": {
@@ -1764,9 +1764,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Platform.kt": {
-    "mtime": 1795953326.8257315,
-    "seen": 1795957440.1926742,
-    "ast_hash": "5e78b2257d065d4d1864016663d47d5a",
+    "mtime": 1795965444.4907217,
+    "seen": 1795967774.140985,
+    "ast_hash": "7896906f5b562aa38964631bd08cdc62",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Sports.kt": {
@@ -1824,9 +1824,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/JvmExtensions.kt": {
-    "mtime": 1795953326.826539,
-    "seen": 1795957440.192729,
-    "ast_hash": "0da2eb4faead829136a7c764996c48ee",
+    "mtime": 1795965444.4931407,
+    "seen": 1795967774.1410098,
+    "ast_hash": "362f88cdf4b620615af815b860e834a8",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/MediaServers.kt": {
@@ -1860,9 +1860,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/UltraMaxPlayback.kt": {
-    "mtime": 1795953326.7928534,
-    "seen": 1795957440.192814,
-    "ast_hash": "0383f755f3fbc85e960559773dc64aa5",
+    "mtime": 1795965204.1855457,
+    "seen": 1795967774.1410189,
+    "ast_hash": "5101aecbfc6e6192ee23c148c9544233",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/Video.kt": {
@@ -1896,9 +1896,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Pages.kt": {
-    "mtime": 1795950368.585127,
-    "seen": 1795957440.192859,
-    "ast_hash": "6e1c6ae48a36841d4349a71ee1f9c84d",
+    "mtime": 1795964985.8360434,
+    "seen": 1795967774.141025,
+    "ast_hash": "49f4b842c6f6542d681e386e5e0443b3",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/VideoPlayerControls.kt": {
@@ -2184,9 +2184,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/Football.kt": {
-    "mtime": 1795721745.2555058,
-    "seen": 1795783947.767259,
-    "ast_hash": "35d21201f6a6285a73c0ff9decd2e7e9",
+    "mtime": 1795966749.3993392,
+    "seen": 1795967774.1410801,
+    "ast_hash": "dcc8cf19f16b6cd2fd27a6a4b6d4010c",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/HomeSettings.kt": {
@@ -2196,9 +2196,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/MainActivity.kt": {
-    "mtime": 1795954129.434785,
-    "seen": 1795957440.1944299,
-    "ast_hash": "8574013c7b3d283ce267071af374b047",
+    "mtime": 1795966749.398393,
+    "seen": 1795967774.141084,
+    "ast_hash": "92a1e9b014b92a6fbc3b170e9b3e941e",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/MediaServers.kt": {
@@ -2220,9 +2220,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/Playback.kt": {
-    "mtime": 1795953326.82691,
-    "seen": 1795957440.1944342,
-    "ast_hash": "baddaaed9538eaeef8761189841156ec",
+    "mtime": 1795965204.1860416,
+    "seen": 1795967774.141087,
+    "ast_hash": "93ee69e835b343daa9606939fba2ca4a",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/PopularPage.kt": {
@@ -2238,9 +2238,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/SettingsPage.kt": {
-    "mtime": 1795953326.7940536,
-    "seen": 1795957440.194436,
-    "ast_hash": "24bbf9b5a6b4d333811b7475c3b7ac36",
+    "mtime": 1795964985.8724697,
+    "seen": 1795967774.141089,
+    "ast_hash": "20de47ec597b05636342350bf07f2b10",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/Simkl.kt": {
@@ -2256,9 +2256,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/TvApps.kt": {
-    "mtime": 1795890050.8471553,
-    "seen": 1795957440.194439,
-    "ast_hash": "84483be4dab1a033d36a8ce5384612f5",
+    "mtime": 1795966749.3999217,
+    "seen": 1795967774.141092,
+    "ast_hash": "b11673ebdf8b4dcfdc81379290cc636d",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/TvMusicPlatform.kt": {
@@ -2424,9 +2424,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/test/java/no/aura/launcher/AuraCoreLinkTest.kt": {
-    "mtime": 1795885074.8339312,
-    "seen": 1795957440.195145,
-    "ast_hash": "e6f95951c82e54a7dff8c3d86cabaa37",
+    "mtime": 1795965204.2588148,
+    "seen": 1795967774.141124,
+    "ast_hash": "703340f285917cd2e1d41d07f8117a11",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/test/java/no/aura/launcher/EditorialFocusTest.kt": {
@@ -3312,9 +3312,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/SharedProfiles.kt": {
-    "mtime": 1795950368.5846407,
-    "seen": 1795957440.192679,
-    "ast_hash": "30748840d764d9daa4644aba3d391877",
+    "mtime": 1795964985.834293,
+    "seen": 1795967774.140992,
+    "ast_hash": "09cd12ecd4f3bce216015030c2281995",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/SmartHomeLink.kt": {
@@ -3336,9 +3336,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/UltraMaxPlugin.kt": {
-    "mtime": 1795953326.7904916,
-    "seen": 1795957440.192683,
-    "ast_hash": "6733d7d064bcb8e8038bbdef334646b7",
+    "mtime": 1795964985.8281267,
+    "seen": 1795967774.140996,
+    "ast_hash": "f2b114ce62f90f35405df8d3010dd418",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/VideoActivity.kt": {
@@ -3354,9 +3354,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AuraStoreApi.kt": {
-    "mtime": 1795953326.8259087,
-    "seen": 1795957440.192727,
-    "ast_hash": "58632eaa8b52c0725b459a11d74084ac",
+    "mtime": 1795965444.4910278,
+    "seen": 1795967774.1410072,
+    "ast_hash": "b874ca2c0537844676f1c5e285afde8b",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/JvmParentalPin.kt": {
@@ -3366,9 +3366,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/LocalProfileSync.kt": {
-    "mtime": 1795887048.9842253,
-    "seen": 1795957440.192731,
-    "ast_hash": "657850be22d23f0853e03f3d8ba01a57",
+    "mtime": 1795965204.259266,
+    "seen": 1795967774.141012,
+    "ast_hash": "6aa9ae1af58415a6f2a6b57759326062",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/LocalProfileSyncUi.kt": {
@@ -3456,39 +3456,33 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/iosMain/kotlin/no/aura/box/jvm/AuraStoreApi.ios.kt": {
-    "mtime": 1795953326.8261313,
-    "seen": 1795957440.1938088,
-    "ast_hash": "44d2ca38b8a58647aa4a4a47c49ed04d",
+    "mtime": 1795966647.6816852,
+    "seen": 1795967774.141054,
+    "ast_hash": "576ace13ebe0e1ad738c47d981c7927d",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStore.kt": {
-    "mtime": 1795955495.7483048,
-    "seen": 1795957440.1938958,
-    "ast_hash": "8ca8265e8e82af652ee7b04d564624a5",
+    "mtime": 1795966647.6794558,
+    "seen": 1795967774.141056,
+    "ast_hash": "48e0fa5ab60c24a38c7fb02ab059a630",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreApi.jvm.kt": {
-    "mtime": 1795954087.2730513,
-    "seen": 1795957440.193897,
-    "ast_hash": "ea45adcda22e6264247949bbb09ae016",
+    "mtime": 1795965444.4912632,
+    "seen": 1795967774.141056,
+    "ast_hash": "bd2736596f324c4e96519b64297ba642",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreNetwork.kt": {
-    "mtime": 1795955508.2347147,
-    "seen": 1795957440.193898,
-    "ast_hash": "44b8d548631aedb9f4504737b907f6f4",
-    "semantic_hash": ""
-  },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreSettings.kt": {
-    "mtime": 1795954322.7200227,
-    "seen": 1795957440.193899,
-    "ast_hash": "2ff8acd8e626fce835cd6ac7d73dc548",
+    "mtime": 1795958830.092,
+    "seen": 1795967774.141057,
+    "ast_hash": "af93f57347204255fc0138af5cf53f92",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreUi.kt": {
-    "mtime": 1795954105.9071093,
-    "seen": 1795957440.193899,
-    "ast_hash": "fb9cb4e4628eae5cacca6a433faa507d",
+    "mtime": 1795966647.682749,
+    "seen": 1795967774.141058,
+    "ast_hash": "38aa05d5834dc47c0a1cf2819f3acaf2",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/AuraDream.kt": {
@@ -8868,9 +8862,9 @@
     "semantic_hash": ""
   },
   "AuraBox/wiki.md": {
-    "mtime": 1795953388.3152246,
-    "seen": 1795957440.20047,
-    "ast_hash": "6ccfe10260b6a1ecf2c82a01d3fb30d0",
+    "mtime": 1795965381.2603745,
+    "seen": 1795967774.142171,
+    "ast_hash": "330e65e1f5e5d8c82aa6a9f187ef5ca7",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/internal/web/ui/fonts/Poppins-OFL.txt": {
@@ -9747,6 +9741,960 @@
     "mtime": 1795955980.369698,
     "seen": 1795957440.203121,
     "ast_hash": "33b09453bbb9c76e06451253da86929e",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AuraIptvProfileSettings.kt": {
+    "mtime": 1795965120.792,
+    "seen": 1795967774.141005,
+    "ast_hash": "19e91bb66d2148deceff654245f2897c",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AuraStoreSettings.kt": {
+    "mtime": 1795964985.8716297,
+    "seen": 1795967774.141008,
+    "ast_hash": "bc66ffcac8ad75bdd61cc51e95bd17f6",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AuraStreamsProfileSettings.kt": {
+    "mtime": 1795966647.6783159,
+    "seen": 1795967774.1410089,
+    "ast_hash": "4fcd8e943d1188747514510b6ec08fe5",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/PluginProfiles.kt": {
+    "mtime": 1795965299.0288832,
+    "seen": 1795967774.141015,
+    "ast_hash": "84b0b8ca92fd01be7f809b4e8c21f41c",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonTest/kotlin/no/aura/box/AuraStreamsProfileSettingsTest.kt": {
+    "mtime": 1795966647.6886816,
+    "seen": 1795967774.141042,
+    "ast_hash": "bd738dcf3d5b4df3393a29379a68f6ce",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonTest/kotlin/no/aura/box/PluginProfilesTest.kt": {
+    "mtime": 1795965204.1825001,
+    "seen": 1795967774.141043,
+    "ast_hash": "fe25ad43b14baaccb0ef23454bcc4fac",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/aurastreams/AuraStreamPluginContract.kt": {
+    "mtime": 1795960691.807,
+    "seen": 1795967774.14106,
+    "ast_hash": "ba22f79611e029e71a92101ce0a351cb",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/aurastreams/AuraStreamsParser.kt": {
+    "mtime": 1795960704.123,
+    "seen": 1795967774.14106,
+    "ast_hash": "63b3503d4c6d78b5dbef85d3d73b903e",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/aurastreams/AuraStreamsRepository.kt": {
+    "mtime": 1795960735.98,
+    "seen": 1795967774.141061,
+    "ast_hash": "1c211580d195381272317aadc165dae8",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/aurastreams/AuraStreamsSettings.kt": {
+    "mtime": 1795960713.811,
+    "seen": 1795967774.1410618,
+    "ast_hash": "e1113daeb5480f9752ca86875853ea76",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/HdHomerunClient.kt": {
+    "mtime": 1795966757.771,
+    "seen": 1795967774.1410618,
+    "ast_hash": "9409b10db50ab98136434a3e76065a4c",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/IptvModels.kt": {
+    "mtime": 1795964999.537,
+    "seen": 1795967774.141063,
+    "ast_hash": "7c20ba35db7d67d9884235ab00bdd952",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/IptvRepository.kt": {
+    "mtime": 1795967118.889,
+    "seen": 1795967774.141064,
+    "ast_hash": "84d07af367fff4a065ae81e2c898b3c3",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/M3uParser.kt": {
+    "mtime": 1795965005.887,
+    "seen": 1795967774.141065,
+    "ast_hash": "6afc202372d067761a280ac3b1167c14",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/XmltvParser.kt": {
+    "mtime": 1795965022.183,
+    "seen": 1795967774.141065,
+    "ast_hash": "24494ad7b7abd5cff54ea87353f38b69",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/XtreamCodesClient.kt": {
+    "mtime": 1795966761.664,
+    "seen": 1795967774.141066,
+    "ast_hash": "9689ed6fc50cb83f4ca907426caf74f6",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/LivePlayer.kt": {
+    "mtime": 1795967110.316,
+    "seen": 1795967774.1410828,
+    "ast_hash": "f7f20cbbe32c98e085c9f74ba8d63e61",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250101000000_init.sql": {
+    "mtime": 1795955980.4078631,
+    "seen": 1795967774.141966,
+    "ast_hash": "f0ee12d55fb3179d718338ee8a85fdb9",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250314093704_create_table_stremio_userdata.sql": {
+    "mtime": 1795955980.4079537,
+    "seen": 1795967774.141967,
+    "ast_hash": "00548c70c376225a76ce674e66c4129c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250320173921_create_table_torrent_info.sql": {
+    "mtime": 1795955980.4080465,
+    "seen": 1795967774.1419678,
+    "ast_hash": "8a9285350adaa47f936150fb45a4fd9e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250408141648_update_table_mcf_to_torrent_stream.sql": {
+    "mtime": 1795955980.408144,
+    "seen": 1795967774.1419678,
+    "ast_hash": "26a0faf54daaa4e1745e1f4306a1cd7e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250415175856_create_table_torrent_stream_syncinfo.sql": {
+    "mtime": 1795955980.4082215,
+    "seen": 1795967774.141969,
+    "ast_hash": "d8fe59fba4022d8a76e0b5bba79ddb41",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250425175811_create_table_imdb_title.sql": {
+    "mtime": 1795955980.4082925,
+    "seen": 1795967774.14197,
+    "ast_hash": "8651904470d67db4760585ea93c67a07",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250426080907_create_table_dmm_hashlist.sql": {
+    "mtime": 1795955980.408362,
+    "seen": 1795967774.14197,
+    "ast_hash": "9e38716cf9d30be024633c13cdd84375",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250427112339_create_table_imdb_torrent.sql": {
+    "mtime": 1795955980.4084394,
+    "seen": 1795967774.1419709,
+    "ast_hash": "820f435ab80814770bf3e559a2cbc783",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250517140331_create_table_mdblist_list.sql": {
+    "mtime": 1795955980.4085197,
+    "seen": 1795967774.141972,
+    "ast_hash": "4294b5072cc0a34bfa96a9a3b590fede",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250521115616_fix_mdblist_item_id.sql": {
+    "mtime": 1795955980.4085987,
+    "seen": 1795967774.141972,
+    "ast_hash": "5ae590f28358cd3d339a9c089f6ba86f",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250521152050_create_table_imdb_title_meta.sql": {
+    "mtime": 1795955980.4086747,
+    "seen": 1795967774.141973,
+    "ast_hash": "e2ab9719aedb2c58578db526bc4f7f44",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250522132245_create_table_anime_id_map.sql": {
+    "mtime": 1795955980.408745,
+    "seen": 1795967774.141974,
+    "ast_hash": "3bfa3674298fff257b807091112c5b3b",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250528175025_create_table_oauth_token.sql": {
+    "mtime": 1795955980.4088256,
+    "seen": 1795967774.141974,
+    "ast_hash": "6f701a649ccec2a33dd3af439474a73d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250529153840_create_table_trakt_list.sql": {
+    "mtime": 1795955980.4089048,
+    "seen": 1795967774.141975,
+    "ast_hash": "0e6353ad195db7c1c89a29ec034a565c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250604045321_alter_col_to_str_mdblist_list_id.sql": {
+    "mtime": 1795955980.408979,
+    "seen": 1795967774.141975,
+    "ast_hash": "3c6cb6ae674c54ac1224f0dde305e8bd",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250610135450_create_table_anidb_tvdb_episode_map.sql": {
+    "mtime": 1795955980.4090605,
+    "seen": 1795967774.141976,
+    "ast_hash": "9be0c0dfb9011c8369b16c82f0361df3",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250610181550_create_table_anidb_title.sql": {
+    "mtime": 1795955980.4091399,
+    "seen": 1795967774.141977,
+    "ast_hash": "37803ce77d4fd7f21e716e85ed3533e7",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250613204345_create_table_anidb_torrent.sql": {
+    "mtime": 1795955980.4092088,
+    "seen": 1795967774.141978,
+    "ast_hash": "865662a13d40ff24d7c82f24a2cbbc72",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250621075537_add_col_torrent_stream_asid.sql": {
+    "mtime": 1795955980.409285,
+    "seen": 1795967774.141978,
+    "ast_hash": "a80e5d85033805de9ca2abde9993e5cf",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250630173930_add_col_torrent_info_release_types.sql": {
+    "mtime": 1795955980.4093592,
+    "seen": 1795967774.141979,
+    "ast_hash": "3bfe97a7e66b0e7e7194232e7e8d8039",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250708120053_add_col_eat_kv.sql": {
+    "mtime": 1795955980.4094348,
+    "seen": 1795967774.141979,
+    "ast_hash": "f68e4f6e79322ec4f0118a9edbc2b869",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250711075340_drop_col_magnet_cache_files.sql": {
+    "mtime": 1795955980.409516,
+    "seen": 1795967774.14198,
+    "ast_hash": "b504e9bf4f8677b5805ea7a42556d498",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250711203701_alter_col_oauth_token_expires_at_null.sql": {
+    "mtime": 1795955980.4095924,
+    "seen": 1795967774.141981,
+    "ast_hash": "a92985f3f0970e38a9a174c07d516120",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250715120000_create_tmdb_tables.sql": {
+    "mtime": 1795955980.4097013,
+    "seen": 1795967774.141981,
+    "ast_hash": "58753809ad6ba028c89844c55dc7ea4e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250721124936_add_col_torrent_stream_vhash.sql": {
+    "mtime": 1795955980.4097793,
+    "seen": 1795967774.1419818,
+    "ast_hash": "12f095a667a12cc5377f66e141c58016",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250804211925_create_tvdb_tables.sql": {
+    "mtime": 1795955980.409854,
+    "seen": 1795967774.141983,
+    "ast_hash": "a9f851d416ec81f03170ebef715e8489",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250825202521_add_col_lboxd_imdb_title_map.sql": {
+    "mtime": 1795955980.409933,
+    "seen": 1795967774.141983,
+    "ast_hash": "eb137883009b49ad708b6a6b33db1237",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250825204500_create_letterboxd_tables.sql": {
+    "mtime": 1795955980.410023,
+    "seen": 1795967774.141984,
+    "ast_hash": "5c112f4b4a8be77009fe34dbf2e06bc7",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250826212010_add_item_count_to_letterboxd_list.sql": {
+    "mtime": 1795955980.4101074,
+    "seen": 1795967774.141985,
+    "ast_hash": "fd6e14d2b544c3773e82020f655734e8",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250828041615_add_missing_indices.sql": {
+    "mtime": 1795955980.4101894,
+    "seen": 1795967774.141985,
+    "ast_hash": "5eaa2cc2849610d3606c4b7354f1bbbf",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250903040426_add_path_to_torrent_stream.sql": {
+    "mtime": 1795955980.410278,
+    "seen": 1795967774.1419861,
+    "ast_hash": "49b90eceea639939b1b9a27aea1b5c1c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250907175030_add_seeders_leechers_to_torrent_info.sql": {
+    "mtime": 1795955980.4103615,
+    "seen": 1795967774.1419861,
+    "ast_hash": "b529b032b971197035fcd07194ec8f31",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20250911060255_cleanup_torrent_stream_with_empty_path.sql": {
+    "mtime": 1795955980.4104583,
+    "seen": 1795967774.141987,
+    "ast_hash": "5ef6e53a0a9660152e47665f5d38f1e8",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251021234212_add_new_cols_to_anime_id_map.sql": {
+    "mtime": 1795955980.4105408,
+    "seen": 1795967774.141988,
+    "ast_hash": "8590c9c6eb6ba930ac35207de871561f",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251022111520_add_version_to_letterboxd_list.sql": {
+    "mtime": 1795955980.4106326,
+    "seen": 1795967774.141988,
+    "ast_hash": "f1c36acbf75dc0b249c9ea60940d7988",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251025005821_add_indices_for_torrents_stats.sql": {
+    "mtime": 1795955980.4107168,
+    "seen": 1795967774.1419892,
+    "ast_hash": "068f32a00be18cda23a04c5b5a122e05",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251026181451_add_col_torrent_info_private.sql": {
+    "mtime": 1795955980.4107955,
+    "seen": 1795967774.14199,
+    "ast_hash": "2394bd5c34bc0b0a5d5d0aac947c074d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251029204711_create_table_job_log.sql": {
+    "mtime": 1795955980.4108849,
+    "seen": 1795967774.14199,
+    "ast_hash": "e569adc0790a474d2d8251a8078ffe1e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251109120000_add_col_torrent_info_indexer.sql": {
+    "mtime": 1795955980.4109728,
+    "seen": 1795967774.141991,
+    "ast_hash": "bc267afc4520660e39fd9b13393a881c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251205120000_create_table_stremio_account.sql": {
+    "mtime": 1795955980.4110582,
+    "seen": 1795967774.1419919,
+    "ast_hash": "c83d754765feaea6307125c1eba63eb7",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251206120000_create_table_trakt_account.sql": {
+    "mtime": 1795955980.4111469,
+    "seen": 1795967774.1419919,
+    "ast_hash": "5db9c1b99d4407696a6c631b2d8d9b92",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251207120000_create_table_stremio_userdata_account.sql": {
+    "mtime": 1795955980.4112315,
+    "seen": 1795967774.141993,
+    "ast_hash": "48867764a3075c71e5722ae5a82296b4",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251208120000_create_table_sync_stremio_trakt_link.sql": {
+    "mtime": 1795955980.411307,
+    "seen": 1795967774.141994,
+    "ast_hash": "7fadbdc0dd8b14e016d98124578f582b",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251213120000_create_table_sync_stremio_stremio_link.sql": {
+    "mtime": 1795955980.4113946,
+    "seen": 1795967774.141994,
+    "ast_hash": "6609a4c0646f65f201435e90069931b7",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251213120001_create_table_torznab_indexer.sql": {
+    "mtime": 1795955980.4114864,
+    "seen": 1795967774.141995,
+    "ast_hash": "3f15f302091ebb1106b9d319d76bc2e0",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20251214120000_create_table_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4115818,
+    "seen": 1795967774.1419961,
+    "ast_hash": "d4a12278b73f4095e2003f0052749f76",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260108101958_create_table_rate_limit_config.sql": {
+    "mtime": 1795955980.4116933,
+    "seen": 1795967774.1419961,
+    "ast_hash": "b0de8265ff42cf7d36f9e6044cd4da3e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260108120000_add_rate_limit_config_id_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4117818,
+    "seen": 1795967774.141997,
+    "ast_hash": "0c48468aeaec46321667f26b260e4a3c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260109120000_add_queries_and_status_to_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4118814,
+    "seen": 1795967774.141998,
+    "ast_hash": "d4f270e3467ba0904f43c4d58bf217c1",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260110120000_create_table_usenet_server.sql": {
+    "mtime": 1795955980.411965,
+    "seen": 1795967774.141999,
+    "ast_hash": "18e2b4a01f527846ad82e7017a5a5260",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260113120000_create_table_newznab_indexer.sql": {
+    "mtime": 1795955980.4120467,
+    "seen": 1795967774.141999,
+    "ast_hash": "8fdbe4b664cfcd0baf6d974cf4341dd1",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260116120000_create_table_nzb_queue.sql": {
+    "mtime": 1795955980.4121501,
+    "seen": 1795967774.1420002,
+    "ast_hash": "84db415f531b9ce40f94139e0fe73b38",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260207120000_add_disabled_to_newznab_indexer.sql": {
+    "mtime": 1795955980.4122531,
+    "seen": 1795967774.1420002,
+    "ast_hash": "7d356fabf3cf579305a1b95bf83c4a1d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260208120000_add_disabled_to_usenet_server.sql": {
+    "mtime": 1795955980.4123826,
+    "seen": 1795967774.142001,
+    "ast_hash": "17c8af7d64120f6e578bf905745f1d1b",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260209120000_create_table_job_queue.sql": {
+    "mtime": 1795955980.4124744,
+    "seen": 1795967774.1420019,
+    "ast_hash": "2a9b85872edf99526e9674f0e09c0dca",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260210120000_drop_table_nzb_queue.sql": {
+    "mtime": 1795955980.4125593,
+    "seen": 1795967774.1420019,
+    "ast_hash": "5aba020c106fd6afd67f0a895bdbfbad",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260210130000_create_table_nzb_info.sql": {
+    "mtime": 1795955980.4126482,
+    "seen": 1795967774.142003,
+    "ast_hash": "437ac1de7ad8c6b9dd6fa92446fa873c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260221120000_alter_torznab_indexer_pk_to_autoincrement.sql": {
+    "mtime": 1795955980.4127455,
+    "seen": 1795967774.142004,
+    "ast_hash": "ca837bda04843b69057172a90a993a4a",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260222120000_add_disabled_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4128277,
+    "seen": 1795967774.142004,
+    "ast_hash": "9d4d2604c5e4103e2391d6b46fea0f30",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260225120000_add_date_status_to_nzb_info.sql": {
+    "mtime": 1795955980.4129226,
+    "seen": 1795967774.142005,
+    "ast_hash": "7448ae7f9838ff9879b20c63738f3dc1",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260228120000_add_col_torrent_stream_mi.sql": {
+    "mtime": 1795955980.4130716,
+    "seen": 1795967774.142006,
+    "ast_hash": "21a2992f88bec2b010d85c6d7c55d383",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260318120000_create_serializd_tables.sql": {
+    "mtime": 1795955980.4131916,
+    "seen": 1795967774.142006,
+    "ast_hash": "09feeac87302be43349de4d8b432d602",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260319120000_update_indices_for_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4132977,
+    "seen": 1795967774.142007,
+    "ast_hash": "92d440e3dc525cacaa0ab28bf26e5026",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260321120000_update_indices_for_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4133933,
+    "seen": 1795967774.142008,
+    "ast_hash": "1e3c2be01609d864af02584faee50cef",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260326120000_add_search_mode_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4134884,
+    "seen": 1795967774.142008,
+    "ast_hash": "58635764b4c06053405fadbf6aa544a9",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260327120000_add_only_anime_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4135795,
+    "seen": 1795967774.142009,
+    "ast_hash": "5541256318c27c672c4fefdd72b0b6e6",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260328120000_create_table_usenet_server_stats.sql": {
+    "mtime": 1795955980.4136715,
+    "seen": 1795967774.1420102,
+    "ast_hash": "f285ca3def0fa78a36e7a0e0bdf652b5",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260518120000_create_table_newznab_indexer_stats.sql": {
+    "mtime": 1795955980.4137626,
+    "seen": 1795967774.1420102,
+    "ast_hash": "eae699e19b436408d4b1d6aae07db849",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260525120000_add_tunnel_to_newznab_indexer.sql": {
+    "mtime": 1795955980.413856,
+    "seen": 1795967774.142011,
+    "ast_hash": "ed09151b01cc384b58cde4c8fd43e036",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260525120100_create_table_newznab_indexer_hostname.sql": {
+    "mtime": 1795955980.4139445,
+    "seen": 1795967774.142011,
+    "ast_hash": "bb68b638ca8c886238c32c0445a022b3",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/postgres/20260526120000_add_inspection_meta_to_nzb_info.sql": {
+    "mtime": 1795955980.4140272,
+    "seen": 1795967774.142012,
+    "ast_hash": "21d8edf4dafebcb94337e92c5fff49c6",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250101000000_init.sql": {
+    "mtime": 1795955980.4141681,
+    "seen": 1795967774.1420128,
+    "ast_hash": "5e47afc65c8aa20865e0fe3680868264",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250314093704_create_table_stremio_userdata.sql": {
+    "mtime": 1795955980.414252,
+    "seen": 1795967774.1420128,
+    "ast_hash": "426950dc6a4b8b6caa8c49634d858f31",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250320173921_create_table_torrent_info.sql": {
+    "mtime": 1795955980.4143407,
+    "seen": 1795967774.142014,
+    "ast_hash": "672de0f1d7a707011ed327a9c9a0c0e5",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250408141648_update_table_mcf_to_torrent_stream.sql": {
+    "mtime": 1795955980.4144263,
+    "seen": 1795967774.142015,
+    "ast_hash": "9314a6f669d05ada90c8737068048812",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250415175856_create_table_torrent_stream_syncinfo.sql": {
+    "mtime": 1795955980.414507,
+    "seen": 1795967774.142015,
+    "ast_hash": "68536679a1adf215fd0f27be0bdb1362",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250425175811_create_table_imdb_title.sql": {
+    "mtime": 1795955980.414592,
+    "seen": 1795967774.142016,
+    "ast_hash": "7c4593c28fc024b618c2af94f77eb96f",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250426080907_create_table_dmm_hashlist.sql": {
+    "mtime": 1795955980.4146788,
+    "seen": 1795967774.1420171,
+    "ast_hash": "8d8f8241e432039d84f876e699ada015",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250427112339_create_table_imdb_torrent.sql": {
+    "mtime": 1795955980.4147685,
+    "seen": 1795967774.1420171,
+    "ast_hash": "ba7621a7975bff40262a067cb5a12044",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250517140331_create_table_mdblist_list.sql": {
+    "mtime": 1795955980.4148614,
+    "seen": 1795967774.142018,
+    "ast_hash": "229fa5bad1553262e9a2e97330e0e69d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250521115616_fix_mdblist_item_id.sql": {
+    "mtime": 1795955980.4149706,
+    "seen": 1795967774.142018,
+    "ast_hash": "eb6f7e50be420babac892bf446ef93fa",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250521152050_create_table_imdb_title_meta.sql": {
+    "mtime": 1795955980.41509,
+    "seen": 1795967774.142019,
+    "ast_hash": "2c6e154a6bc6de7fbcc948c919db9d36",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250522132245_create_table_anime_id_map.sql": {
+    "mtime": 1795955980.4151788,
+    "seen": 1795967774.14202,
+    "ast_hash": "3fa5bfbfde166db3c05322d3d780b341",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250528175025_create_table_oauth_token.sql": {
+    "mtime": 1795955980.4152694,
+    "seen": 1795967774.1420212,
+    "ast_hash": "00dd3028ae980b35ea486c01188fc7ec",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250529153840_create_table_trakt_list.sql": {
+    "mtime": 1795955980.4153483,
+    "seen": 1795967774.1420212,
+    "ast_hash": "2e61adc57fa687d5fdfb20f3327427b3",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250604045321_alter_col_to_str_mdblist_list_id.sql": {
+    "mtime": 1795955980.4154394,
+    "seen": 1795967774.142022,
+    "ast_hash": "ede1d139e94a4e3c7a9bcd7545e6621f",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250610135450_create_table_anidb_tvdb_episode_map.sql": {
+    "mtime": 1795955980.4155173,
+    "seen": 1795967774.142022,
+    "ast_hash": "530730b3b946cc0676966f0063cb6b81",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250610181550_create_table_anidb_title.sql": {
+    "mtime": 1795955980.4156086,
+    "seen": 1795967774.1420228,
+    "ast_hash": "76bdde1b58813ac60470064c7b641cc1",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250613204345_create_table_anidb_torrent.sql": {
+    "mtime": 1795955980.4156957,
+    "seen": 1795967774.142024,
+    "ast_hash": "8800200cad10da39e44a9a236365d70e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250621075537_add_col_torrent_stream_asid.sql": {
+    "mtime": 1795955980.4157805,
+    "seen": 1795967774.142024,
+    "ast_hash": "bc5bc37cd6f071b88e20d29ea4a2c0df",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250630173930_add_col_torrent_info_release_types.sql": {
+    "mtime": 1795955980.4158676,
+    "seen": 1795967774.142025,
+    "ast_hash": "3739d696dbd0c09a6076beeb951b7722",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250708120053_add_col_eat_kv.sql": {
+    "mtime": 1795955980.4159636,
+    "seen": 1795967774.142026,
+    "ast_hash": "0f5fa8efb9ccb10df03ddfe3faf82c43",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250711075340_drop_col_magnet_cache_files.sql": {
+    "mtime": 1795955980.4160614,
+    "seen": 1795967774.142027,
+    "ast_hash": "75788dec3def94158f17d687150f538d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250711203701_alter_col_oauth_token_expires_at_null.sql": {
+    "mtime": 1795955980.4161544,
+    "seen": 1795967774.142027,
+    "ast_hash": "9621abc06bc7eff2a3bd0e1d6de7d30e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250715120000_create_tmdb_tables.sql": {
+    "mtime": 1795955980.4162471,
+    "seen": 1795967774.142028,
+    "ast_hash": "d428205cf54d3950ffe82142cd4c4f36",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250721124936_add_col_torrent_stream_vhash.sql": {
+    "mtime": 1795955980.4163382,
+    "seen": 1795967774.142028,
+    "ast_hash": "3f12c99fab79e7880aeaed284e523c7e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250804211925_create_tvdb_tables.sql": {
+    "mtime": 1795955980.4164248,
+    "seen": 1795967774.142029,
+    "ast_hash": "a4cbc66fd3d936846d5156feebb2952b",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250825202521_add_col_lboxd_imdb_title_map.sql": {
+    "mtime": 1795955980.4165173,
+    "seen": 1795967774.14203,
+    "ast_hash": "9ef2d90a803e795b98551c1b43f30cca",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250825204500_create_letterboxd_tables.sql": {
+    "mtime": 1795955980.4166014,
+    "seen": 1795967774.14203,
+    "ast_hash": "b11c3d8b715823daf8fd1681c02cd681",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250826212010_add_item_count_to_letterboxd_list.sql": {
+    "mtime": 1795955980.416688,
+    "seen": 1795967774.1420312,
+    "ast_hash": "0f9a4cf27a06bb16d6c0ef072a0a870e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250828041615_add_missing_indices.sql": {
+    "mtime": 1795955980.4167674,
+    "seen": 1795967774.142032,
+    "ast_hash": "0275073b0c72c759c68260317b427d54",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250903040426_add_path_to_torrent_stream.sql": {
+    "mtime": 1795955980.4168494,
+    "seen": 1795967774.142032,
+    "ast_hash": "83c0b99c8d0ab9f1191c511bfb2cf891",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250907175030_add_seeders_leechers_to_torrent_info.sql": {
+    "mtime": 1795955980.416943,
+    "seen": 1795967774.1420329,
+    "ast_hash": "332af46abc17bd329b21a0fac508eba5",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20250911060255_cleanup_torrent_stream_with_empty_path.sql": {
+    "mtime": 1795955980.4170306,
+    "seen": 1795967774.1420338,
+    "ast_hash": "e739e7cf7f2899cd97e72e6561c2d4c7",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251021234212_add_new_cols_to_anime_id_map.sql": {
+    "mtime": 1795955980.417121,
+    "seen": 1795967774.1420338,
+    "ast_hash": "ba0a8304bf6884b57bf7d6f5fb311a44",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251022111520_add_version_to_letterboxd_list.sql": {
+    "mtime": 1795955980.4172041,
+    "seen": 1795967774.142035,
+    "ast_hash": "7e0fb8479a03cc1f629944e794f50c34",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251025005821_add_indices_for_torrents_stats.sql": {
+    "mtime": 1795955980.417286,
+    "seen": 1795967774.142036,
+    "ast_hash": "85a893fb9d9d17b79d800c4111ff0bf2",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251026181451_add_col_torrent_info_private.sql": {
+    "mtime": 1795955980.4173741,
+    "seen": 1795967774.142036,
+    "ast_hash": "e4a7485c6f7ee16b58df3ceda0cc2932",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251029204711_create_table_job_log.sql": {
+    "mtime": 1795955980.4174628,
+    "seen": 1795967774.142037,
+    "ast_hash": "c5e4cc243b35153d3b0cf8585b1184bc",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251109120000_add_col_torrent_info_indexer.sql": {
+    "mtime": 1795955980.4175549,
+    "seen": 1795967774.142037,
+    "ast_hash": "faa859d45fac520f7bff90ed1c312c7d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251205120000_create_table_stremio_account.sql": {
+    "mtime": 1795955980.4176598,
+    "seen": 1795967774.142038,
+    "ast_hash": "df0e42e74953781fa65d8bf621e57f12",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251206120000_create_table_trakt_account.sql": {
+    "mtime": 1795955980.4177625,
+    "seen": 1795967774.142039,
+    "ast_hash": "311eed9a6ed595e1b17a95a747be3c31",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251207120000_create_table_stremio_userdata_account.sql": {
+    "mtime": 1795955980.4178455,
+    "seen": 1795967774.142039,
+    "ast_hash": "4d11b7822eac2a17e4c4de778ab2faec",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251208120000_create_table_sync_stremio_trakt_link.sql": {
+    "mtime": 1795955980.417932,
+    "seen": 1795967774.14204,
+    "ast_hash": "aa267a46506d2555a6c2666b8c9eee25",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251213120000_create_table_sync_stremio_stremio_link.sql": {
+    "mtime": 1795955980.4180176,
+    "seen": 1795967774.14204,
+    "ast_hash": "2b5aaac657ce74921dc83dae4cf73eb0",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251213120001_create_table_torznab_indexer.sql": {
+    "mtime": 1795955980.418115,
+    "seen": 1795967774.1420412,
+    "ast_hash": "09de4a3c9cab29f679d31fbdcad05335",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20251214120000_create_table_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4182146,
+    "seen": 1795967774.1420422,
+    "ast_hash": "e1ca81c576a09ad7d1af9531274fcd49",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260108101958_create_table_rate_limit_config.sql": {
+    "mtime": 1795955980.4182918,
+    "seen": 1795967774.1420422,
+    "ast_hash": "593baad638adec9d1436a1757babfa7a",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260108120000_add_rate_limit_config_id_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4183786,
+    "seen": 1795967774.1420429,
+    "ast_hash": "611a25768af14a2ef8e06d200fdc537e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260109120000_add_queries_and_status_to_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4184725,
+    "seen": 1795967774.1420438,
+    "ast_hash": "dd8566db08adc10562b3ea2a68e70c4b",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260110120000_create_table_usenet_server.sql": {
+    "mtime": 1795955980.4185684,
+    "seen": 1795967774.1420438,
+    "ast_hash": "f896f8d83c515527871af03c3f3e3ca8",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260113120000_create_table_newznab_indexer.sql": {
+    "mtime": 1795955980.418656,
+    "seen": 1795967774.142045,
+    "ast_hash": "4dd8339d9fe4c857bde17b348c51ae57",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260116120000_create_table_nzb_queue.sql": {
+    "mtime": 1795955980.4187934,
+    "seen": 1795967774.142046,
+    "ast_hash": "86f9a84cce0f80110428272d7b214b50",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260207120000_add_disabled_to_newznab_indexer.sql": {
+    "mtime": 1795955980.418878,
+    "seen": 1795967774.142046,
+    "ast_hash": "8fdf84e39852c8e3b459a65a2dd5c93f",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260208120000_add_disabled_to_usenet_server.sql": {
+    "mtime": 1795955980.4189615,
+    "seen": 1795967774.142047,
+    "ast_hash": "c3525f4a0bcabf45b20ea7d8db8bcf51",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260209120000_create_table_job_queue.sql": {
+    "mtime": 1795955980.419048,
+    "seen": 1795967774.142048,
+    "ast_hash": "22b54ae44b12851db3007ee11c97fb61",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260210120000_drop_table_nzb_queue.sql": {
+    "mtime": 1795955980.4191372,
+    "seen": 1795967774.142048,
+    "ast_hash": "09992f21b6201e77f8670b905cc97649",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260210130000_create_table_nzb_info.sql": {
+    "mtime": 1795955980.4192278,
+    "seen": 1795967774.142049,
+    "ast_hash": "f18b0ccc39f0dfe65205bf8e4c3f588d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260221120000_alter_torznab_indexer_pk_to_autoincrement.sql": {
+    "mtime": 1795955980.419331,
+    "seen": 1795967774.14205,
+    "ast_hash": "28e98215f4041f283b9e9b03780dd0d2",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260222120000_add_disabled_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4194162,
+    "seen": 1795967774.14205,
+    "ast_hash": "b4b4048633198bb5be6db3fff7c4b385",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260225120000_add_date_status_to_nzb_info.sql": {
+    "mtime": 1795955980.4195018,
+    "seen": 1795967774.142051,
+    "ast_hash": "02bdd98e31df663c0d1e9ae179f17cf5",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260228120000_add_col_torrent_stream_mi.sql": {
+    "mtime": 1795955980.4195855,
+    "seen": 1795967774.142051,
+    "ast_hash": "aba788744e25f07f213aaeed5dcbb834",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260318120000_create_serializd_tables.sql": {
+    "mtime": 1795955980.4196794,
+    "seen": 1795967774.1420522,
+    "ast_hash": "d508e1b51c4dc0bde0e91fbb0abecc1e",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260319120000_update_indices_for_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4197683,
+    "seen": 1795967774.1420531,
+    "ast_hash": "2dd5592dd7f3fb3e3c5e12788db698ac",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260321120000_update_indices_for_torznab_indexer_syncinfo.sql": {
+    "mtime": 1795955980.4198644,
+    "seen": 1795967774.1420531,
+    "ast_hash": "116c450dc292171254cc7ad72d7e07d0",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260326120000_add_search_mode_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4199421,
+    "seen": 1795967774.1420538,
+    "ast_hash": "4c4ff2e3ce41dc12b00b5c6de8e280e9",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260327120000_add_only_anime_to_torznab_indexer.sql": {
+    "mtime": 1795955980.4200275,
+    "seen": 1795967774.1420548,
+    "ast_hash": "36768951ca04353afa72f17170fb280d",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260328120000_create_table_usenet_server_stats.sql": {
+    "mtime": 1795955980.4201171,
+    "seen": 1795967774.1420548,
+    "ast_hash": "1b84b2578afcefe93384aaa6442145dd",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260518120000_create_table_newznab_indexer_stats.sql": {
+    "mtime": 1795955980.420216,
+    "seen": 1795967774.142056,
+    "ast_hash": "ef963f617acd232777b12dd96da96967",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260525120000_add_tunnel_to_newznab_indexer.sql": {
+    "mtime": 1795955980.4203627,
+    "seen": 1795967774.142057,
+    "ast_hash": "2050c538a2c25313ec34c704c5276a6f",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260525120100_create_table_newznab_indexer_hostname.sql": {
+    "mtime": 1795955980.4204485,
+    "seen": 1795967774.142057,
+    "ast_hash": "5b2af9be68ad9359d9dea856d668055c",
+    "semantic_hash": ""
+  },
+  "AuraPlugins/aiostreams-local/.stremthru/migrations/sqlite/20260526120000_add_inspection_stats_to_nzb_info.sql": {
+    "mtime": 1795955980.4205358,
+    "seen": 1795967774.142058,
+    "ast_hash": "8db956993c60deee233eba59aa9f7ec6",
     "semantic_hash": ""
   },
   "AuraAmp/desktop/package-lock.json": {

@@ -1,10 +1,13 @@
 package no.aura.box.jvm
 
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.setValue
-import androidx.compose.material3.Text
+import androidx.compose.material3.*
+import androidx.compose.foundation.layout.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
+import io.ktor.http.Url
+import no.aura.box.*
+import no.aura.os.v2.mediaserver.JsonOut
 import no.aura.box.t
 import no.aura.os.v2.tmdb.Json
 import no.aura.os.v2.tmdb.obj
@@ -13,29 +16,67 @@ import no.aura.box.AuraStoreBuiltInPlugin
 import no.aura.box.AuraStoreSource
 
 internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
-    actual val supported = false
+    actual val supported = true
     private var activePrefs by mutableStateOf(prefs)
-    private var plugins by mutableStateOf(runCatching { names(prefs) }.getOrDefault(emptyMap()))
+    private var plugins by mutableStateOf(installedPlugins(prefs))
 
-    private fun names(prefs: JvmPrefs) = (Json.parse(prefs.getString("plugins")) as? List<*>).orEmpty()
-        .mapNotNull { item ->
-            val row = item.obj() ?: return@mapNotNull null
-            val doc = Json.parse(row["manifest"] as? String).obj() ?: return@mapNotNull null
-            val id = doc["id"] as? String ?: return@mapNotNull null
-            val title = doc["name"] as? String ?: return@mapNotNull null
-            id to title
-        }.toMap()
+    private data class Installed(val url: String, val manifest: String, val id: String, val title: String, val pages: List<AuraPluginPage>)
 
-    actual fun installed(id: String) = id in plugins
+    private fun manifestUrl(raw: String): Url? {
+        val text = raw.trim().let { if (it.startsWith("stremio://", true)) "https://" + it.drop(10) else it }
+        if (text.length > 8192 || !text.startsWith("https://", ignoreCase = true) || text.any { it.isWhitespace() || it == '\\' }) return null
+        return runCatching { Url(text) }.getOrNull()?.takeIf {
+            it.host.matches(Regex("[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}")) &&
+                !it.host.endsWith(".localhost", true) && !it.host.endsWith(".local", true) &&
+                it.user == null && it.password == null && it.fragment.isEmpty()
+        }
+    }
+
+    private fun candidate(rawUrl: String, manifest: String): Installed? {
+        val url = manifestUrl(rawUrl) ?: return null
+        val root = pluginJson(manifest) ?: return null
+        val id = pluginText(root["id"], 120)?.takeIf { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) } ?: return null
+        if (id == AuraIptvId && url.toString() != AuraIptvUrl) return null
+        val name = pluginText(root["name"], 80) ?: return null
+        if ("schemaVersion" in root && root["schemaVersion"] != 1.0) return null
+        if (pluginText(root["version"], 50)?.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?")) != true) return null
+        val origin = "https://" + url.host + if (url.port == 443) "" else ":${url.port}"
+        val base = url.toString().substringBefore('?').substringBeforeLast('/')
+        val pages = manifestPages(root, origin, id, base) ?: return null
+        return Installed(url.toString(), manifest, id, name, pages)
+    }
+
+    private fun storedRows(prefs: JvmPrefs) = runCatching {
+        (Json.parse(prefs.getString("plugins")) as? List<*>).orEmpty().take(12).mapNotNull { it.obj() }
+    }.getOrDefault(emptyList())
+
+    private fun installedPlugins(prefs: JvmPrefs) = storedRows(prefs).mapNotNull { item ->
+            candidate(item["url"] as? String ?: return@mapNotNull null,
+                      item["manifest"] as? String ?: return@mapNotNull null)
+    }
+
+    private fun save(items: List<Installed>): Boolean {
+        val known = plugins.map { it.url }.toSet()
+        val remaining = storedRows(activePrefs).filter { it["url"] !in known }
+        val rows = remaining + items.map { mapOf("url" to it.url, "manifest" to it.manifest) }
+        if (rows.size > 12 || !activePrefs.putString("plugins", JsonOut.write(rows))) return false
+        plugins = items
+        return true
+    }
+
+    actual val pages get() = plugins.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
+    actual suspend fun pageDocument(endpoint: String) = publicPluginPage(endpoint)
+
+    actual fun installed(id: String) = plugins.any { it.id == id }
     actual val installedCount get() = plugins.size
     actual fun select(prefs: JvmPrefs) {
         activePrefs = prefs
-        plugins = runCatching { names(prefs) }.getOrDefault(emptyMap())
+        plugins = installedPlugins(prefs)
     }
 
     @Composable
     actual fun Configure(ultraMax: AuraStoreBuiltInPlugin) {
-        val tabs = mapOf("ultra" to "UltraMax") + plugins
+        val tabs = mapOf("ultra" to "UltraMax") + plugins.associate { it.id to it.title }
         PluginTabs(tabs) { id ->
             when (id) {
                 "ultra" -> ultraMax.content()
@@ -54,5 +95,55 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     actual fun supports(titleKey: String) = false
     actual suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
     @Composable
-    actual fun Content(modules: List<AuraStoreModule>, ultraMax: AuraStoreBuiltInPlugin, urlField: (@Composable (String, (String) -> Unit) -> Unit)?) {}
+    actual fun Content(modules: List<AuraStoreModule>, ultraMax: AuraStoreBuiltInPlugin,
+                       urlField: (@Composable (String, (String) -> Unit) -> Unit)?) {
+        key(activePrefs) {
+            var input by remember { mutableStateOf("") }
+            var fetching by remember { mutableStateOf(false) }
+            var request by remember { mutableIntStateOf(0) }
+            var failure by remember { mutableStateOf(false) }
+            var preview by remember { mutableStateOf<Installed?>(null) }
+            LaunchedEffect(request) {
+                if (request == 0) return@LaunchedEffect
+                fetching = true
+                failure = false
+                val url = manifestUrl(input)?.toString()
+                preview = url?.let { address ->
+                    val answer = publicPluginPage(address)
+                    answer?.let { candidate(address, it) }?.takeIf { it.pages.isNotEmpty() }
+                }
+                failure = preview == null
+                fetching = false
+            }
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                UltraMaxStoreListing(ultraMax)
+                if (!installed(AuraIptvId)) {
+                    Text("AuraLive / IPTV")
+                    OutlinedButton({
+                        failure = candidate(AuraIptvUrl, AuraIptvManifest)?.let { save(plugins + it) } != true
+                    }) { Text(t("Install")) }
+                }
+                Text(t("Installed"))
+                plugins.forEach { item ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(item.title, Modifier.weight(1f))
+                        OutlinedButton({ failure = !save(plugins - item) }) { Text(t("Remove")) }
+                    }
+                }
+                OutlinedTextField(input, { input = it.take(8192) }, label = { Text(t("Manifest URL")) }, singleLine = true)
+                OutlinedButton({ preview = null; request++ }, enabled = input.isNotBlank() && !fetching) {
+                    Text(t("Preview"))
+                }
+                if (fetching) CircularProgressIndicator()
+                if (failure) Text(t("Could not load or save the plugin."), color = MaterialTheme.colorScheme.error)
+                preview?.let { item ->
+                    Text(item.title)
+                    OutlinedButton({
+                        failure = !save(plugins.filterNot { it.id == item.id && it.url == item.url } + item)
+                        if (!failure) preview = null
+                    }) { Text(t("Install")) }
+                }
+            }
+        }
+    }
 }

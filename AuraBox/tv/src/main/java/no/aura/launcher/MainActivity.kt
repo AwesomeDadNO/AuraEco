@@ -244,6 +244,7 @@ internal enum class Destination(private val labelKey: String, val icon: ImageVec
     Music("AuraAmp", Icons.Outlined.GraphicEq),
     Sports("Sports", Icons.Outlined.SportsSoccer),
     Live("Live", Icons.Outlined.Sensors),
+    Streaming("Streaming", Icons.Outlined.Subscriptions),
     SmartHome("Smart home", Icons.Outlined.Lightbulb),
     Profile("Profile", Icons.Outlined.AccountCircle),
     Settings("Settings", Icons.Outlined.Settings);
@@ -299,6 +300,10 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val remoteProfile = profiles.remoteId(profiles.active)
     val auraSync = musicPlatform.extensions
     val storeAllowed = !profiles.options(profiles.active).restricted
+    val pluginPages = if (storeAllowed) auraSync.pluginPages else emptyList()
+    var pluginKey by remember(profiles.active) { mutableStateOf<String?>(null) }
+    val pluginPage = pluginPages.firstOrNull { it.key == pluginKey }
+    LaunchedEffect(pluginPages) { if (pluginPage == null) pluginKey = null }
     val playback = remember(context, auraCore, auraSync, remoteProfile, storeAllowed) {
         PlaybackSettings(context, auraCore, remoteProfile, auraSync::portablePlayback,
             storeExtensions = auraSync.takeIf { storeAllowed }, profileExtensions = auraSync) { auraSync.auraAutoSync }
@@ -427,7 +432,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val allowChildAnime = child && profiles.options(profiles.active).allowAnime
     val visiblePages = remember(modules.flags, mediaServers?.videoServerState, child, canSettings, allowChildAnime, profiles.allowsMusic, auraCore?.server) {
         visibleDestinations(modules.flags, mediaServers?.hasConnectedVideoServer == true).filter { destination ->
-            (!child || destination in setOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes) ||
+            (!child || destination in setOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes, Destination.Streaming) ||
                 (allowChildAnime && destination == Destination.Anime) || (profiles.allowsMusic && destination == Destination.Music)) && (destination != Destination.Settings || canSettings) &&
                 (destination != Destination.SmartHome || auraCore?.server != null)
         }
@@ -448,6 +453,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     }
     var settings by remember { mutableStateOf(false) }
     var sportSettings by remember { mutableStateOf(false) }
+    var openPluginSettings by remember { mutableStateOf(false) }
     var profilePicker by remember { mutableStateOf(false) }
     val imported = (if (profiles.active == "main") simkl.watchlist else emptySet()) + auraSync.localSharedWatchlist(remoteProfile)
     var search by remember { mutableStateOf(false) }
@@ -461,7 +467,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     fun resetPagePosition() {
         val state = when (page) {
             Destination.Home -> homeState
-            Destination.Popular, Destination.ComingSoon, Destination.Shows, Destination.Movies, Destination.MediaServer -> libraryState
+            Destination.Popular, Destination.ComingSoon, Destination.Shows, Destination.Movies, Destination.MediaServer, Destination.Streaming -> libraryState
             else -> null
         }
         if (state != null) scope.launch {
@@ -483,17 +489,18 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     fun returnToContent() {
         if (!runCatching { returnTarget.requestFocus() }.getOrDefault(false)) resetPagePosition()
     }
-    LaunchedEffect(page, search, allApps) {
+    LaunchedEffect(page, search, allApps, pluginKey) {
         if (!search) {
             withFrameNanos { }
-            if (page == Destination.Home && !allApps) menu.requestFocus() else entry.requestFocus()
+            if (page == Destination.Home && !allApps && pluginPage == null) menu.requestFocus() else entry.requestFocus()
         }
     }
-    BackHandler(enabled = activePlayback == null && (menuItem != null || search || allApps || page != Destination.Home)) {
+    BackHandler(enabled = activePlayback == null && (menuItem != null || search || allApps || pluginPage != null || page != Destination.Home)) {
         when {
             menuItem != null -> returnToContent()
             search -> search = false
             allApps -> allApps = false
+            pluginPage != null -> { pluginKey = null; page = Destination.Home }
             else -> page = Destination.Home
         }
     }
@@ -552,8 +559,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     }
     val iptvPrefs = auraSync.profileIptvSettings
     val iptvRepo = remember(iptvPrefs) { IptvRepository() }
-    LaunchedEffect(iptvRepo, page, settings) {
-        if (!settings && iptvPrefs != null && page in setOf(Destination.Live, Destination.Sports) &&
+    LaunchedEffect(iptvRepo, page, settings, pluginPage) {
+        if (!settings && iptvPrefs != null && (pluginPage?.key == "no.aura.iptv" || page in setOf(Destination.Live, Destination.Sports)) &&
             iptvRepo.isConfigured(iptvPrefs)) iptvRepo.reload(iptvPrefs, this)
     }
     CompositionLocalProvider(LocalLiveChannelLauncher provides { activeLiveChannel = it }, LocalIptvRepository provides iptvRepo) {
@@ -561,7 +568,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         if (activeLiveChannel != null) {
             LiveChannelPlayer(
                 initialChannel = activeLiveChannel!!,
-                channelList = iptvRepo.channels.ifEmpty { listOf(activeLiveChannel!!) },
+                channelList = iptvRepo.channels.takeIf { activeLiveChannel in it } ?: listOf(activeLiveChannel!!),
                 onClose = { activeLiveChannel = null }
             )
         } else if (activePlayback != null) {
@@ -596,7 +603,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 )
             }
         } else {
-        if (!search && page == Destination.Sports) {
+        if (!search && pluginPage == null && page == Destination.Sports) {
             val art = R.drawable.hero_football
             Box(Modifier.align(Alignment.TopEnd).fillMaxWidth().height(324.dp)) {
                 Image(painterResource(art), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -726,6 +733,16 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 }
             } else if (allApps) {
                 AllAppsPage(menu, entry, { returnTarget = it }) { allApps = false }
+            } else if (pluginPage != null) {
+                if (pluginPage.key == "no.aura.iptv") LivePage(menu, entry, iptvRepo,
+                    onSettings = if (profiles.mayCreate()) ({ openPluginSettings = true; settings = true }) else null)
+                else key(pluginPage.key) {
+                    auraSync.PluginPage(pluginPage, Modifier.focusRequester(entry).focusProperties { left = menu },
+                        onSettings = if (profiles.mayCreate()) ({ openPluginSettings = true; settings = true }) else null,
+                        onPlay = { url, title ->
+                            activeLiveChannel = IptvChannelWithEpg(no.aura.plugins.iptv.IptvChannel(pluginPage.key, title, streamUrl = url))
+                        })
+                }
             } else if (page == Destination.SmartHome) {
                 SmartHomePage(menu, entry)
             } else if (page == Destination.Live) {
@@ -737,6 +754,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             } else if (page == Destination.Anime) {
                 GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), menu, entry,
                     { returnTarget = it }, onBack = { page = Destination.Home }, onOpen = { details = it })
+            } else if (page == Destination.Streaming) {
+                StreamingPage(menu, entry, libraryState, liked, ::toggleFeaturedLike, categoryFocus, onFocused = { requester, _ -> returnTarget = requester }) { details = it }
             } else if (page == Destination.Popular) {
                 PopularPage(menu, entry, libraryState, liked, ::toggleFeaturedLike, categoryFocus, onFocused = { requester, _ -> returnTarget = requester }) { details = it }
             } else if (page == Destination.ComingSoon) {
@@ -895,6 +914,20 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         NavigationRail(page, menuItem, menu, Modifier.align(Alignment.CenterStart), { menuItem = it },
             destinations = visiblePages,
             expanded = true,
+            plugins = pluginPages,
+            activePlugin = pluginPage?.key,
+            onPlugin = {
+                detailParents.clear()
+                details = null
+                resume = null
+                homeGenre = null
+                search = false
+                allApps = false
+                returnTarget = entry
+                page = Destination.Home
+                pluginKey = it.key
+                scope.launch { withFrameNanos { }; returnToContent() }
+            },
             sidebar = {
                 if (page == Destination.Music) {
                     SharedAuraAmpSidebar(musicPlatform)
@@ -904,6 +937,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             },
             onRight = if (search && details == null) null else { { if (details != null) detailEntry.requestFocus() else returnToContent() } },
         ) { destination ->
+            pluginKey = null
             when (destination) {
                 Destination.Profile -> profilePicker = true
                 Destination.Settings -> settings = true
@@ -941,7 +975,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         dismissButton = { Pill(t("Not now")) { setTvAccess(false) } },
     )
     if (settings && canSettings) SettingsPanel(playback, catalog?.firstTitle != null, systemHistory, modules,
-        tvEnabled = tvEnabled, canManageTvAccess = owner, setTvAccess = ::setTvAccess, openSports = sportSettings,
+        tvEnabled = tvEnabled, canManageTvAccess = owner, setTvAccess = ::setTvAccess, openSports = sportSettings, openPlugins = openPluginSettings,
         onLanguageChange = { musicPlatform.setLanguage(it, profiles.active) },
         weatherCity = weatherCity, onWeatherCityChange = {
             weatherCity = it.trim().take(80)
@@ -983,9 +1017,10 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     requirement = "Requires AuraCore", toggle = modules::setAuraHome),
                 no.aura.box.AuraStoreModule("Anime", "Anime hub", modules.flags.anime, toggle = modules::setAnime),
                 no.aura.box.AuraStoreModule("AuraLive", "Live channels", modules.flags.live, toggle = modules::setLive),
+                no.aura.box.AuraStoreModule("Streaming Catalogs", "Trending fra strømmetjenester", modules.flags.streaming, toggle = modules::setStreaming),
             ), ultraMax = no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled, playback.ultraMax::setEnabled) { UltraMaxSection(playback) }) { value, change -> SettingsField(t("Manifest URL"), value, change) }
         },
-        openMusicSettings = { settings = false; ampSettings = true }) { settings = false; sportSettings = false }
+        openMusicSettings = { settings = false; ampSettings = true }) { settings = false; sportSettings = false; openPluginSettings = false }
     if (resumeError) androidx.compose.material3.AlertDialog(
         onDismissRequest = { resumeError = false },
         title = { Text(t("Continue watching")) },
@@ -1022,6 +1057,9 @@ internal fun NavigationRail(
     onRight: (() -> Unit)?,
     expanded: Boolean = false,
     sidebar: (@Composable () -> Unit)? = null,
+    plugins: List<no.aura.box.AuraPluginPage> = emptyList(),
+    activePlugin: String? = null,
+    onPlugin: (no.aura.box.AuraPluginPage) -> Unit = {},
     onNavigate: (Destination) -> Unit,
 ) {
     val menuDestinations = destinations.filterNot {
@@ -1037,11 +1075,11 @@ internal fun NavigationRail(
                 Text("AuraBox", fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
             menuDestinations.forEach { destination ->
-                val selected = page == destination
+                val selected = activePlugin == null && page == destination
                 val interaction = remember { MutableInteractionSource() }
                 val hovered by interaction.collectIsHoveredAsState()
                 val lit = focused == destination || hovered
-                val target = if (destination == menuEntryFor(page, menuDestinations)) Modifier.focusRequester(entry) else Modifier
+                val target = if (activePlugin == null && destination == menuEntryFor(page, menuDestinations)) Modifier.focusRequester(entry) else Modifier
                 Row(Modifier.then(target).fillMaxWidth().height(31.dp)
                     .onFocusChanged {
                         if (it.isFocused) onFocus(destination)
@@ -1058,6 +1096,23 @@ internal fun NavigationRail(
                     val ink = if (selected || lit) Orange else Color(0xFF959CA3)
                     Icon(destination.icon, null, Modifier.size(16.dp), tint = ink)
                     Text(if (destination == Destination.Home && LocalProfiles.current?.isChild == true) t(LocalProfiles.current?.let { it.options(it.active).age.label } ?: "Kids") else destination.label, color = ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            plugins.forEach { plugin ->
+                var hasFocus by remember(plugin.key) { mutableStateOf(false) }
+                val target = if (activePlugin == plugin.key) Modifier.focusRequester(entry) else Modifier
+                Row(Modifier.then(target).fillMaxWidth().height(31.dp).onFocusChanged { hasFocus = it.isFocused }
+                    .onPreviewKeyEvent {
+                        if (it.key == Key.DirectionRight && it.type == KeyEventType.KeyDown && onRight != null) {
+                            onRight()
+                            true
+                        } else false
+                    }.clickable { onPlugin(plugin) }.padding(horizontal = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                    val ink = if (hasFocus || activePlugin == plugin.key) Orange else Color(0xFF959CA3)
+                    Icon(plugin.icon, null, Modifier.size(16.dp), tint = ink)
+                    Text(if (plugin.key == "no.aura.iptv") t(plugin.title) else plugin.title, color = ink, fontSize = 12.sp,
+                        maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
             if (sidebar != null) { Spacer(Modifier.height(12.dp)); sidebar() }

@@ -46,19 +46,27 @@ internal object AuraStoreNetwork {
     private val relay by lazy { StreamProxy() }
 
     suspend fun json(rawUrl: String): String? = runInterruptible(Dispatchers.IO) {
-        val url = storeUrl(rawUrl) ?: return@runInterruptible null
-        try {
-            val request = Request.Builder().url(url).header("Accept", "application/json").build()
-            (if (url.isLocal()) localJson else jsonClient).newCall(request).execute().use { response ->
-                val body = response.body
-                val type = body.contentType()
-                val isJson = (type?.type == "application" && (type.subtype == "json" || type.subtype.endsWith("+json"))) ||
-                    (type?.type == "text" && (type.subtype == "plain" || type.subtype == "json"))
-                if (response.code != 200 || !isJson) return@use null
-                val buffer = body.source()
-                if (buffer.request(MAX_STORE_RESPONSE.toLong() + 1)) null else buffer.readUtf8()
-            }
-        } catch (_: IOException) { null }
+        var url = storeUrl(rawUrl) ?: return@runInterruptible null
+        val client = if (url.isLocal()) localJson else jsonClient
+        repeat(4) {
+            val request = Request.Builder().url(url).header("Accept", "application/json, text/plain").build()
+            try {
+                client.newCall(request).execute().use { response ->
+                    if (response.code in setOf(301, 302, 303, 307, 308)) {
+                        val next = response.header("Location")?.let(url::resolve)?.toString()?.let(::storeUrl)
+                            ?: return@runInterruptible null
+                        if (next.scheme != url.scheme || next.host != url.host || next.port != url.port) return@runInterruptible null
+                        url = next
+                    } else {
+                        if (!response.isSuccessful) return@runInterruptible null
+                        val body = response.body.source()
+                        if (body.request(MAX_STORE_RESPONSE.toLong() + 1)) return@runInterruptible null
+                        return@runInterruptible body.readUtf8().trim().takeIf { it.startsWith('{') || it.startsWith('[') }
+                    }
+                }
+            } catch (_: IOException) { return@runInterruptible null }
+        }
+        null
     }
 
     /** A plugin's settings (AuraStore settings extension): GET, or PUT with a JSON body. 200 and 400 answers come back. */

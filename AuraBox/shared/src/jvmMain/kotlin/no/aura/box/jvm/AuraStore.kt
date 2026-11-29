@@ -1,5 +1,10 @@
 package no.aura.box.jvm
 
+import no.aura.box.AuraIptvId
+import no.aura.box.AuraIptvUrl
+import no.aura.box.AuraPluginPage
+import no.aura.box.manifestPages
+
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -53,6 +58,8 @@ internal data class StorePlugin(
     val mediaOrigins: Set<String>, val document: String, val usesStremio: Boolean = false,
     /** Origin-relative path of the plugin's settings (`capabilities.settings` or, in a Stremio manifest, `aura.settings`). */
     val settingsPath: String? = null,
+    val pages: List<AuraPluginPage> = emptyList(),
+    val streamNamespaces: Map<String, Set<String>> = emptyMap(),
 ) {
     val origin get() = manifestUrl.origin()
     val local get() = localStoreHost(manifestUrl.host)
@@ -62,10 +69,11 @@ internal data class StorePlugin(
         val movie = ref.type == MediaType.MOVIE
         val type = if (movie) "movie" else "episode"
         if (type !in types || (!movie && ((season ?: 0) <= 0 || (episode ?: 0) <= 0))) return null
-        val includeTmdb = "tmdb" in namespaces
-        val validImdb = imdb?.takeIf { "imdb" in namespaces && it.matches(Regex("tt[0-9]{1,10}")) }
+        val accepted = streamNamespaces[type] ?: namespaces
+        val includeTmdb = "tmdb" in accepted
+        val validImdb = imdb?.takeIf { "imdb" in accepted && it.matches(Regex("tt[0-9]{1,10}")) }
         if (usesStremio) {
-            val id = validImdb ?: return null
+            val id = validImdb ?: if (includeTmdb) "tmdb:${ref.id}" else return null
             val videoId = if (movie) id else "$id:$season:$episode"
             return manifestUrl.newBuilder().removePathSegment(manifestUrl.pathSize - 1)
                 .addPathSegment("stream").addPathSegment(if (movie) "movie" else "series")
@@ -113,6 +121,8 @@ internal class AuraStore(
 
     /** Installed plugins AuraBox may ask now: local ones only while the developer switch is on. */
     private val usable get() = plugins.filter { !it.local || AuraStoreDeveloper.localPlugins }
+
+    val pages get() = usable.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
 
     fun setLocal(enabled: Boolean): Boolean {
         if (!prefs.putBoolean("local-plugins", enabled)) return false
@@ -165,9 +175,14 @@ internal class AuraStore(
     }
 
     suspend fun preview(url: String, json: String? = null): StorePlugin? {
-        val address = if (url.startsWith("stremio://", ignoreCase = true)) "https://" + url.substring(10) else url
-        val endpoint = storeUrl(address)?.takeIf { it.query == null } ?: return null
-        return parse(endpoint.toString(), json ?: fetch(endpoint.toString()) ?: return null)
+        val clean = url.trim()
+        val address = if (clean.startsWith("stremio://", ignoreCase = true)) "https://" + clean.substring(10) else clean
+        val endpoint = storeUrl(address) ?: return null
+        if (json != null) return parse(endpoint.toString(), json)
+        fetch(endpoint.toString())?.let { parse(endpoint.toString(), it) }?.let { return it }
+        if (endpoint.pathSegments.lastOrNull()?.endsWith(".json", ignoreCase = true) == true) return null
+        val candidate = endpoint.newBuilder().encodedPath(endpoint.encodedPath.trimEnd('/') + "/manifest.json").build()
+        return fetch(candidate.toString())?.let { parse(candidate.toString(), it) }
     }
 
     private fun settingsKey(plugin: StorePlugin) = "remote-settings.${plugin.id}|${plugin.origin}"
@@ -310,7 +325,7 @@ internal class AuraStore(
     }
 
     private fun parse(url: String, document: String, local: Boolean = AuraStoreDeveloper.localPlugins): StorePlugin? {
-        val manifest = storeUrl(url, local)?.takeIf { it.query == null } ?: return null
+        val manifest = storeUrl(url, local) ?: return null
         val root = document.takeIf { it.length <= MAX_MANIFEST }?.let(::parseStoreJson).obj() ?: return null
         if ("schemaVersion" !in root) return parseStremio(manifest, root, document)
         if (root["schemaVersion"] != 1.0) return null
@@ -319,40 +334,70 @@ internal class AuraStore(
         val name = root.text("name", 80) ?: return null
         val publisher = root.text("publisher", 80) ?: return null
         val description = root.text("description", 400) ?: return null
-        val streams = root["capabilities"].obj()?.get("streams").obj() ?: return null
+        val caps = root["capabilities"].obj() ?: return null
+        val pages = validatedPages(manifest, root, id) ?: return null
+        val settings = caps["settings"].obj()?.let(::pluginPath)
+        val streams = caps["streams"].obj()
+        if (streams == null) {
+            if ("streams" in caps || pages.isEmpty()) return null
+            return StorePlugin(id, name, publisher, description, version, manifest, "", emptySet(), emptySet(),
+                emptySet(), document, settingsPath = settings, pages = pages)
+        }
         val path = pluginPath(streams) ?: return null
-        val types = strings(streams["mediaTypes"], 2)?.takeIf { it.all { type -> type == "movie" || type == "episode" } } ?: return null
-        val namespaces = strings(streams["idNamespaces"], 2)?.takeIf { it.all { ns -> ns == "tmdb" || ns == "imdb" } } ?: return null
-        val origins = strings(streams["mediaOrigins"], 6)?.map { value ->
-            val origin = storeUrl(value)?.takeIf { it.encodedPath == "/" && it.query == null } ?: return null
-            origin.origin()
-        }?.toSet() ?: return null
-        val settings = root["capabilities"].obj()?.get("settings").obj()?.let(::pluginPath)
-        return StorePlugin(id, name, publisher, description, version, manifest, path, types, namespaces, origins, document, settingsPath = settings)
+        val types = strings(streams["mediaTypes"], 3)?.takeIf { it.all { type -> type in setOf("movie", "episode", "tv") } } ?: return null
+        val namespaces = if (types == setOf("tv")) emptySet() else
+            strings(streams["idNamespaces"], 2)?.takeIf { it.all { ns -> ns == "tmdb" || ns == "imdb" } } ?: return null
+        val origins = if (types == setOf("tv") && streams["mediaOrigins"] == emptyList<Any>()) emptySet() else
+            strings(streams["mediaOrigins"], 6)?.map { value ->
+                val origin = storeUrl(value, local)?.takeIf { it.encodedPath == "/" && it.query == null } ?: return null
+                origin.origin()
+            }?.toSet() ?: return null
+        return StorePlugin(id, name, publisher, description, version, manifest, path, types, namespaces, origins,
+            document, settingsPath = settings, pages = pages)
+    }
+
+    private fun validatedPages(manifest: HttpUrl, root: Map<String, Any?>, id: String): List<AuraPluginPage>? {
+        val official = storeUrl(AuraIptvUrl)!!
+        if (id == AuraIptvId && manifest != official) return null
+        val base = manifest.newBuilder().removePathSegment(manifest.pathSize - 1).query(null).build().toString().trimEnd('/')
+        return manifestPages(root, manifest.origin(), id, base)
     }
 
     private fun parseStremio(manifest: HttpUrl, root: Map<String, Any?>, document: String): StorePlugin? {
-        if (manifest.pathSegments.lastOrNull() != "manifest.json") return null
         val id = root.text("id", 120)?.takeIf { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) } ?: return null
         val name = root.text("name", 80) ?: return null
         val version = root.text("version", 50)?.takeIf(pluginVersion::matches) ?: return null
-        val resources = root["resources"] as? List<*> ?: return null
-        val declaredTypes = (root["types"] as? List<*>).orEmpty().filterIsInstance<String>().toSet()
+        val pages = validatedPages(manifest, root, id) ?: return null
+        val resources = (root["resources"] as? List<*>).orEmpty()
+        val declaredTypes = (root["types"] as? List<*>).orEmpty().filterIsInstance<String>()
         val globalPrefixes = root["idPrefixes"] as? List<*>
-        val supported = resources.flatMap { resource ->
+        val supported = mutableMapOf<String, Set<String>>()
+        for (resource in resources) {
             val descriptor = resource.obj()
-            if (resource != "stream" && descriptor?.get("name") != "stream") return@flatMap emptyList()
+            if (resource != "stream" && descriptor?.get("name") != "stream") continue
             val prefixes = (descriptor?.get("idPrefixes") as? List<*>) ?: globalPrefixes
-            if (!prefixes.isNullOrEmpty() && prefixes.none { it == "tt" }) return@flatMap emptyList()
-            val types = (descriptor?.get("types") as? List<*>)?.filterIsInstance<String>() ?: declaredTypes
-            types.mapNotNull { type ->
-                when (type) { "movie" -> "movie"; "series" -> "episode"; else -> null }
+            val namespaces = buildSet {
+                if (prefixes.isNullOrEmpty() || "tt" in prefixes) add("imdb")
+                if (prefixes?.any { it == "tmdb" || it == "tmdb:" } == true) add("tmdb")
             }
-        }.toSet()
-        if (supported.isEmpty()) return null
+            val types = (descriptor?.get("types") as? List<*>)?.filterIsInstance<String>() ?: declaredTypes
+            for (type in types) {
+                val normalized = when (type) {
+                    "movie" -> "movie"
+                    "series" -> "episode"
+                    "tv", "channel" -> "tv"
+                    else -> continue
+                }
+                if (normalized == "tv" || namespaces.isNotEmpty()) {
+                    supported[normalized] = supported[normalized].orEmpty() + namespaces
+                }
+            }
+        }
+        if (supported.isEmpty() && pages.isEmpty()) return null
         return StorePlugin(id, name, root.text("publisher", 80) ?: manifest.host, root.text("description", 400) ?: "",
-            version, manifest, "", supported, setOf("imdb"), emptySet(), document, usesStremio = true,
-            settingsPath = root["aura"].obj()?.get("settings").obj()?.let(::pluginPath))
+            version, manifest, "", supported.keys, supported.values.flatten().toSet(), emptySet(), document,
+            usesStremio = true, settingsPath = root["aura"].obj()?.get("settings").obj()?.let(::pluginPath),
+            pages = pages, streamNamespaces = supported)
     }
 
     private fun pluginPath(block: Map<String, Any?>): String? =

@@ -1,8 +1,8 @@
 package no.aura.plugins.iptv
 
-import java.time.LocalDateTime
-import java.time.ZoneOffset
-import java.time.format.DateTimeFormatter
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.UtcOffset
+import kotlinx.datetime.toInstant
 
 object XmltvParser {
     private val progRegex = Regex("""<programme\s+([^>]+)>([\s\S]*?)</programme>""", RegexOption.IGNORE_CASE)
@@ -12,11 +12,9 @@ object XmltvParser {
     private val titleRegex = Regex("""<title[^>]*>([^<]+)</title>""", RegexOption.IGNORE_CASE)
     private val descRegex = Regex("""<desc[^>]*>([^<]+)</desc>""", RegexOption.IGNORE_CASE)
 
-    private val dtf = DateTimeFormatter.ofPattern("yyyyMMddHHmmss")
-
     fun parse(xmlContent: String): Map<String, List<IptvProgram>> {
         val map = mutableMapOf<String, MutableList<IptvProgram>>()
-        val now = System.currentTimeMillis() / 1000L
+        val now = kotlin.time.Clock.System.now().epochSeconds
 
         progRegex.findAll(xmlContent).forEach { match ->
             val attrs = match.groupValues[1]
@@ -54,15 +52,17 @@ object XmltvParser {
         if (cleaned.length < 14) return null
         val digits = cleaned.take(14)
         return try {
-            val ldt = LocalDateTime.parse(digits, dtf)
+            val (year, month, day) = listOf(digits.take(4), digits.substring(4, 6), digits.substring(6, 8)).map(String::toInt)
+            val (hour, minute, second) = digits.substring(8).chunked(2).map(String::toInt)
+            val ldt = LocalDateTime(year, month, day, hour, minute, second)
             // Parse optional timezone e.g. +0100 or -0500
             val tzStr = cleaned.drop(14).trim().take(5)
             val offset = if (tzStr.length == 5 && (tzStr.startsWith("+") || tzStr.startsWith("-"))) {
-                ZoneOffset.of(tzStr)
+                UtcOffset.parse(tzStr.take(3) + ":" + tzStr.takeLast(2))
             } else {
-                ZoneOffset.UTC
+                UtcOffset.ZERO
             }
-            ldt.toEpochSecond(offset)
+            ldt.toInstant(offset).epochSeconds
         } catch (_: Exception) {
             null
         }

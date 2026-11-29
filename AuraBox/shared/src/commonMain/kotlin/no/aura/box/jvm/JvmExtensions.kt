@@ -231,6 +231,21 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     internal val playback = PlaybackSettings({ profileCodeStore(pluginProfile) }, pluginProfiles.prefs(pluginProfile))
     private var activePluginPrefs by mutableStateOf(pluginProfiles.prefs(pluginProfile))
     private val auraStore = AuraStoreApi(activePluginPrefs)
+    override val pluginPages get() = if (auraStoreRestricted) emptyList() else auraStore.pages
+
+    @Composable
+    override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?) {
+        if (page !in pluginPages) return
+        val iptv = profileIptvSettings
+        if (page.key == no.aura.box.AuraIptvId && iptv != null) {
+            SharedIptvPage(page.title, iptv, entry, onSettings) { url, title ->
+                playVideo(VideoSession(title, listOf(VideoSource("Live TV", "", "") { url })))
+            }
+        } else {
+            no.aura.box.PluginDocumentPage(page, entry, auraStore::pageDocument, onSettings, onPlay ?: { url, title -> playVideo(url, title) })
+        }
+    }
+
     override val profileIptvSettings get() = activePluginPrefs.takeIf {
         !auraStoreRestricted && auraStore.installed("no.aura.iptv")
     }

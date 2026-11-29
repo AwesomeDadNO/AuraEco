@@ -207,6 +207,12 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     val savedForAlerts = library.saved + sharedWatchlist + extensions?.importedWatchlist.orEmpty() +
         extensions?.seriesInProgress.orEmpty() + library.watchedEpisodes.map { it.substringBefore(":s") }
     var page by remember { mutableStateOf(Destination.entries.firstOrNull { it.name == startPage } ?: Destination.Home) }
+    val pluginPages = extensions?.pluginPages.orEmpty()
+    val mayManagePlugins = LocalProfileSettingsAccess.current
+    var openPluginSettings by remember { mutableStateOf(false) }
+    var pluginKey by remember { mutableStateOf<String?>(null) }
+    val pluginPage = pluginPages.firstOrNull { it.key == pluginKey }
+    LaunchedEffect(pluginPages) { if (pluginPage == null) pluginKey = null }
     var search by remember { mutableStateOf(false) }
     var query by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf<Pair<WheelGenre, List<MediaType>>?>(null) }
@@ -220,15 +226,17 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     }
     val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled, animeEnabled, auraHomeEnabled)
     val compactBar = compactBar(platform, sportsEnabled, ampEnabled)
-    LaunchedEffect(destinations, page) { if (page !in destinations && page != Destination.Home) page = Destination.Home }
+    LaunchedEffect(destinations, page) { if (page !in destinations && page !in setOf(Destination.Home, Destination.More)) page = Destination.Home }
     fun open(title: TmdbTitle) { details.add(title) }
-    fun navigate(to: Destination) { search = false; query = ""; genre = null; details.clear(); page = to }
+    fun navigate(to: Destination) { openPluginSettings = false; pluginKey = null; search = false; query = ""; genre = null; details.clear(); page = to }
+    fun openPlugin(target: AuraPluginPage) { navigate(Destination.More); pluginKey = target.key }
     LaunchedEffect(homeRequest) { if (homeRequest > 0) navigate(Destination.Home) }
     fun back(): Boolean = when {
         details.isNotEmpty() -> { details.removeAt(details.lastIndex); true }
         search -> { search = false; query = ""; true }
         genre != null -> { genre = null; true }
-        page != Destination.Home -> { page = Destination.Home; true }
+        pluginPage != null -> { pluginKey = null; true }
+        page != Destination.Home -> { navigate(Destination.Home); true }
         else -> false
     }
     val musicExpanded = extensions?.musicExpanded == true
@@ -283,6 +291,12 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                             }
                             search -> SearchPage(query, { query = it }, ::open)
                             g != null -> GenreBrowse(g.first, g.second, { genre = null }, ::open)
+                            pluginPage != null -> key(pluginPage.key) {
+                                extensions?.PluginPage(pluginPage, onSettings = if (mayManagePlugins) ({
+                                    navigate(Destination.Settings)
+                                    openPluginSettings = true
+                                }) else null)
+                            }
                             else -> when (page) {
                                 Destination.Home -> HomePage(catalog, genres, sports, sportsEnabled, ampEnabled, library, { catalog = null; reload++ }, ::open,
                                     { w, t -> genre = w to t })
@@ -311,8 +325,8 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                             platform.store.put("module.amp", enabled.toString())
                                             onAmpChanged(enabled)
                                         }
-                                    }) { weatherReload++ }
-                                Destination.More -> MorePage(destinations.filter { it !in compactBar && it !in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, ::navigate)
+                                    }, openPlugins = openPluginSettings) { weatherReload++ }
+                                Destination.More -> MorePage(destinations.filter { it !in compactBar && it !in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, ::navigate, pluginPages, ::openPlugin)
                             }
                         }
                     }
@@ -338,7 +352,8 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 }
             } else {
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    SideMenu(destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, if (!search && details.isEmpty()) page else null, ::navigate) {
+                    SideMenu(destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, if (!search && details.isEmpty() && pluginPage == null) page else null, ::navigate,
+                        pluginPages = pluginPages, activePlugin = pluginPage?.key, onPlugin = ::openPlugin) {
                         if (page == Destination.Music && details.isEmpty()) {
                             platform.extensions?.MusicSidebar()
                         } else if (page == Destination.Home && !search && details.isEmpty() && ampEnabled) {
@@ -367,7 +382,9 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
 internal val SideMenuWidth = 264.dp
 
 @Composable
-internal fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, homeLabel: String = Destination.Home.label, resume: @Composable () -> Unit) {
+internal fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, homeLabel: String = Destination.Home.label,
+                      pluginPages: List<AuraPluginPage> = emptyList(), activePlugin: String? = null,
+                      onPlugin: (AuraPluginPage) -> Unit = {}, resume: @Composable () -> Unit) {
     Column(Modifier.width(SideMenuWidth).fillMaxHeight()
         .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
         verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -387,6 +404,16 @@ internal fun SideMenu(destinations: List<Destination>, current: Destination?, na
                 horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(destination.icon, null, Modifier.size(19.dp), tint = ink)
                 Text(if (destination == Destination.Home) homeLabel else destination.label, color = ink, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
+            }
+        }
+        for (plugin in pluginPages) {
+            val (source, lit) = rememberHighlight()
+            val ink = if (activePlugin == plugin.key || lit) Brand else Muted
+            Row(Modifier.fillMaxWidth().height(43.dp).hoverable(source)
+                .clickable(interactionSource = source, indication = null) { onPlugin(plugin) }.padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Icon(plugin.icon, null, Modifier.size(19.dp), tint = ink)
+                Text(if (plugin.key == AuraIptvId) t(plugin.title) else plugin.title, color = ink, maxLines = 1)
             }
         }
         Spacer(Modifier.height(16.dp))
@@ -448,10 +475,13 @@ internal fun TopBar(
 }
 
 @Composable
-private fun MorePage(items: List<Destination>, navigate: (Destination) -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+private fun MorePage(items: List<Destination>, navigate: (Destination) -> Unit,
+                     plugins: List<AuraPluginPage>, openPlugin: (AuraPluginPage) -> Unit) {
+    Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(t("More"), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         items.forEach { d -> Pill(d.label, d.icon, modifier = Modifier.fillMaxWidth()) { navigate(d) } }
+        plugins.forEach { plugin -> Pill(if (plugin.key == AuraIptvId) t(plugin.title) else plugin.title, plugin.icon,
+            modifier = Modifier.fillMaxWidth()) { openPlugin(plugin) } }
     }
 }
 

@@ -770,7 +770,7 @@ private enum class AuraSettingsSection(val label: String, val integration: AuraI
 
 @Composable
 internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, animeEnabled: Boolean, auraHomeEnabled: Boolean,
-    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, onWeatherChanged: () -> Unit) {
+    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onWeatherChanged: () -> Unit) {
     val profileSync = LocalAuraProfileSettings.current
     val openUsers = no.aura.box.LocalOpenUsers.current
     val owner = no.aura.box.LocalProfileSettingsAccess.current
@@ -781,7 +781,7 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
             else -> true
         }
     } else listOf(AuraSettingsSection.General, AuraSettingsSection.Playback, AuraSettingsSection.About)
-    var section by remember { mutableStateOf(AuraSettingsSection.General) }
+    var section by remember { mutableStateOf(AuraSettingsSection.Plugins.takeIf { openPlugins && it in sections } ?: AuraSettingsSection.General) }
     Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(t("Settings"), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Shelf("") {

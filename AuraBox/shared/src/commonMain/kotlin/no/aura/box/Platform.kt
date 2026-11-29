@@ -1,6 +1,7 @@
 package no.aura.box
 
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.text.font.FontFamily
 
@@ -85,6 +86,8 @@ data class AuraStoreBuiltInPlugin(
 class AuraStoreSource(val label: String, val provider: String, val height: Int, val url: String)
 
 interface AuraExtensions {
+    val pluginPages: List<AuraPluginPage> get() = emptyList()
+    @Composable fun PluginPage(page: AuraPluginPage, entry: Modifier = Modifier, onSettings: (() -> Unit)? = null, onPlay: ((String, String) -> Unit)? = null) {}
     val hasAuraStore: Boolean get() = false
     val installedAuraStorePlugins: Int get() = 0
     fun hasAuraStoreSourceFor(titleKey: String): Boolean = false

@@ -27,7 +27,7 @@ En plugin kan starte med statiske JSON-filer eller generere svar dynamisk. AuraB
 
 TMDBs leverandørdata opplyser om tilgjengelighet og tilbudsform. De gir ingen garanti for at et abonnement inkluderer tittelen eller at en bestemt episode kan åpnes direkte. Vis JustWatch-kreditering der tilbudene vises, og skill mellom «Åpne app» og direkte avspilling der det er relevant. [TMDB for film](https://developer.themoviedb.org/reference/movie-watch-providers) · [TMDB for TV](https://developer.themoviedb.org/reference/tv-series-watch-providers) · [TMDBs eksterne ID-er](https://developer.themoviedb.org/reference/movie-external-ids) · [Androids pakkevisibilitet](https://developer.android.com/training/package-visibility)
 
-Stremio-adapteren bruker manifestets `stream`-ressurs og IMDb-ID. For episoder sendes seriens IMDb-ID sammen med sesong og episode. Den støtter offentlige HTTPS-kilder i MP4 eller Matroska, inkludert omdirigeringer som går gjennom den samme domenesjekken. En bruker kan importere sin egen konfigurerte AIOStreams-manifestlenke. AuraStore skiller slik en brukers valgte kilde fra de offisielle, innebygde pluginene. Import av eksterne manifester er tilgjengelig på TV, Android-nettbrett og desktop. iPad har UltraMax og kan konfigurere AuraStreams og AuraIPTV fra en synket profil. Runtime og manuell manifestimport for eksterne plugins i iPad-appen krever en egen port. [Stremio-protokollen](https://stremio.github.io/stremio-addon-sdk/protocol.html) · [AIOStreams' installasjonsguide](https://github.com/Viren070/AIOStreams/blob/main/packages/docs/content/docs/configuration/setup.mdx)
+Stremio-adapteren bruker manifestets `stream`-ressurs og støtter IMDb-ID og deklarert `tmdb:`-prefiks. For episoder sendes seriens IMDb-ID sammen med sesong og episode. Den støtter offentlige HTTPS-kilder i MP4 eller Matroska, inkludert omdirigeringer som går gjennom den samme domenesjekken. En bruker kan importere sin egen konfigurerte AIOStreams-manifestlenke. AuraStore skiller slik en brukers valgte kilde fra de offisielle, innebygde pluginene. På desktop, Android-nettbrett og TV er både filmkilder og deklarerte sider tilgjengelige. iPad har UltraMax, AuraIPTV og import av HTTPS-manifester med sider. Eksterne film- og seriekilder fra manifester er foreløpig begrenset til JVM-versjonene. [Stremio-protokollen](https://stremio.github.io/stremio-addon-sdk/protocol.html) · [AIOStreams' installasjonsguide](https://github.com/Viren070/AIOStreams/blob/main/packages/docs/content/docs/configuration/setup.mdx)
 
 ## AuraStore JSON v1
 
@@ -64,6 +64,32 @@ Tre dokumenttyper har hvert sitt formål. **Katalogen** velger hva butikken vise
 | `capabilities.streams.path` | Påkrevd relativt til origin, med innledende `/`. Ingen URL-skjemaer, ekstern host, query eller fragment. |
 | `mediaTypes`, `idNamespaces` | Påkrevde, ikke-tomme lister. V1 godtar `movie` og `episode`, og `tmdb` og `imdb`. |
 | `mediaOrigins` | Påkrevd liste over eksakte HTTPS-origins for mediefiler. Nye origins krever aksept ved oppdatering. |
+
+### Sider og menyikoner
+
+Legg til `aura.page` i et AuraStore- eller Stremio-manifest for å vise et menypunkt etter installasjon. Siden følger aktiv profil. Avinstallering fjerner menypunktet.
+
+```json
+{
+  "page": {
+    "enabled": true,
+    "route": "trailers",
+    "title": "Trailers",
+    "icon": "Movie",
+    "layout": "catalog_rows",
+    "order": 50,
+    "path": "/aura/trailers.json"
+  }
+}
+```
+
+Plasser objektet ovenfor under nøkkelen `aura`. Bruk små bokstaver, sifre, bindestrek eller understrek i `route`, med en bokstav først. Tillatte ikoner er `Apps`, `TV`, `Sensors`, `Movie`, `Music`, `Sports` og `Star`. `order` er et heltall fra 0 til 1000 (standard 100).
+
+`path` peker på JSON hos manifestets origin. En Stremio-plugin kan alternativt deklarere en katalog med `id` lik `route`. Appen henter da `catalog/{type}/{id}.json` relativt til mappen der manifestet ligger.
+
+Side-JSON kan inneholde `description` og en liste `items`. Hvert element har `title` og kan ha `description`, `image`, `stream` og `group`. Angi bilde og strøm med sti på samme origin. Stremio-kataloger kan returnere `metas` med `name` og `poster`. `catalog_rows` fordeler elementer i horisontale rader etter `group`. `grid` viser kort i rutenett. `channels_epg` viser kanalkort med kategorier og feltene `now` og `next` for programinformasjon. Et element med gyldig `stream` kan åpnes i avspilleren.
+
+AuraIPTV bruker sin egen kanal- og programguide med M3U/M3U8, Xtream og HDHomeRun fra brukerens profil.
 
 ### Oppslag
 

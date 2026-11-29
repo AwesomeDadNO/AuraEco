@@ -219,7 +219,7 @@ internal fun AllAppsPage(menu: FocusRequester, entry: FocusRequester, onFocused:
 
 /** Live: the live TV apps on this TV and BYO-IPTV channels. */
 @Composable
-internal fun LivePage(menu: FocusRequester, entry: FocusRequester, repository: IptvRepository) {
+internal fun LivePage(menu: FocusRequester, entry: FocusRequester, repository: IptvRepository, onSettings: (() -> Unit)? = null) {
     val context = LocalContext.current
     var apps by remember { mutableStateOf<List<TvApp>?>(null) }
     LaunchedEffect(Unit) { apps = loadTvApps(context, ::isLiveApp) }
@@ -241,7 +241,10 @@ internal fun LivePage(menu: FocusRequester, entry: FocusRequester, repository: I
     Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Text("Live TV", fontSize = 38.sp, fontWeight = FontWeight.Bold, color = Color.White)
-            if (iptvLoading) {
+            if (onSettings != null) {
+                Pill(t("Settings"), modifier = if (iptvChannels.isEmpty() && apps.isNullOrEmpty()) Modifier.focusRequester(entry) else Modifier,
+                    onClick = onSettings)
+            } else if (iptvLoading) {
                 Text(t("Laster kanaler …"), color = IptvOrange, fontSize = 14.sp)
             }
         }

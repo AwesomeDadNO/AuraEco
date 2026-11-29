@@ -28,7 +28,7 @@ data class IptvProgram(
 ) {
     val progressFraction: Float
         get() {
-            val now = System.currentTimeMillis() / 1000L
+            val now = kotlin.time.Clock.System.now().epochSeconds
             if (endEpochSec <= startEpochSec || now < startEpochSec) return 0f
             if (now >= endEpochSec) return 1f
             return (now - startEpochSec).toFloat() / (endEpochSec - startEpochSec).toFloat()

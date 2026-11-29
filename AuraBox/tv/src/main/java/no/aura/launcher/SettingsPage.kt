@@ -67,7 +67,7 @@ private enum class SettingsSection(private val labelKey: String) {
 @Composable
 internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
-    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
+    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openPlugins: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
     weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
     ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
 ) {
@@ -81,7 +81,11 @@ internal fun SettingsPanel(
     val profiles = LocalProfiles.current
     val owner = profiles?.mayCreate() == true
     val sections = if (owner) SettingsSection.entries else listOf(SettingsSection.General, SettingsSection.Playback, SettingsSection.About)
-    var section by remember(owner) { mutableStateOf(if (owner && openSports) SettingsSection.Sports else SettingsSection.General) }
+    var section by remember(owner) { mutableStateOf(when {
+        owner && openPlugins -> SettingsSection.Plugins
+        owner && openSports -> SettingsSection.Sports
+        else -> SettingsSection.General
+    }) }
     var generalDetail by remember { mutableStateOf<GeneralDetail?>(null) }
     val categories = remember { SettingsSection.entries.associateWith { FocusRequester() } }
     val density = LocalDensity.current
@@ -219,6 +223,7 @@ internal fun SettingsPanel(
                                             SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
                                             SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
                                             SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
+                                            SettingsToggle("Streaming Catalogs", modules.flags.streaming, modules::setStreaming)
                                             SettingsToggle("AuraHome", modules.flags.auraHome, modules::setAuraHome)
                                             Text(t("Requires AuraCore"), color = SettingsMuted, fontSize = 13.sp)
                                         }

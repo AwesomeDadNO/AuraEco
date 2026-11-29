@@ -1,5 +1,8 @@
 package no.aura.box.jvm
 
+import no.aura.box.AuraIptvId
+import no.aura.box.AuraIptvManifest
+import no.aura.box.AuraIptvUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -108,4 +111,52 @@ class AuraStoreTest {
         assertTrue(store.available)
         assertEquals(listOf("Big Buck Bunny"), store.sources("tmdb:movie:10378", null, null, null).map { it.label })
     }
+
+    @Test fun installedIptvAddsLivePageWithoutClaimingMovies() = runBlocking {
+        val prefs = MemoryPrefs()
+        val store = AuraStore(prefs, { null })
+        val plugin = assertNotNull(store.preview(AuraIptvUrl, AuraIptvManifest))
+        assertFalse(store.supports("tmdb:movie:12"))
+        assertTrue(store.pages.isEmpty())
+        assertTrue(store.install(plugin))
+        assertEquals(AuraIptvId, store.pages.single().key)
+        assertFalse(store.supports("tmdb:movie:12"))
+        val restored = AuraStore(prefs, { null })
+        assertEquals("Live TV", restored.pages.single().title)
+        assertTrue(restored.remove(plugin))
+        assertTrue(restored.pages.isEmpty())
+        assertNull(store.preview("https://example.org/manifest.json", AuraIptvManifest))
+    }
+
+    @Test fun pluginPageOnlyRendersValidatedSameOriginContent() = runBlocking {
+        val store = AuraStore(MemoryPrefs(), { null })
+        val doc = """{"id":"test.guide","name":"Guide","version":"1.0.0","aura":{"page":{
+            "enabled":true,"route":"trailers","title":"Trailers","icon":"Movie","layout":"catalog_rows",
+            "path":"/guide/trailers","order":50}}}"""
+        val plugin = assertNotNull(store.preview(manifestUrl, doc))
+        assertTrue(store.install(plugin))
+        assertEquals("https://plugin.example/guide/trailers", store.pages.single().endpoint)
+        assertNull(store.preview(manifestUrl, doc.replace("/guide/trailers", "//other.example/guide")))
+        assertNull(store.preview(manifestUrl, doc.replace("/guide/trailers", "/guide/../secret")))
+    }
+
+
+    @Test fun customManifestUrlAndTmdbIdResolveFromThePluginDirectory() = runBlocking {
+        val requests = mutableListOf<String>()
+        val base = "https://plugin.example/setup/"
+        val manifest = """{"id":"test.tmdb","name":"TMDB source","version":"1.0.0",
+            "resources":[{"name":"stream","types":["movie"],"idPrefixes":["tmdb:"]}]}"""
+        val store = AuraStore(MemoryPrefs(), {
+            requests += it
+            when (it) {
+                base + "manifest.json" -> manifest
+                base + "stream/movie/tmdb:12.json" -> """{"streams":[{"url":"https://media.example/video.mp4"}]}"""
+                else -> null
+            }
+        })
+        assertTrue(store.install(assertNotNull(store.preview(base))))
+        assertEquals("https://media.example/video.mp4", store.sources("tmdb:movie:12", null, null, null).single().url)
+        assertEquals(listOf(base, base + "manifest.json", base + "stream/movie/tmdb:12.json"), requests)
+    }
+
 }
