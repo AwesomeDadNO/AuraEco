@@ -41,7 +41,19 @@ import no.aura.os.v2.tmdb.TmdbResult
 import no.aura.os.v2.tmdb.TitleRef
 import no.aura.os.v2.ultramax.*
 
+// On Google TV Streamer an sRGB backdrop can be lifted above black against HDR video.
+internal fun defaultTrueBlackBars(device: String): Boolean = device.equals("kirkwood", ignoreCase = true)
+
 internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? = null, val auraProfile: String = "p_admin", val preferences: () -> no.aura.box.AuraPlaybackPreferences = { no.aura.box.AuraPlaybackPreferences() }, val autoSync: () -> Boolean = { true }) {
+    private val displayPreferences = context.getSharedPreferences("aura_video_output", 0)
+    var trueBlackBars by mutableStateOf(displayPreferences.getBoolean("true_black_bars", defaultTrueBlackBars(android.os.Build.DEVICE)))
+        private set
+
+    fun updateTrueBlackBars(enabled: Boolean) {
+        trueBlackBars = enabled
+        displayPreferences.edit().putBoolean("true_black_bars", enabled).apply()
+    }
+
     private val prefs = context.getSharedPreferences("aura_playback", 0)
     private val store = KeystoreUltraCodeStore(context)
     private val legacyStore = KeystoreUltraCodeStore(prefs)
@@ -99,13 +111,37 @@ internal data class PlaySelection(
     val artwork: String? = null, val startMs: Long = 0, val startFraction: Float = 0f,
 )
 
+private fun isDisplayDolbyVisionSupported(context: Context): Boolean {
+    val displays = context.getSystemService(android.hardware.display.DisplayManager::class.java)
+    val activeDisplay = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+        runCatching { context.display }.getOrNull()
+    } else null
+    val display = activeDisplay ?: displays?.getDisplay(android.view.Display.DEFAULT_DISPLAY)
+    return display?.hdrCapabilities?.supportedHdrTypes
+        ?.contains(android.view.Display.HdrCapabilities.HDR_TYPE_DOLBY_VISION) == true
+}
+
+private val dolbyVisionTag = Regex("""\b(?:DV|DOVI|Dolby[ ._-]+Vision)\b""", RegexOption.IGNORE_CASE)
+private val hdrFallbackTag = Regex("""\b(?:HDR(?:10)?|HLG)\b""", RegexOption.IGNORE_CASE)
+
+internal fun sortStreamsForDisplay(streams: List<UltraStream>, dvSupported: Boolean): List<UltraStream> {
+    if (dvSupported) return streams
+    // Format labels are hints. Try sources with a likely compatible format first, but keep all sources selectable.
+    return streams.sortedBy { stream ->
+        val description = "${stream.label} ${stream.detail}"
+        dolbyVisionTag.containsMatchIn(description) && !hdrFallbackTag.containsMatchIn(description)
+    }
+}
+
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
 @Composable
 internal fun AuraBoxPlayer(
     selection: PlaySelection, settings: PlaybackSettings,
-    serverSource: Pair<ServerMatch, ServerPlayback>?, syncScope: kotlinx.coroutines.CoroutineScope, nextEpisode: (() -> Unit)? = null, close: () -> Unit,
+    serverSource: Pair<ServerMatch, ServerPlayback>?, syncScope: kotlinx.coroutines.CoroutineScope,
+    transparentBars: Boolean = false, nextEpisode: (() -> Unit)? = null, close: () -> Unit,
 ) {
     val context = LocalContext.current
+    val dvSupported = remember { isDisplayDolbyVisionSupported(context) }
     val auraCore = settings.auraCore
     val coreMediaId = coreMediaId(selection.ref.key, selection.season, selection.episode)
     val history = LocalViewingHistory.current
@@ -134,6 +170,7 @@ internal fun AuraBoxPlayer(
     var resumePosition by remember { mutableLongStateOf(selection.startMs) }
     var fractionPending by remember { mutableStateOf(selection.startMs == 0L && selection.startFraction > 0f) }
     var hasFrame by remember(selection) { mutableStateOf(false) }
+    var colorTransfer by remember(player) { mutableStateOf(player.videoFormat?.colorInfo?.colorTransfer) }
     val empty = !useServer && !ultraPending && streams?.let { sourceIndex >= it.size } == true
     fun switchSource(index: Int) {
         if (player.currentPosition > 0) resumePosition = player.currentPosition
@@ -155,13 +192,16 @@ internal fun AuraBoxPlayer(
                 .createMediaSource(MediaItem.fromUri(handle.url)), if (fractionPending) 0L else resumePosition.takeIf { it > 0 } ?: handle.entry.resumeMs ?: 0L)
             player.prepare()
             player.play()
-        } else streams = settings.coreSources(selection.ref, selection.season, selection.episode)
+        } else {
+            val raw = settings.coreSources(selection.ref, selection.season, selection.episode)
+            streams = sortStreamsForDisplay(raw, dvSupported)
+        }
     }
     LaunchedEffect(useServer, streams, sourceIndex, ultraPending) {
         val sources = streams ?: return@LaunchedEffect
         if (!useServer && ultraPending && sourceIndex >= sources.size) {
             val fallback = settings.ultraSources(selection.ref, selection.season, selection.episode)
-            streams = sources + fallback
+            streams = sortStreamsForDisplay(sources + fallback, dvSupported)
             ultraPending = false
         }
     }
@@ -172,7 +212,14 @@ internal fun AuraBoxPlayer(
     }
     DisposableEffect(player) {
         val listener = object : Player.Listener {
-            override fun onRenderedFirstFrame() { hasFrame = true }
+            override fun onRenderedFirstFrame() {
+                colorTransfer = player.videoFormat?.colorInfo?.colorTransfer
+                hasFrame = true
+            }
+
+            override fun onVideoSizeChanged(videoSize: androidx.media3.common.VideoSize) {
+                colorTransfer = player.videoFormat?.colorInfo?.colorTransfer
+            }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 if (playbackState == Player.STATE_READY && fractionPending && player.duration > 0) {
@@ -286,15 +333,37 @@ internal fun AuraBoxPlayer(
             if (player.isPlaying) history?.save(selection, player.currentPosition, player.duration)
         }
     }
+    val windowView = androidx.compose.ui.platform.LocalView.current
+    var videoSurface by remember(player) { mutableStateOf<android.view.View?>(null) }
+    if (android.os.Build.VERSION.SDK_INT >= 34 && transparentBars && defaultTrueBlackBars(android.os.Build.DEVICE)) {
+        val hdrDataSpace = when (colorTransfer) {
+            C.COLOR_TRANSFER_ST2084 -> android.hardware.DataSpace.DATASPACE_BT2020_PQ
+            C.COLOR_TRANSFER_HLG -> android.hardware.DataSpace.DATASPACE_BT2020_HLG
+            else -> null
+        }
+        val surface = videoSurface
+        DisposableEffect(windowView, surface, hdrDataSpace) {
+            val backdrop = if (surface != null && hdrDataSpace != null) {
+                runCatching { createHdrBlackBackdrop(windowView, surface, hdrDataSpace) }.onFailure {
+                    android.util.Log.w("AuraVideo", "Could not create the HDR backdrop", it)
+                }.getOrNull()
+            } else null
+            onDispose { backdrop?.close() }
+        }
+    }
+    LaunchedEffect(hasFrame) {
+        if (hasFrame) {
+            windowView.invalidate()
+            windowView.rootView.postInvalidateOnAnimation()
+        }
+    }
     BackHandler(onBack = close)
     var resizeMode by remember { mutableIntStateOf(androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT) }
-    Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
+    Box(Modifier.fillMaxSize().then(if (transparentBars) Modifier else Modifier.background(Color.Black)), contentAlignment = Alignment.Center) {
         AndroidView(
             factory = { ctx ->
                 PlayerView(ctx).apply {
-                    setBackgroundColor(android.graphics.Color.BLACK)
-                    setShutterBackgroundColor(android.graphics.Color.BLACK)
-                    findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame)?.setBackgroundColor(android.graphics.Color.BLACK)
+                    videoSurface = videoSurfaceView
                     this.resizeMode = resizeMode
                     this.player = player
                     useController = false
@@ -303,22 +372,36 @@ internal fun AuraBoxPlayer(
                 }
             },
             update = {
-                if (it.resizeMode != resizeMode) {
-                    it.resizeMode = resizeMode
-                }
-                it.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame)?.setBackgroundColor(android.graphics.Color.BLACK)
+                val backdrop = if (transparentBars) android.graphics.Color.TRANSPARENT else android.graphics.Color.BLACK
+                it.setBackgroundColor(backdrop)
+                it.setShutterBackgroundColor(backdrop)
+                it.findViewById<android.view.View>(androidx.media3.ui.R.id.exo_content_frame)?.setBackgroundColor(backdrop)
+                if (it.resizeMode != resizeMode) it.resizeMode = resizeMode
+                if (hasFrame) it.requestLayout()
             },
             modifier = Modifier.fillMaxSize(),
             onRelease = { it.player = null }
         )
         if (!hasFrame && !empty) {
-            no.aura.box.ui.VideoLoadingSplash("AuraOS", selection.artwork ?:
-                no.aura.os.v2.tmdb.TmdbImages.url(no.aura.os.v2.tmdb.TmdbImages.HERO, rating?.backdropPath ?: rating?.posterPath))
+            val artwork = selection.artwork ?: no.aura.os.v2.tmdb.TmdbImages.url(
+                no.aura.os.v2.tmdb.TmdbImages.HERO, rating?.backdropPath ?: rating?.posterPath,
+            )
+            if (transparentBars) {
+                // Keep the cover in a separate window so it cannot become the HDR window's backdrop.
+                androidx.compose.ui.window.Popup(
+                    alignment = Alignment.Center,
+                    properties = androidx.compose.ui.window.PopupProperties(focusable = false, clippingEnabled = false),
+                ) { no.aura.box.ui.VideoLoadingSplash("AuraOS", artwork) }
+            } else {
+                no.aura.box.ui.VideoLoadingSplash("AuraOS", artwork)
+            }
         }
         if (empty) Text(no.aura.box.t("No source could be played."), color = Color.White)
         VideoControls(player, selection, streams.orEmpty(), sourceIndex,
             selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification.takeIf { hasFrame },
             descriptors = rating?.certificationDescriptors.orEmpty(),
+            hasFrame = hasFrame,
+            separateWindow = transparentBars,
             resizeMode = resizeMode,
             onSelectResizeMode = { resizeMode = it })
         Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {

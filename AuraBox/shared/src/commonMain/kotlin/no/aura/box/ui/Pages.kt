@@ -764,7 +764,7 @@ internal fun AppsPage(apps: AppCatalog) {
 
 private enum class AuraSettingsSection(val label: String, val integration: AuraIntegrationSection? = null) {
     General("General"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
-    Connections("Connections", AuraIntegrationSection.Connections), Language("Language"),
+    Connections("Connections", AuraIntegrationSection.Connections),
     Playback("Playback", AuraIntegrationSection.Playback), Sports("Sports"), Users("Users"), About("About"),
 }
 
@@ -773,11 +773,14 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
     onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, onWeatherChanged: () -> Unit) {
     val profileSync = LocalAuraProfileSettings.current
     val openUsers = no.aura.box.LocalOpenUsers.current
+    val owner = no.aura.box.LocalProfileSettingsAccess.current
+    val sections = if (owner) AuraSettingsSection.entries.filter { it != AuraSettingsSection.Users || openUsers != null }
+        else listOf(AuraSettingsSection.General, AuraSettingsSection.Playback, AuraSettingsSection.About)
     var section by remember { mutableStateOf(AuraSettingsSection.General) }
     Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(t("Settings"), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
         Shelf("") {
-            items(AuraSettingsSection.entries.filter { it != AuraSettingsSection.Users || openUsers != null }) { choice ->
+            items(sections) { choice ->
                 FilterButton(t(choice.label), section == choice) { section = choice }
             }
         }
@@ -804,7 +807,7 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
                             if (platform.extensions != null) ModuleSwitch(t("AuraAmp and music features"), ampEnabled, onAmpEnabled)
                         }
                     }
-                    if (section == AuraSettingsSection.Language) item("language") {
+                    if (section == AuraSettingsSection.General) item("language") {
                         SettingsCard(t("Language")) {
                             Text(t("App language. Movie and series titles and descriptions follow it too."), color = Color.LightGray, fontSize = 13.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -820,7 +823,7 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
                             Text(if (platform.locationSupported) t("Empty city = the device's location (if allowed), otherwise the time zone's city.")
                                 else t("Empty city = the city of the device's time zone."), color = Color.LightGray, fontSize = 13.sp)
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                OutlinedTextField(city, { city = it.take(80) }, Modifier.widthIn(max = 360.dp), label = { Text("By") }, singleLine = true)
+                                OutlinedTextField(city, { city = it.take(80) }, Modifier.widthIn(max = 360.dp), label = { Text(t("City")) }, singleLine = true)
                                 Pill(t("Save")) { weather.city = city; onWeatherChanged() }
                             }
                             if (platform.locationSupported) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

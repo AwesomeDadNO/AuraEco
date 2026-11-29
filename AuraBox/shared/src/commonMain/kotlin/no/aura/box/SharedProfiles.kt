@@ -203,8 +203,26 @@ internal class LocalProfiles(private val store: KeyValueStore,
         return parentalPinVerifier() == verifier
     }
 
-    fun verifyPin(pin: String): Boolean {
-        val stored = parentalPinVerifier() ?: return false
+    fun verifyPin(pin: String): Boolean = verifyPinVerifier(parentalPinVerifier(), pin)
+
+    fun hasPersonalPin(id: String): Boolean = store.getSecret("profiles.pin.$id") != null
+
+    fun verifyPersonalPin(id: String, pin: String): Boolean = verifyPinVerifier(store.getSecret("profiles.pin.$id"), pin)
+
+    fun savePersonalPin(id: String, current: String, next: String?): Boolean {
+        if (id == "main" || entries.none { it.id == id && !it.child } ||
+            hasPersonalPin(id) && !verifyPersonalPin(id, current)) return false
+        val verifier = next?.let {
+            if (!validPin(it)) return false
+            val salt = randomId()
+            "$salt:${pinDigest(salt, it)}"
+        }
+        store.putSecret("profiles.pin.$id", verifier)
+        return store.getSecret("profiles.pin.$id") == verifier
+    }
+
+    private fun verifyPinVerifier(verifier: String?, pin: String): Boolean {
+        val stored = verifier ?: return false
         if (!validPin(pin)) return false
         if (stored.startsWith("pbkdf2:")) return verifyImportedPin(stored, pin)
         val salt = stored.substringBefore(':')
@@ -259,6 +277,7 @@ internal class LocalProfiles(private val store: KeyValueStore,
         val scoped = storeFor(id)
         archiveKeys().forEach { scoped.put(it, null) }
         setPhoto(id, null)
+        store.putSecret("profiles.pin.$id", null)
         store.put("aurasync.profile.$id", null)
         if (store.get("profiles.active") == id) store.put("profiles.active", null)
         entries = entries.filterNot { it.id == id }
@@ -330,13 +349,15 @@ internal fun SharedProfileGate(
         delay(300)
         splash = false
         val default = profiles.entries.firstOrNull { it.id == profiles.defaultId }
-        if (default != null && (default.child || !profiles.hasPin && active?.child != true)) {
+        if (default != null && !requiresParentalProfilePin(profiles.hasPin, active?.child == true, default.child, default.id == "main") &&
+            (default.child || !profiles.hasPersonalPin(default.id))) {
             profiles.setActive(default.id)
             active = default
             picker = false
         }
     }
     var pinAction by remember { mutableStateOf<(() -> Unit)?>(null) }
+    var personalUnlock by remember { mutableStateOf<Pair<LocalProfile, () -> Unit>?>(null) }
     var manage by remember { mutableStateOf(false) }
     var personal by remember { mutableStateOf(false) }
     var creatingPin by remember { mutableStateOf(false) }
@@ -349,7 +370,15 @@ internal fun SharedProfileGate(
 
     val profile = active?.let { selected -> profiles.entries.firstOrNull { it.id == selected.id } }
     SideEffect { profile?.let { platform.extensions?.selectMusicProfile(it.id) } }
-    platform.extensions?.Startup(allowMusic && !splash && !picker && profile?.child == false)
+    LaunchedEffect(profile?.id) {
+        val id = profile?.id ?: return@LaunchedEffect
+        I18n.language = Language.fromCode(profiles.storeFor(id).get("language") ?: platform.store.get("language").orEmpty())
+    }
+    val musicAvailable = profile?.let { profiles.options(it).allowsMusic } == true
+    var personalAmpChanged by remember(profile?.id) { mutableStateOf<Boolean?>(null) }
+    val profileMusicEnabled = if (profile?.id == "main") allowMusic else personalAmpChanged ?:
+        (profile?.let { profiles.storeFor(it.id).get("module.amp")?.let { value -> value != "false" } } ?: allowMusic)
+    platform.extensions?.Startup(musicAvailable && profileMusicEnabled && !splash && !picker)
     if (splash) {
         BrandSplash("AuraBox", progress.value, Backdrop)
         return
@@ -398,10 +427,15 @@ internal fun SharedProfileGate(
                     }
                     profiles.setActive(next.id); active = next; picker = false
                 }
-                if (!next.child && profiles.hasPin) requirePin(switch) else switch()
+                val unlockProfile = {
+                    if (next.id != "main" && !next.child && profiles.hasPersonalPin(next.id)) personalUnlock = next to switch
+                    else switch()
+                }
+                if (requiresParentalProfilePin(profiles.hasPin, profile?.child == true, next.child, next.id == "main")) requirePin(unlockProfile)
+                else unlockProfile()
             },
             openManagement = {
-                if (profiles.hasPin) requirePin { manage = true }
+                if (profiles.hasPin) requirePin { personal = false; manage = true }
                 else if (profile == null || profile.id == "main") { personal = false; manage = true }
             },
             cancel = { picker = false },
@@ -410,7 +444,7 @@ internal fun SharedProfileGate(
         key(profile.id, profiles.revision) {
             val options = profiles.options(profile)
             val portrait = ProfilePortrait(profile.avatar, profiles.photo(profile.id))
-            val settingsAccess = profile.id == "main" || options.allowSettings
+            val owner = profile.id == "main"
             val personalProfile: () -> Unit = { personal = true; manage = true }
             val choose = { picker = true }
             val record = remember(profiles, profile.id) {
@@ -427,13 +461,14 @@ internal fun SharedProfileGate(
                     LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfileSettingsAccess provides false,
                     LocalOpenProfileManager provides personalProfile, LocalProfilePortrait provides portrait) {
                     val childLibrary = remember(childPlatform, profiles.localRevision) { Library(childPlatform.store) }
-                    ChildProfileHome(profile.name, options, childLibrary, childPlatform.extensions, choose)
+                    if (musicAvailable) childPlatform.extensions?.MusicPlaybackAccounting()
+                    ChildProfileHome(profile.name, options, childLibrary, childPlatform.extensions, musicAvailable && profileMusicEnabled, choose)
                 }
             } else {
-                val scoped = remember(platform, profile.id, settingsAccess) {
+                val scoped = remember(platform, profile.id) {
                     if (profile.id == "main") platform else object : AuraPlatform by platform {
                         override val store = profiles.storeFor(profile.id)
-                        override val extensions: AuraExtensions? = platform.extensions?.let { ProfileVideoExtensions(it, settingsAccess) }
+                        override val extensions: AuraExtensions? = platform.extensions?.let { ProfileVideoExtensions(it, allowPlaybackSettings = true) }
                         override val apps: AppCatalog? = null
                     }
                 }
@@ -466,9 +501,9 @@ internal fun SharedProfileGate(
                     } else null
                     val openProfile: () -> Unit = { if (profiles.hasPin) requirePin { personal = false; manage = true } else { personal = false; manage = true } }
                     CompositionLocalProvider(LocalAuraProfileSettings provides profileSettings,
-                        LocalOpenProfileManager provides personalProfile, LocalOpenUsers provides openProfile.takeIf { profile.id == "main" }, LocalProfileSettingsAccess provides settingsAccess, LocalAuraProfileRevision provides profiles.localRevision,
+                        LocalOpenProfileManager provides personalProfile, LocalOpenUsers provides openProfile.takeIf { profile.id == "main" }, LocalProfileSettingsAccess provides owner, LocalAuraProfileRevision provides profiles.localRevision,
                         LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfilePortrait provides portrait) {
-                        content(scoped, profile, choose) { if (profile.id == "main") allowMusic = it }
+                        content(scoped, profile, choose) { if (owner) allowMusic = it else personalAmpChanged = it }
                     }
                 }
             }
@@ -478,6 +513,11 @@ internal fun SharedProfileGate(
     pinAction?.let { action ->
         ParentPinDialog(setup = false, dismiss = { pinAction = null }) {
             if (!profiles.verifyPin(it)) false else { pinAction = null; action(); true }
+        }
+    }
+    personalUnlock?.let { (target, action) ->
+        ParentPinDialog(setup = false, dismiss = { personalUnlock = null }, personal = true) {
+            if (!profiles.verifyPersonalPin(target.id, it)) false else { personalUnlock = null; action(); true }
         }
     }
     if (creatingPin) {
@@ -500,15 +540,18 @@ internal fun SharedProfileGate(
         ProfileManager(profiles, personal = personal, dismiss = { manage = false },
             changePin = { creatingPin = true; newPinAction = null },
             remove = { id ->
-                if (id != "main") {
-                    if (active?.id == id) {
-                        platform.extensions?.closeProfilePlayback()
-                        active = null
-                        picker = true
-                        manage = false
+                val removeProfile = {
+                    if (id != "main") {
+                        if (active?.id == id) {
+                            platform.extensions?.closeProfilePlayback()
+                            active = null
+                            picker = true
+                            manage = false
+                        }
+                        profiles.remove(id)
                     }
-                    profiles.remove(id)
                 }
+                if (profile?.child == true && profiles.hasPin) requirePin(removeProfile) else removeProfile()
             },
             activeId = profile?.id, playlists = platform.extensions?.homeMusicPlaylists?.size ?: 0, platform = platform,
         )
@@ -516,18 +559,18 @@ internal fun SharedProfileGate(
 }
 
 /** Device-wide video connections can play for local profiles, while the owner's personal integrations stay private. */
-private class ProfileVideoExtensions(private val base: AuraExtensions, private val settingsAccess: Boolean = false) : AuraExtensions by base {
+private class ProfileVideoExtensions(private val base: AuraExtensions, private val allowPlaybackSettings: Boolean = false) : AuraExtensions by base {
     override val syncSimklPlayback = false
     override val importedWatchlist = emptySet<String>()
     override val seriesInProgress = emptySet<String>()
     override val followedMusicArtists = emptySet<String>()
     override val homeMusicPlaylists = emptyList<HomeMusicPlaylist>()
     override fun watchlistAdded(ref: TitleRef) = Unit
-    @Composable override fun SettingsSections(ampEnabled: Boolean, section: AuraIntegrationSection) { if (settingsAccess) base.SettingsSections(ampEnabled, section) }
+    @Composable override fun SettingsSections(ampEnabled: Boolean, section: AuraIntegrationSection) { if (allowPlaybackSettings && section == AuraIntegrationSection.Playback) base.SettingsSections(ampEnabled, section) }
     @Composable override fun ConnectPrompts() = Unit
     @Composable override fun MusicPlaybackAccounting() = base.MusicPlaybackAccounting()
     @Composable override fun MusicSidebar() = base.MusicSidebar()
-    @Composable override fun MusicPage(openSettings: () -> Unit, query: String) = base.MusicPage(if (settingsAccess) openSettings else { {} }, query)
+    @Composable override fun MusicPage(openSettings: () -> Unit, query: String) = base.MusicPage({}, query)
     @Composable override fun ServersPage(open: (TmdbTitle) -> Unit, openSettings: () -> Unit) = Unit
     override suspend fun musicReleaseAlerts(from: String, through: String) = emptyList<ReleaseAlert>()
 }
@@ -561,9 +604,12 @@ private fun ProfilePicker(
 }
 
 @Composable
-private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Library, player: AuraExtensions?, change: () -> Unit) {
-    val sections = listOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes) +
-        if (policy.allowAnime) listOf(Destination.Anime) else emptyList()
+private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Library, player: AuraExtensions?, musicEnabled: Boolean, change: () -> Unit) {
+    val sections = buildList {
+        addAll(listOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes))
+        if (policy.allowAnime) add(Destination.Anime)
+        if (musicEnabled && player != null) add(Destination.Music)
+    }
     var tab by remember { mutableStateOf(Destination.Home) }
     var query by remember { mutableStateOf("") }
     var rows by remember(tab, policy, query) { mutableStateOf<List<TmdbTitle>?>(null) }
@@ -575,6 +621,7 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
             title?.genreIds.isNullOrEmpty() || title?.genreIds?.contains(16) == true)
     }
     LaunchedEffect(tab, query, policy, I18n.language, library.saved, library.liked) {
+        if (tab == Destination.Music) return@LaunchedEffect
         if (query.isNotBlank()) delay(280)
         val candidates = when {
             query.isNotBlank() -> Catalog.search(query).let { titles(it.movies) + titles(it.series) }
@@ -618,11 +665,14 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
         CompositionLocalProvider(LocalMetrics provides metrics, LocalHeroLibrary provides library) {
             val content: @Composable () -> Unit = {
                 Column(Modifier.fillMaxSize().padding(horizontal = metrics.gutter)) {
-                    TopBar(tab, ::navigate, query, { query = it; selected = null }, t("Search movies or series"),
+                    TopBar(tab, ::navigate, query, { query = it; selected = null },
+                        t(if (tab == Destination.Music) "Search by artists, songs or albums" else "Search movies or series"),
                         metrics.compact, platform, emptySet(), false, name, change, onAlert = {}, restrictedLabel = homeLabel)
                     Box(Modifier.weight(1f)) {
                         val title = selected
-                        if (title != null) {
+                        if (tab == Destination.Music) {
+                            player?.MusicPage({}, query)
+                        } else if (title != null) {
                             TitleDetails(title, library, onRelated = {}, onClose = { selected = null },
                                 allowDetails = { allowed(title, it) }, allowPlayback = tab != Destination.ComingSoon)
                         } else key(tab, query.isNotBlank()) {
@@ -647,6 +697,7 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                             }
                         }
                     }
+                    if (tab == Destination.Music) player?.MusicSidebar()
                 }
             }
             if (metrics.compact) {
@@ -685,11 +736,11 @@ private fun ProfileSurface(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-internal fun ParentPinDialog(setup: Boolean, dismiss: () -> Unit, submit: (String) -> Boolean) {
+internal fun ParentPinDialog(setup: Boolean, dismiss: () -> Unit, personal: Boolean = false, submit: (String) -> Boolean) {
     var pin by remember { mutableStateOf("") }
     var repeatPin by remember { mutableStateOf("") }
     var error by remember { mutableStateOf(false) }
-    AlertDialog(onDismissRequest = dismiss, title = { Text(t(if (setup) "Set parental PIN" else "Enter parental PIN")) },
+    AlertDialog(onDismissRequest = dismiss, title = { Text(t(if (personal) "Profile PIN" else if (setup) "Set parental PIN" else "Enter parental PIN")) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 PinField(pin, { pin = it; error = false }, t("PIN"), error)
@@ -701,6 +752,27 @@ internal fun ParentPinDialog(setup: Boolean, dismiss: () -> Unit, submit: (Strin
             error = (setup && pin != repeatPin) || !submit(pin)
         } },
         dismissButton = { TextButton(t("Cancel"), dismiss) })
+}
+
+@Composable
+fun ProfilePinEditor(hasPin: Boolean, dismiss: () -> Unit, save: (String, String?) -> Boolean) {
+    var current by remember { mutableStateOf("") }
+    var pin by remember { mutableStateOf("") }
+    var repeat by remember { mutableStateOf("") }
+    var invalid by remember { mutableStateOf(false) }
+    AlertDialog(onDismissRequest = dismiss, title = { Text(t("Profile PIN")) }, text = {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (hasPin) PinField(current, { current = it; invalid = false }, t("Current PIN"), invalid)
+            PinField(pin, { pin = it; invalid = false }, t("New PIN"), invalid)
+            PinField(repeat, { repeat = it; invalid = false }, t("Confirm new PIN"), invalid)
+            if (invalid) Text(t("Enter the same PIN twice, using 4 to 8 digits."), color = MaterialTheme.colorScheme.error)
+            if (hasPin) TextButton(t("Remove PIN")) {
+                if (save(current, null)) dismiss() else invalid = true
+            }
+        }
+    }, confirmButton = { TextButton(t("Save")) {
+        if (pin == repeat && save(current, pin)) dismiss() else invalid = true
+    } }, dismissButton = { TextButton(t("Cancel"), dismiss) })
 }
 
 @Composable
@@ -787,6 +859,12 @@ private fun ProfileManager(
     var options by remember(editing) { mutableStateOf(selected?.let(profiles::options) ?: ProfileOptions()) }
     var invalid by remember(editing) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<LocalProfile?>(null) }
+    var personalPin by remember { mutableStateOf(false) }
+    if (personalPin && selected != null) {
+        ProfilePinEditor(profiles.hasPersonalPin(selected.id), { personalPin = false }) { current, next ->
+            profiles.savePersonalPin(selected.id, current, next)
+        }
+    }
     Dialog(onDismissRequest = dismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         AuraProfilePanel(avatar, dismiss, photo = photo) {
             Text(selected?.name ?: t("Add profile"), color = Color.White, fontSize = 25.sp)
@@ -813,7 +891,10 @@ private fun ProfileManager(
             OutlinedTextField(name, { name = it.take(28); invalid = false }, Modifier.fillMaxWidth(),
                 label = { Text(t("Profile name")) }, singleLine = true, isError = invalid)
             ProfileOptionsFields(options, canChooseAge = !personal && editing != "main" && (editing == null || editing != activeId),
-                canGrantSettings = !personal && editing != "main", canSetAnime = !personal) { options = it }
+                canGrantSettings = false, canSetAnime = !personal) { options = it }
+            if (personal && selected != null && selected.id != "main" && !selected.child) {
+                Pill(t("Profile PIN")) { personalPin = true }
+            }
             if (!profiles.hasPin && options.restricted) Text(t("Set a parental PIN before saving a kids or teen profile."))
             HorizontalDivider(color = Color(0xFF373D43))
             Text(t("Profile picture"), color = Color.White)

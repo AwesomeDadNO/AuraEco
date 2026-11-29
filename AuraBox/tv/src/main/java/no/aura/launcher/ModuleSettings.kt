@@ -22,16 +22,16 @@ internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): L
 internal fun safeDestination(active: Destination, visible: List<Destination>): Destination =
     active.takeIf { it in visible } ?: Destination.Home
 
-internal class ModuleSettings(context: Context) {
-    private val prefs = context.getSharedPreferences("aura_modules", 0)
+internal class ModuleSettings(context: Context, namespace: String = "aura_modules", private val defaults: ModuleFlags = ModuleFlags()) {
+    private val prefs = context.getSharedPreferences(namespace, 0)
     var flags by mutableStateOf(load())
         private set
 
     private fun load() = ModuleFlags(
-        amp = prefs.getBoolean("amp", true),
-        sports = prefs.getBoolean("sports", true),
-        live = prefs.getBoolean("live", true),
-        anime = prefs.getBoolean("anime", true),
+        amp = prefs.getBoolean("amp", defaults.amp),
+        sports = prefs.getBoolean("sports", defaults.sports),
+        live = prefs.getBoolean("live", defaults.live),
+        anime = prefs.getBoolean("anime", defaults.anime),
     )
 
     fun setAmp(enabled: Boolean) = update(flags.copy(amp = enabled))

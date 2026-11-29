@@ -173,6 +173,17 @@ internal class AuraCoreClient(
             mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
 
+    // Smart home on AuraCore (Home Assistant, Hue, Matter, Google Nest): needs remote-control rights.
+    suspend fun home() = authenticated("GET", "/home")
+    suspend fun homeAction(id: String, action: String, value: Double? = null) =
+        authenticated("POST", "/home/action", buildMap { put("entity_id", id); put("action", action); if (value != null) put("value", value) })
+    /** Doorbell presses and camera events as they happen. Returns the HTTP status when the stream ends. */
+    suspend fun homeEvents(onEvent: suspend (CoreJson) -> Unit): Int {
+        val current = pairing ?: return 401
+        return events.read(routedBase(current.address.base) + "/api/v1/home/events",
+            mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
+    }
+
     fun routedBase(base: String): String = route(base) ?: base
 
     private suspend fun authenticated(method: String, path: String, body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {

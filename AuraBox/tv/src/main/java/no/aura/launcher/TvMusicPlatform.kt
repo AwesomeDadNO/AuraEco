@@ -27,13 +27,14 @@ internal class TvMusicPlatform(context: Context) : AuraPlatform {
     override val device = Device.TV
     override val hasMouse = false
     override val notAvailable = emptyList<String>()
+    private var activeProfile = "main"
     private val preferences = context.getSharedPreferences("aura_shared_tv", Context.MODE_PRIVATE)
     private val secure = no.aura.cortex.AndroidKeystoreStorage(context, "aura_shared_tv")
     override val extensions = androidTvMusicRuntime(context)
     override val store: KeyValueStore = object : KeyValueStore {
-        override fun get(key: String) = preferences.getString(key, null)
+        override fun get(key: String) = preferences.getString(if (key == "weather.city") weatherCityKey(activeProfile) else key, null)
         override fun put(key: String, value: String?) {
-            preferences.edit().putString(key, value).apply()
+            preferences.edit().putString(if (key == "weather.city") weatherCityKey(activeProfile) else key, value).apply()
         }
         override fun getSecret(key: String): String? = secure.get(key)
         override fun putSecret(key: String, value: String?) {
@@ -43,10 +44,19 @@ internal class TvMusicPlatform(context: Context) : AuraPlatform {
 
     init { I18n.language = store.get("language")?.let(Language::fromCode) ?: Language.EN }
 
-    fun setLanguage(language: Language) {
-        store.put("language", language.code)
+    fun setLanguage(language: Language, profileId: String = "main") {
+        store.put(languageKey(profileId), language.code)
         I18n.language = language
     }
+
+    fun loadLanguage(profileId: String) {
+        activeProfile = profileId
+        I18n.language = Language.fromCode(store.get(languageKey(profileId)) ?: store.get("language").orEmpty())
+    }
+
+    private fun weatherCityKey(profileId: String) = if (profileId == "main") "weather.city" else "profile.$profileId.weather.city"
+
+    private fun languageKey(profileId: String) = if (profileId == "main") "language" else "profile.$profileId.language"
 
     override fun genreFont(typeface: String, bold: Boolean, italic: Boolean) = FontFamily.Default
 }

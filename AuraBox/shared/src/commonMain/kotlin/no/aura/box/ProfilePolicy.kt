@@ -18,6 +18,7 @@ data class ProfileOptions(
     val allowSettings: Boolean = false,
 ) {
     val restricted get() = age != ProfileAge.ADULT
+    val allowsMusic get() = age != ProfileAge.CHILD
     fun canWatch(certification: String?, japanese: Boolean, animated: Boolean): Boolean {
         if (!restricted) return true
         if (japanese && animated && !allowAnime) return false
@@ -40,6 +41,9 @@ fun decodeProfileOptions(age: String?, identity: String?, anime: Boolean, settin
     return ProfileOptions(group, ProfileIdentity.entries.firstOrNull { it.name == identity } ?: ProfileIdentity.UNSPECIFIED,
         allowAnime = restricted && anime, allowSettings = !restricted && settings)
 }
+
+fun requiresParentalProfilePin(hasParentalPin: Boolean, fromRestricted: Boolean, toRestricted: Boolean, toAdmin: Boolean): Boolean =
+    hasParentalPin && (toAdmin || fromRestricted && !toRestricted)
 
 val LocalProfileSettingsAccess = staticCompositionLocalOf { true }
 

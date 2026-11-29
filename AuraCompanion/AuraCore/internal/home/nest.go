@@ -559,6 +559,28 @@ func (s *Service) recordEvent(e HomeEvent) {
 	if len(s.events) > 30 {
 		s.events = s.events[len(s.events)-30:]
 	}
+	for ch := range s.subs {
+		select {
+		case ch <- e:
+		default: // a slow listener misses events rather than holding everyone up
+		}
+	}
+}
+
+// SubscribeEvents delivers new home events until the returned function is called.
+func (s *Service) SubscribeEvents() (<-chan HomeEvent, func()) {
+	ch := make(chan HomeEvent, 16)
+	s.mu.Lock()
+	if s.subs == nil {
+		s.subs = map[chan HomeEvent]struct{}{}
+	}
+	s.subs[ch] = struct{}{}
+	s.mu.Unlock()
+	return ch, func() {
+		s.mu.Lock()
+		delete(s.subs, ch)
+		s.mu.Unlock()
+	}
 }
 
 func (s *Service) setPull(ok bool, errText string) {

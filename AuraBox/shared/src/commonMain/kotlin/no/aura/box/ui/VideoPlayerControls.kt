@@ -68,7 +68,7 @@ fun VideoPlayerControls(
             IconButton(onClick = close) { Icon(Icons.Outlined.Close, t("Close"), tint = Color.White) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
-            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC080C10), Color(0xED080C10))))
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color(0xED000000))))
             .padding(horizontal = 20.dp, vertical = 15.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = skipBack) { Icon(Icons.Outlined.Replay10, t("Back 10 s"), tint = Color.White) }

@@ -215,6 +215,9 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         amp.selectContentProfile(id)
         ampLibrary = next
         musicProfile = id
+        quality = storedPlaybackQuality()
+        audioLanguage = playbackPrefs.getString("audioLanguage").orEmpty()
+        subtitleLanguage = playbackPrefs.getString("subtitleLanguage").orEmpty()
     }
     internal val player = AmpPlayer(env.audio(), amp, ampLibrary) { track ->
         track.cast?.let { castUrl(track, it) }
@@ -349,10 +352,13 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             audioLanguage = audioLanguage.ifBlank { null }, subtitleLanguage = subtitleLanguage.ifBlank { null })
     )
 
-    private val playbackPrefs = env.prefs("aura_playback")
+    private val playbackPrefs get() = env.prefs(if (musicProfile == "main") "aura_playback" else "aura_playback_$musicProfile")
+
+    private fun storedPlaybackQuality() =
+        PlaybackQuality.entries.firstOrNull { it.name == playbackPrefs.getString("quality") } ?: PlaybackQuality.HIGHEST
     private var audioLanguage by mutableStateOf(playbackPrefs.getString("audioLanguage").orEmpty())
     private var subtitleLanguage by mutableStateOf(playbackPrefs.getString("subtitleLanguage").orEmpty())
-    var quality by mutableStateOf(PlaybackQuality.entries.firstOrNull { it.name == playbackPrefs.getString("quality") } ?: PlaybackQuality.HIGHEST)
+    var quality by mutableStateOf(storedPlaybackQuality())
         private set
     fun chooseQuality(q: PlaybackQuality) { quality = q; playbackPrefs.putString("quality", q.name) }
 

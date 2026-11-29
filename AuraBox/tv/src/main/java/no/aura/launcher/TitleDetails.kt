@@ -56,7 +56,7 @@ internal fun TitleDetails(
     item: TmdbTitle, settings: PlaybackSettings, resume: ResumeItem?, loved: Boolean, onLove: () -> Unit, saved: Boolean, imported: Boolean, onWatchlist: () -> Unit,
     nav: FocusRequester, primary: FocusRequester, modifier: Modifier,
     onRelated: (TmdbTitle) -> Unit, onClose: () -> Unit,
-    onPlay: ((PlaySelection, Pair<ServerMatch, ServerPlayback>?) -> Unit)? = null,
+    onPlay: (PlaySelection, Pair<ServerMatch, ServerPlayback>?) -> Unit,
 ) {
     key(item.ref) {
         val context = LocalContext.current
@@ -86,8 +86,6 @@ internal fun TitleDetails(
         var pendingPlay by remember(resume?.id) { mutableStateOf(resume?.let {
             PlaySelection(item.ref, item.title, it.season, it.episode, it.artwork, it.position, it.progress)
         }) }
-        var playing by remember { mutableStateOf<PlaySelection?>(null) }
-        var serverSource by remember { mutableStateOf<Pair<ServerMatch, no.aura.os.v2.mediaserver.ServerPlayback>?>(null) }
         val installed = remember(availability) { installedProviders(context, availability?.providers.orEmpty()) }
         var expandedSynopsis by remember { mutableStateOf(false) }
         var message by remember { mutableStateOf<String?>(null) }
@@ -133,12 +131,8 @@ internal fun TitleDetails(
                 servers.open(servers.matches(item), target.season, target.episode)
             } else null
             when {
-                local != null -> {
-                    if (onPlay != null) onPlay(target, local) else { serverSource = local; playing = target }
-                }
-                settings.videoSourceConnected && !needEpisode -> {
-                    if (onPlay != null) onPlay(target, null) else { serverSource = null; playing = target }
-                }
+                local != null -> onPlay(target, local)
+                settings.videoSourceConnected && !needEpisode -> onPlay(target, null)
                 settings.videoSourceConnected -> message = t("No episode is available to play in AuraBox.")
                 !availabilityLoaded -> return@LaunchedEffect
                 !isChild && installed.any(::launchApp) -> Unit
@@ -166,20 +160,19 @@ internal fun TitleDetails(
                     .distinctBy { it.ref }.filter { it.ref != item.ref }
                 value = Catalog.allowedForProfile(candidates, profiles)
             }
-            Box(modifier.fillMaxWidth().background(if (playing != null) Color.Black else Night)) {
-                if (playing == null) {
-                    val backdrop = detail?.backdropPath ?: item.backdropPath
-                    AsyncImage(TmdbImages.url(TmdbImages.HERO, backdrop), null,
-                        Modifier.align(Alignment.TopEnd).fillMaxWidth().height(440.dp),
-                        contentScale = ContentScale.Crop)
-                    Box(Modifier.fillMaxWidth().height(440.dp)
-                        .background(Brush.horizontalGradient(listOf(Night, Night.copy(alpha = .65f), Color.Transparent)))
-                        .background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Transparent, 1f to Night)))
-                    LazyColumn(
-                        state = listState,
-                        contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 66.dp, bottom = 40.dp),
-                        verticalArrangement = Arrangement.spacedBy(17.dp),
-                    ) {
+            Box(modifier.fillMaxWidth()) {
+                val backdrop = detail?.backdropPath ?: item.backdropPath
+                AsyncImage(TmdbImages.url(TmdbImages.HERO, backdrop), null,
+                    Modifier.align(Alignment.TopEnd).fillMaxWidth().height(440.dp),
+                    contentScale = ContentScale.Crop)
+                Box(Modifier.fillMaxWidth().height(440.dp)
+                    .background(Brush.horizontalGradient(listOf(Night, Night.copy(alpha = .65f), Color.Transparent)))
+                    .background(Brush.verticalGradient(0f to Color.Transparent, .45f to Color.Transparent, 1f to Night)))
+                LazyColumn(
+                    state = listState,
+                    contentPadding = PaddingValues(start = 18.dp, end = 18.dp, top = 66.dp, bottom = 40.dp),
+                    verticalArrangement = Arrangement.spacedBy(17.dp),
+                ) {
                         item("hero") {
                             Row(Modifier.focusGroup(),
                                 horizontalArrangement = Arrangement.spacedBy(20.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -360,35 +353,7 @@ internal fun TitleDetails(
                         }
                     }
                 }
-            }
             LaunchedEffect(Unit) { withFrameNanos { }; runCatching { primary.requestFocus() } }
-            pendingPlay?.takeIf { settings.videoSourceConnected || servers?.accounts?.isNotEmpty() == true }?.let { request ->
-                androidx.compose.ui.window.Dialog(onDismissRequest = { pendingPlay = null },
-                    properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)) {
-                    no.aura.box.ui.VideoLoadingSplash("AuraOS", request.artwork ?:
-                        TmdbImages.url(TmdbImages.HERO, detail?.backdropPath ?: item.backdropPath ?: item.posterPath))
-                }
-            }
-            playing?.let { target ->
-                val next by produceState<PlaySelection?>(null, target, seasonCount) {
-                    val currentSeason = target.season ?: return@produceState
-                    val currentEpisode = target.episode ?: return@produceState
-                    val current = (Catalog.episodes(target.ref, currentSeason) as? TmdbResult.Ok)?.value.orEmpty()
-                    val sameSeason = current.firstOrNull { it.number > currentEpisode }
-                    val nextSeason = currentSeason + 1
-                    val following = sameSeason ?: if (nextSeason <= seasonCount)
-                        (Catalog.episodes(target.ref, nextSeason) as? TmdbResult.Ok)?.value?.firstOrNull()
-                        else null
-                    value = following?.let { target.copy(season = if (sameSeason != null) currentSeason else nextSeason,
-                        episode = it.number, artwork = TmdbImages.url(TmdbImages.CARD_BACKDROP, it.stillPath),
-                        startMs = 0L, startFraction = 0f) }
-                }
-                key(target) {
-                    AuraBoxPlayer(target, settings, serverSource, scope, nextEpisode = next?.let { episode ->
-                        { playing = null; serverSource = null; pendingPlay = episode }
-                    }) { playing = null; serverSource = null }
-                }
-            }
             message?.let { text ->
                 AlertDialog(onDismissRequest = { message = null }, title = { Text(t("Playback")) },
                     text = { Text(text) }, confirmButton = { Pill(t("Close")) { message = null } })

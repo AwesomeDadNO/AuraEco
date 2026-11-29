@@ -86,6 +86,7 @@ type Service struct {
 	nestPullOK      bool
 	nestPullErr     string
 	events          []HomeEvent // newest last
+	subs            map[chan HomeEvent]struct{}
 }
 
 // Logf writes to AuraCore's log.

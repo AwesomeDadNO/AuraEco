@@ -215,13 +215,11 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
             delay(120_000)
         }
     }
-    val settingsAccess = LocalProfileSettingsAccess.current
     val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled, animeEnabled)
-        .filter { it != Destination.Settings || settingsAccess }
     val compactBar = compactBar(platform, sportsEnabled, ampEnabled)
     LaunchedEffect(destinations, page) { if (page !in destinations && page != Destination.Home) page = Destination.Home }
     fun open(title: TmdbTitle) { details.add(title) }
-    fun navigate(to: Destination) { if (to == Destination.Settings && !settingsAccess) return; search = false; query = ""; genre = null; details.clear(); page = to }
+    fun navigate(to: Destination) { search = false; query = ""; genre = null; details.clear(); page = to }
     LaunchedEffect(homeRequest) { if (homeRequest > 0) navigate(Destination.Home) }
     fun back(): Boolean = when {
         details.isNotEmpty() -> { details.removeAt(details.lastIndex); true }
@@ -434,7 +432,7 @@ internal fun TopBar(
                     DropdownMenuItem(text = { Text(t("My profile")) }, onClick = { profile = false; open() })
                 }
                 DropdownMenuItem(text = { Text(t("Switch profile")) }, onClick = { profile = false; switchProfile() })
-                if (LocalProfileSettingsAccess.current) DropdownMenuItem(text = { Text(Destination.Settings.label) }, onClick = { profile = false; navigate(Destination.Settings) })
+                if (restrictedLabel == null) DropdownMenuItem(text = { Text(Destination.Settings.label) }, onClick = { profile = false; navigate(Destination.Settings) })
             }
         }
     }

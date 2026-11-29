@@ -51,7 +51,8 @@ internal data class SettingsInputModel(
 }
 
 private enum class SettingsSection(private val labelKey: String) {
-    LocalSync("AuraSync"), Core("AuraCore"), Language("Language"), ContinueWatching("Continue watching"), Connections("Connections"), Modules("Modules"), Launcher("Home app"),
+    General("General"), Playback("Playback"), LocalSync("AuraSync"), Core("AuraCore"),
+    ContinueWatching("Continue watching"), Connections("Connections"), Launcher("Home app"),
     Sports("Sports"), Users("Users"), Status("Status"), About("About");
 
     val label get() = t(labelKey)
@@ -61,6 +62,7 @@ private enum class SettingsSection(private val labelKey: String) {
 internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
     tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
+    weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
     ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
@@ -71,7 +73,9 @@ internal fun SettingsPanel(
     var current by remember { mutableStateOf<ServerKind?>(null) }
     var notice by remember { mutableStateOf<String?>(null) }
     val profiles = LocalProfiles.current
-    var section by remember { mutableStateOf(if (openSports) SettingsSection.Sports else SettingsSection.Core) }
+    val owner = profiles?.mayCreate() == true
+    val sections = if (owner) SettingsSection.entries else listOf(SettingsSection.General, SettingsSection.Playback, SettingsSection.About)
+    var section by remember(owner) { mutableStateOf(if (owner && openSports) SettingsSection.Sports else SettingsSection.General) }
     val categories = remember { SettingsSection.entries.associateWith { FocusRequester() } }
     val density = LocalDensity.current
     Dialog(onDismissRequest = { if (current != null) current = null else close() },
@@ -85,7 +89,7 @@ internal fun SettingsPanel(
                 }
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp),
                     contentPadding = PaddingValues(vertical = 12.dp)) {
-                    items(SettingsSection.entries.filter { it != SettingsSection.Users || profiles?.mayCreate() == true }) { option ->
+                    items(sections) { option ->
                         FilterButton(option.label, selected = section == option,
                             modifier = Modifier.focusRequester(categories.getValue(option))) {
                             section = option
@@ -112,10 +116,12 @@ internal fun SettingsPanel(
                                 } else item { Text(t("AuraCore is managed by the main profile.")) }
                             }
 
-                            SettingsSection.Language -> items(Language.entries.size) { index ->
-                                val language = Language.entries[index]
-                                FilterButton(language.native, selected = I18n.language == language) {
-                                    onLanguageChange(language)
+                            SettingsSection.Playback -> {
+                                item { playbackOptions() }
+                                if (owner) item {
+                                    SettingsCard(t("True black bars")) {
+                                        SettingsToggle(t("True black bars"), playback.trueBlackBars, playback::updateTrueBlackBars)
+                                    }
                                 }
                             }
                             SettingsSection.ContinueWatching -> item {
@@ -133,12 +139,26 @@ internal fun SettingsPanel(
                                     }
                                 }
                             }
-                            SettingsSection.Modules -> item {
-                                SettingsCard("Innholdsmoduler") {
-                                    SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
-                                    SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
-                                    SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
-                                    SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
+                            SettingsSection.General -> {
+                                item {
+                                    SettingsCard(t("Modules")) {
+                                        SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
+                                        SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
+                                        SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
+                                        SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
+                                    }
+                                }
+                                item {
+                                    SettingsCard(t("Language")) {
+                                        Language.entries.forEach { language ->
+                                            FilterButton(language.native, I18n.language == language) { onLanguageChange(language) }
+                                        }
+                                    }
+                                }
+                                item {
+                                    SettingsCard(t("Weather by the clock")) {
+                                        SettingsField(t("City"), weatherCity, change = onWeatherCityChange)
+                                    }
                                 }
                             }
                             SettingsSection.Launcher -> item { SettingsCard("AuraOS som hjemapp") { HomeSettings() } }

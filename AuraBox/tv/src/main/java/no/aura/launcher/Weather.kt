@@ -113,8 +113,9 @@ internal class LocalWeather(context: Context) {
     val hasLocationPermission: Boolean
         get() = app.checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
 
-    suspend fun refresh() {
-        val place = deviceLocation() ?: timeZoneLocation() ?: return
+    suspend fun refresh(city: String) {
+        val place = if (city.isBlank()) deviceLocation() ?: timeZoneLocation() else cityLocation(city)
+        if (place == null) { today = null; return }
         val (lat, lon) = roundCoordinate(place.first) to roundCoordinate(place.second)
         val body = get("https://api.open-meteo.com/v1/forecast?latitude=$lat&longitude=$lon" +
             "&current=temperature_2m,weather_code,is_day&daily=weather_code,temperature_2m_max,temperature_2m_min" +
@@ -150,6 +151,10 @@ internal class LocalWeather(context: Context) {
     /** The city of the time zone set on the TV. */
     private suspend fun timeZoneLocation(): Pair<Double, Double>? {
         val city = timeZoneCity(TimeZone.getDefault().id) ?: return null
+        return cityLocation(city)
+    }
+
+    private suspend fun cityLocation(city: String): Pair<Double, Double>? {
         return get("https://geocoding-api.open-meteo.com/v1/search?count=1&name=" + URLEncoder.encode(city, "UTF-8"))
             ?.let(::parseGeocode)
     }

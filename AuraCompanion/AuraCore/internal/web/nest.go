@@ -26,6 +26,7 @@ func (s *Server) registerNestRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/home/nest", s.requireAdmin(s.nestUnlink))
 	mux.Handle("POST /api/v1/home/nest/stream", s.requireAdminOrRemote(s.nestStream))
 	mux.Handle("GET /api/v1/home/nest/event-image", s.requireAdminOrRemote(s.nestEventImage))
+	mux.Handle("GET /api/v1/home/events", s.requireAdminOrRemote(s.homeEventStream))
 }
 
 // nestStates remembers OAuth state values for ten minutes so the callback can be matched to its request.
@@ -210,4 +211,36 @@ func (s *Server) startNestEvents() {
 		}
 		s.home.Logf("Nest: %s – %s", e.DeviceName, e.Kind)
 	})
+}
+
+// homeEventStream sends home events (doorbell, person, motion, sound) as server-sent events, with a
+// comment line every 10 seconds so clients with short read timeouts stay connected.
+func (s *Server) homeEventStream(w http.ResponseWriter, r *http.Request) {
+	flusher, ok := w.(http.Flusher)
+	if !ok {
+		writeErr(w, http.StatusInternalServerError, "Streaming unsupported")
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	events, stop := s.home.SubscribeEvents()
+	defer stop()
+	w.Write([]byte(": connected\n\n"))
+	flusher.Flush()
+	ping := time.NewTicker(10 * time.Second)
+	defer ping.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case <-ping.C:
+			w.Write([]byte(": ping\n\n"))
+		case e := <-events:
+			data, _ := json.Marshal(map[string]any{"type": "HOME_EVENT", "event": e})
+			w.Write([]byte("data: "))
+			w.Write(data)
+			w.Write([]byte("\n\n"))
+		}
+		flusher.Flush()
+	}
 }

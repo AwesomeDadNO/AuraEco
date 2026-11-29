@@ -208,11 +208,29 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
             delay(300)
         }
     }
+    var controlsVisible by remember(session) { mutableStateOf(true) }
+    var optionsOpen by remember(session) { mutableStateOf(false) }
+    var lastInput by remember(session) { mutableIntStateOf(0) }
+    fun showControls() {
+        controlsVisible = true
+        lastInput++
+    }
+    LaunchedEffect(hasFrame, playing, controlsVisible, optionsOpen, lastInput) {
+        if (hasFrame && playing && controlsVisible && !optionsOpen) {
+            delay(4_000L)
+            controlsVisible = false
+        }
+    }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
-    Box(Modifier.fillMaxSize().background(Color.Black).focusRequester(focus).focusable()
+    Box(Modifier.fillMaxSize().background(Color.Black)
+        .onPointerEvent(PointerEventType.Move) { showControls() }
+        .onPointerEvent(PointerEventType.Press) { showControls() }
+        .focusRequester(focus).focusable()
         .onPreviewKeyEvent {
-            if (it.type != KeyEventType.KeyDown) false else when (it.key) {
+            if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            showControls()
+            when (it.key) {
                 Key.Spacebar -> { if (playing) player.controls().pause() else player.controls().play(); true }
                 Key.DirectionRight -> { player.controls().skipTime(10_000); true }
                 Key.DirectionLeft -> { player.controls().skipTime(-10_000); true }
@@ -233,7 +251,7 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
         message?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(14.dp), color = Color.White) }
         VideoCertification(session.certification.takeIf { hasFrame }, session.certificationDescriptors, time,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
-        VideoPlayerControls(
+        if (controlsVisible || !playing) VideoPlayerControls(
             title = session.title, subtitle = session.subtitle, artwork = session.artwork,
             positionMs = time, durationMs = length, playing = playing,
             audioTracks = player.audio().trackDescriptions().map { it.id() to it.description() },
@@ -247,6 +265,7 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
             togglePlay = { if (playing) player.controls().pause() else player.controls().play() },
             skipForward = { player.controls().skipTime(10_000) }, close = onClose,
             nextEpisode = next, toggleFullscreen = { onExpand(!expanded) },
+            onOptionsChanged = { optionsOpen = it; showControls() },
         )
     }
 }

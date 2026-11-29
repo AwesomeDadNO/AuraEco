@@ -59,6 +59,7 @@ internal class Profiles(private val context: Context) {
     var restoreRevision by mutableIntStateOf(0)
         private set
     val isChild get() = active in children
+    val allowsMusic get() = options(active).allowsMusic
     val catalogGenre get() = 10751.takeIf { options(active).age == no.aura.box.ProfileAge.CHILD }
 
     private fun load(): Map<String, String> {
@@ -102,14 +103,16 @@ internal class Profiles(private val context: Context) {
 
     fun isChild(id: String): Boolean = id in children
     fun avatar(id: String): Int = avatars[id] ?: 0
-    fun needsPin(id: String): Boolean = hasPin && !isChild(id)
+    fun needsParentPin(id: String): Boolean = no.aura.box.requiresParentalProfilePin(hasPin, isChild, isChild(id), id == "main")
+    fun needsPersonalPin(id: String): Boolean = id != "main" && !isChild(id) && pinVault.get("profile_$id") != null
+    fun needsPin(id: String): Boolean = needsParentPin(id) || needsPersonalPin(id)
     fun mayCreate(): Boolean = active == "main"
-    fun requiresParentPin(): Boolean = isChild && hasPin
 
     var onSwitch: (String) -> Unit = {}
 
-    fun select(id: String, pin: String = ""): Boolean {
-        if (id !in users || (needsPin(id) && !verifyPin(pin))) return false
+    fun select(id: String, parentPin: String = "", personalPin: String = ""): Boolean {
+        if (id !in users || needsParentPin(id) && !verifyPin(parentPin) ||
+            needsPersonalPin(id) && !verifyPersonalPin(id, personalPin)) return false
         if (id != active) onSwitch(id)
         active = id
         prefs.edit().putString("active", id).apply()
@@ -145,11 +148,13 @@ internal class Profiles(private val context: Context) {
     }
 
     fun removeByRemoteId(id: String) {
-        users.keys.firstOrNull { remoteId(it) == id }?.let(::remove)
+        users.keys.firstOrNull { remoteId(it) == id }?.let { remove(it) }
     }
 
-    fun remove(id: String) {
-        if ((!mayCreate() && id != active) || id == "main" || id !in users) return
+    fun remove(id: String, parentPin: String = "") {
+        if ((!mayCreate() && (id != active || isChild && hasPin && !verifyPin(parentPin))) ||
+            id == "main" || id !in users) return
+        pinVault.remove("profile_$id")
         if (defaultProfile == id) {
             defaultProfile = null
             prefs.edit().remove("default_profile").apply()
@@ -169,6 +174,24 @@ internal class Profiles(private val context: Context) {
         listOf("aura", "aura_viewing", "aura_watched", "aura_love", "aura_local_music").forEach { base ->
             context.deleteSharedPreferences("${base}_$id")
         }
+    }
+
+    private fun verifyPersonalPin(id: String, pin: String): Boolean = runCatching {
+        pinVault.get("profile_$id")?.let { no.aura.box.jvm.verifyPortableParentalPin(it, pin) } == true
+    }.getOrDefault(false)
+
+    fun savePersonalPin(id: String, current: String, next: String?): Boolean {
+        if (id != active || id == "main" || isChild || needsPersonalPin(id) && !verifyPersonalPin(id, current)) return false
+        val key = "profile_$id"
+        if (next == null) {
+            pinVault.remove(key)
+            return pinVault.get(key) == null
+        }
+        if (!next.matches(Regex("[0-9]{4,8}"))) return false
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val verifier = "pbkdf2:${salt.toHexString()}:${hash(next, salt).toHexString()}"
+        pinVault.put(key, verifier)
+        return pinVault.get(key) == verifier
     }
 
     fun savePin(pin: String, current: String): Boolean {
@@ -205,7 +228,7 @@ internal class Profiles(private val context: Context) {
         parentalPinVerifier()?.let { no.aura.box.jvm.verifyPortableParentalPin(it, pin) } == true
     }.getOrDefault(false)
 
-    fun mayOpenSettings(): Boolean = active == "main" || (!isChild && options(active).allowSettings)
+    fun mayOpenSettings(): Boolean = active == "main" || !isChild
 
     fun options(id: String): no.aura.box.ProfileOptions = no.aura.box.decodeProfileOptions(
         prefs.getString("age_$id", null), prefs.getString("identity_$id", null),
@@ -473,7 +496,9 @@ private fun ProfileAvatar(avatar: Int) {
 internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boolean = false, playlists: Int = 0, transfer: no.aura.box.AuraExtensions? = null, onSelected: () -> Unit = {}) {
     var editing by remember { mutableStateOf<String?>(null) }
     var editingPin by remember { mutableStateOf(false) }
+    var personalPinEditor by remember { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<String?>(null) }
+    var parentalDelete by remember { mutableStateOf<String?>(null) }
     var selecting by remember { mutableStateOf<String?>(null) }
     var stats by remember { mutableStateOf<String?>(null) }
     val scroll = rememberScrollState()
@@ -530,13 +555,26 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
     selecting?.let { id ->
         var pin by remember(id) { mutableStateOf("") }
         var wrong by remember(id) { mutableStateOf(false) }
+        var personalPin by remember(id) { mutableStateOf("") }
         val input = remember(id) { FocusRequester() }
+        val parentRequired = profiles.needsParentPin(id)
+        val personalRequired = profiles.needsPersonalPin(id)
         AlertDialog(onDismissRequest = { selecting = null }, title = { Text(t("PIN for %s", profiles.users[id])) },
-            text = { PinField(pin, { pin = it; wrong = false }, "PIN", Modifier.focusRequester(input), wrong) },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (parentRequired) PinField(pin, { pin = it; wrong = false }, t("Parental PIN"), Modifier.focusRequester(input), wrong)
+                if (personalRequired) PinField(personalPin, { personalPin = it; wrong = false }, t("Profile PIN"),
+                    if (parentRequired) Modifier else Modifier.focusRequester(input), wrong)
+            } },
             confirmButton = { Pill(t("Open")) {
-                if (profiles.select(id, pin)) { selecting = null; onSelected() } else wrong = true
+                if (profiles.select(id, pin, personalPin)) { selecting = null; onSelected() } else wrong = true
             } }, dismissButton = { Pill(t("Cancel")) { selecting = null } })
         LaunchedEffect(id) { withFrameNanos { }; input.requestFocus() }
+    }
+    if (personalPinEditor) {
+        val id = profiles.active
+        no.aura.box.ProfilePinEditor(profiles.needsPersonalPin(id), { personalPinEditor = false }) { current, next ->
+            profiles.savePersonalPin(id, current, next)
+        }
     }
     editing?.let { id ->
         var name by remember(id) { mutableStateOf(profiles.users[id].orEmpty()) }
@@ -553,7 +591,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                         ProfileAvatarPicker(avatar) { avatar = it }
                     }
                     no.aura.box.ProfileOptionsFields(options, canChooseAge = canManage && id != "main",
-                        canGrantSettings = canManage && id != "main", canSetAnime = canManage) { options = it }
+                        canGrantSettings = false, canSetAnime = canManage) { options = it }
                     if (options.restricted && !profiles.hasPin) Text(t("Set a parental PIN before saving a kids or teen profile."))
                     if (canManage && id.isNotBlank()) Pill(if (profiles.defaultProfile == id) t("Clear default profile") else t("Set as default profile")) {
                         profiles.setDefault(id.takeUnless { profiles.defaultProfile == id })
@@ -580,7 +618,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         var invalid by remember { mutableStateOf(false) }
         AlertDialog(onDismissRequest = { editingPin = false }, title = { Text(t("Parental PIN")) },
             text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(t("Use four to eight digits. The PIN is required to open adult profiles."))
+                Text(t("Use four to eight digits."))
                 if (profiles.hasPin) PinField(current, { current = it }, t("Current PIN"))
                 PinField(pin, { pin = it }, t("New PIN"))
                 PinField(repeat, { repeat = it }, t("Confirm new PIN"))
@@ -594,6 +632,16 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         AlertDialog(onDismissRequest = { deleting = null }, title = { Text(t("Delete %s?", profiles.users[id])) },
             confirmButton = { Pill(t("Delete profile")) { profiles.remove(id); deleting = null } },
             dismissButton = { Pill(t("Cancel")) { deleting = null } })
+    }
+    parentalDelete?.let { id ->
+        var pin by remember { mutableStateOf("") }
+        var invalid by remember { mutableStateOf(false) }
+        AlertDialog(onDismissRequest = { parentalDelete = null }, title = { Text(t("Enter parental PIN")) },
+            text = { PinField(pin, { pin = it; invalid = false }, t("PIN"), error = invalid) },
+            confirmButton = { Pill(t("Delete profile")) {
+                profiles.remove(id, parentPin = pin)
+                if (id in profiles.users) invalid = true else parentalDelete = null
+            } }, dismissButton = { Pill(t("Cancel")) { parentalDelete = null } })
     }
     stats?.let { id ->
         var photo by remember(id) { mutableStateOf(profiles.photo(id)) }
@@ -612,6 +660,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                         }
                     }
                     if (id == profiles.active) {
+                        if (id != "main" && !profiles.isChild) Pill(t("Profile PIN")) { stats = null; personalPinEditor = true }
                         no.aura.box.AndroidProfilePhotoPicker { bytes ->
                             photo = no.aura.box.encodeProfilePhoto(bytes)
                             profiles.setPhoto(id, photo)
@@ -624,7 +673,10 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                         }
                     }
                     if (!manage && id == profiles.active && id != "main") {
-                        no.aura.box.ProfileDangerZone { stats = null; profiles.remove(id) }
+                        no.aura.box.ProfileDangerZone {
+                            stats = null
+                            if (profiles.isChild && profiles.hasPin) parentalDelete = id else profiles.remove(id)
+                        }
                     }
             }
         }
