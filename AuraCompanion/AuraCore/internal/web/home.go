@@ -30,6 +30,44 @@ func (s *Server) registerHomeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/home/gree/scan", s.requireAdmin(s.scanGree))
 	mux.Handle("PUT /api/v1/home/gree/{mac}", s.requireAdmin(s.updateGree))
 	mux.Handle("DELETE /api/v1/home/gree/{mac}", s.requireAdmin(s.removeGree))
+	mux.Handle("PUT /api/v1/home/tuya", s.requireAdmin(s.connectTuya))
+	mux.Handle("DELETE /api/v1/home/tuya", s.requireAdmin(s.forgetTuya))
+}
+
+// Tuya (Smart Life) through a Tuya cloud project: the keys are checked by listing the devices before saving.
+func (s *Server) connectTuya(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Region       string `json:"region"`
+		AccessID     string `json:"access_id"`
+		AccessSecret string `json:"access_secret"` // empty keeps the saved secret
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	c := config.TuyaConfig{Region: strings.TrimSpace(in.Region), AccessID: strings.TrimSpace(in.AccessID), AccessSecret: strings.TrimSpace(in.AccessSecret)}
+	if c.AccessSecret == "" {
+		c.AccessSecret = s.store.Get().SmartHome.Tuya.AccessSecret
+	}
+	if len(c.AccessID) > 64 || len(c.AccessSecret) > 128 {
+		writeErr(w, http.StatusBadRequest, "The access ID or secret is too long.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	n, err := s.home.ConnectTuya(ctx, c)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": n})
+}
+
+func (s *Server) forgetTuya(w http.ResponseWriter, r *http.Request) {
+	if err := s.home.ForgetTuya(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // Gree heat pumps (EWPE Smart / Gree+): found and paired on the home network, no account needed.

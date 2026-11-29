@@ -119,6 +119,16 @@ type SmartHome struct {
 	Nest    NestConfig `json:"nest"`
 	// Gree heat pumps and air conditioners (EWPE Smart / Gree+), controlled locally on the home network.
 	Gree []GreeDevice `json:"gree,omitempty"`
+	// Tuya (Smart Life) through a Tuya cloud project.
+	Tuya TuyaConfig `json:"tuya"`
+}
+
+// TuyaConfig is a Tuya cloud project (iot.tuya.com) with the Smart Life account linked to it.
+// Region is one of eu, eu-west, us, us-east, cn, in.
+type TuyaConfig struct {
+	Region       string `json:"region,omitempty"`
+	AccessID     string `json:"access_id,omitempty"`
+	AccessSecret string `json:"access_secret,omitempty"`
 }
 
 // GreeDevice is one paired Gree heat pump. Key is its own encryption key from pairing; Cipher "ecb" or "gcm".

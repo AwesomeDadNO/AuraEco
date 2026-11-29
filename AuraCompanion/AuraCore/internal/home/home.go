@@ -67,6 +67,7 @@ type Snapshot struct {
 	Matter     MatterStatus      `json:"matter"`
 	Nest       NestStatus        `json:"nest"`
 	Gree       GreeStatus        `json:"gree"`
+	Tuya       TuyaStatus        `json:"tuya"`
 	Events     []HomeEvent       `json:"events"`
 	UpdatedAt  time.Time         `json:"updated_at"`
 }
@@ -83,6 +84,7 @@ type Service struct {
 	version  string
 	playback map[string]string // device id -> "play", "pause" or "stop"
 	matter   MatterBackend
+	tuya     tuyaState
 
 	// Google Nest
 	nestAccess      string
@@ -200,6 +202,7 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	s.matterPart(ctx, sh.Matter, &snap)
 	s.nestPart(ctx, sh.Nest, &snap)
 	s.greePart(ctx, sh.Gree, &snap)
+	s.tuyaPart(ctx, sh.Tuya, &snap)
 
 	rooms := map[string]bool{}
 	for _, d := range snap.Devices {
@@ -405,6 +408,9 @@ func (s *Service) Do(ctx context.Context, a Action) error {
 	}
 	if strings.HasPrefix(a.EntityID, greePrefix) {
 		return s.greeDo(ctx, a)
+	}
+	if strings.HasPrefix(a.EntityID, tuyaPrefix) {
+		return s.tuyaDo(ctx, a)
 	}
 	if !entityID.MatchString(a.EntityID) {
 		return ErrBadArgs

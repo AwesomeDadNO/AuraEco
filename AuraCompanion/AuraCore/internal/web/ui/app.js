@@ -281,7 +281,8 @@
   const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected)
     || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0)
     || !!(store.home.nest && store.home.nest.connected)
-    || !!(store.home.gree && store.home.gree.devices && store.home.gree.devices.length));
+    || !!(store.home.gree && store.home.gree.devices && store.home.gree.devices.length)
+    || !!(store.home.tuya && store.home.tuya.connected));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -299,7 +300,9 @@
       case 'climate':
         if (d.modes && !d.on) return t('Off');
         return [d.modes ? modeName(d.mode) : null, d.target != null ? t('Target {n}°', { n: num(d.target, 1) }) : onOff(d.on)].filter(Boolean).join(' · ');
-      case 'sensor': return d.device_class === 'humidity' ? t('Humidity') : t('Temperature');
+      case 'sensor':
+        if (d.device_class === 'door') return d.on ? t('Open') : t('Closed');
+        return d.device_class === 'humidity' ? t('Humidity') : t('Temperature');
       case 'doorbell': case 'camera': return d.last_event ? eventText(d.last_event) : t('No events yet');
       default: return d.state;
     }
@@ -602,6 +605,45 @@
       rows.length ? h('div', { class: 'rows' }, rows) : null);
   }
 
+  /** Tuya (Smart Life): a free Tuya cloud project with the Smart Life account linked; AuraCore uses its keys. */
+  function tuyaCard(cls = '') {
+    const tu = (store.home && store.home.tuya) || {};
+    const head = tu.connected ? pill(tn(tu.devices, '{n} device', '{n} devices'), 'ok') : tu.configured ? pill(t('Error'), 'err') : pill(t('Not set up'));
+    const regions = [['eu', t('Central Europe')], ['eu-west', t('Western Europe')], ['us', t('Western America')], ['us-east', t('Eastern America')], ['cn', t('China')], ['in', t('India')]];
+    const region = select(regions, tu.region || 'eu');
+    const id = input(tu.access_id || '', null, { placeholder: t('Access ID / Client ID') });
+    const sec = secretInput(tu.configured);
+    const out = h('span', { class: 'result' });
+    const steps = [
+      t('Create a free account on iot.tuya.com and a cloud project (Smart Home, the data centre your Smart Life account uses).'),
+      t('Under the project\'s Service API, make sure IoT Core is added.'),
+      t('Under Devices → Link App Account, add your app account by scanning the QR code in Smart Life.'),
+      t('Copy the Access ID and Access Secret from the project overview into the fields here.'),
+    ];
+    return card({ title: 'Tuya', sub: 'Smart Life · Tuya Smart', cls, head },
+      h('ol', { class: 'steps', style: 'margin:0;padding-left:18px;font-size:13px;color:var(--muted)' }, steps.map((x) => h('li', {}, x))),
+      h('div', { class: 'fields' }, field(t('Data centre'), region), field(t('Access ID'), id), field(t('Access secret'), sec)),
+      tu.error ? h('span', { class: 'result err' }, tu.error) : null,
+      h('div', { class: 'actions' },
+        btn(tu.configured ? t('Save and test') : t('Connect'), async () => {
+          out.className = 'result'; out.textContent = t('Connecting …');
+          try {
+            const d = await api('/api/v1/home/tuya', { method: 'PUT', body: { region: region.value, access_id: id.value.trim(), access_secret: sec.value.trim() } });
+            out.className = 'result ok'; out.textContent = tn(d.devices, '{n} device found', '{n} devices found');
+            await refreshHome(); renderHero(); renderPage();
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            out.className = 'result err'; out.textContent = e.message;
+          }
+        }, 'primary'),
+        tu.configured ? btn(t('Disconnect'), async () => {
+          if (!confirm(t('Disconnect Tuya from AuraCore? The devices keep working in Smart Life.'))) return;
+          await api('/api/v1/home/tuya', { method: 'DELETE' });
+          await refreshHome(); renderHero(); renderPage();
+        }, 'danger') : null,
+        out));
+  }
+
   /** Philips Hue: find the bridge, press its button, connect. AuraCore then talks to the bridge directly. */
   function hueSetupCard(cls = '') {
     const hue = (store.home && store.home.hue) || {};
@@ -850,6 +892,7 @@
           matterCard(),
           nestCard(),
           greeCard(),
+          tuyaCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
             h('div', { class: 'rows' },
               row(t('Rooms and devices'), 'Home Assistant · Philips Hue · Matter · Google Nest'),
@@ -1104,6 +1147,7 @@
         matterCard(),
         nestCard(),
         greeCard(),
+        tuyaCard(),
 
         card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
