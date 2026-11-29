@@ -1,22 +1,33 @@
 package no.aura.box
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.grid.*
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import no.aura.compat.Http
 import coil3.compose.AsyncImage
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.ui.layout.ContentScale
+import no.aura.compat.Http
 import no.aura.os.v2.tmdb.Json
+import no.aura.os.v2.tmdb.MediaType
+import no.aura.os.v2.tmdb.TitleRef
+import no.aura.os.v2.tmdb.TmdbTitle
 import no.aura.os.v2.tmdb.obj
 
 // Installed manifests can request host-rendered pages. They never supply executable UI.
@@ -57,6 +68,7 @@ private fun safePagePath(value: Any?): String? = pluginText(value, 180)
 
 private fun AuraPluginPage.itemUrl(raw: Any?): String? {
     val value = pluginText(raw, 260) ?: return null
+    if (value.startsWith("https://") || value.startsWith("http://")) return value
     val path = if (value.startsWith("$origin/")) value.removePrefix(origin) else value
     return safePagePath(path)?.let { origin + it }
 }
@@ -119,11 +131,53 @@ internal suspend fun publicPluginPage(endpoint: String): String? {
     return answer.body.takeIf { answer.code in 200..299 }
 }
 
-private data class PluginItem(val title: String, val description: String?, val image: String?, val stream: String?, val group: String?)
+internal data class PluginItem(
+    val title: String,
+    val description: String?,
+    val image: String?,
+    val backdrop: String?,
+    val stream: String?,
+    val group: String?,
+    val id: String?,
+    val type: String?,
+    val year: String?,
+    val rating: Double?,
+    val hero: Boolean = false,
+) {
+    fun toTmdbTitle(): TmdbTitle? {
+        val rawId = id ?: return null
+        val (mediaType, idInt) = if (rawId.startsWith("tmdb:")) {
+            val parsedType = if (type == "series" || type == "tv") MediaType.TV else MediaType.MOVIE
+            val parsedId = rawId.removePrefix("tmdb:").toIntOrNull() ?: return null
+            parsedType to parsedId
+        } else {
+            val parsedId = rawId.toIntOrNull() ?: return null
+            val parsedType = if (type == "series" || type == "tv") MediaType.TV else MediaType.MOVIE
+            parsedType to parsedId
+        }
+        return TmdbTitle(
+            ref = TitleRef(mediaType, idInt),
+            title = title,
+            overview = description.orEmpty(),
+            posterPath = image,
+            backdropPath = backdrop,
+            date = year,
+            voteAverage = rating,
+            voteCount = if (rating != null && rating > 0) 1000 else 0,
+            genreIds = emptyList()
+        )
+    }
+}
 
 @Composable
-internal fun PluginDocumentPage(page: AuraPluginPage, entry: Modifier, load: suspend (String) -> String?,
-                                onSettings: (() -> Unit)?, play: ((String, String) -> Unit)?) {
+internal fun PluginDocumentPage(
+    page: AuraPluginPage,
+    entry: Modifier = Modifier,
+    load: suspend (String) -> String?,
+    onSettings: (() -> Unit)?,
+    play: ((String, String) -> Unit)?,
+    onOpenTitle: ((TmdbTitle) -> Unit)? = null
+) {
     var retry by remember(page.key) { mutableIntStateOf(0) }
     var document by remember(page.key) { mutableStateOf<Map<String, Any?>?>(null) }
     var loading by remember(page.key) { mutableStateOf(true) }
@@ -138,29 +192,98 @@ internal fun PluginDocumentPage(page: AuraPluginPage, entry: Modifier, load: sus
             val row = raw.obj() ?: return@mapNotNull null
             val title = pluginText(row["title"] ?: row["name"], 120) ?: return@mapNotNull null
             val summary = listOfNotNull(pluginText(row["description"], 480), pluginText(row["now"], 160), pluginText(row["next"], 160))
-            PluginItem(title, summary.joinToString(" · ").ifEmpty { null },
-                page.itemUrl(row["image"] ?: row["logo"] ?: row["poster"]),
-                page.itemUrl(row["stream"]),
-                pluginText(row["group"], 60))
+            PluginItem(
+                title = title,
+                description = summary.joinToString(" · ").ifEmpty { null },
+                image = page.itemUrl(row["image"] ?: row["logo"] ?: row["poster"]),
+                backdrop = page.itemUrl(row["backdrop"] ?: row["banner"]),
+                stream = page.itemUrl(row["stream"]),
+                group = pluginText(row["group"], 60),
+                id = pluginText(row["id"] ?: row["imdbId"] ?: row["tmdbId"], 60),
+                type = pluginText(row["type"], 20),
+                year = pluginText(row["year"] ?: row["releaseYear"], 10),
+                rating = (row["rating"] as? Number)?.toDouble() ?: (row["voteAverage"] as? Number)?.toDouble(),
+                hero = row["hero"] == true
+            )
         }
     }
     var group by remember(page.key) { mutableStateOf<String?>(null) }
+    val heroes = remember(rows) {
+        val tagged = rows.filter { it.hero && (it.backdrop != null || it.image != null) }
+        if (tagged.isNotEmpty()) tagged else rows.groupBy { it.group }.values.mapNotNull { it.firstOrNull { item -> item.backdrop != null } }.take(5)
+    }
+    var heroIndex by remember(heroes) { mutableIntStateOf(0) }
+    val currentHero = heroes.getOrNull(heroIndex)
+
     Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text(page.title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            OutlinedButton({ retry++ }, entry) { Text(t("Refresh")) }
-            if (onSettings != null) OutlinedButton(onSettings) { Text(t("Settings")) }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+            Text(page.title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton({ retry++ }, entry) { Text(t("Refresh")) }
+                if (onSettings != null) OutlinedButton(onSettings) { Text(t("Settings")) }
+            }
         }
-        pluginText(document?.get("description"), 900)?.let { Text(it) }
+        pluginText(document?.get("description"), 900)?.let { Text(it, color = Color.LightGray) }
         if (loading) CircularProgressIndicator()
         else if (document == null) Text(t("Could not load the plugin page."))
+
         when (page.layout) {
-            "catalog_rows" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            "catalog_rows" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                if (currentHero != null) {
+                    item("hero") {
+                        val heroTmdb = currentHero.toTmdbTitle()
+                        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp))) {
+                            AsyncImage(
+                                currentHero.backdrop ?: currentHero.image.orEmpty(),
+                                null,
+                                Modifier.fillMaxSize(),
+                                contentScale = ContentScale.Crop
+                            )
+                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xEE111111)))))
+                            Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                currentHero.group?.let {
+                                    Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.primary) {
+                                        Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                    }
+                                }
+                                Text(currentHero.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
+                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    currentHero.year?.let { Text(it, color = Color.LightGray, fontSize = 13.sp) }
+                                    currentHero.rating?.let { Text("⭐ ${((it * 10).toInt() / 10.0)}", color = Color(0xFFFFB800), fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
+                                }
+                                currentHero.description?.let { Text(it, maxLines = 2, color = Color(0xFFDDDDDD), fontSize = 13.sp) }
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    if (heroTmdb != null && onOpenTitle != null) {
+                                        Button(onClick = { onOpenTitle(heroTmdb) }) {
+                                            Text(t("Play"))
+                                        }
+                                        OutlinedButton(onClick = { onOpenTitle(heroTmdb) }) {
+                                            Text(t("Details"))
+                                        }
+                                    } else if (currentHero.stream != null && play != null) {
+                                        Button(onClick = { play(currentHero.stream, currentHero.title) }) {
+                                            Text(t("Play"))
+                                        }
+                                    }
+                                    if (heroes.size > 1) {
+                                        OutlinedButton(onClick = { heroIndex = (heroIndex + 1) % heroes.size }) {
+                                            Text("Neste (${heroIndex + 1}/${heroes.size})")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
                 rows.groupBy { it.group }.forEach { (name, items) ->
-                    item {
-                        if (name != null) Text(name, fontWeight = FontWeight.SemiBold)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            items(items) { PluginCard(it, play, Modifier.width(144.dp)) }
+                    item(name ?: "catalog_row") {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (name != null) Text(name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                                items(items) { item ->
+                                    PluginPosterCard(item, play, onOpenTitle)
+                                }
+                            }
                         }
                     }
                 }
@@ -172,19 +295,57 @@ internal fun PluginDocumentPage(page: AuraPluginPage, entry: Modifier, load: sus
                     items(groups) { name -> FilterChip(group == name, { group = name }, { Text(name) }) }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(rows.filter { group == null || it.group == group }) { PluginCard(it, play, Modifier.fillMaxWidth()) }
+                    items(rows.filter { group == null || it.group == group }) { PluginCard(it, play, onOpenTitle, Modifier.fillMaxWidth()) }
                 }
             }
             else -> LazyVerticalGrid(GridCells.Adaptive(144.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                items(rows) { PluginCard(it, play, Modifier.fillMaxWidth()) }
+                items(rows) { PluginCard(it, play, onOpenTitle, Modifier.fillMaxWidth()) }
             }
         }
     }
 }
 
 @Composable
-private fun PluginCard(item: PluginItem, play: ((String, String) -> Unit)?, modifier: Modifier) {
+private fun PluginPosterCard(item: PluginItem, play: ((String, String) -> Unit)?, onOpenTitle: ((TmdbTitle) -> Unit)?) {
+    val tmdb = item.toTmdbTitle()
+    val onClick = {
+        if (tmdb != null && onOpenTitle != null) {
+            onOpenTitle(tmdb)
+        } else if (item.stream != null && play != null) {
+            play(item.stream, item.title)
+        }
+    }
+    Column(Modifier.width(135.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.width(135.dp).height(200.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF222222))) {
+            if (item.image != null) {
+                AsyncImage(item.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+            }
+            if (item.rating != null && item.rating > 0) {
+                Surface(
+                    shape = RoundedCornerShape(bottomEnd = 6.dp),
+                    color = Color(0xCC000000),
+                    modifier = Modifier.align(Alignment.TopStart)
+                ) {
+                    Text("⭐ ${((item.rating * 10).toInt() / 10.0)}", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFB800))
+                }
+            }
+        }
+        Text(item.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        item.year?.let { Text(it, fontSize = 12.sp, color = Color.Gray) }
+    }
+}
+
+@Composable
+private fun PluginCard(item: PluginItem, play: ((String, String) -> Unit)?, onOpenTitle: ((TmdbTitle) -> Unit)?, modifier: Modifier) {
+    val tmdb = item.toTmdbTitle()
+    val onClick = {
+        if (tmdb != null && onOpenTitle != null) {
+            onOpenTitle(tmdb)
+        } else if (item.stream != null && play != null) {
+            play(item.stream, item.title)
+        }
+    }
     val content: @Composable ColumnScope.() -> Unit = {
         item.image?.let { AsyncImage(it, null, Modifier.fillMaxWidth().height(88.dp), contentScale = ContentScale.Fit) }
         Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -192,7 +353,6 @@ private fun PluginCard(item: PluginItem, play: ((String, String) -> Unit)?, modi
             item.description?.let { Text(it, maxLines = 3) }
         }
     }
-    val stream = item.stream
-    if (stream != null && play != null) Card(onClick = { play(stream, item.title) }, modifier = modifier, content = content)
+    if (tmdb != null || item.stream != null) Card(onClick = onClick, modifier = modifier, content = content)
     else Card(modifier = modifier, content = content)
 }

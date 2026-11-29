@@ -234,7 +234,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override val pluginPages get() = if (auraStoreRestricted) emptyList() else auraStore.pages
 
     @Composable
-    override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?) {
+    override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)?) {
         if (page !in pluginPages) return
         val iptv = profileIptvSettings
         if (page.key == no.aura.box.AuraIptvId && iptv != null) {
@@ -242,7 +242,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 playVideo(VideoSession(title, listOf(VideoSource("Live TV", "", "") { url })))
             }
         } else {
-            no.aura.box.PluginDocumentPage(page, entry, auraStore::pageDocument, onSettings, onPlay ?: { url, title -> playVideo(url, title) })
+            no.aura.box.PluginDocumentPage(page, entry, auraStore::pageDocument, onSettings, onPlay ?: { url, title -> playVideo(url, title) }, onOpenTitle)
         }
     }
 

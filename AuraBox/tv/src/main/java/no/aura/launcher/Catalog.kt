@@ -135,27 +135,6 @@ internal object Catalog {
         }
         return Availability(country, providers.values.toList())
     }
-
-    suspend fun streamingProviderTitles(providerId: String, fallback: List<TmdbTitle>, region: String = "NO", profiles: Profiles? = null): List<TmdbTitle> = coroutineScope {
-        if (!config.isConfigured) return@coroutineScope fallback
-        try {
-            val movies = async {
-                val res = http.get("/discover/movie?with_watch_providers=$providerId&watch_region=$region&sort_by=popularity.desc&language=${I18n.language.tmdb}&include_adult=false")
-                if (res.code in 200..299) TmdbParser.page(Json.parse(res.body), MediaType.MOVIE)?.items.orEmpty() else emptyList()
-            }
-            val series = async {
-                val res = http.get("/discover/tv?with_watch_providers=$providerId&watch_region=$region&sort_by=popularity.desc&language=${I18n.language.tmdb}&include_adult=false")
-                if (res.code in 200..299) TmdbParser.page(Json.parse(res.body), MediaType.TV)?.items.orEmpty() else emptyList()
-            }
-            val m = movies.await()
-            val s = series.await()
-            val combined = (m + s).distinctBy { it.ref.key }.sortedByDescending { it.voteAverage ?: 0.0 }
-            val allowed = allowedForProfile(combined, profiles)
-            if (allowed.isNotEmpty()) allowed else fallback
-        } catch (_: Exception) {
-            fallback
-        }
-    }
 }
 
 internal data class Sections(val movies: TmdbResult<TmdbPage>, val series: TmdbResult<TmdbPage>) {

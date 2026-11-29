@@ -87,7 +87,7 @@ class AuraStoreSource(val label: String, val provider: String, val height: Int, 
 
 interface AuraExtensions {
     val pluginPages: List<AuraPluginPage> get() = emptyList()
-    @Composable fun PluginPage(page: AuraPluginPage, entry: Modifier = Modifier, onSettings: (() -> Unit)? = null, onPlay: ((String, String) -> Unit)? = null) {}
+    @Composable fun PluginPage(page: AuraPluginPage, entry: Modifier = Modifier, onSettings: (() -> Unit)? = null, onPlay: ((String, String) -> Unit)? = null, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)? = null) {}
     val hasAuraStore: Boolean get() = false
     val installedAuraStorePlugins: Int get() = 0
     fun hasAuraStoreSourceFor(titleKey: String): Boolean = false

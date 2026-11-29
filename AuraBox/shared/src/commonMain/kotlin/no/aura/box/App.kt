@@ -295,7 +295,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 extensions?.PluginPage(pluginPage, onSettings = if (mayManagePlugins) ({
                                     navigate(Destination.Settings)
                                     openPluginSettings = true
-                                }) else null)
+                                }) else null, onOpenTitle = ::open)
                             }
                             else -> when (page) {
                                 Destination.Home -> HomePage(catalog, genres, sports, sportsEnabled, ampEnabled, library, { catalog = null; reload++ }, ::open,

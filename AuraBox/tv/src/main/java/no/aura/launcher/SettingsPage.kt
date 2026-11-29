@@ -223,7 +223,6 @@ internal fun SettingsPanel(
                                             SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
                                             SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
                                             SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
-                                            SettingsToggle("Streaming Catalogs", modules.flags.streaming, modules::setStreaming)
                                             SettingsToggle("AuraHome", modules.flags.auraHome, modules::setAuraHome)
                                             Text(t("Requires AuraCore"), color = SettingsMuted, fontSize = 13.sp)
                                         }

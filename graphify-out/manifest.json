@@ -1518,9 +1518,9 @@
     "semantic_hash": ""
   },
   "AuraBox/desktop/src/main/kotlin/no/aura/box/desktop/Main.kt": {
-    "mtime": 1795954129.4354918,
-    "seen": 1795957440.191524,
-    "ast_hash": "e7c7d1b34452d28d88c3d9a51b04e869",
+    "mtime": 1795971643.7298381,
+    "seen": 1795975349.020973,
+    "ast_hash": "67ef8f505c81d2532b1c2ae63011da24",
     "semantic_hash": ""
   },
   "AuraBox/desktop/src/main/kotlin/no/aura/box/desktop/VlcPlayer.kt": {
@@ -1692,9 +1692,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/App.kt": {
-    "mtime": 1795948227.529602,
-    "seen": 1795957440.1923158,
-    "ast_hash": "e47fe77e3edf959841cd6d71d0de9c7f",
+    "mtime": 1795971709.7781234,
+    "seen": 1795975349.020996,
+    "ast_hash": "a66e067de7eec8ae1d0d8be8dea8a401",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Catalog.kt": {
@@ -1764,9 +1764,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Platform.kt": {
-    "mtime": 1795965444.4907217,
-    "seen": 1795967774.140985,
-    "ast_hash": "7896906f5b562aa38964631bd08cdc62",
+    "mtime": 1795971709.7764566,
+    "seen": 1795975349.0210161,
+    "ast_hash": "d6ab23ec43eaa5691ad98288d372f827",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/Sports.kt": {
@@ -1824,9 +1824,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/JvmExtensions.kt": {
-    "mtime": 1795965444.4931407,
-    "seen": 1795967774.1410098,
-    "ast_hash": "362f88cdf4b620615af815b860e834a8",
+    "mtime": 1795971709.7771986,
+    "seen": 1795975349.0210361,
+    "ast_hash": "51156eed6380bf9a971a5e30aad70a44",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/MediaServers.kt": {
@@ -1896,9 +1896,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/Pages.kt": {
-    "mtime": 1795964985.8360434,
-    "seen": 1795967774.141025,
-    "ast_hash": "49f4b842c6f6542d681e386e5e0443b3",
+    "mtime": 1795971709.7795413,
+    "seen": 1795975349.021051,
+    "ast_hash": "be2344b29b43bec335d530d5699182e0",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/ui/VideoPlayerControls.kt": {
@@ -2148,9 +2148,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/Catalog.kt": {
-    "mtime": 1795884425.2117355,
-    "seen": 1795957440.194245,
-    "ast_hash": "a7300b9720738f5d11dbc27d3212173f",
+    "mtime": 1795974611.005,
+    "seen": 1795975349.0211031,
+    "ast_hash": "ef38787ce8c800460ecb584d30409477",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/CriticRatings.kt": {
@@ -2196,9 +2196,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/MainActivity.kt": {
-    "mtime": 1795966749.398393,
-    "seen": 1795967774.141084,
-    "ast_hash": "92a1e9b014b92a6fbc3b170e9b3e941e",
+    "mtime": 1795974527.539,
+    "seen": 1795975349.021112,
+    "ast_hash": "dfe0843a1a2d5a410195e2fbef184980",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/MediaServers.kt": {
@@ -2208,9 +2208,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/ModuleSettings.kt": {
-    "mtime": 1795948227.5307562,
-    "seen": 1795957440.194432,
-    "ast_hash": "a9d56844cd34fcfd50083c57adc07558",
+    "mtime": 1795974377.67,
+    "seen": 1795975349.0211132,
+    "ast_hash": "aaec92e5516b993bd67d0147fbcd9fd3",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/PageHero.kt": {
@@ -2238,9 +2238,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/SettingsPage.kt": {
-    "mtime": 1795964985.8724697,
-    "seen": 1795967774.141089,
-    "ast_hash": "20de47ec597b05636342350bf07f2b10",
+    "mtime": 1795974387.365,
+    "seen": 1795975349.021116,
+    "ast_hash": "a867d21c974029fed90360fd8f684100",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/Simkl.kt": {
@@ -2256,9 +2256,9 @@
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/TvApps.kt": {
-    "mtime": 1795966749.3999217,
-    "seen": 1795967774.141092,
-    "ast_hash": "b11673ebdf8b4dcfdc81379290cc636d",
+    "mtime": 1795971817.942554,
+    "seen": 1795975349.02112,
+    "ast_hash": "8384c2581a4b6dab421a465c66d816d2",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/TvMusicPlatform.kt": {
@@ -3222,8 +3222,8 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/AuraStoreDeveloper.kt": {
-    "mtime": 1795953981.0665052,
-    "seen": 1795957440.19232,
+    "mtime": 1795971643.6949427,
+    "seen": 1795975349.021,
     "ast_hash": "fd1f8c3e7c6ae0eb8809837bf1698d4d",
     "semantic_hash": ""
   },
@@ -3354,9 +3354,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/AuraStoreApi.kt": {
-    "mtime": 1795965444.4910278,
-    "seen": 1795967774.1410072,
-    "ast_hash": "b874ca2c0537844676f1c5e285afde8b",
+    "mtime": 1795971643.7259066,
+    "seen": 1795975349.021033,
+    "ast_hash": "95ced15a63b49e3c6ea7bb10cadafa23",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/JvmParentalPin.kt": {
@@ -3438,9 +3438,9 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/desktopTest/kotlin/no/aura/box/AuraStoreTest.kt": {
-    "mtime": 1795953326.9238787,
-    "seen": 1795957440.193755,
-    "ast_hash": "c6e05fc90e6f9fa2706d8422653ce858",
+    "mtime": 1795972114.7333505,
+    "seen": 1795975349.02108,
+    "ast_hash": "e5d18f1e15aafdb6fe577fe232f6cdd6",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/desktopTest/kotlin/no/aura/box/jvm/VideoFallbackTest.kt": {
@@ -3456,33 +3456,33 @@
     "semantic_hash": ""
   },
   "AuraBox/shared/src/iosMain/kotlin/no/aura/box/jvm/AuraStoreApi.ios.kt": {
-    "mtime": 1795966647.6816852,
-    "seen": 1795967774.141054,
-    "ast_hash": "576ace13ebe0e1ad738c47d981c7927d",
+    "mtime": 1795971817.941587,
+    "seen": 1795975349.0210838,
+    "ast_hash": "77b78032c1ca056ff5fe15935f6cd123",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStore.kt": {
-    "mtime": 1795966647.6794558,
-    "seen": 1795967774.141056,
-    "ast_hash": "48e0fa5ab60c24a38c7fb02ab059a630",
+    "mtime": 1795971643.7299843,
+    "seen": 1795975349.021086,
+    "ast_hash": "505818d5db9515decd489ff92e1ddb26",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreApi.jvm.kt": {
-    "mtime": 1795965444.4912632,
-    "seen": 1795967774.141056,
-    "ast_hash": "bd2736596f324c4e96519b64297ba642",
+    "mtime": 1795971643.7260916,
+    "seen": 1795975349.021087,
+    "ast_hash": "ce17dd0518a2e5d38ccbcb2165b42924",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreNetwork.kt": {
-    "mtime": 1795958830.092,
-    "seen": 1795967774.141057,
-    "ast_hash": "af93f57347204255fc0138af5cf53f92",
+    "mtime": 1795971643.7080488,
+    "seen": 1795975349.021087,
+    "ast_hash": "166347cce1fd06ec7c2f96d794735ad1",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/jvmMain/kotlin/no/aura/box/jvm/AuraStoreUi.kt": {
-    "mtime": 1795966647.682749,
-    "seen": 1795967774.141058,
-    "ast_hash": "38aa05d5834dc47c0a1cf2819f3acaf2",
+    "mtime": 1795971643.7202034,
+    "seen": 1795975349.021088,
+    "ast_hash": "5ddb123eadb59685ad8e195eda4bed3e",
     "semantic_hash": ""
   },
   "AuraBox/tv/src/main/java/no/aura/launcher/AuraDream.kt": {
@@ -8862,9 +8862,9 @@
     "semantic_hash": ""
   },
   "AuraBox/wiki.md": {
-    "mtime": 1795965381.2603745,
-    "seen": 1795967774.142171,
-    "ast_hash": "330e65e1f5e5d8c82aa6a9f187ef5ca7",
+    "mtime": 1795971817.943076,
+    "seen": 1795975349.0221329,
+    "ast_hash": "f7c045b41ccb2a3e12fa07084639e859",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/internal/web/ui/fonts/Poppins-OFL.txt": {
@@ -9803,42 +9803,6 @@
     "ast_hash": "e1113daeb5480f9752ca86875853ea76",
     "semantic_hash": ""
   },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/HdHomerunClient.kt": {
-    "mtime": 1795966757.771,
-    "seen": 1795967774.1410618,
-    "ast_hash": "9409b10db50ab98136434a3e76065a4c",
-    "semantic_hash": ""
-  },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/IptvModels.kt": {
-    "mtime": 1795964999.537,
-    "seen": 1795967774.141063,
-    "ast_hash": "7c20ba35db7d67d9884235ab00bdd952",
-    "semantic_hash": ""
-  },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/IptvRepository.kt": {
-    "mtime": 1795967118.889,
-    "seen": 1795967774.141064,
-    "ast_hash": "84d07af367fff4a065ae81e2c898b3c3",
-    "semantic_hash": ""
-  },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/M3uParser.kt": {
-    "mtime": 1795965005.887,
-    "seen": 1795967774.141065,
-    "ast_hash": "6afc202372d067761a280ac3b1167c14",
-    "semantic_hash": ""
-  },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/XmltvParser.kt": {
-    "mtime": 1795965022.183,
-    "seen": 1795967774.141065,
-    "ast_hash": "24494ad7b7abd5cff54ea87353f38b69",
-    "semantic_hash": ""
-  },
-  "AuraBox/shared/src/jvmMain/kotlin/no/aura/plugins/iptv/XtreamCodesClient.kt": {
-    "mtime": 1795966761.664,
-    "seen": 1795967774.141066,
-    "ast_hash": "9689ed6fc50cb83f4ca907426caf74f6",
-    "semantic_hash": ""
-  },
   "AuraBox/tv/src/main/java/no/aura/launcher/LivePlayer.kt": {
     "mtime": 1795967110.316,
     "seen": 1795967774.1410828,
@@ -10695,6 +10659,60 @@
     "mtime": 1795955980.4205358,
     "seen": 1795967774.142058,
     "ast_hash": "8db956993c60deee233eba59aa9f7ec6",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/AuraPluginPages.kt": {
+    "mtime": 1795971817.941181,
+    "seen": 1795975349.020997,
+    "ast_hash": "9d97928cb7342b0ce7dfe043cc9e613b",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/box/jvm/SharedIptvPage.kt": {
+    "mtime": 1795971643.7300937,
+    "seen": 1795975349.0210419,
+    "ast_hash": "360bbeaf194f11a87b6a471de836581a",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/plugins/iptv/HdHomerunClient.kt": {
+    "mtime": 1795971643.7244418,
+    "seen": 1795975349.021068,
+    "ast_hash": "86b14fbf0d56e2adccb208bc1abc8bd2",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/plugins/iptv/IptvModels.kt": {
+    "mtime": 1795971643.7207472,
+    "seen": 1795975349.021069,
+    "ast_hash": "c7325d7d2f238d147265c5906e47e1f2",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/plugins/iptv/IptvRepository.kt": {
+    "mtime": 1795971643.7247772,
+    "seen": 1795975349.021069,
+    "ast_hash": "ac5e14d3fc673fb7215b7b4394c3a9fe",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/plugins/iptv/M3uParser.kt": {
+    "mtime": 1795971643.7214713,
+    "seen": 1795975349.02107,
+    "ast_hash": "6afc202372d067761a280ac3b1167c14",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/plugins/iptv/XmltvParser.kt": {
+    "mtime": 1795971643.7238905,
+    "seen": 1795975349.0210712,
+    "ast_hash": "c85b18335277e6baaf1fb0b413718d6b",
+    "semantic_hash": ""
+  },
+  "AuraBox/shared/src/commonMain/kotlin/no/aura/plugins/iptv/XtreamCodesClient.kt": {
+    "mtime": 1795971643.7245934,
+    "seen": 1795975349.0210712,
+    "ast_hash": "d51635c36d9f837dc9c9467f5fc87f9b",
+    "semantic_hash": ""
+  },
+  "AuraBox/tv/src/main/java/no/aura/launcher/StreamingPage.kt": {
+    "mtime": 1795974665.755,
+    "seen": 1795975349.0211189,
+    "ast_hash": "39c7112085b4779e6166d1a34d133fee",
     "semantic_hash": ""
   },
   "AuraAmp/desktop/package-lock.json": {
