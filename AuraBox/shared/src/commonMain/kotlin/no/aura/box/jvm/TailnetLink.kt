@@ -17,8 +17,11 @@ interface TailnetLink {
     /** Where to send AuraCore calls for [base] while connected (AuraCore's tailnet or home address), else null. */
     fun route(base: String): String?
     suspend fun start()
-    /** Joins with AuraCore's tailnet [address] and a one-time device [authKey]; [homeBase] is AuraCore's home address. */
-    suspend fun join(address: String, authKey: String, homeBase: String?): Boolean
+    /**
+     * Joins with AuraCore's tailnet [address] and a one-time device [authKey]; [homeBase] is AuraCore's home address.
+     * [hostname] is the machine name AuraCore gave this device, so its dashboard can tell the devices apart.
+     */
+    suspend fun join(address: String, authKey: String, homeBase: String?, hostname: String? = null): Boolean
     /** Leaves the tailnet on this device and forgets its identity. */
     suspend fun forget()
     fun invite(): String?

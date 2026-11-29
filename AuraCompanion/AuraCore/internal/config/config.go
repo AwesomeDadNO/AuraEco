@@ -80,6 +80,10 @@ type Device struct {
 	CanDownload bool      `json:"can_download"`
 	PairedAt    time.Time `json:"paired_at"`
 	PairedVia   string    `json:"paired_via"` // "admin" or device ID
+	// Built-in Tailscale: the machine name AuraCore gave the device on the tailnet, and whether the
+	// admin has blocked it from getting tailnet access.
+	TailnetHost    string `json:"tailnet_host,omitempty"`
+	TailnetBlocked bool   `json:"tailnet_blocked,omitempty"`
 }
 
 // Admin represents the master administrator account.

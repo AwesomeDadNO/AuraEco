@@ -157,3 +157,111 @@ func cleanDescription(s string) string {
 	}
 	return out
 }
+
+// TailnetDevice is one machine on the tailnet carrying the device tag (an Aura device's built-in Tailscale).
+type TailnetDevice struct {
+	ID        string   `json:"id"`
+	Name      string   `json:"name"`
+	Hostname  string   `json:"hostname"`
+	OS        string   `json:"os"`
+	Addresses []string `json:"addresses"`
+	LastSeen  string   `json:"last_seen"`
+	Online    bool     `json:"online"`
+}
+
+func (k *DeviceKeys) call(ctx context.Context, method, path string) (*http.Response, error) {
+	token, err := k.accessToken(ctx)
+	if err != nil {
+		return nil, err
+	}
+	req, err := http.NewRequestWithContext(ctx, method, k.api()+path, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	res, err := k.client().Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("tailscale: %w", err)
+	}
+	if res.StatusCode == http.StatusUnauthorized {
+		k.mu.Lock()
+		k.token = ""
+		k.mu.Unlock()
+	}
+	return res, nil
+}
+
+// Devices lists the tailnet's machines that carry the device tag. Needs the OAuth scope devices:core (read).
+func (k *DeviceKeys) Devices(ctx context.Context) ([]TailnetDevice, error) {
+	res, err := k.call(ctx, http.MethodGet, "/api/v2/tailnet/-/devices?fields=all")
+	if err != nil {
+		return nil, err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("tailscale could not list devices (HTTP %d); the OAuth client needs the Devices Core scope", res.StatusCode)
+	}
+	var out struct {
+		Devices []struct {
+			ID                 string   `json:"id"`
+			NodeID             string   `json:"nodeId"`
+			Name               string   `json:"name"`
+			Hostname           string   `json:"hostname"`
+			OS                 string   `json:"os"`
+			Addresses          []string `json:"addresses"`
+			LastSeen           string   `json:"lastSeen"`
+			Tags               []string `json:"tags"`
+			ConnectedToControl bool     `json:"connectedToControl"`
+		} `json:"devices"`
+	}
+	if err := json.NewDecoder(io.LimitReader(res.Body, 8<<20)).Decode(&out); err != nil {
+		return nil, fmt.Errorf("tailscale: unreadable device list")
+	}
+	list := []TailnetDevice{}
+	for _, d := range out.Devices {
+		tagged := false
+		for _, t := range d.Tags {
+			tagged = tagged || t == k.Tag
+		}
+		if !tagged {
+			continue
+		}
+		id := d.NodeID
+		if id == "" {
+			id = d.ID
+		}
+		list = append(list, TailnetDevice{ID: id, Name: strings.TrimSuffix(d.Name, "."), Hostname: d.Hostname, OS: d.OS,
+			Addresses: d.Addresses, LastSeen: d.LastSeen, Online: d.ConnectedToControl})
+	}
+	return list, nil
+}
+
+var deviceIDPattern = regexp.MustCompile(`^[A-Za-z0-9]{1,64}$`)
+
+// Delete removes a machine from the tailnet; it loses access at once. Needs devices:core (write).
+// Only machines carrying the device tag can be removed this way.
+func (k *DeviceKeys) Delete(ctx context.Context, id string) error {
+	if !deviceIDPattern.MatchString(id) {
+		return fmt.Errorf("invalid device id")
+	}
+	devices, err := k.Devices(ctx)
+	if err != nil {
+		return err
+	}
+	found := false
+	for _, d := range devices {
+		found = found || d.ID == id
+	}
+	if !found {
+		return fmt.Errorf("not an Aura device on the tailnet")
+	}
+	res, err := k.call(ctx, http.MethodDelete, "/api/v2/device/"+url.PathEscape(id))
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK && res.StatusCode != http.StatusNoContent {
+		return fmt.Errorf("tailscale could not remove the device (HTTP %d)", res.StatusCode)
+	}
+	return nil
+}

@@ -1,7 +1,9 @@
 package web
 
 import (
+	"context"
 	"net/http"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -19,6 +21,7 @@ type tailnetState struct {
 	keys  *network.DeviceKeys
 	sig   string
 	asked map[string]time.Time // device ID → last key, to stop a device from minting keys in a loop
+	api   string               // Tailscale API base; tests point it at a fake
 }
 
 func deviceTag(cfg config.Tailscale) string {
@@ -34,15 +37,60 @@ func (s *Server) deviceKeys(cfg config.Tailscale) *network.DeviceKeys {
 	defer s.tailnet.mu.Unlock()
 	sig := cfg.OAuthClientID + "\x00" + cfg.OAuthClientSecret + "\x00" + deviceTag(cfg)
 	if s.tailnet.keys == nil || s.tailnet.sig != sig {
-		s.tailnet.keys = &network.DeviceKeys{ClientID: cfg.OAuthClientID, ClientSecret: cfg.OAuthClientSecret, Tag: deviceTag(cfg)}
+		s.tailnet.keys = &network.DeviceKeys{ClientID: cfg.OAuthClientID, ClientSecret: cfg.OAuthClientSecret, Tag: deviceTag(cfg), API: s.tailnet.api}
 		s.tailnet.sig = sig
 	}
 	return s.tailnet.keys
 }
 
+var hostChars = regexp.MustCompile(`[^a-z0-9-]+`)
+
+// tailnetHost is the machine name a device gets on the tailnet: its name plus a piece of its Aura ID, so the
+// dashboard can tell which tailnet machine belongs to which paired device.
+func tailnetHost(dev config.Device) string {
+	name := strings.Trim(hostChars.ReplaceAllString(strings.ToLower(dev.Name), "-"), "-")
+	if len(name) > 40 {
+		name = strings.Trim(name[:40], "-")
+	}
+	if name == "" {
+		name = "aurabox"
+	}
+	id := strings.ToLower(regexp.MustCompile(`[^A-Za-z0-9]`).ReplaceAllString(dev.ID, ""))
+	if len(id) > 6 {
+		id = id[:6]
+	}
+	return name + "-" + id
+}
+
+// nodesOf are the tailnet machines that belong to a paired device (Tailscale adds "-1", "-2" … on name clashes).
+func nodesOf(dev config.Device, nodes []network.TailnetDevice) []network.TailnetDevice {
+	var out []network.TailnetDevice
+	if dev.TailnetHost == "" {
+		return out
+	}
+	for _, n := range nodes {
+		short := strings.SplitN(n.Name, ".", 2)[0]
+		for _, h := range []string{n.Hostname, short} {
+			if h == dev.TailnetHost || regexp.MustCompile(`^`+regexp.QuoteMeta(dev.TailnetHost)+`-[0-9]+$`).MatchString(h) {
+				out = append(out, n)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // POST /api/v1/tailnet/join (paired device): AuraCore's tailnet address and a fresh device key.
 func (s *Server) tailnetJoin(w http.ResponseWriter, r *http.Request) {
-	dev := deviceFrom(r)
+	dev, ok := s.store.Get().Devices[deviceFrom(r).ID]
+	if !ok {
+		writeErr(w, http.StatusUnauthorized, "Unknown device.")
+		return
+	}
+	if dev.TailnetBlocked {
+		writeErr(w, http.StatusForbidden, "The AuraCore administrator has blocked Tailscale for this device.")
+		return
+	}
 	cfg := s.store.Get().Tailscale
 	address := ""
 	if s.TailscaleNode != nil {
@@ -68,13 +116,154 @@ func (s *Server) tailnetJoin(w http.ResponseWriter, r *http.Request) {
 	s.tailnet.asked[dev.ID] = time.Now()
 	s.tailnet.mu.Unlock()
 
+	host := tailnetHost(dev)
+	if dev.TailnetHost != host {
+		if _, err := s.store.Update(func(c *config.Config) error {
+			if d, ok := c.Devices[dev.ID]; ok {
+				d.TailnetHost = host
+				c.Devices[dev.ID] = d
+			}
+			return nil
+		}); err != nil {
+			writeErr(w, http.StatusInternalServerError, err.Error())
+			return
+		}
+	}
 	key, err := s.deviceKeys(cfg).Mint(r.Context(), "Aura "+dev.Name)
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"address": address, "auth_key": key, "tag": deviceTag(cfg)})
+	writeJSON(w, http.StatusOK, map[string]any{"address": address, "auth_key": key, "tag": deviceTag(cfg), "hostname": host})
 }
+
+// GET /api/v1/admin/tailnet/devices: the Aura machines on the tailnet, matched to paired devices.
+func (s *Server) adminTailnetDevices(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get()
+	if cfg.Tailscale.OAuthClientID == "" || cfg.Tailscale.OAuthClientSecret == "" {
+		writeJSON(w, http.StatusOK, map[string]any{"configured": false, "nodes": []any{}})
+		return
+	}
+	nodes, err := s.deviceKeys(cfg.Tailscale).Devices(r.Context())
+	if err != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"configured": true, "error": err.Error(), "nodes": []any{}})
+		return
+	}
+	owner := map[string]config.Device{}
+	for _, d := range cfg.Devices {
+		for _, n := range nodesOf(d, nodes) {
+			owner[n.ID] = d
+		}
+	}
+	out := make([]map[string]any, 0, len(nodes))
+	for _, n := range nodes {
+		row := map[string]any{"id": n.ID, "name": n.Name, "hostname": n.Hostname, "os": n.OS,
+			"addresses": n.Addresses, "last_seen": n.LastSeen, "online": n.Online}
+		if d, ok := owner[n.ID]; ok {
+			row["device_id"], row["device_name"], row["blocked"] = d.ID, d.Name, d.TailnetBlocked
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"configured": true, "nodes": out})
+}
+
+// DELETE /api/v1/admin/tailnet/devices/{id}: removes one Aura machine from the tailnet (it can rejoin through
+// AuraCore unless its device is blocked).
+func (s *Server) adminTailnetDelete(w http.ResponseWriter, r *http.Request) {
+	cfg := s.store.Get().Tailscale
+	if err := s.deviceKeys(cfg).Delete(r.Context(), r.PathValue("id")); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// removeFromTailnet takes a paired device's machines off the tailnet. Returns how many, and any error.
+func (s *Server) removeFromTailnet(ctx context.Context, dev config.Device) (int, error) {
+	cfg := s.store.Get().Tailscale
+	if cfg.OAuthClientID == "" || cfg.OAuthClientSecret == "" || dev.TailnetHost == "" {
+		return 0, nil
+	}
+	keys := s.deviceKeys(cfg)
+	nodes, err := keys.Devices(ctx)
+	if err != nil {
+		return 0, err
+	}
+	removed := 0
+	for _, n := range nodesOf(dev, nodes) {
+		if err := keys.Delete(ctx, n.ID); err != nil {
+			return removed, err
+		}
+		removed++
+	}
+	return removed, nil
+}
+
+// POST /api/v1/admin/devices/{id}/tailnet {"blocked": bool}: blocking also removes the device from the tailnet
+// at once; allowing lets it ask AuraCore for a new key.
+func (s *Server) adminDeviceTailnet(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Blocked bool `json:"blocked"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	id := r.PathValue("id")
+	var dev config.Device
+	if _, err := s.store.Update(func(c *config.Config) error {
+		d, ok := c.Devices[id]
+		if !ok {
+			return errNoDevice
+		}
+		d.TailnetBlocked = in.Blocked
+		c.Devices[id] = d
+		dev = d
+		return nil
+	}); err != nil {
+		writeErr(w, map[bool]int{true: http.StatusNotFound, false: http.StatusInternalServerError}[err == errNoDevice], err.Error())
+		return
+	}
+	out := map[string]any{"ok": true, "blocked": in.Blocked}
+	if in.Blocked {
+		n, err := s.removeFromTailnet(r.Context(), dev)
+		out["removed"] = n
+		if err != nil {
+			out["warning"] = err.Error()
+		}
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// DELETE /api/v1/admin/devices/{id}: unpairs a device (its token stops working at once) and takes it off the tailnet.
+func (s *Server) adminDeviceRemove(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	var dev config.Device
+	if _, err := s.store.Update(func(c *config.Config) error {
+		d, ok := c.Devices[id]
+		if !ok {
+			return errNoDevice
+		}
+		dev = d
+		delete(c.Devices, id)
+		return nil
+	}); err != nil {
+		writeErr(w, map[bool]int{true: http.StatusNotFound, false: http.StatusInternalServerError}[err == errNoDevice], err.Error())
+		return
+	}
+	out := map[string]any{"ok": true}
+	n, err := s.removeFromTailnet(r.Context(), dev)
+	out["removed"] = n
+	if err != nil {
+		out["warning"] = err.Error()
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+var errNoDevice = errorString("No such device.")
+
+type errorString string
+
+func (e errorString) Error() string { return string(e) }
 
 // POST /api/v1/admin/tailscale/oauth/test (admin): checks the OAuth client without creating anything.
 func (s *Server) tailnetOAuthTest(w http.ResponseWriter, r *http.Request) {

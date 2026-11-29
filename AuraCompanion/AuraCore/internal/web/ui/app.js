@@ -890,6 +890,42 @@
       const byId = Object.fromEntries(list.map((d) => [d.id, d.name]));
       const perms = (d) => [d.can_stream && t('Stream'), d.can_remote && t('Remote control'), d.can_download && t('Download'), d.can_invite && t('Invite')].filter(Boolean);
       const setBox = (fn) => saveSettings((c) => { c.aurabox = c.aurabox || {}; fn(c.aurabox); });
+
+      // Tailscale control: which Aura devices are on the tailnet, and removing or blocking them.
+      const tsBox = h('div', { class: 'rows' }, empty(t('Loading …')));
+      async function refreshDevices() { await load(); }
+      async function deviceAction(path, method, body, done) {
+        const r = await api(path, { method, body });
+        setSave(r.warning ? t('Done, but Tailscale answered: {error}', { error: r.warning }) : done, r.warning ? 'warn' : 'ok');
+        await refreshDevices();
+      }
+      async function loadTailnet() {
+        let d;
+        try { d = await api('/api/v1/admin/tailnet/devices'); } catch (e) {
+          if (e instanceof LoginNeeded) return showLogin();
+          tsBox.replaceChildren(h('span', { class: 'result err' }, e.message)); return;
+        }
+        if (!d.configured) { tsBox.replaceChildren(empty(t('Add a Tailscale OAuth client under Integrations to see and remove devices here.'))); return; }
+        if (d.error) { tsBox.replaceChildren(h('span', { class: 'result err' }, d.error)); return; }
+        const nodes = d.nodes || [];
+        tsBox.replaceChildren(...(nodes.length ? nodes.map((n) => h('div', { class: 'row' },
+          h('div', {},
+            h('div', { class: 'row-title' }, n.device_name || n.hostname || n.name),
+            h('div', { class: 'row-sub' }, [n.hostname, (n.addresses || [])[0], n.os,
+              n.online ? t('Online') : n.last_seen ? t('Last seen {date}', { date: fmtDate(n.last_seen) }) : null,
+              n.device_name ? null : t('Not linked to a paired device')].filter(Boolean).join(' · '))),
+          h('div', { class: 'actions' },
+            n.blocked ? h('span', { class: 'tag' }, t('Blocked')) : null,
+            btn(t('Remove from tailnet'), async () => {
+              if (!confirm(t('Remove {name} from the tailnet? It loses access at once.', { name: n.device_name || n.hostname }))) return;
+              await api('/api/v1/admin/tailnet/devices/' + encodeURIComponent(n.id), { method: 'DELETE' });
+              setSave(t('Removed from the tailnet'), 'ok');
+              await loadTailnet();
+            }, 'small danger'))))
+          : [empty(t('No Aura devices are on the tailnet.'))]));
+      }
+      queueMicrotask(loadTailnet);
+
       return [
         card({ title: t('Connect a new device'), sub: 'AuraAmp, AuraBox, AuraRemote' },
           empty(t('Make a code and enter it on the device. The code works once and expires after a short while.')),
@@ -902,7 +938,20 @@
               h('div', { class: 'row-title' }, d.name || d.id),
               h('div', { class: 'row-sub' }, [deviceType(d.type), t('paired {date}', { date: fmtDate(d.paired_at) }),
                 d.paired_via && d.paired_via !== 'admin' ? t('invited by {name}', { name: byId[d.paired_via] || d.paired_via }) : null].filter(Boolean).join(' · '))),
-            h('div', { class: 'tags' }, perms(d).map((p) => h('span', { class: 'tag' }, p)))))) : empty(t('No devices are connected yet.'))),
+            h('div', { class: 'tags' }, perms(d).map((p) => h('span', { class: 'tag' }, p)),
+              d.tailnet_blocked ? h('span', { class: 'tag' }, t('Tailscale blocked')) : null),
+            h('div', { class: 'actions' },
+              btn(d.tailnet_blocked ? t('Allow Tailscale') : t('Block Tailscale'), async () => {
+                if (!d.tailnet_blocked && !confirm(t('Block Tailscale for {name}? It is taken off the tailnet now and cannot get a new key until you allow it again.', { name: d.name || d.id }))) return;
+                await deviceAction('/api/v1/admin/devices/' + encodeURIComponent(d.id) + '/tailnet', 'POST', { blocked: !d.tailnet_blocked },
+                  d.tailnet_blocked ? t('Tailscale allowed') : t('Tailscale blocked'));
+              }, 'small'),
+              btn(t('Remove'), async () => {
+                if (!confirm(t('Remove {name} from AuraCore? It must be paired again to connect, and it is taken off the tailnet.', { name: d.name || d.id }))) return;
+                await deviceAction('/api/v1/admin/devices/' + encodeURIComponent(d.id), 'DELETE', null, t('Device removed'));
+              }, 'small danger'))))) : empty(t('No devices are connected yet.'))),
+
+        card({ title: t('Tailscale devices'), sub: t('Aura devices on your tailnet'), cls: 'wide', head: btn(t('Refresh'), loadTailnet, 'small') }, tsBox),
 
         card({ title: 'AuraBox', sub: t('Settings sent to the TV') },
           field(t('Screen resolution'), select([['720p', '720p HD'], ['1080p', '1080p Full HD'], ['4K', '4K UHD']], box.display_output || '1080p', (v) => setBox((b) => { b.display_output = v; }))),
@@ -1007,7 +1056,7 @@
           secret(t('Auth key'), !!tsCfg.auth_key, (v) => setTs((x) => { x.auth_key = v; })),
           sw('HTTPS', !!tsCfg.https, (on) => setTs((x) => { x.https = on; })),
           subhead(t('Built-in Tailscale for Aura devices')),
-          h('div', { class: 'muted', style: 'font-size:13px' }, t('Paired AuraBox devices then reach AuraCore from anywhere without the Tailscale app. In the Tailscale admin console, create an OAuth client under Settings → OAuth clients with write access to Auth Keys and the device tag.')),
+          h('div', { class: 'muted', style: 'font-size:13px' }, t('Paired AuraBox devices then reach AuraCore from anywhere without the Tailscale app. In the Tailscale admin console, create an OAuth client under Settings → OAuth clients with write access to Auth Keys and Devices Core, and the device tag.')),
           field(t('OAuth client ID'), input(tsCfg.oauth_client_id, (v) => setTs((x) => { x.oauth_client_id = v.trim(); }))),
           secret(t('OAuth client secret'), !!tsCfg.oauth_client_secret, (v) => setTs((x) => { x.oauth_client_secret = v.trim(); })),
           field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:aurabox' })),

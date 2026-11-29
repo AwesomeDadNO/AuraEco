@@ -470,7 +470,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val address = answer.data["address"] as? String
         val key = answer.data["auth_key"] as? String
         if (address == null || key == null) return t("AuraCore did not send a Tailscale key.")
-        return if (tailnet.join(address, key, home)) null else t("Tailscale could not connect.")
+        return if (tailnet.join(address, key, home, answer.data["hostname"] as? String)) null else t("Tailscale could not connect.")
     }
 
     internal fun playVideo(session: VideoSession) { player.pause(); videoExpanded = true; video = session }

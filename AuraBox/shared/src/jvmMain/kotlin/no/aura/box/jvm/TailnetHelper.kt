@@ -66,7 +66,7 @@ class TailnetHelper(
                 val nowhere = File(if (File.separatorChar == '\\') "NUL" else "/dev/null")
                 val child = ProcessBuilder(exe.absolutePath).redirectError(ProcessBuilder.Redirect.to(nowhere)).start()
                 val config = JSONObject().put("Address", address).put("AuthKey", key)
-                    .put("StateDir", stateDir.absolutePath).put("Hostname", hostname)
+                    .put("StateDir", stateDir.absolutePath).put("Hostname", vault.get("hostname") ?: hostname)
                     .put("DNS", no.aura.compat.JSONArray().apply { dns().forEach { put(it) } })
                 child.outputStream.write((config.toString() + "\n").encodeToByteArray())
                 child.outputStream.flush()
@@ -94,11 +94,12 @@ class TailnetHelper(
         process = null
     }
 
-    override suspend fun join(address: String, authKey: String, homeBase: String?): Boolean {
+    override suspend fun join(address: String, authKey: String, homeBase: String?, hostname: String?): Boolean {
         val clean = validAddress(address) ?: return false
         if (!authKey.matches(Regex("tskey-auth-[a-zA-Z0-9_-]{8,240}"))) return false
         stop()
         vault.put("address", clean)
+        hostname?.takeIf { it.matches(Regex("[a-z0-9-]{1,63}")) }?.let { vault.put("hostname", it) }
         vault.put("auth-key", authKey)
         if (homeBase != null) vault.put("home", homeBase.trimEnd('/')) else vault.remove("home")
         start()
@@ -108,7 +109,7 @@ class TailnetHelper(
 
     override suspend fun forget() {
         stop()
-        listOf("address", "auth-key", "home", "enrollment-key").forEach(vault::remove)
+        listOf("address", "auth-key", "home", "enrollment-key", "hostname").forEach(vault::remove)
         withContext(Dispatchers.IO) { stateDir.deleteRecursively() }
         status = ""
     }

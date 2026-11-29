@@ -45,10 +45,11 @@ class TailnetHelperTest {
         assertFalse(helper.join("https://example.com", "tskey-auth-abcdefgh", null))
         assertFalse(helper.join("https://core.tail1234.ts.net", "not-a-key", null))
 
-        assertTrue(helper.join("https://core.tail1234.ts.net/", "tskey-auth-kTEST1234", "http://192.168.10.67:8989"))
+        assertTrue(helper.join("https://core.tail1234.ts.net/", "tskey-auth-kTEST1234", "http://192.168.10.67:8989", "aurabox-tv-abc123"))
         assertEquals("https://core.tail1234.ts.net", helper.connectedAddress)
         val sent = File(dir, "config.json").readText()
-        assertTrue("\"AuthKey\":\"tskey-auth-kTEST1234\"" in sent && "\"Hostname\":\"AuraBox TV\"" in sent && "192.168.10.1" in sent, sent)
+        // The machine name AuraCore assigned is used, so AuraCore's dashboard can match the device.
+        assertTrue("\"AuthKey\":\"tskey-auth-kTEST1234\"" in sent && "\"Hostname\":\"aurabox-tv-abc123\"" in sent && "192.168.10.1" in sent, sent)
         // The one-time key is not kept once the device has joined.
         assertNull(vault.get("auth-key"))
 
