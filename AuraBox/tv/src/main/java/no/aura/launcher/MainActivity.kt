@@ -1076,15 +1076,20 @@ internal fun NavigationRail(
         it == Destination.Movies || it == Destination.Shows || it == Destination.Live || it == Destination.Profile
     }
     if (expanded) {
-        Column(modifier.width(174.dp).fillMaxHeight()
-            .verticalScroll(rememberScrollState()).padding(horizontal = 12.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        // Two parts: the menu takes at most half the screen height and scrolls on its own, so the shelf below
+        // (Continue watching, or AuraAmp's sidebar) always stays in view however many pages and plugins there are.
+        BoxWithConstraints(modifier.width(174.dp).fillMaxHeight()) {
+        val menuMax = maxHeight * 0.5f
+        Column(Modifier.fillMaxSize().padding(horizontal = 12.dp, vertical = 12.dp)) {
             Row(Modifier.padding(start = 9.dp, bottom = 14.dp), verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(painterResource(R.drawable.aurabox_film_mark), null, Modifier.size(24.dp), tint = Color.Unspecified)
                 Text("AuraBox", fontSize = 19.sp, fontWeight = FontWeight.Bold)
             }
-            menuDestinations.forEach { destination ->
+            Column(Modifier.heightIn(max = menuMax).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            @Composable
+            fun pageRow(destination: Destination) {
                 val selected = activePlugin == null && page == destination
                 val interaction = remember { MutableInteractionSource() }
                 val hovered by interaction.collectIsHoveredAsState()
@@ -1108,6 +1113,8 @@ internal fun NavigationRail(
                     Text(if (destination == Destination.Home && LocalProfiles.current?.isChild == true) t(LocalProfiles.current?.let { it.options(it.active).age.label } ?: "Kids") else destination.label, color = ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
+            // Installed plugins sit right above Settings (and the D-pad order follows).
+            menuDestinations.filter { it != Destination.Settings }.forEach { pageRow(it) }
             plugins.forEach { plugin ->
                 var hasFocus by remember(plugin.key) { mutableStateOf(false) }
                 val target = if (activePlugin == plugin.key) Modifier.focusRequester(entry) else Modifier
@@ -1125,7 +1132,13 @@ internal fun NavigationRail(
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            if (sidebar != null) { Spacer(Modifier.height(12.dp)); sidebar() }
+            if (Destination.Settings in menuDestinations) pageRow(Destination.Settings)
+            }
+            if (sidebar != null) {
+                Spacer(Modifier.height(12.dp))
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { sidebar() }
+            }
+        }
         }
         return
     }

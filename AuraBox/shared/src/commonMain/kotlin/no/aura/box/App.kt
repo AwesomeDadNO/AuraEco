@@ -385,16 +385,21 @@ internal val SideMenuWidth = 264.dp
 internal fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, homeLabel: String = Destination.Home.label,
                       pluginPages: List<AuraPluginPage> = emptyList(), activePlugin: String? = null,
                       onPlugin: (AuraPluginPage) -> Unit = {}, resume: @Composable () -> Unit) {
-    Column(Modifier.width(SideMenuWidth).fillMaxHeight()
-        .verticalScroll(rememberScrollState()).padding(horizontal = 18.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // Two parts: the menu takes at most half the screen height and scrolls on its own, so the section below
+    // (Continue watching, or AuraAmp's sidebar) always stays in view however many pages and plugins there are.
+    BoxWithConstraints(Modifier.width(SideMenuWidth).fillMaxHeight()) {
+    val menuMax = maxHeight * 0.5f
+    Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
         Row(Modifier.height(48.dp), verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(10.dp)) {
             Icon(painterResource(Res.drawable.aurabox_film_mark), null, Modifier.size(32.dp), tint = Color.Unspecified)
             Text("AuraBox", fontWeight = FontWeight.Bold, fontSize = 21.sp)
         }
         Spacer(Modifier.height(10.dp))
-        destinations.forEach { destination ->
+        Column(Modifier.heightIn(max = menuMax).verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        @Composable
+        fun page(destination: Destination) {
             val selected = current == destination
             val (source, lit) = rememberHighlight()
             val ink = if (selected || lit) Brand else Muted
@@ -406,18 +411,25 @@ internal fun SideMenu(destinations: List<Destination>, current: Destination?, na
                 Text(if (destination == Destination.Home) homeLabel else destination.label, color = ink, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
+        // Installed plugins sit right above Settings.
+        destinations.filter { it != Destination.Settings }.forEach { page(it) }
         for (plugin in pluginPages) {
+            val selected = activePlugin == plugin.key
             val (source, lit) = rememberHighlight()
-            val ink = if (activePlugin == plugin.key || lit) Brand else Muted
+            val ink = if (selected || lit) Brand else Muted
             Row(Modifier.fillMaxWidth().height(43.dp).hoverable(source)
                 .clickable(interactionSource = source, indication = null) { onPlugin(plugin) }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(plugin.icon, null, Modifier.size(19.dp), tint = ink)
-                Text(if (plugin.key == AuraIptvId) t(plugin.title) else plugin.title, color = ink, maxLines = 1)
+                Text(if (plugin.key == AuraIptvId) t(plugin.title) else plugin.title, color = ink, maxLines = 1,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
+        if (Destination.Settings in destinations) page(Destination.Settings)
+        }
         Spacer(Modifier.height(16.dp))
-        resume()
+        Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { resume() }
+    }
     }
 }
 
