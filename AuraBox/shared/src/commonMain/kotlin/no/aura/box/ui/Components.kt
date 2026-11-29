@@ -100,7 +100,8 @@ internal fun FilterButton(label: String, selected: Boolean, modifier: Modifier =
     Row(modifier.heightIn(min = 38.dp).clip(CircleShape).background(if (selected) selectedColor else if (lit) Color(0xFF383C3F) else PillDark)
         .hoverable(source).clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
         .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, color = if (selected) Night else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+        // Light text on Aura orange (colour spec); dark text on the light selection colours.
+        Text(label, color = if (selected && selectedColor != Orange) Night else Color.White, fontSize = 14.sp, fontWeight = FontWeight.Medium)
     }
 }
 
