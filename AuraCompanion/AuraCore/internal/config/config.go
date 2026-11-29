@@ -117,6 +117,18 @@ type SmartHome struct {
 	Hue     HueBridge  `json:"hue"`
 	Matter  bool       `json:"matter"` // run AuraCore's Matter controller
 	Nest    NestConfig `json:"nest"`
+	// Gree heat pumps and air conditioners (EWPE Smart / Gree+), controlled locally on the home network.
+	Gree []GreeDevice `json:"gree,omitempty"`
+}
+
+// GreeDevice is one paired Gree heat pump. Key is its own encryption key from pairing; Cipher "ecb" or "gcm".
+type GreeDevice struct {
+	MAC    string `json:"mac"`
+	Name   string `json:"name"`
+	Room   string `json:"room,omitempty"`
+	IP     string `json:"ip"`
+	Key    string `json:"key"`
+	Cipher string `json:"cipher"`
 }
 
 // NestConfig is Google Nest through Google's Smart Device Management (SDM) API. ProjectID is the

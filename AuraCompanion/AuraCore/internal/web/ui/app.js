@@ -280,7 +280,8 @@
 
   const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected)
     || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0)
-    || !!(store.home.nest && store.home.nest.connected));
+    || !!(store.home.nest && store.home.nest.connected)
+    || !!(store.home.gree && store.home.gree.devices && store.home.gree.devices.length));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -295,16 +296,18 @@
       case 'cover': return d.on ? t('Open') : t('Closed');
       case 'lock': return d.on ? t('Unlocked') : t('Locked');
       case 'media': return d.on ? t('Playing') : d.state === 'off' ? t('Off') : t('Idle');
-      case 'climate': return d.target != null ? t('Target {n}°', { n: num(d.target, 1) }) : onOff(d.on);
+      case 'climate':
+        if (d.modes && !d.on) return t('Off');
+        return [d.modes ? modeName(d.mode) : null, d.target != null ? t('Target {n}°', { n: num(d.target, 1) }) : onOff(d.on)].filter(Boolean).join(' · ');
       case 'sensor': return d.device_class === 'humidity' ? t('Humidity') : t('Temperature');
       case 'doorbell': case 'camera': return d.last_event ? eventText(d.last_event) : t('No events yet');
       default: return d.state;
     }
   }
-  async function homeDo(d, action, value) {
+  async function homeDo(d, action, value, option) {
     store.homeBusy[d.id] = true;
     try {
-      await api('/api/v1/home/action', { method: 'POST', body: { entity_id: d.id, action, value } });
+      await api('/api/v1/home/action', { method: 'POST', body: { entity_id: d.id, action, value, option } });
       await new Promise((r) => setTimeout(r, 400)); // give Home Assistant a moment to report the new state
       await refreshHome();
     } catch (e) { handleError(e, t('Error')); }
@@ -312,10 +315,14 @@
     if (store.tab === 'hjem') renderPage();
   }
 
+  const modeName = (m) => ({ auto: t('Auto'), cool: t('Cooling'), dry: t('Drying'), fan: t('Fan only'), heat: t('Heating') }[m] || m);
+  const fanName = (f) => (f === 'auto' ? t('Auto') : f);
+
   function deviceTile(d) {
     const icon = d.kind === 'lock' ? (d.on ? ICON.unlock : ICON.lock) : d.kind === 'sensor' && d.device_class === 'humidity' ? ICON.humidity : ICON[d.kind] || ICON.switch;
     const lit = d.on && ['light', 'switch', 'fan', 'media', 'cover'].includes(d.kind);
-    const toggles = ['light', 'switch', 'fan', 'cover', 'media'].includes(d.kind) && d.available;
+    // Heat pumps (climate with modes) can be switched on and off from the tile.
+    const toggles = (['light', 'switch', 'fan', 'cover', 'media'].includes(d.kind) || (d.kind === 'climate' && !!d.modes)) && d.available;
     const busy = !!store.homeBusy[d.id];
     const tile = h('div', { class: 'card tile' + (lit ? ' lit' : '') + (d.available ? '' : ' unavailable') },
       h('div', { class: 'tile-top' },
@@ -331,9 +338,15 @@
       tile.append(r);
     }
     if (d.kind === 'climate' && d.available && d.target != null) {
+      const step = d.modes ? 1 : 0.5; // heat pumps take whole degrees
       tile.append(h('div', { class: 'actions' },
-        btn('−', () => homeDo(d, 'temperature', d.target - 0.5), 'small'),
-        btn('+', () => homeDo(d, 'temperature', d.target + 0.5), 'small')));
+        btn('−', () => homeDo(d, 'temperature', d.target - step), 'small'),
+        btn('+', () => homeDo(d, 'temperature', d.target + step), 'small')));
+    }
+    if (d.kind === 'climate' && d.available && d.modes) {
+      tile.append(h('div', { class: 'fields' },
+        field(t('Mode'), select(d.modes.map((m) => [m, modeName(m)]), d.mode, (v) => homeDo(d, 'mode', null, v))),
+        d.fans ? field(t('Fan'), select(d.fans.map((f) => [f, fanName(f)]), d.fan, (v) => homeDo(d, 'fan', null, v))) : null));
     }
     if ((d.kind === 'doorbell' || d.kind === 'camera') && d.last_event && d.last_event.event_id) {
       const img = h('img', { class: 'event-shot', src: eventImage(d.last_event), alt: eventText(d.last_event), loading: 'lazy' });
@@ -547,6 +560,46 @@
       }
     }
     return card({ title: 'Matter', sub: t('Add devices that are already in Google Home or Apple Home'), cls, head }, ...body);
+  }
+
+  /** Gree heat pumps (EWPE Smart / Gree+): found and paired on the home network, no account needed. */
+  function greeCard(cls = '') {
+    const g = (store.home && store.home.gree && store.home.gree.devices) || [];
+    const out = h('span', { class: 'result' });
+    const head = g.length ? pill(tn(g.length, '{n} heat pump', '{n} heat pumps'), 'ok') : pill(t('Not set up'));
+    const rows = g.map((d) => {
+      const name = input(d.name, null, { placeholder: t('Heat pump') });
+      const room = input(d.room || '', null, { placeholder: t('Room') });
+      return h('div', { class: 'row', style: 'flex-wrap:wrap' },
+        h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.ip, d.available ? t('Online') : t('Unavailable')].join(' · '))),
+        h('div', { class: 'inline' }, name, room,
+          btn(t('Save'), async () => {
+            await api('/api/v1/home/gree/' + encodeURIComponent(d.mac), { method: 'PUT', body: { name: name.value.trim(), room: room.value.trim() } });
+            setSave(t('Saved'), 'ok');
+            await refreshHome(); renderPage();
+          }, 'small'),
+          btn(t('Remove'), async () => {
+            if (!confirm(t('Remove {name} from AuraCore? It keeps working in EWPE Smart.', { name: d.name }))) return;
+            await api('/api/v1/home/gree/' + encodeURIComponent(d.mac), { method: 'DELETE' });
+            await refreshHome(); renderHero(); renderPage();
+          }, 'small danger')));
+    });
+    return card({ title: t('Heat pumps'), sub: 'Gree · EWPE Smart', cls, head },
+      empty(t('AuraCore finds Gree heat pumps on your home network and controls them directly, without an account or the cloud. They keep working in EWPE Smart.')),
+      h('div', { class: 'inline' }, btn(t('Find heat pumps'), async () => {
+        out.className = 'result'; out.textContent = t('Searching …');
+        try {
+          const d = await api('/api/v1/home/gree/scan', { method: 'POST' });
+          const n = (d.devices || []).length;
+          out.className = 'result ' + (n ? 'ok' : 'err');
+          out.textContent = n ? tn(n, '{n} heat pump found', '{n} heat pumps found') : t('No heat pumps found. Check that they are on the same network as AuraCore.');
+          await refreshHome(); renderHero(); renderPage();
+        } catch (e) {
+          if (e instanceof LoginNeeded) return showLogin();
+          out.className = 'result err'; out.textContent = e.message;
+        }
+      }, 'primary'), out),
+      rows.length ? h('div', { class: 'rows' }, rows) : null);
   }
 
   /** Philips Hue: find the bridge, press its button, connect. AuraCore then talks to the bridge directly. */
@@ -796,6 +849,7 @@
           hueSetupCard(),
           matterCard(),
           nestCard(),
+          greeCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
             h('div', { class: 'rows' },
               row(t('Rooms and devices'), 'Home Assistant · Philips Hue · Matter · Google Nest'),
@@ -1049,6 +1103,7 @@
         hueSetupCard(),
         matterCard(),
         nestCard(),
+        greeCard(),
 
         card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),

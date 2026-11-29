@@ -44,6 +44,11 @@ type Device struct {
 	DeviceClass string     `json:"device_class,omitempty"`
 	Live        bool       `json:"live,omitempty"`       // camera with a WebRTC live view
 	LastEvent   *HomeEvent `json:"last_event,omitempty"` // newest doorbell/camera event
+	// Heat pumps: the running mode and fan speed, and the choices for each (sent with action "mode"/"fan").
+	Mode  string   `json:"mode,omitempty"`
+	Modes []string `json:"modes,omitempty"`
+	Fan   string   `json:"fan,omitempty"`
+	Fans  []string `json:"fans,omitempty"`
 }
 
 // Snapshot is what the dashboard and apps get from GET /api/v1/home.
@@ -61,6 +66,7 @@ type Snapshot struct {
 	Hue        HueStatus         `json:"hue"`
 	Matter     MatterStatus      `json:"matter"`
 	Nest       NestStatus        `json:"nest"`
+	Gree       GreeStatus        `json:"gree"`
 	Events     []HomeEvent       `json:"events"`
 	UpdatedAt  time.Time         `json:"updated_at"`
 }
@@ -193,6 +199,7 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	s.huePart(ctx, sh.Hue, &snap)
 	s.matterPart(ctx, sh.Matter, &snap)
 	s.nestPart(ctx, sh.Nest, &snap)
+	s.greePart(ctx, sh.Gree, &snap)
 
 	rooms := map[string]bool{}
 	for _, d := range snap.Devices {
@@ -380,8 +387,9 @@ func (st haState) device() (Device, bool) {
 // Action is a request from the dashboard or an app to change one entity.
 type Action struct {
 	EntityID string   `json:"entity_id"`
-	Action   string   `json:"action"` // toggle, on, off, brightness, temperature, activate
+	Action   string   `json:"action"` // toggle, on, off, brightness, temperature, activate, mode, fan
 	Value    *float64 `json:"value,omitempty"`
+	Option   string   `json:"option,omitempty"` // for mode and fan: one of the device's Modes or Fans
 }
 
 // Do runs an action in Home Assistant.
@@ -394,6 +402,9 @@ func (s *Service) Do(ctx context.Context, a Action) error {
 	}
 	if strings.HasPrefix(a.EntityID, matterPrefix) {
 		return s.matterDo(ctx, a)
+	}
+	if strings.HasPrefix(a.EntityID, greePrefix) {
+		return s.greeDo(ctx, a)
 	}
 	if !entityID.MatchString(a.EntityID) {
 		return ErrBadArgs

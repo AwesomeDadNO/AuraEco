@@ -27,6 +27,49 @@ func (s *Server) registerHomeRoutes(mux *http.ServeMux) {
 	s.registerNestRoutes(mux)
 	mux.Handle("POST /api/v1/home/matter/commission", s.requireAdmin(s.commissionMatter))
 	mux.Handle("DELETE /api/v1/home/matter/{node}", s.requireAdmin(s.removeMatter))
+	mux.Handle("POST /api/v1/home/gree/scan", s.requireAdmin(s.scanGree))
+	mux.Handle("PUT /api/v1/home/gree/{mac}", s.requireAdmin(s.updateGree))
+	mux.Handle("DELETE /api/v1/home/gree/{mac}", s.requireAdmin(s.removeGree))
+}
+
+// Gree heat pumps (EWPE Smart / Gree+): found and paired on the home network, no account needed.
+
+func (s *Server) scanGree(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
+	defer cancel()
+	found, err := s.home.ScanGree(ctx)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"devices": found})
+}
+
+func (s *Server) updateGree(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+		Room string `json:"room"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Name) > 60 || len(in.Room) > 60 {
+		writeErr(w, http.StatusBadRequest, "Name and room can be at most 60 characters.")
+		return
+	}
+	if err := s.home.UpdateGree(r.PathValue("mac"), in.Name, in.Room); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) removeGree(w http.ResponseWriter, r *http.Request) {
+	if err := s.home.RemoveGree(r.PathValue("mac")); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // MatterControl is AuraCore's Matter controller helper (internal/matter.Helper).
