@@ -114,15 +114,16 @@ function startAIOStreams() {
     console.error('AIOStreams is not built yet. Run ./setup.sh first.');
     process.exit(1);
   }
+  // Runs in the data folder: AIOStreams keeps its database, cache and reports relative to it.
   aio = spawn(process.execPath, [entry], {
-    cwd: AIO_DIR,
+    cwd: DATA,
     env: {
       ...process.env,
       BASE_URL: PUBLIC,
       PORT: String(AIO_PORT),
       SECRET_KEY: state.secretKey,
-      // Relative to AIOStreams' folder: an absolute path with a space in it ends up URL-encoded on disk.
-      DATABASE_URI: 'sqlite://' + path.relative(AIO_DIR, path.join(DATA, 'aiostreams.sqlite')),
+      // Relative ("./"): AIOStreams does not decode an absolute sqlite:// path, so a space becomes %20 on disk.
+      DATABASE_URI: 'sqlite://./aiostreams.sqlite',
       BUILTIN_STREMTHRU_URL: `http://127.0.0.1:${ST_PORT}`,
       LOG_LEVEL: process.env.AIO_LOG_LEVEL || 'warn',
       ADDON_NAME: 'AIOStreams (local)',

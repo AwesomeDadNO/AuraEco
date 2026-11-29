@@ -5,10 +5,12 @@ set -euo pipefail
 cd "$(dirname "$0")"
 
 AIOSTREAMS_REF="${AIOSTREAMS_REF:-89f03f6f1e6696dcee032e47c06ca5211249e776}"
+STREMTHRU_REF="${STREMTHRU_REF:-3472fd5ca11dfe4aa3f0c90f0280f2c8bec2f82a}"
 SRC=.aiostreams
 
 command -v node >/dev/null || { echo "Node 24 or newer is required." >&2; exit 1; }
 command -v pnpm >/dev/null || { echo "pnpm 11 or newer is required." >&2; exit 1; }
+command -v go >/dev/null || { echo "Go 1.26 or newer is required (for StremThru)." >&2; exit 1; }
 
 if [ ! -d "$SRC/.git" ]; then
   git clone --filter=blob:none https://github.com/Viren070/AIOStreams.git "$SRC"
@@ -37,4 +39,15 @@ pnpm -F crypto run build
 pnpm -F core run build
 pnpm -F server run build
 pnpm run metadata
-echo "AIOStreams is ready. Start the plugin with: node bridge.mjs"
+cd ..
+
+# StremThru: AIOStreams reaches TorBox and the other debrid services through it. Built locally so no
+# public StremThru server sees the debrid key.
+if [ ! -d .stremthru/.git ]; then
+  git clone --filter=blob:none https://github.com/MunifTanjim/stremthru.git .stremthru
+fi
+git -C .stremthru fetch --depth 1 origin "$STREMTHRU_REF"
+git -C .stremthru checkout --force --detach "$STREMTHRU_REF"
+(cd .stremthru && CGO_ENABLED=1 go build --tags "sqlite_fts5,sqlite_stat4" -ldflags='-s -w' -o stremthru .)
+
+echo "Ready. Start the plugin with: node bridge.mjs"
