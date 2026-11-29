@@ -13,11 +13,12 @@ import no.aura.compat.Executor
  * hands playback to an external player.
  */
 interface JvmEnv {
-    fun auraCoreRoute(base: String): String? = null
-    suspend fun startAuraTailnet() {}
-    fun tailnetInvite(): String? = null
-    suspend fun applyTailnetInvite(data: String): Boolean = false
-    @Composable fun AuraTailnetSettings() {}
+    /** Built-in Tailscale (desktop, Android); null where the platform has none. */
+    val tailnet: TailnetLink? get() = null
+    fun auraCoreRoute(base: String): String? = tailnet?.route(base)
+    suspend fun startAuraTailnet() { tailnet?.start() }
+    fun tailnetInvite(): String? = tailnet?.invite()
+    suspend fun applyTailnetInvite(data: String): Boolean = tailnet?.acceptInvite(data) ?: false
     val deviceName: String
     val deviceType: AuraConnect.DeviceType
     /** Encrypted key/value storage for one area (Android Keystore on the tablet). */

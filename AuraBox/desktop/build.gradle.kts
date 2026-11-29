@@ -31,11 +31,17 @@ val appBuildNumber = providers.gradleProperty("aura.buildNumber").get().toInt()
 val packagingJdk = providers.gradleProperty("aura.packagingJdk").orNull
     ?: javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) }.get().metadata.installationPath.asFile.absolutePath
 
+// Built-in Tailscale helper (gradle/tailscale-helper.gradle.kts), built with Go when Go is installed.
+// -Paura.tailscaleBinary=<file> uses a prebuilt helper instead.
+apply(from = rootProject.file("gradle/tailscale-helper.gradle.kts"))
 val localTailnetBinary = providers.gradleProperty("aura.tailscaleBinary")
 val stagedAppResources = tasks.register<Sync>("stageAppResources") {
     from(layout.projectDirectory.dir("resources"))
     if (localTailnetBinary.isPresent) {
         from(localTailnetBinary.map { file(it) }) { into("macos-arm64"); rename { "aurabox-tailscale" } }
+    } else {
+        dependsOn("buildTailscaleHelperMac")
+        from(layout.buildDirectory.file("tailscale/aurabox-tailscale")) { into("macos-arm64") }
     }
     into(layout.buildDirectory.dir("aura-app-resources"))
 }

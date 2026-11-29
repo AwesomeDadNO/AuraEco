@@ -101,6 +101,8 @@ internal class AuraCoreClient(
     }
 
     suspend fun createDeviceInvite() = authenticated("POST", "/link/invite")
+    /** Built-in Tailscale: AuraCore's tailnet address and a one-time device key (needs AuraCore's Tailscale OAuth client). */
+    suspend fun tailnetJoin() = authenticated("POST", "/tailnet/join")
 
     suspend fun identity() = authenticated("GET", "/link/me")
     suspend fun sync(sinceMs: Long) = authenticated("GET", "/sync?since=${sinceMs.coerceAtLeast(0)}")

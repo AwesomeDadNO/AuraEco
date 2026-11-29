@@ -34,8 +34,14 @@ fun isolateLegacy(name: String, vararg sources: Any) = tasks.register<Sync>(name
 val tvSources = isolateLegacy("isolateTvRuntime", "src/main/java", rootProject.file("corelink/src"))
 val tvTests = isolateLegacy("isolateTvTests", "src/test/java")
 
+// Built-in Tailscale helper, packaged as a native library so Android installs it executable.
+apply(from = rootProject.file("gradle/tailscale-helper.gradle.kts"))
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn("buildTailscaleHelperAndroid") }
+
 android {
+    packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets.getByName("main").apply {
+        jniLibs.srcDir(layout.buildDirectory.dir("tailscale-jni").get().asFile)
         java.setSrcDirs(emptyList<String>())
         kotlin.setSrcDirs(listOf(layout.buildDirectory.dir("generated/isolation/isolateTvRuntime")))
     }

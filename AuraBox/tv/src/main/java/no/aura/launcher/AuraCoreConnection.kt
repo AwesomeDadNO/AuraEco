@@ -43,7 +43,9 @@ internal fun createAuraCore(context: Context): AuraCoreClient {
                     status
                 } catch (e: java.io.IOException) { 0 } finally { conn.disconnect() }
             }
-    }, vault, { vault.get("device-id") ?: UUID.randomUUID().toString().also { vault.put("device-id", it) } }, "AuraBox TV", "TV")
+    }, vault, { vault.get("device-id") ?: UUID.randomUUID().toString().also { vault.put("device-id", it) } }, "AuraBox TV", "TV",
+        // Built-in Tailscale (shared with the music runtime): AuraCore calls go through it while it is connected.
+        { base -> no.aura.box.jvm.AndroidTailnet.existing?.route(base) })
 }
 
 internal suspend fun findAuraCore(): List<CoreDiscovery> = withContext(Dispatchers.IO) {

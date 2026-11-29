@@ -455,6 +455,24 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             } }.awaitAll()
         }.flatten() }
 
+    /**
+     * Built-in Tailscale through AuraCore: AuraCore returns its tailnet address and a one-time device key.
+     * Returns null when connected, or a short reason. With [onlyIfNew] nothing happens once a tailnet is saved.
+     */
+    private suspend fun joinTailnetViaCore(onlyIfNew: Boolean): String? {
+        val tailnet = env.tailnet?.takeIf { it.available } ?: return null
+        if (tailnet.connectedAddress != null || (onlyIfNew && tailnet.configured)) return null
+        val home = auraCore.musicSession?.address?.base
+        val answer = auraCore.tailnetJoin()
+        if (answer !is no.aura.corelink.CoreResult.Ok) {
+            return (answer as? no.aura.corelink.CoreResult.Error)?.description ?: t("Could not reach AuraCore.")
+        }
+        val address = answer.data["address"] as? String
+        val key = answer.data["auth_key"] as? String
+        if (address == null || key == null) return t("AuraCore did not send a Tailscale key.")
+        return if (tailnet.join(address, key, home)) null else t("Tailscale could not connect.")
+    }
+
     internal fun playVideo(session: VideoSession) { player.pause(); videoExpanded = true; video = session }
     internal fun playVideo(url: String, title: String, label: String = title) = playVideo(
         VideoSession(title, listOf(VideoSource(label, "", "") { url }),
@@ -713,6 +731,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             if (videoOnScreen && ampPlayerMode == AmpPlayerMode.Screensaver) ampPlayerMode = null
         }
         LaunchedEffect(Unit) { env.startAuraTailnet() }
+        // Built-in Tailscale: once paired, ask AuraCore for a way in (it hands out a one-time device key).
+        LaunchedEffect(auraCore.server?.id) { if (auraCore.server != null) joinTailnetViaCore(onlyIfNew = true) }
         LaunchedEffect(Unit) {
             val old = withContext(Dispatchers.IO) { env.ultraCodeStore.load() }
             if (old != null && importLegacyUltraMax(null, old.value)) withContext(Dispatchers.IO) { env.ultraCodeStore.clear() }
@@ -1040,7 +1060,10 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     @Composable
     override fun SettingsSections(ampEnabled: Boolean, section: no.aura.box.AuraIntegrationSection) {
         if (section == no.aura.box.AuraIntegrationSection.Core) {
-            Card("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore); env.AuraTailnetSettings() }
+            Card("AuraCore") {
+                no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore)
+                env.tailnet?.Settings(auraCore.server != null) { joinTailnetViaCore(onlyIfNew = false) }
+            }
             return
         }
         if (section == no.aura.box.AuraIntegrationSection.Connect) {

@@ -34,12 +34,26 @@ internal object DesktopEnv : JvmEnv {
             else -> File(System.getenv("XDG_DATA_HOME") ?: "$home/.local/share", "aurabox")
         }.apply { mkdirs() }
     }
-    private val auraTailnet by lazy { DesktopTailnet(dataDir, vault("aura_tailnet")) }
-    override fun auraCoreRoute(base: String) = auraTailnet.route(base)
-    override suspend fun startAuraTailnet() = auraTailnet.start()
-    override fun tailnetInvite() = auraTailnet.invite()
-    override suspend fun applyTailnetInvite(data: String) = auraTailnet.acceptInvite(data)
-    @Composable override fun AuraTailnetSettings() = auraTailnet.Settings()
+    // Built-in Tailscale: the helper ships as an app resource; jpackage drops its executable bit, so it is
+    // copied to the data folder once per version and made executable there.
+    override val tailnet: no.aura.box.jvm.TailnetLink by lazy {
+        no.aura.box.jvm.TailnetHelper(::tailnetBinary, File(dataDir, "tailscale"), vault("aura_tailnet"), deviceName)
+    }
+    private fun tailnetBinary(): File? {
+        val resource = System.getProperty("compose.application.resources.dir")?.let { File(it, "aurabox-tailscale") }
+            ?.takeIf(File::isFile) ?: return null
+        val dir = File(dataDir, "tailscale").apply { mkdirs() }
+        val exe = File(dir, "aurabox-tailscale")
+        if (exe.isFile && exe.canExecute() && exe.length() == resource.length()) return exe
+        val staged = File.createTempFile("aurabox-tailscale-", ".tmp", dir)
+        return try {
+            resource.copyTo(staged, overwrite = true)
+            if (!staged.setExecutable(true, true)) return null
+            java.nio.file.Files.move(staged.toPath(), exe.toPath(),
+                java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+            exe
+        } catch (_: Exception) { null } finally { staged.delete() }
+    }
 
     override val deviceName = "AuraBox " + (runCatching { InetAddress.getLocalHost().hostName.substringBefore('.') }.getOrNull() ?: "PC").take(30)
     override val deviceType = AuraConnect.DeviceType.DESKTOP

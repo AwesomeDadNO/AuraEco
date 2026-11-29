@@ -40,6 +40,7 @@ import java.util.concurrent.Executor
 /** Android (tablet/phone): Keystore-encrypted storage, Media3 for music and video, the activity for Spotify's redirect. */
 class AndroidEnv(context: Context, override val deviceName: String, override val deviceType: AuraConnect.DeviceType) : JvmEnv {
     private val app = context.applicationContext
+    override val tailnet: TailnetLink get() = AndroidTailnet.get(app, deviceName)
     override fun vault(namespace: String): AuraGuard.SecureStorage = AndroidKeystoreStorage(app, namespace)
     override fun prefs(namespace: String): JvmPrefs = object : JvmPrefs {
         private val p = app.getSharedPreferences(namespace, Context.MODE_PRIVATE)

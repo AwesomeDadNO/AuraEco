@@ -124,6 +124,19 @@ func (n *TailscaleNode) Start(ctx context.Context, handler http.Handler) error {
 	return nil
 }
 
+// Address is AuraCore's tailnet URL (MagicDNS name), or "" until the node is up.
+func (n *TailscaleNode) Address() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	if !n.running || n.magic == "" {
+		return ""
+	}
+	if n.cfg.HTTPS {
+		return "https://" + n.magic
+	}
+	return "http://" + n.magic
+}
+
 func (n *TailscaleNode) Stop() {
 	n.mu.Lock()
 	defer n.mu.Unlock()

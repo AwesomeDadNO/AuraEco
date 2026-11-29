@@ -3,8 +3,14 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+// Built-in Tailscale helper, packaged as a native library so Android installs it executable.
+apply(from = rootProject.file("gradle/tailscale-helper.gradle.kts"))
+tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn("buildTailscaleHelperAndroid") }
+
 android {
     namespace = "no.aura.box.tablet"
+    packaging { jniLibs { useLegacyPackaging = true } }
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("tailscale-jni").get().asFile)
     compileSdk { version = release(37) }
     defaultConfig {
         applicationId = "no.aura.box.tablet"

@@ -12,6 +12,8 @@
             <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
         </intent>
     </queries>
+    <!-- Built-in Tailscale reads the network's DNS servers. -->
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <application android:usesCleartextTraffic="true" android:label="AuraOS"
         android:icon="@drawable/aurabox_launcher_icon"
         android:banner="@drawable/hero_nattlys"

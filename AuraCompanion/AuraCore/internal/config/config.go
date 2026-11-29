@@ -96,6 +96,11 @@ type Tailscale struct {
 	Hostname string `json:"hostname,omitempty"` // default "auracore"
 	AuthKey  string `json:"auth_key,omitempty"` // tskey-auth-...
 	HTTPS    bool   `json:"https,omitempty"`
+	// OAuth client (scope auth_keys) AuraCore uses to give each paired Aura device its own
+	// single-use key, so the device's built-in Tailscale joins without the user handling keys.
+	OAuthClientID     string `json:"oauth_client_id,omitempty"`
+	OAuthClientSecret string `json:"oauth_client_secret,omitempty"`
+	DeviceTag         string `json:"device_tag,omitempty"` // default "tag:aurabox"
 }
 
 // SmartHome controls smart home integration. Address and APIKey are a Home Assistant

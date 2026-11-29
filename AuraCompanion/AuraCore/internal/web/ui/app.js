@@ -981,6 +981,18 @@
     integrasjoner() {
       const cfg = store.settings || {}, tsCfg = cfg.tailscale || {}, ts = store.ts || {};
       const setTs = (fn) => saveSettings((c) => { c.tailscale = c.tailscale || {}; fn(c.tailscale); }).then(async () => { store.ts = await tryApi('/api/v1/tailscale/status'); });
+      const oauthOut = h('span', { class: 'result' });
+      async function testOAuth() {
+        oauthOut.className = 'result'; oauthOut.textContent = t('Testing …');
+        try {
+          const d = await api('/api/v1/admin/tailscale/oauth/test', { method: 'POST' });
+          oauthOut.className = 'result ' + (d.ok ? 'ok' : 'err');
+          oauthOut.textContent = d.ok ? t('OAuth client accepted.') : d.detail;
+        } catch (e) {
+          if (e instanceof LoginNeeded) return showLogin();
+          oauthOut.className = 'result err'; oauthOut.textContent = e.message;
+        }
+      }
       const soon = (name, text) => h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, name), h('div', { class: 'row-sub' }, text)), pill(t('Coming')));
 
       return [
@@ -994,6 +1006,12 @@
           field(t('Machine name'), input(tsCfg.hostname, (v) => setTs((x) => { x.hostname = v; }), { placeholder: 'auracore' })),
           secret(t('Auth key'), !!tsCfg.auth_key, (v) => setTs((x) => { x.auth_key = v; })),
           sw('HTTPS', !!tsCfg.https, (on) => setTs((x) => { x.https = on; })),
+          subhead(t('Built-in Tailscale for Aura devices')),
+          h('div', { class: 'muted', style: 'font-size:13px' }, t('Paired AuraBox devices then reach AuraCore from anywhere without the Tailscale app. In the Tailscale admin console, create an OAuth client under Settings → OAuth clients with write access to Auth Keys and the device tag.')),
+          field(t('OAuth client ID'), input(tsCfg.oauth_client_id, (v) => setTs((x) => { x.oauth_client_id = v.trim(); }))),
+          secret(t('OAuth client secret'), !!tsCfg.oauth_client_secret, (v) => setTs((x) => { x.oauth_client_secret = v.trim(); })),
+          field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:aurabox' })),
+          h('div', { class: 'inline' }, btn(t('Test'), testOAuth), oauthOut),
           ts.running ? h('div', { class: 'rows' }, ts.magic_dns ? row(t('Address'), ts.magic_dns) : null, ts.ip ? row('IP', ts.ip) : null) : null,
           ts.error ? h('span', { class: 'result err' }, ts.error) : null),
 

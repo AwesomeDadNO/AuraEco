@@ -44,6 +44,7 @@ type Server struct {
 	home          *home.Service
 	matter        MatterControl
 	nest          nestStates
+	tailnet       tailnetState
 	TailscaleNode *network.TailscaleNode
 	AMC           *amc.Service
 	AuraSync      *aurasync.Service
@@ -97,6 +98,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/settings", s.requireAdmin(s.getSettings))
 	mux.Handle("PUT /api/v1/settings", s.requireAdmin(s.putSettings))
 	mux.Handle("GET /api/v1/tailscale/status", s.requireAdmin(s.tailscaleStatus))
+	mux.Handle("POST /api/v1/admin/tailscale/oauth/test", s.requireAdmin(s.tailnetOAuthTest))
+	mux.Handle("POST /api/v1/tailnet/join", s.requireDevice(s.tailnetJoin))
 	mux.Handle("POST /api/v1/admin/server/restart", s.requireAdmin(s.adminServerAction("restart")))
 	mux.Handle("POST /api/v1/admin/server/quit", s.requireAdmin(s.adminServerAction("quit")))
 	mux.Handle("POST /api/v1/devices/code", s.requireAdmin(s.adminNewCode))
@@ -422,6 +425,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	before := s.store.Get().Tailscale
 	cfg, err := s.store.Update(func(c *config.Config) error {
 		if in.ServerName != "" {
 			c.ServerName = in.ServerName
@@ -429,6 +433,9 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		c.MusicDir, c.MediaDir, c.DownloadDir = in.MusicDir, in.MediaDir, in.DownloadDir
 		if in.Tailscale.AuthKey == "" && c.Tailscale.AuthKey != "" {
 			in.Tailscale.AuthKey = c.Tailscale.AuthKey
+		}
+		if in.Tailscale.OAuthClientSecret == "" && c.Tailscale.OAuthClientSecret != "" {
+			in.Tailscale.OAuthClientSecret = c.Tailscale.OAuthClientSecret
 		}
 		c.Tailscale = in.Tailscale
 		c.AMC = in.AMC
@@ -450,7 +457,10 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	if s.TailscaleNode != nil {
+	// Restart the tailnet node only when its own settings changed: a restart drops remote devices for a moment.
+	after := cfg.Tailscale
+	if s.TailscaleNode != nil && (before.Enabled != after.Enabled || before.Hostname != after.Hostname ||
+		before.AuthKey != after.AuthKey || before.HTTPS != after.HTTPS) {
 		_ = s.TailscaleNode.UpdateConfig(r.Context(), cfg.Tailscale, s.Handler())
 	}
 	writeJSON(w, http.StatusOK, cfg)
