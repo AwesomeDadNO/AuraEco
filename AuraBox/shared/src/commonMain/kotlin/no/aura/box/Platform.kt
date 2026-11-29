@@ -71,6 +71,8 @@ data class IncomingProfileBackup(val serverId: String, val profileId: String, va
 data class AuraPlaybackPreferences(val height: Int = Int.MAX_VALUE, val audio: String = "", val subtitles: String = "")
 
 interface AuraExtensions {
+    /** AuraCore's smart home while AuraBox is paired with AuraCore; null otherwise. */
+    val smartHome: SmartHomeLink? get() = null
     fun selectMusicProfile(id: String) {}
     fun portablePlayback(): AuraPlaybackPreferences = AuraPlaybackPreferences()
     @Composable fun LocalProfileSyncSettings() {}

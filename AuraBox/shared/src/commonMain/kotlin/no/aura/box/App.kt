@@ -64,6 +64,7 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
     List("My List", "List", Icons.Rounded.Bookmark),
     Likes("Liked", "Liked", Icons.Rounded.Favorite),
     Sports("Sports", "Sports", Icons.Rounded.SportsSoccer),
+    SmartHome("Smart home", "Smart home", Icons.Rounded.Lightbulb),
     Apps("All apps", "Apps", Icons.Rounded.Apps),
     Settings("Settings", "Settings", Icons.Rounded.Settings),
     More("More", "More", Icons.Rounded.Menu);
@@ -76,7 +77,8 @@ internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean 
     Destination.entries.filter {
         it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
             (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
-            (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled)
+            (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled) &&
+            (it != Destination.SmartHome || platform.extensions?.smartHome != null)
     }
 
 /** On a phone-width screen the bottom bar holds five pages; the rest sit under t("More"). */
@@ -293,6 +295,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 Destination.List -> SavedPage(t("My List"), library.saved + sharedWatchlist + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open, watchlist = true, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Sports -> SportsPage(sports) { navigate(Destination.Settings) }
+                                Destination.SmartHome -> no.aura.box.ui.SmartHomePage(platform.extensions?.smartHome)
                                 Destination.Apps -> platform.apps?.let { AppsPage(it) }
                                 Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled, animeEnabled,
                                     onAnimeEnabled = { animeEnabled = it; platform.store.put("module.anime", it.toString()) },
@@ -348,6 +351,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = SideMenuWidth)
                 Box(Modifier.fillMaxSize().then(inset)) { ext.Overlay() }
                 ext.ConnectPrompts()
+                no.aura.box.ui.DoorbellAlert(ext.smartHome)
                 SportsLiveBanner(sports, sportsEnabled && (ext.videoExpanded || VideoActivity.active || ext.ambientActive),
                     Modifier.align(Alignment.TopEnd).padding(top = if (ext.ambientActive) 70.dp else 20.dp, end = 20.dp))
             }

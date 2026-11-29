@@ -63,6 +63,14 @@ import no.aura.compat.URI
 class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override val syncSimklPlayback = true
     internal val auraCore = createAuraCore(env)
+    private val coreSmartHome = object : no.aura.box.SmartHomeLink {
+        override suspend fun snapshot() = (auraCore.home() as? no.aura.corelink.CoreResult.Ok)?.data
+        override suspend fun action(id: String, action: String, value: Double?) =
+            auraCore.homeAction(id, action, value) is no.aura.corelink.CoreResult.Ok
+        override suspend fun events(onEvent: suspend (Map<String, Any?>) -> Unit) = auraCore.homeEvents(onEvent)
+    }
+    /** Reads AuraCore's pairing state, so the menu entry appears and disappears with the pairing. */
+    override val smartHome: no.aura.box.SmartHomeLink? get() = if (auraCore.server != null) coreSmartHome else null
     override suspend fun saveAuraProfileBackup(profiles: List<no.aura.box.AuraBackupProfile>): no.aura.box.AuraProfileBackupResult {
         val active = auraCore.musicSession ?: return no.aura.box.AuraProfileBackupResult.Failed(t("Connect AuraCore in Settings first."))
         for (profile in profiles) {

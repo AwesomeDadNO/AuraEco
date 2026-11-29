@@ -99,6 +99,10 @@ kotlin {
         commonTest.dependencies {
             implementation(kotlin("test"))
         }
+        // Skia for this machine, so desktop tests can render composables off screen (ImageComposeScene).
+        getByName("desktopTest").dependencies {
+            implementation(compose.desktop.currentOs)
+        }
         androidMain.get().dependsOn(jvmMain)
         androidMain.dependencies {
             // Media3 for music and video, with Jellyfin's FFmpeg audio decoders (DTS, TrueHD, AC3/E-AC3 …) as fallback when the
