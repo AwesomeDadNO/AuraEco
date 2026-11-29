@@ -40,10 +40,6 @@
         <label for="music_dir">Musikkmappe</label>
         <input id="music_dir" type="text" placeholder="/Users/navn/Music">
       </div>
-      <div class="field">
-        <label for="download_dir">Nedlastingsmappe</label>
-        <input id="download_dir" type="text" placeholder="/Users/navn/Downloads/AMC">
-      </div>
       <button type="submit">Fullfør oppsett</button>
       <div id="err" class="err"></div>
     </form>
@@ -61,8 +57,7 @@
             server_name: document.getElementById('server_name').value,
             username: document.getElementById('username').value,
             password: document.getElementById('password').value,
-            music_dir: document.getElementById('music_dir').value,
-            download_dir: document.getElementById('download_dir').value
+            music_dir: document.getElementById('music_dir').value
           })
         });
         const data = await res.json();

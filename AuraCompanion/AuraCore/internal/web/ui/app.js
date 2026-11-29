@@ -81,7 +81,6 @@
   ];
   const ICON = {
     library: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
-    legacy: 'M3 12a9 9 0 1 0 3-6.7M3 4v5h5',
     logout: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11',
     light: 'M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z',
     switch: 'M9 2v6M15 2v6M6 8h12v4a6 6 0 0 1-12 0zM12 18v4',
@@ -127,13 +126,13 @@
 
   async function load() {
     store.needLogin = false;
-    const [state, settings, aio, lib, ts, profiles, home] = await Promise.all([
-      tryApi('/api/v1/state'), tryApi('/api/v1/settings'), tryApi('/api/v1/admin/aiostreams/config'),
+    const [state, settings, lib, ts, profiles, home] = await Promise.all([
+      tryApi('/api/v1/state'), tryApi('/api/v1/settings'),
       tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/sync/manage/profiles'),
       tryApi('/api/v1/home'),
     ]);
     if (state && !state.setup_complete) { location.href = '/setup'; return; }
-    Object.assign(store, { state, settings, aio, lib, ts, home, profiles: profiles ? profiles.profiles || [] : null });
+    Object.assign(store, { state, settings, lib, ts, home, profiles: profiles ? profiles.profiles || [] : null });
     if (store.needLogin) { showLogin(); return; }
     $('#login').hidden = true;
     render();
@@ -148,24 +147,6 @@
       store.settings = await api('/api/v1/settings', { method: 'PUT', body: next });
       setSave(t('Saved'), 'ok');
       renderHero();
-    } catch (e) { handleError(e, t('Could not save')); }
-  }
-
-  async function saveAIO(mutate, debrid) {
-    const cur = (store.aio && store.aio.aiostreams) || {};
-    const next = {
-      enabled: cur.enabled ?? true, sync_on_pairing: cur.sync_on_pairing ?? true,
-      max_resolution: cur.max_resolution || '', preferred_audio: cur.preferred_audio || '',
-      preferred_subtitles: cur.preferred_subtitles || '', enabled_scrapers: cur.enabled_scrapers || [],
-      sorter_keys: cur.sorter_keys || [], filter_dupes: cur.filter_dupes ?? true,
-    };
-    if (mutate) mutate(next);
-    setSave(t('Saving …'));
-    try {
-      store.aio = await api('/api/v1/admin/aiostreams/config', {
-        method: 'PUT', body: debrid ? { debrid_accounts: debrid } : { aiostreams: next },
-      });
-      setSave(t('Saved'), 'ok');
     } catch (e) { handleError(e, t('Could not save')); }
   }
 
@@ -257,7 +238,6 @@
   }
   const num = (n, digits) => Number(n || 0).toLocaleString(locale(), digits != null ? { maximumFractionDigits: digits } : undefined);
   const deviceType = (type) => ({ PHONE: t('Phone'), TABLET: t('Tablet'), TV: 'TV', DESKTOP: t('Computer'), AMP: 'AuraAmp', REMOTE: t('Remote'), ADMIN: 'Admin' }[type] || type);
-  const runtimeText = (s) => ({ running: t('Running'), starting: t('Starting'), stopped: t('Stopped'), 'not bundled': t('Not included'), disabled: t('Off') }[s] || s || t('Unknown'));
 
   function devices() {
     const map = (store.settings && store.settings.devices) || {};
@@ -294,19 +274,6 @@
     if (!confirm(t('Log out of AuraCore?'))) return;
     await fetch('/api/v1/logout', { method: 'POST', credentials: 'same-origin' });
     location.reload();
-  }
-  async function testEndpoint(path, out) {
-    out.className = 'result';
-    out.textContent = t('Testing …');
-    try {
-      const d = await api(path, { method: 'POST' });
-      out.className = 'result ' + (d.ok ? 'ok' : 'err');
-      out.textContent = d.detail || (d.ok ? 'OK' : t('Error'));
-    } catch (e) {
-      if (e instanceof LoginNeeded) return showLogin();
-      out.className = 'result err';
-      out.textContent = e.message;
-    }
   }
 
   // ---- Smart home helpers ----------------------------------------------------
@@ -654,19 +621,16 @@
   const say = (from, text, extra) => { store.chat.push({ from, text, ...extra }); if (store.chat.length > 40) store.chat.shift(); };
 
   function statusSummary() {
-    const st = store.state || {}, lib = store.lib, ts = store.ts || {}, aio = store.aio || {}, hm = store.home;
-    const rt = (aio.runtime || {}).state;
+    const st = store.state || {}, lib = store.lib, ts = store.ts || {}, hm = store.home;
     const down = [];
     if (!st.amc_active) down.push(t('music (AMC)'));
     if (!st.aurasync_active) down.push('AuraSync');
-    if (rt && rt !== 'running' && rt !== 'not bundled') down.push('AuraStreams');
     if (hm && hm.configured && hm.enabled && !hm.connected) down.push('Home Assistant');
     const lines = [
       t('AuraCore {version} is running.', { version: st.version || '' }),
       t('Devices: {n} paired.', { n: num(st.devices_count) }),
       ts.running ? t('Remote access: Tailscale is on.') : t('Remote access: off, home network only.'),
       lib ? t('Music: {n} tracks.', { n: num(lib.tracks) }) : t('Music: off.'),
-      t('AuraStreams: {state}.', { state: runtimeText(rt).toLowerCase() }),
       hm && hm.connected ? t('Smart home: {n} devices, {on} lights on.', { n: num(hm.devices.length), on: num(homeLights().filter((d) => d.on).length) }) : null,
     ].filter(Boolean);
     return (down.length ? t('Not everything is up – check {list}.', { list: down.join(', ') }) : t('Everything looks up.')) + '\n' + lines.join('\n');
@@ -688,7 +652,7 @@
     if (has(/\blogs?\b|logg/)) { go('system'); return say('bot', t('Logs opened under System.')); }
 
     await load(); // fresh status before answering
-    const st = store.state || {}, ts = store.ts || {}, lib = store.lib, aio = store.aio || {}, hm = store.home;
+    const st = store.state || {}, ts = store.ts || {}, lib = store.lib, hm = store.home;
     if (has(/light|lamp|lys|smart|home assistant|hjem|room|rom/)) {
       if (!homeReady()) return say('bot', hm && hm.error ? t('Home Assistant does not answer: {error}', { error: hm.error }) : t('Home Assistant is not connected. Set it up under Integrations.'));
       const on = homeLights().filter((d) => d.on);
@@ -701,10 +665,6 @@
     if (has(/amc|music|musikk|library|bibliotek|track|spor|album/)) {
       return say('bot', lib ? t('The music library is up: {tracks} tracks, {albums} albums and {artists} artists. Last scanned {date}.', { tracks: num(lib.tracks), albums: num(lib.albums), artists: num(lib.artists), date: fmtDate(lib.scanned_at) })
         : t('Music (AMC) is off. You can turn it on under Media.'));
-    }
-    if (has(/stream|aio|debrid|movie|film|series|serie/)) {
-      const n = (aio.debrid_accounts || []).filter((a) => a.configured).length;
-      return say('bot', t('AuraStreams: {state}.', { state: runtimeText((aio.runtime || {}).state).toLowerCase() }) + ' ' + (n ? tn(n, '{n} Debrid account connected.', '{n} Debrid accounts connected.') : t('No Debrid account is connected.')));
     }
     if (has(/sync|synk|profile|profil/)) {
       return say('bot', st.aurasync_active ? t('AuraSync is on with {n} profiles.', { n: num(store.profiles ? store.profiles.length : 0) }) : t('AuraSync is off.'));
@@ -752,7 +712,6 @@
       form,
       h('div', { class: 'quick-links' },
         link(t('Music library'), ICON.library, '/library'),
-        link(t('Old interface'), ICON.legacy, '/legacy'),
         h('button', { type: 'button', class: 'quick-link', onClick: logout }, svg(ICON.logout), t('Log out'))));
     requestAnimationFrame(() => { log.scrollTop = log.scrollHeight; });
   }
@@ -791,10 +750,7 @@
 
   const PAGES = {
     oversikt() {
-      const st = store.state || {}, lib = store.lib, ts = store.ts || {}, aio = store.aio || {}, hm = store.home;
-      const debridSet = (aio.debrid_accounts || []).filter((a) => a.configured).length;
-      const scrapers = ((aio.aiostreams || {}).enabled_scrapers || []).length;
-      const rt = (aio.runtime || {}).state;
+      const st = store.state || {}, lib = store.lib, ts = store.ts || {}, hm = store.home;
       const lightsOn = homeLights().filter((d) => d.on).length;
       return [
         card({ title: 'AuraCore', sub: t('Hub for the whole home'), cls: 'tall', head: pill(t('Running'), 'ok') },
@@ -820,11 +776,6 @@
           ts.running ? h('div', { class: 'rows' }, row(t('Name'), ts.magic_dns || ts.hostname || '–'), ts.ip ? row('IP', ts.ip) : null)
             : empty(ts.error || t('Only reachable on the home network.')),
           h('div', { class: 'actions' }, btn(t('Settings'), () => go('integrasjoner')))),
-
-        card({ title: 'AuraStreams', sub: t('Movies and series'), head: pill(runtimeText(rt), rt === 'running' ? 'ok' : '') },
-          big(num(scrapers), scrapers === 1 ? t('source') : t('sources')),
-          row(t('Debrid accounts'), debridSet ? t('{n} connected', { n: num(debridSet) }) : t('None')),
-          h('div', { class: 'actions' }, btn(t('Test lookup'), () => go('media')))),
 
         card({ title: 'AuraSync', sub: t('Profiles, continue watching and likes'), head: pill(onOff(st.aurasync_active), st.aurasync_active ? 'ok' : '') },
           big(store.profiles ? num(store.profiles.length) : '–', t('profiles')),
@@ -883,31 +834,13 @@
     media() {
       const cfg = store.settings;
       if (!cfg) return [card({ title: t('Media') }, empty(t('Could not read the settings.')))];
-      const amc = cfg.amc || {}, meta = amc.metadata || {}, ix = amc.indexer || {}, lib = store.lib;
+      const amc = cfg.amc || {}, meta = amc.metadata || {}, lib = store.lib;
       const setAMC = (fn) => saveSettings((c) => { c.amc = c.amc || {}; fn(c.amc); });
-      const setIx = (fn) => setAMC((a) => { a.indexer = a.indexer || {}; fn(a.indexer); });
       const setMeta = (fn) => setAMC((a) => { a.metadata = a.metadata || {}; fn(a.metadata); });
 
-      const prowlarrOut = h('span', { class: 'result' }), slskOut = h('span', { class: 'result' }), ytOut = h('span', { class: 'result' });
-      const testOut = h('div', { class: 'rows' });
-      const testId = input('tmdb:movie:550', null);
       const metaOut = h('div', { class: 'cover-list' }), metaStatus = h('span', { class: 'result' });
       const metaQ = input('', null, { placeholder: t('Artist or album') });
 
-      async function testLookup() {
-        testOut.replaceChildren(empty(t('Searching …')));
-        const q = testId.value.trim() || 'tmdb:movie:550';
-        try {
-          const d = await api('/api/v1/admin/aiostreams/test?media_id=' + encodeURIComponent(q));
-          const list = d.resolved_streams || [];
-          testOut.replaceChildren(...(list.length ? list.slice(0, 12).map((s) =>
-            h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, s.title || '–'), h('div', { class: 'row-sub' }, [s.source, s.quality].filter(Boolean).join(' · ')))))
-            : [empty(t('No streams found for {id}.', { id: q }))]));
-        } catch (e) {
-          if (e instanceof LoginNeeded) return showLogin();
-          testOut.replaceChildren(h('span', { class: 'result err' }, e.message));
-        }
-      }
       async function searchMeta() {
         const q = metaQ.value.trim();
         if (!q) return;
@@ -935,39 +868,9 @@
             cfg.music_quality, (v) => saveSettings((c) => { c.music_quality = v; }))),
           h('div', { class: 'actions' }, lib ? btn(t('Scan now'), scanLibrary) : null, linkBtn(t('Open library'), '/library'))),
 
-        card({ title: t('Movies and downloads'), sub: t('Folders AuraCore uses') },
+        card({ title: t('Movies and series'), sub: t('Folders AuraCore uses') },
           field(t('Movies and series'), input(cfg.media_dir, (v) => saveSettings((c) => { c.media_dir = v; }), { placeholder: '/path/to/movies' })),
-          field(t('Downloads'), input(cfg.download_dir, (v) => saveSettings((c) => { c.download_dir = v; }), { placeholder: '/path/to/downloads' }))),
-
-        card({ title: 'AuraStreams', sub: t('Streams are looked up on the server – the apps need no keys') },
-          field(t('Streaming mode'), select([['TorBox Active', 'TorBox'], ['RealDebrid Active', 'Real-Debrid'], ['AllDebrid Active', 'AllDebrid'], ['Direct Only', t('Direct streams only')]],
-            cfg.streams_mode, (v) => saveSettings((c) => { c.streams_mode = v; }))),
-          sw(t('Subtitles'), cfg.subtitles_enabled !== false, (on) => saveSettings((c) => { c.subtitles_enabled = on; })),
-          subhead(t('Test lookup')),
-          h('div', { class: 'inline' }, field(t('Media ID'), testId, t('For example tmdb:movie:550')), btn(t('Test'), testLookup, 'primary')),
-          testOut),
-
-        card({ title: t('Music sources'), sub: t('Where AMC gets music from'), cls: 'wide' },
-          sw('Knaben', !ix.no_knaben, (on) => setIx((i) => { i.no_knaben = !on; })),
-          subhead('Prowlarr'),
-          sw(t('{name} on', { name: 'Prowlarr' }), !!ix.enabled, (on) => setIx((i) => { i.enabled = on; })),
-          h('div', { class: 'fields' },
-            field(t('Address'), input(ix.url, (v) => setIx((i) => { i.url = v; }), { placeholder: 'http://localhost:9696' })),
-            secret(t('API key'), !!ix.api_key, (v) => setIx((i) => { i.api_key = v; }))),
-          h('div', { class: 'inline' }, btn(t('Test {name}', { name: 'Prowlarr' }), () => testEndpoint('/api/v1/indexer/test', prowlarrOut)), prowlarrOut),
-          subhead('Soulseek (slskd)'),
-          sw(t('{name} on', { name: 'Soulseek' }), !!ix.soulseek_enabled, (on) => setIx((i) => { i.soulseek_enabled = on; })),
-          h('div', { class: 'fields' },
-            field(t('Address'), input(ix.slskd_url, (v) => setIx((i) => { i.slskd_url = v; }), { placeholder: 'http://localhost:5030' })),
-            secret(t('API key'), !!ix.slskd_api_key, (v) => setIx((i) => { i.slskd_api_key = v; }))),
-          h('div', { class: 'inline' }, btn(t('Test {name}', { name: 'Soulseek' }), () => testEndpoint('/api/v1/soulseek/test', slskOut)), slskOut),
-          subhead('YouTube'),
-          sw(t('{name} on', { name: 'YouTube' }), !!ix.youtube_enabled, (on) => setIx((i) => { i.youtube_enabled = on; })),
-          h('div', { class: 'fields' },
-            field('yt-dlp', input(ix.ytdlp_path, (v) => setIx((i) => { i.ytdlp_path = v; }), { placeholder: 'yt-dlp' })),
-            field(t('Audio format'), input(ix.audio_format, (v) => setIx((i) => { i.audio_format = v; }), { placeholder: 'mp3' })),
-            field(t('Cobalt address'), input(ix.cobalt_url, (v) => setIx((i) => { i.cobalt_url = v; }), { placeholder: t('Optional') }))),
-          h('div', { class: 'inline' }, btn(t('Test {name}', { name: 'YouTube' }), () => testEndpoint('/api/v1/youtube/test', ytOut)), ytOut)),
+          sw(t('Subtitles'), cfg.subtitles_enabled !== false, (on) => saveSettings((c) => { c.subtitles_enabled = on; }))),
 
         card({ title: 'Metadata', sub: 'MusicBrainz · Cover Art Archive' },
           sw('MusicBrainz', meta.musicbrainz !== false, (on) => setMeta((m) => { m.musicbrainz = on; })),
@@ -1045,9 +948,8 @@
       return [
         card({ title: t('Synchronisation'), sub: t('How the apps are kept in step') },
           field(t('Sync interval (minutes)'), input(cfg.sync_frequency || 30, (v) => saveSettings((c) => { c.sync_frequency = parseInt(v, 10) || 30; }), { type: 'number', min: 1, max: 1440 })),
-          sw(t('Local sync'), cfg.enable_local_sync !== false, (on) => saveSettings((c) => { c.enable_local_sync = on; }), t('Sync directly between devices on the home network')),
-          sw(t('Send profiles to new devices'), ((store.aio || {}).aiostreams || {}).sync_on_pairing ?? true,
-            (on) => { saveAIO((a) => { a.sync_on_pairing = on; }); saveSettings((c) => { c.aiostreams = c.aiostreams || {}; c.aiostreams.sync_on_pairing = on; }); })),
+          sw(t('Local sync'), cfg.enable_local_sync !== false, (on) => saveSettings((c) => { c.enable_local_sync = on; }), t('Sync directly between devices on the home network'))),
+
 
         card({ title: t('Profile content'), sub: t('What is stored for one profile'),
           head: profiles && profiles.length ? select(profiles.map((p) => [p.profile_id, p.name]), pick, loadProfileState) : null },
@@ -1077,12 +979,8 @@
     },
 
     integrasjoner() {
-      const cfg = store.settings || {}, tsCfg = cfg.tailscale || {}, ts = store.ts || {}, aio = store.aio || {};
-      const accounts = Object.fromEntries((aio.debrid_accounts || []).map((a) => [a.provider_id, a]));
-      const scrapers = (aio.aiostreams || {}).enabled_scrapers || [];
+      const cfg = store.settings || {}, tsCfg = cfg.tailscale || {}, ts = store.ts || {};
       const setTs = (fn) => saveSettings((c) => { c.tailscale = c.tailscale || {}; fn(c.tailscale); }).then(async () => { store.ts = await tryApi('/api/v1/tailscale/status'); });
-      const providers = [['torbox', 'TorBox'], ['realdebrid', 'Real-Debrid'], ['alldebrid', 'AllDebrid'], ['premiumize', 'Premiumize']];
-      const sources = [['torrentio', 'Torrentio'], ['comet', 'Comet'], ['mediafusion', 'MediaFusion'], ['knaben', 'Knaben']];
       const soon = (name, text) => h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, name), h('div', { class: 'row-sub' }, text)), pill(t('Coming')));
 
       return [
@@ -1098,30 +996,6 @@
           sw('HTTPS', !!tsCfg.https, (on) => setTs((x) => { x.https = on; })),
           ts.running ? h('div', { class: 'rows' }, ts.magic_dns ? row(t('Address'), ts.magic_dns) : null, ts.ip ? row('IP', ts.ip) : null) : null,
           ts.error ? h('span', { class: 'result err' }, ts.error) : null),
-
-        card({ title: 'Debrid', sub: t('Cloud services for fast streaming') },
-          h('div', { class: 'rows' }, providers.map(([id, name]) => {
-            const a = accounts[id] || {};
-            const key = input('', null, { type: 'password', placeholder: a.configured ? t('Saved – type to replace') : t('API key') });
-            key.className = 'input';
-            return h('div', { class: 'row', style: 'flex-direction:column;align-items:stretch' },
-              h('div', { style: 'display:flex;justify-content:space-between;align-items:center;gap:8px' },
-                h('span', { class: 'row-title' }, name), pill(a.configured ? (a.account_name || t('Connected')) : t('Not set'), a.configured ? 'ok' : '')),
-              h('div', { style: 'display:flex;gap:8px' }, key,
-                btn(t('Save'), async () => {
-                  const v = key.value.trim();
-                  if (!v) return;
-                  await saveAIO(null, [{ provider_id: id, enabled: true, api_key: v }]);
-                  renderPage();
-                }, 'small')));
-          }))),
-
-        card({ title: t('Stream sources'), sub: t('Used by AIOStreams'), head: pill(runtimeText((aio.runtime || {}).state), (aio.runtime || {}).state === 'running' ? 'ok' : '') },
-          sources.map(([id, name]) => sw(name, scrapers.includes(id), (on) => saveAIO((a) => {
-            const set = new Set(a.enabled_scrapers);
-            if (on) set.add(id); else set.delete(id);
-            a.enabled_scrapers = [...set];
-          })))),
 
         card({ title: t('More smart home'), sub: t('Coming later') },
           h('div', { class: 'rows' },
@@ -1148,13 +1022,10 @@
         card({ title: t('Server'), sub: 'AuraCore ' + (st.version || '') },
           field(t('Name'), input(cfg.server_name, (v) => saveSettings((c) => { c.server_name = v || 'AuraCore'; }))),
           h('div', { class: 'rows' }, row(t('Address'), location.host), row(t('Server ID'), st.server_id || '–')),
-          h('div', { class: 'actions' }, btn(t('Restart'), () => serverAction('restart')), btn(t('Quit'), () => serverAction('quit'), 'danger'))),
+          h('div', { class: 'actions' }, btn(t('Restart'), () => serverAction('restart')), btn(t('Quit'), () => serverAction('quit'), 'danger'), btn(t('Log out'), logout))),
 
         card({ title: t('Language'), sub: t('Used on this page in this browser') },
           field(t('Language'), select(LANGS.map(([c, n]) => [c, n]), lang, setLang))),
-
-        card({ title: t('Interface'), sub: t('The old interface stays until the new one does everything') },
-          h('div', { class: 'actions' }, linkBtn(t('Old interface'), '/legacy'), btn(t('Log out'), logout))),
 
         card({ title: t('Logs'), sub: t('The last 200 lines'), cls: 'wide', head: btn(t('Refresh'), loadLogs, 'small') }, logBox),
       ];

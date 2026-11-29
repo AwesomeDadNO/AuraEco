@@ -25,10 +25,8 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/debrid"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/matter"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/stream"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/web"
 )
 
@@ -95,13 +93,7 @@ func run() string {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	auraStreamsRuntime := stream.NewRuntime(log.Printf)
-	if err := auraStreamsRuntime.Start(ctx, filepath.Dir(store.Path())); err != nil {
-		log.Printf("AuraStreams kunne ikke startes: %v", err)
-	}
-	defer auraStreamsRuntime.Stop()
-
-	srv := web.New(store, db, debrid.All(nil), auraStreamsRuntime)
+	srv := web.New(store, db)
 	// Matter controller helper (matter.js on the bundled Node); runs only while Matter is turned on.
 	matterHelper := matter.New(log.Printf)
 	srv.SetMatter(matterHelper)
@@ -158,7 +150,7 @@ func run() string {
 		} else {
 			srv.AMC = amcSvc
 			defer amcSvc.Close()
-			log.Printf("AMC modul aktiv (Musikk: %s, Nedlastinger: %s)", store.Get().EffectiveMusicDir(), store.Get().EffectiveDownloadDir())
+			log.Printf("AMC modul aktiv (Musikk: %s)", store.Get().EffectiveMusicDir())
 		}
 	}
 

@@ -7,15 +7,13 @@ import (
 	"sync"
 	"time"
 
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc/downloads"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc/library"
 )
 
-// event is one message; job events are rendered per device ("mine").
+// event is one message on the AMC event stream.
 type event struct {
 	name string
 	data any
-	job  *downloads.Job
 }
 
 type subscriber struct {
@@ -86,10 +84,6 @@ func (s *Service) LibraryChanged(ix *library.Index) {
 	}})
 }
 
-func (s *Service) DownloadChanged(j downloads.Job) {
-	s.events.publish(event{name: "download", job: &j})
-}
-
 // appEvents is the GET /api/events SSE stream.
 func (s *Service) appEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
@@ -114,10 +108,7 @@ func (s *Service) appEvents(w http.ResponseWriter, r *http.Request) {
 			"server_name": s.serverName(),
 			"version":     s.version,
 		},
-		"music": map[string]any{
-			"download": s.canDownload(),
-			"service":  s.downloadServiceName(),
-		},
+		"music": map[string]any{"download": false},
 	}
 	if s.Library != nil {
 		if ix := s.Library.Index(); ix != nil {
@@ -130,16 +121,6 @@ func (s *Service) appEvents(w http.ResponseWriter, r *http.Request) {
 				"scanned_at": st.ScannedAt.Format(time.RFC3339),
 			}
 		}
-	}
-	if s.Downloads != nil {
-		all := s.Downloads.List()
-		var list []downloads.Job
-		for _, j := range all {
-			if dev.ID == "" || dev.ID == "admin" || j.RequestedBy == dev.ID {
-				list = append(list, j)
-			}
-		}
-		hello["downloads"] = list
 	}
 
 	fmt.Fprintf(w, "event: hello\ndata: %s\n\n", mustJSON(hello))
@@ -159,16 +140,7 @@ func (s *Service) appEvents(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return
 			}
-			var b []byte
-			if ev.job != nil {
-				if dev.ID != "" && dev.ID != "admin" && ev.job.RequestedBy != dev.ID {
-					continue
-				}
-				b = []byte(mustJSON(ev.job))
-			} else {
-				b = []byte(mustJSON(ev.data))
-			}
-			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.name, b)
+			fmt.Fprintf(w, "event: %s\ndata: %s\n\n", ev.name, mustJSON(ev.data))
 			flusher.Flush()
 		}
 	}

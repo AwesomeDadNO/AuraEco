@@ -2,7 +2,7 @@
 
 **AuraCore** is the master ecosystem hub, security kernel, and backend server for **Aura Systems** (powering **AuraBox**, **AuraAmp**, **AuraOS**, and **AuraRemote**).
 
-It acts as the single source of truth for device pairing, real-time remote control session state, SQLite delta syncing, Debrid cloud services, AIOStreams profile distribution, and isolated Tailscale remote access.
+It acts as the single source of truth for device pairing, real-time remote control session state, SQLite delta syncing, the smart home (Home Assistant, Philips Hue, Matter, Google Nest), the music library, and isolated Tailscale remote access.
 
 ---
 
@@ -15,16 +15,16 @@ It acts as the single source of truth for device pairing, real-time remote contr
 
 2. **Web Onboarding & Admin Dashboard (`internal/web`):**
    - **First-Run Setup Wizard (`/setup`):** Initialize Admin account, server name, and storage directories directly in the browser.
-   - **Admin Dashboard (`/`):** Real-time overview of paired devices, Tailscale status, connected Debrid services (Torbox, Real-Debrid, AllDebrid), and AIOStreams.
+   - **Admin Dashboard (`/`):** Real-time overview of paired devices, Tailscale status, the smart home, the music library and AuraSync.
 
 3. **AuraRemote Protocol (ARC) Hub (`internal/remote`):**
    - Low-latency (<50ms) bidirectional WebSockets/SSE session state streaming.
    - TV (`AuraBox`) continuously publishes `SessionState` (now playing, season/episode, playback position, audio/subtitles, smart queue).
    - Phone (`AuraAmp` / `AuraRemote`) receives context views and controls playback (`PLAY_TARGET`, `PAUSE`, `SEEK`, `PLAY_NEXT_EPISODE`, `HANDOFF`).
 
-4. **AuraStreams (`internal/stream`):**
-   - AuraCore resolves streams through the AIOStreams endpoint configured centrally by the administrator; client apps do not need server URLs or provider credentials.
-   - The administrator stores the AIOStreams endpoint and exported user profile in AuraCore. Newly paired devices then use the shared service and per-profile playback preferences.
+4. **Smart home (`internal/home`, `internal/matter`):**
+   - Home Assistant, Philips Hue (local bridge), Matter (matter.js controller on the bundled Node) and Google Nest (Device Access).
+   - Cinema mode: scenes follow playback on AuraBox; doorbell events are pushed to Aura devices.
 
 5. **Isolated Tailscale Mesh Integration (`internal/network`):**
    - Embedded `tailscale.com/tsnet` node running in user-space (zero root/sudo required).
@@ -39,7 +39,7 @@ It acts as the single source of truth for device pairing, real-time remote contr
 7. **AuraMusic Companion (AMC) Engine (`internal/amc`):**
    - Built-in music library scanner, ID3 tag extraction, cover art caching, and HTTP Range streaming.
    - Live update stream (`/api/events` and `/api/v1/events`) with Server-Sent Events.
-   - Multi-source search (MusicBrainz, Soulseek, YouTube, Knaben, Prowlarr) and background download manager using Debrid cloud transfers.
+   - Search across the local library and MusicBrainz metadata (Cover Art Archive for covers).
    - In-browser music player web UI (`/library`).
 
 ---
@@ -76,10 +76,10 @@ AuraCore/
 │   ├── auth/              # Security Master Kernel & Device Registry
 │   ├── config/            # Settings persistence (~/.config/auracore/config.json)
 │   ├── database/          # SQLite driver, schema migrations, and sync_events engine
-│   ├── debrid/            # Torbox, Real-Debrid, AllDebrid integrations
+│   ├── home/              # Smart home: Home Assistant, Hue, Matter, Nest, cinema mode
+│   ├── matter/            # Supervises the matter.js controller helper
 │   ├── network/           # Tailscale tsnet integration & UDP discovery
 │   ├── remote/            # AuraRemote (ARC) WebSocket Session State Hub
-│   ├── stream/            # AIOStreams engine adapted for Aura/AuraBox
 │   └── web/               # Setup Wizard, Admin Web Dashboard, & REST/WS API
 ├── docs/                  # Architectural documentation
 └── scripts/release.sh     # Multi-platform release builder

@@ -15,27 +15,24 @@ import (
 
 // Config represents the complete persistent settings for AuraCore.
 type Config struct {
-	ServerID      string                   `json:"server_id,omitempty"`
-	ServerName    string                   `json:"server_name,omitempty"`
-	URLSecret     string                   `json:"url_secret,omitempty"`
-	SetupComplete bool                     `json:"setup_complete"`
-	Admin         *Admin                   `json:"admin,omitempty"`
-	Devices       map[string]Device        `json:"devices,omitempty"`
-	Debrid        map[string]DebridAccount `json:"debrid,omitempty"`
-	Tailscale     Tailscale                `json:"tailscale"`
-	AIOStreams    AIOStreams               `json:"aiostreams"`
-	SmartHome     SmartHome                `json:"smarthome"`
-	MusicDir      string                   `json:"music_dir"`
-	MediaDir      string                   `json:"media_dir"`
-	DownloadDir   string                   `json:"download_dir"`
-	AMC           AMCConfig                `json:"amc"`
-	AuraSync      AuraSyncConfig           `json:"aurasync"`
+	ServerID      string            `json:"server_id,omitempty"`
+	ServerName    string            `json:"server_name,omitempty"`
+	URLSecret     string            `json:"url_secret,omitempty"`
+	SetupComplete bool              `json:"setup_complete"`
+	Admin         *Admin            `json:"admin,omitempty"`
+	Devices       map[string]Device `json:"devices,omitempty"`
+	Tailscale     Tailscale         `json:"tailscale"`
+	SmartHome     SmartHome         `json:"smarthome"`
+	MusicDir      string            `json:"music_dir"`
+	MediaDir      string            `json:"media_dir"`
+	DownloadDir   string            `json:"download_dir"`
+	AMC           AMCConfig         `json:"amc"`
+	AuraSync      AuraSyncConfig    `json:"aurasync"`
 
 	// Core & Engine settings (matches settings dashboard)
 	MusicQuality     string          `json:"music_quality,omitempty"`
 	SyncFrequency    int             `json:"sync_frequency,omitempty"`
 	SubtitlesEnabled bool            `json:"subtitles_enabled"`
-	StreamsMode      string          `json:"streams_mode,omitempty"`
 	EnableLocalSync  bool            `json:"enable_local_sync"`
 	AuraBox          AuraBoxSettings `json:"aurabox"`
 }
@@ -55,7 +52,6 @@ type AMCConfig struct {
 	MusicDir    string         `json:"music_dir,omitempty"`
 	DownloadDir string         `json:"download_dir,omitempty"`
 	Metadata    MetadataConfig `json:"metadata"`
-	Indexer     IndexerConfig  `json:"indexer"`
 }
 
 // MetadataConfig controls music metadata sources (MusicBrainz, Cover Art Archive).
@@ -63,21 +59,6 @@ type MetadataConfig struct {
 	MusicBrainz bool   `json:"musicbrainz"`
 	CoverArt    bool   `json:"cover_art"`
 	Contact     string `json:"contact,omitempty"`
-}
-
-// IndexerConfig controls music indexers (Knaben torrents, Prowlarr, Soulseek, YouTube).
-type IndexerConfig struct {
-	NoKnaben        bool   `json:"no_knaben"`
-	Enabled         bool   `json:"enabled"` // Prowlarr enabled
-	URL             string `json:"url,omitempty"`
-	APIKey          string `json:"api_key,omitempty"`
-	SoulseekEnabled bool   `json:"soulseek_enabled"`
-	SlskdURL        string `json:"slskd_url,omitempty"`
-	SlskdAPIKey     string `json:"slskd_api_key,omitempty"`
-	YouTubeEnabled  bool   `json:"youtube_enabled"`
-	YtDlpPath       string `json:"ytdlp_path,omitempty"`
-	AudioFormat     string `json:"audio_format,omitempty"`
-	CobaltURL       string `json:"cobalt_url,omitempty"`
 }
 
 // AuraSyncConfig controls the embedded AuraSync state event journal module.
@@ -109,32 +90,12 @@ type Admin struct {
 	Iterations   int    `json:"iterations"`
 }
 
-// DebridAccount stores connected Debrid services.
-type DebridAccount struct {
-	Enabled      bool      `json:"enabled"`
-	Token        string    `json:"token"`
-	RefreshToken string    `json:"refresh_token,omitempty"`
-	ClientID     string    `json:"client_id,omitempty"`
-	ClientSecret string    `json:"client_secret,omitempty"`
-	ExpiresAt    time.Time `json:"expires_at,omitzero"`
-	Account      string    `json:"account,omitempty"`
-	PremiumUntil time.Time `json:"premium_until,omitzero"`
-	ConnectedAt  time.Time `json:"connected_at,omitzero"`
-}
-
 // Tailscale controls embedded tsnet mesh VPN settings.
 type Tailscale struct {
 	Enabled  bool   `json:"enabled"`
 	Hostname string `json:"hostname,omitempty"` // default "auracore"
 	AuthKey  string `json:"auth_key,omitempty"` // tskey-auth-...
 	HTTPS    bool   `json:"https,omitempty"`
-}
-
-// AIOStreams controls the built-in AIOStreams aggregator engine for Aura/AuraBox.
-type AIOStreams struct {
-	Enabled       bool   `json:"enabled"`
-	PublicURL     string `json:"public_url,omitempty"`
-	SyncOnPairing bool   `json:"sync_on_pairing"` // auto-sync profiles to new devices
 }
 
 // SmartHome controls smart home integration. Address and APIKey are a Home Assistant
@@ -180,7 +141,6 @@ type CinemaMode struct {
 
 // Clone returns a deep copy of c.
 func (c Config) Clone() Config {
-	c.Debrid = maps.Clone(c.Debrid)
 	c.Devices = maps.Clone(c.Devices)
 	if c.Admin != nil {
 		a := *c.Admin
@@ -227,8 +187,7 @@ func Open(path string) (*Store, error) {
 	s := &Store{
 		path: path,
 		cfg: Config{
-			AIOStreams: AIOStreams{Enabled: true, SyncOnPairing: true},
-			Tailscale:  Tailscale{Hostname: "auracore"},
+			Tailscale: Tailscale{Hostname: "auracore"},
 			AMC: AMCConfig{
 				Enabled:  true,
 				Metadata: MetadataConfig{MusicBrainz: true, CoverArt: true},
@@ -275,9 +234,6 @@ func Open(path string) (*Store, error) {
 	}
 	if cfg.SyncFrequency == 0 {
 		cfg.SyncFrequency = 30
-	}
-	if cfg.StreamsMode == "" {
-		cfg.StreamsMode = "TorBox Active"
 	}
 	s.cfg = cfg
 	return s, nil

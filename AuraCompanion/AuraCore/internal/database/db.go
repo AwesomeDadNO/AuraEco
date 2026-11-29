@@ -31,14 +31,11 @@ func Open(dbPath string) (*DB, error) {
 		sqlDB.Close()
 		return nil, fmt.Errorf("sqlite schema: %w", err)
 	}
-	// Upgrade databases created by early AuraCore builds without losing settings.
-	for _, column := range []struct{ name, definition string }{
-		{"upstream_url", "TEXT NOT NULL DEFAULT ''"},
-		{"upstream_user_data", "TEXT NOT NULL DEFAULT ''"},
-	} {
-		if err := ensureColumn(sqlDB, "aiostreams_config", column.name, column.definition); err != nil {
+	// Streams and debrid were removed from AuraCore; drop what older builds stored (debrid keys included).
+	for _, table := range []string{"debrid_accounts", "aiostreams_config", "profile_aiostreams_prefs"} {
+		if _, err := sqlDB.Exec("DROP TABLE IF EXISTS " + table); err != nil {
 			sqlDB.Close()
-			return nil, fmt.Errorf("sqlite migration %s: %w", column.name, err)
+			return nil, fmt.Errorf("sqlite drop %s: %w", table, err)
 		}
 	}
 

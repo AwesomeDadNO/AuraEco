@@ -15,8 +15,8 @@ func TestConfigStore(t *testing.T) {
 	}
 
 	cfg := s.Get()
-	if !cfg.AIOStreams.Enabled {
-		t.Error("expected AIOStreams enabled by default")
+	if !cfg.AMC.Enabled {
+		t.Error("expected AMC enabled by default")
 	}
 
 	_, err = s.Update(func(c *Config) error {

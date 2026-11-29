@@ -7,7 +7,6 @@ VERSION="${1:-1.0.3-alpha}"
 DIST="dist/$VERSION"
 WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
-AIOSTREAMS_BUNDLE="${AIOSTREAMS_BUNDLE:-}"
 if [ -e "$DIST" ]; then
   echo "Refusing to overwrite existing release directory: $DIST" >&2
   exit 1
@@ -38,15 +37,10 @@ for t in "amd64 x64" "arm64 ARM64" "arm ARMv7 7"; do
 done
 
 if command -v lipo >/dev/null; then
-  if [ -z "$AIOSTREAMS_BUNDLE" ] || [ ! -f "$AIOSTREAMS_BUNDLE/packages/server/dist/server.js" ]; then
-    echo "Set AIOSTREAMS_BUNDLE to a built AuraStreams runtime bundle before creating the macOS app." >&2
-    exit 1
-  fi
   build darwin arm64 "$WORK/auracore-arm64"
   build darwin amd64 "$WORK/auracore-amd64"
   app="$WORK/AuraCore.app"
   mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-  cp -R "$AIOSTREAMS_BUNDLE" "$app/Contents/Resources/aurastreams"
   lipo -create -output "$app/Contents/MacOS/AuraCoreServer" "$WORK/auracore-arm64" "$WORK/auracore-amd64"
   swiftc -O -target arm64-apple-macos12.0 -o "$WORK/AuraCore-arm64" mac/AuraCoreMenuBar.swift
   swiftc -O -target x86_64-apple-macos12.0 -o "$WORK/AuraCore-amd64" mac/AuraCoreMenuBar.swift

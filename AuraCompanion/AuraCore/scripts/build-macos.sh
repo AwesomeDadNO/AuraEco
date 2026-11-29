@@ -4,12 +4,13 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 VERSION="${1:-1.0.5-alpha}"
-BUNDLE="${AIOSTREAMS_BUNDLE:-}"
-if [ -z "$BUNDLE" ] || [ ! -f "$BUNDLE/packages/server/dist/server.js" ] || [ ! -x "$BUNDLE/node" ]; then
-  echo "Set AIOSTREAMS_BUNDLE to a built AuraStreams runtime bundle." >&2
+# The Matter controller helper runs on a bundled Node (official arm64 binary from nodejs.org).
+NODE_BIN="${AURA_NODE:-}"
+if [ -z "$NODE_BIN" ] || [ ! -x "$NODE_BIN" ]; then
+  echo "Set AURA_NODE to an Apple Silicon node binary (from the nodejs.org darwin-arm64 tarball)." >&2
   exit 1
 fi
-# The Matter controller helper runs on the same Node as AuraStreams. Its packages come from npm:
+# Its packages come from npm:
 #   cd matter && npm ci --ignore-scripts
 if [ ! -d matter/node_modules/@project-chip/matter.js ]; then
   echo "Install the Matter helper's packages first: (cd matter && npm ci --ignore-scripts)" >&2
@@ -30,7 +31,8 @@ GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
 xcrun --sdk macosx clang -fobjc-arc -O -target arm64-apple-macos12.0 \
   -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk \
   -framework Cocoa -o "$WORK/AuraCore.app/Contents/MacOS/AuraCore" mac/AuraCoreMenuBar.m
-cp -R "$BUNDLE" "$WORK/AuraCore.app/Contents/Resources/aurastreams"
+mkdir -p "$WORK/AuraCore.app/Contents/Resources/node"
+cp "$NODE_BIN" "$WORK/AuraCore.app/Contents/Resources/node/node"
 # Matter helper: the script plus its packages, without source maps, type files and CommonJS builds (it runs as ESM).
 MATTER="$WORK/AuraCore.app/Contents/Resources/matter"
 mkdir -p "$MATTER"

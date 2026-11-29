@@ -1,5 +1,5 @@
 // Package matter runs AuraCore's Matter controller helper (matter/aura-matter.mjs, built on matter.js)
-// with the Node runtime AuraCore already ships for AuraStreams, keeps it running, and talks to it over
+// with the Node runtime bundled with AuraCore, keeps it running, and talks to it over
 // loopback HTTP with a per-run token. It implements home.MatterBackend.
 package matter
 
@@ -227,7 +227,7 @@ func (h *Helper) Remove(ctx context.Context, node string) error {
 	return h.call(ctx, http.MethodDelete, "/nodes/"+node, nil, nil)
 }
 
-// locate finds the Node runtime (shipped with AuraStreams) and the helper script. AURA_NODE and
+// locate finds the bundled Node runtime (<root>/node/node) and the helper script. AURA_NODE and
 // AURA_MATTER_DIR override both, for development.
 func locate() (nodePath, script string, err error) {
 	exe, err := os.Executable()
@@ -248,8 +248,8 @@ func locate() (nodePath, script string, err error) {
 	}
 	nodePath = os.Getenv("AURA_NODE")
 	for _, r := range roots {
-		if nodePath == "" && isFile(filepath.Join(r, "aurastreams", nodeName)) {
-			nodePath = filepath.Join(r, "aurastreams", nodeName)
+		if nodePath == "" && isFile(filepath.Join(r, "node", nodeName)) {
+			nodePath = filepath.Join(r, "node", nodeName)
 		}
 	}
 	if d := os.Getenv("AURA_MATTER_DIR"); d != "" {
