@@ -29,6 +29,11 @@ import no.aura.os.v2.tmdb.MediaType
 import no.aura.os.v2.tmdb.TitleRef
 import no.aura.os.v2.tmdb.TmdbTitle
 import no.aura.os.v2.tmdb.obj
+import no.aura.box.ui.HomeHeroCarousel
+import no.aura.box.ui.HomePosters
+import no.aura.box.ui.LocalHeroLibrary
+import no.aura.box.ui.PageColumn
+import no.aura.box.ui.StatusText
 
 // Installed manifests can request host-rendered pages. They never supply executable UI.
 data class AuraPluginPage internal constructor(
@@ -131,6 +136,14 @@ internal suspend fun publicPluginPage(endpoint: String): String? {
     return answer.body.takeIf { answer.code in 200..299 }
 }
 
+private fun tmdbPath(raw: String?): String? {
+    if (raw == null) return null
+    if (raw.startsWith("/") && (raw.endsWith(".jpg") || raw.endsWith(".png") || raw.length in 10..60)) return raw
+    val match = Regex(".*/t/p/[^/]+(/.*)").find(raw)
+    if (match != null) return match.groupValues[1]
+    return if (raw.startsWith("/")) raw else null
+}
+
 internal data class PluginItem(
     val title: String,
     val description: String?,
@@ -155,12 +168,14 @@ internal data class PluginItem(
             val parsedType = if (type == "series" || type == "tv") MediaType.TV else MediaType.MOVIE
             parsedType to parsedId
         }
+        val pPath = tmdbPath(image)
+        val bPath = tmdbPath(backdrop) ?: pPath
         return TmdbTitle(
             ref = TitleRef(mediaType, idInt),
             title = title,
             overview = description.orEmpty(),
-            posterPath = image,
-            backdropPath = backdrop,
+            posterPath = pPath,
+            backdropPath = bPath,
             date = year,
             voteAverage = rating,
             voteCount = if (rating != null && rating > 0) 1000 else 0,
@@ -192,11 +207,13 @@ internal fun PluginDocumentPage(
             val row = raw.obj() ?: return@mapNotNull null
             val title = pluginText(row["title"] ?: row["name"], 120) ?: return@mapNotNull null
             val summary = listOfNotNull(pluginText(row["description"], 480), pluginText(row["now"], 160), pluginText(row["next"], 160))
+            val rawPoster = pluginText(row["poster"] ?: row["image"] ?: row["logo"], 260)
+            val rawBackdrop = pluginText(row["backdrop"] ?: row["banner"], 260)
             PluginItem(
                 title = title,
                 description = summary.joinToString(" · ").ifEmpty { null },
-                image = page.itemUrl(row["image"] ?: row["logo"] ?: row["poster"]),
-                backdrop = page.itemUrl(row["backdrop"] ?: row["banner"]),
+                image = if (rawPoster?.startsWith("/") == true || rawPoster?.contains("/t/p/") == true) rawPoster else page.itemUrl(rawPoster),
+                backdrop = if (rawBackdrop?.startsWith("/") == true || rawBackdrop?.contains("/t/p/") == true) rawBackdrop else page.itemUrl(rawBackdrop),
                 stream = page.itemUrl(row["stream"]),
                 group = pluginText(row["group"], 60),
                 id = pluginText(row["id"] ?: row["imdbId"] ?: row["tmdbId"], 60),
@@ -207,13 +224,55 @@ internal fun PluginDocumentPage(
             )
         }
     }
-    var group by remember(page.key) { mutableStateOf<String?>(null) }
-    val heroes = remember(rows) {
-        val tagged = rows.filter { it.hero && (it.backdrop != null || it.image != null) }
-        if (tagged.isNotEmpty()) tagged else rows.groupBy { it.group }.values.mapNotNull { it.firstOrNull { item -> item.backdrop != null } }.take(5)
+
+    if (page.layout == "catalog_rows") {
+        val heroes = remember(rows) {
+            val tagged = rows.filter { it.hero }.mapNotNull { it.toTmdbTitle() }
+            if (tagged.isNotEmpty()) tagged
+            else rows.groupBy { it.group }.values.mapNotNull { it.firstOrNull()?.toTmdbTitle() }.take(5)
+        }
+        val list = androidx.compose.foundation.lazy.rememberLazyListState()
+        LaunchedEffect(heroes.isNotEmpty()) { if (heroes.isNotEmpty()) list.scrollToItem(0) }
+        val library = LocalHeroLibrary.current
+
+        PageColumn(list) {
+            if (heroes.isNotEmpty()) {
+                item("hero") {
+                    HomeHeroCarousel(
+                        items = heroes,
+                        genres = emptyMap(),
+                        liked = library?.liked.orEmpty(),
+                        onLike = { library?.toggleLiked(it.ref.key) },
+                        onOpen = { onOpenTitle?.invoke(it) }
+                    )
+                }
+            }
+            rows.groupBy { it.group }.forEach { (name, items) ->
+                val titles = items.mapNotNull { it.toTmdbTitle() }
+                if (titles.isNotEmpty()) {
+                    item(name ?: "catalog_row") {
+                        HomePosters(titles, open = { onOpenTitle?.invoke(it) }, label = name.orEmpty())
+                    }
+                }
+            }
+            if (loading) {
+                item("loading") {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                }
+            } else if (document == null) {
+                item("error") {
+                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                        StatusText(t("Could not load the plugin page."))
+                    }
+                }
+            }
+        }
+        return
     }
-    var heroIndex by remember(heroes) { mutableIntStateOf(0) }
-    val currentHero = heroes.getOrNull(heroIndex)
+
+    var group by remember(page.key) { mutableStateOf<String?>(null) }
 
     Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
@@ -228,66 +287,6 @@ internal fun PluginDocumentPage(
         else if (document == null) Text(t("Could not load the plugin page."))
 
         when (page.layout) {
-            "catalog_rows" -> LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp)) {
-                if (currentHero != null) {
-                    item("hero") {
-                        val heroTmdb = currentHero.toTmdbTitle()
-                        Box(Modifier.fillMaxWidth().height(260.dp).clip(RoundedCornerShape(12.dp))) {
-                            AsyncImage(
-                                currentHero.backdrop ?: currentHero.image.orEmpty(),
-                                null,
-                                Modifier.fillMaxSize(),
-                                contentScale = ContentScale.Crop
-                            )
-                            Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Color(0x99000000), Color(0xEE111111)))))
-                            Column(Modifier.align(Alignment.BottomStart).padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                currentHero.group?.let {
-                                    Surface(shape = RoundedCornerShape(4.dp), color = MaterialTheme.colorScheme.primary) {
-                                        Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                    }
-                                }
-                                Text(currentHero.title, fontSize = 24.sp, fontWeight = FontWeight.Bold, color = Color.White)
-                                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                    currentHero.year?.let { Text(it, color = Color.LightGray, fontSize = 13.sp) }
-                                    currentHero.rating?.let { Text("⭐ ${((it * 10).toInt() / 10.0)}", color = Color(0xFFFFB800), fontSize = 13.sp, fontWeight = FontWeight.SemiBold) }
-                                }
-                                currentHero.description?.let { Text(it, maxLines = 2, color = Color(0xFFDDDDDD), fontSize = 13.sp) }
-                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    if (heroTmdb != null && onOpenTitle != null) {
-                                        Button(onClick = { onOpenTitle(heroTmdb) }) {
-                                            Text(t("Play"))
-                                        }
-                                        OutlinedButton(onClick = { onOpenTitle(heroTmdb) }) {
-                                            Text(t("Details"))
-                                        }
-                                    } else if (currentHero.stream != null && play != null) {
-                                        Button(onClick = { play(currentHero.stream, currentHero.title) }) {
-                                            Text(t("Play"))
-                                        }
-                                    }
-                                    if (heroes.size > 1) {
-                                        OutlinedButton(onClick = { heroIndex = (heroIndex + 1) % heroes.size }) {
-                                            Text("Neste (${heroIndex + 1}/${heroes.size})")
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                rows.groupBy { it.group }.forEach { (name, items) ->
-                    item(name ?: "catalog_row") {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            if (name != null) Text(name, fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                items(items) { item ->
-                                    PluginPosterCard(item, play, onOpenTitle)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
             "channels_epg" -> {
                 val groups = rows.mapNotNull { it.group }.distinct()
                 if (groups.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -303,36 +302,6 @@ internal fun PluginDocumentPage(
                 items(rows) { PluginCard(it, play, onOpenTitle, Modifier.fillMaxWidth()) }
             }
         }
-    }
-}
-
-@Composable
-private fun PluginPosterCard(item: PluginItem, play: ((String, String) -> Unit)?, onOpenTitle: ((TmdbTitle) -> Unit)?) {
-    val tmdb = item.toTmdbTitle()
-    val onClick = {
-        if (tmdb != null && onOpenTitle != null) {
-            onOpenTitle(tmdb)
-        } else if (item.stream != null && play != null) {
-            play(item.stream, item.title)
-        }
-    }
-    Column(Modifier.width(135.dp).clickable(onClick = onClick), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Box(Modifier.width(135.dp).height(200.dp).clip(RoundedCornerShape(8.dp)).background(Color(0xFF222222))) {
-            if (item.image != null) {
-                AsyncImage(item.image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-            }
-            if (item.rating != null && item.rating > 0) {
-                Surface(
-                    shape = RoundedCornerShape(bottomEnd = 6.dp),
-                    color = Color(0xCC000000),
-                    modifier = Modifier.align(Alignment.TopStart)
-                ) {
-                    Text("⭐ ${((item.rating * 10).toInt() / 10.0)}", Modifier.padding(horizontal = 6.dp, vertical = 2.dp), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = Color(0xFFFFB800))
-                }
-            }
-        }
-        Text(item.title, fontWeight = FontWeight.SemiBold, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        item.year?.let { Text(it, fontSize = 12.sp, color = Color.Gray) }
     }
 }
 
