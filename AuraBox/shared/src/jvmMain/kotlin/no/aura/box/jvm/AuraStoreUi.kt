@@ -113,8 +113,9 @@ internal fun AuraStoreContent(
                         var error by remember { mutableStateOf(false) }
                         val reachable = !plugin.local || store.localPlugins && AuraStoreDeveloper.available
                         val subtitle = listOfNotNull(plugin.publisher, plugin.origin, if (plugin.local) t("Local plugin") else null)
-                        StoreCard(plugin.name, subtitle.joinToString(" · ")) {
-                            Text(plugin.description, color = Color.LightGray)
+                        StoreCard(plugin.name, subtitle.joinToString(" · "),
+                            action = { PluginSwitch(store.isEnabled(plugin)) { error = !store.setEnabled(plugin, it) } }) {
+                            Text(plugin.description, color = if (store.isEnabled(plugin)) Color.LightGray else Color.Gray)
                             if (!reachable) Text(t("Developer only: plugins on this computer or the home network, also over http."), color = Color.LightGray, fontSize = 13.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                                 Pill(t("Remove")) { error = !store.remove(plugin) }
@@ -128,6 +129,16 @@ internal fun AuraStoreContent(
             }
             2 -> ImportStorePlugin(store, urlField) { tab = 1 }
         }
+    }
+}
+
+/** On/off for an installed plugin: off keeps it installed, but AuraBox does not ask it for anything. */
+@Composable
+private fun PluginSwitch(enabled: Boolean, change: (Boolean) -> Unit) {
+    Row(Modifier.toggleable(enabled, role = Role.Switch, onValueChange = change),
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(t(if (enabled) "On" else "Off"), color = Color.LightGray, fontSize = 13.sp)
+        Switch(enabled, onCheckedChange = null, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Orange))
     }
 }
 
@@ -192,8 +203,11 @@ private fun StoreModuleCard(module: AuraStoreModule, modifier: Modifier) {
 private fun StoreDemoCard(store: AuraStore, modifier: Modifier = Modifier) {
     var error by remember { mutableStateOf(false) }
     StoreCard(StoreDemo.name, t("Official · Aura") + " · peach.blender.org", modifier, action = {
-        Pill(t(if (store.demoInstalled) "Remove" else "Install"), primary = !store.demoInstalled) {
-            error = !store.setDemo(!store.demoInstalled)
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (store.demoInstalled) PluginSwitch(store.demoEnabled) { error = !store.setDemoEnabled(it) }
+            Pill(t(if (store.demoInstalled) "Remove" else "Install"), primary = !store.demoInstalled) {
+                error = !store.setDemo(!store.demoInstalled)
+            }
         }
     }) {
         Text(t("Adds Big Buck Bunny as a playback source."), color = Color.White, fontSize = 14.sp)
@@ -313,6 +327,7 @@ private fun CatalogPluginCard(
         action = {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (installed != null) {
+                    PluginSwitch(store.isEnabled(installed)) { if (!store.setEnabled(installed, it)) error = t("Could not save plugin changes.") }
                     Pill(t("Remove")) {
                         store.remove(installed)
                     }

@@ -91,6 +91,37 @@ class AuraStoreTest {
         ), requests)
     }
 
+    @Test fun switchedOffPluginStaysInstalledButIsNotAsked() = runBlocking {
+        val prefs = MemoryPrefs()
+        val requests = mutableListOf<String>()
+        val fetch: suspend (String) -> String? = {
+            requests += it
+            """{"streams":[{"id":"1","label":"HD","contentType":"video/mp4","url":"https://media.example/test.mp4"}]}"""
+        }
+        val store = AuraStore(prefs, fetch, relay = { it })
+        val plugin = assertNotNull(store.preview(manifestUrl, manifest))
+        assertTrue(store.install(plugin))
+        assertTrue(store.setEnabled(plugin, false))
+        // Off survives a restart; the plugin is still installed but neither offered nor asked.
+        val restored = AuraStore(prefs, fetch, relay = { it })
+        val again = restored.plugins.single()
+        assertFalse(restored.isEnabled(again))
+        assertFalse(restored.supports("tmdb:tv:12"))
+        assertTrue(restored.sources("tmdb:tv:12", null, 1, 2).isEmpty())
+        assertTrue(requests.isEmpty())
+        assertTrue(restored.setEnabled(again, true))
+        assertEquals(1, restored.sources("tmdb:tv:12", null, 1, 2).size)
+        // Removing and installing again starts switched on.
+        assertTrue(restored.setEnabled(again, false))
+        assertTrue(restored.remove(again))
+        assertTrue(restored.install(again))
+        assertTrue(restored.isEnabled(again))
+        // The demo has its own switch.
+        assertTrue(restored.setDemo(true))
+        assertTrue(restored.setDemoEnabled(false))
+        assertTrue(restored.sources("tmdb:movie:10378", null, null, null).none { it.label == "Big Buck Bunny" })
+    }
+
     @Test fun acceptsOnlyPublicNetworkAddresses() {
         listOf("127.0.0.1", "10.0.0.1", "100.64.0.1", "169.254.169.254", "::1", "::ffff:192.168.1.1", "2002:c0a8:101::").forEach {
             assertFalse(publicStoreAddress(InetAddress.getByName(it)), it)

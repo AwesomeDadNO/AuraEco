@@ -119,8 +119,29 @@ internal class AuraStore(
         private set
     val available get() = demoInstalled || plugins.isNotEmpty()
 
-    /** Installed plugins AuraBox may ask now: local ones only while the developer switch is on. */
-    private val usable get() = plugins.filter { !it.local || AuraStoreDeveloper.localPlugins }
+    /** Installed plugins switched off on this device ("id|origin", and "demo" for Open Films): kept, but never asked. */
+    var disabled by mutableStateOf(
+        (Json.parse(prefs.getString("disabled-plugins")) as? List<*>).orEmpty().filterIsInstance<String>().take(64).toSet()
+    )
+        private set
+
+    private fun keyOf(plugin: StorePlugin) = plugin.id + "|" + plugin.origin
+    fun isEnabled(plugin: StorePlugin) = keyOf(plugin) !in disabled
+    val demoEnabled get() = demoInstalled && "demo" !in disabled
+
+    fun setEnabled(plugin: StorePlugin, enabled: Boolean) = setDisabled(keyOf(plugin), !enabled)
+    fun setDemoEnabled(enabled: Boolean) = setDisabled("demo", !enabled)
+
+    private fun setDisabled(key: String, off: Boolean): Boolean {
+        val next = if (off) disabled + key else disabled - key
+        if (next == disabled) return true
+        if (!prefs.putString("disabled-plugins", JsonOut.write(next.toList()))) return false
+        disabled = next
+        return true
+    }
+
+    /** Installed plugins AuraBox may ask now: switched on, and local ones only while the developer switch is on. */
+    private val usable get() = plugins.filter { isEnabled(it) && (!it.local || AuraStoreDeveloper.localPlugins) }
 
     val pages get() = usable.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
 
@@ -171,7 +192,7 @@ internal class AuraStore(
     fun supports(titleKey: String): Boolean {
         val ref = TitleRef.parse(titleKey) ?: return false
         val type = if (ref.type == MediaType.MOVIE) "movie" else "episode"
-        return (demoInstalled && type == "movie" && ref.id == 10378) || usable.any { type in it.types }
+        return (demoEnabled && type == "movie" && ref.id == 10378) || usable.any { type in it.types }
     }
 
     suspend fun preview(url: String, json: String? = null): StorePlugin? {
@@ -212,6 +233,7 @@ internal class AuraStore(
     fun setDemo(enabled: Boolean): Boolean {
         if (!prefs.putBoolean("open-films", enabled)) return false
         demoInstalled = enabled
+        if (!enabled) setDisabled("demo", false)
         return true
     }
 
@@ -222,7 +244,11 @@ internal class AuraStore(
         return save(plugins.toMutableList().apply { set(existing, plugin) })
     }
 
-    fun remove(plugin: StorePlugin) = save(plugins.filterNot { it.id == plugin.id && it.origin == plugin.origin })
+    fun remove(plugin: StorePlugin): Boolean {
+        if (!save(plugins.filterNot { it.id == plugin.id && it.origin == plugin.origin })) return false
+        setDisabled(keyOf(plugin), false) // a later reinstall starts switched on
+        return true
+    }
 
     private fun save(items: List<StorePlugin>): Boolean {
         val blob = JsonOut.write(items.map { mapOf("url" to it.manifestUrl.toString(), "manifest" to it.document) })
@@ -233,7 +259,7 @@ internal class AuraStore(
 
     suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> = coroutineScope {
         val ref = TitleRef.parse(titleKey) ?: return@coroutineScope emptyList()
-        val demo = if (demoInstalled && ref.type == MediaType.MOVIE && ref.id == 10378) {
+        val demo = if (demoEnabled && ref.type == MediaType.MOVIE && ref.id == 10378) {
             listOf(AuraStoreSource("Big Buck Bunny", StoreDemo.name, 0, relay(StoreDemo.video)))
         } else emptyList()
 
