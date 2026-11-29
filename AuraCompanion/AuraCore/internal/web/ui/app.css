@@ -171,6 +171,12 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .tile .big b { font-size: 40px; }
 .tile[aria-busy="true"] { opacity: .7; }
 .dim { width: 100%; accent-color: var(--accent); height: 28px; cursor: pointer; }
+.event-shot { width: 100%; aspect-ratio: 16 / 9; object-fit: cover; border-radius: 16px; background: var(--nav); }
+.live-card { width: min(960px, 100%); }
+.live-video { width: 100%; aspect-ratio: 16 / 9; background: #000; border-radius: 18px; object-fit: contain; }
+.steps { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; font-size: 14px; line-height: 1.5; color: var(--text-2); }
+.steps a { color: var(--brand); }
+.copy { display: block; margin-top: 6px; padding: 8px 12px; border-radius: 10px; background: var(--nav); color: var(--text); font: 12px/1.5 ui-monospace, Menlo, monospace; overflow-wrap: anywhere; user-select: all; }
 
 /* Forms */
 .field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; color: var(--text-2); }

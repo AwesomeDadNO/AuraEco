@@ -24,6 +24,7 @@ func (s *Server) registerHomeRoutes(mux *http.ServeMux) {
 	mux.Handle("POST /api/v1/home/hue/pair", s.requireAdmin(s.pairHue))
 	mux.Handle("DELETE /api/v1/home/hue", s.requireAdmin(s.forgetHue))
 	mux.Handle("PUT /api/v1/home/matter", s.requireAdmin(s.putMatter))
+	s.registerNestRoutes(mux)
 	mux.Handle("POST /api/v1/home/matter/commission", s.requireAdmin(s.commissionMatter))
 	mux.Handle("DELETE /api/v1/home/matter/{node}", s.requireAdmin(s.removeMatter))
 }

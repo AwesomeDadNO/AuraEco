@@ -51,6 +51,7 @@ type Server struct {
 	remoteHub      *remote.Hub
 	home           *home.Service
 	matter         MatterControl
+	nest           nestStates
 	streamEngine   *stream.Engine
 	streamsRuntime *stream.Runtime
 	TailscaleNode  *network.TailscaleNode
@@ -81,6 +82,7 @@ func New(store *config.Store, db *database.DB, providers []debrid.Provider, mana
 		home:           home.New(store),
 	}
 	// Cinema mode: Aura playback devices publish their state here; the home module reacts to it.
+	s.startNestEvents()
 	s.remoteHub.OnState(func(st remote.SessionState) {
 		s.home.OnPlayback(st.DeviceID, st.IsPlaying, st.MediaID != "" || st.Title != "")
 	})

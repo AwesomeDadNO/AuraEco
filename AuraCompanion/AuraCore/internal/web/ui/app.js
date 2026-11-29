@@ -93,6 +93,8 @@
     media: 'M3 5h18v12H3zM8 21h8',
     humidity: 'M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z',
     scene: 'M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z',
+    doorbell: 'M7 2h10v20H7zM12 15a2.5 2.5 0 1 0 0-.01M10 6h4',
+    camera: 'M3 7h13v10H3zM16 10l5-3v10l-5-3',
   };
   const store = { tab: 'oversikt', needLogin: false, code: null, syncProfile: null, logs: null, home: null, room: '', homeBusy: {} };
 
@@ -310,7 +312,8 @@
   // ---- Smart home helpers ----------------------------------------------------
 
   const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected)
-    || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0));
+    || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0)
+    || !!(store.home.nest && store.home.nest.connected));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -327,6 +330,7 @@
       case 'media': return d.on ? t('Playing') : d.state === 'off' ? t('Off') : t('Idle');
       case 'climate': return d.target != null ? t('Target {n}°', { n: num(d.target, 1) }) : onOff(d.on);
       case 'sensor': return d.device_class === 'humidity' ? t('Humidity') : t('Temperature');
+      case 'doorbell': case 'camera': return d.last_event ? eventText(d.last_event) : t('No events yet');
       default: return d.state;
     }
   }
@@ -364,6 +368,14 @@
         btn('−', () => homeDo(d, 'temperature', d.target - 0.5), 'small'),
         btn('+', () => homeDo(d, 'temperature', d.target + 0.5), 'small')));
     }
+    if ((d.kind === 'doorbell' || d.kind === 'camera') && d.last_event && d.last_event.event_id) {
+      const img = h('img', { class: 'event-shot', src: eventImage(d.last_event), alt: eventText(d.last_event), loading: 'lazy' });
+      img.addEventListener('error', () => img.remove()); // not every model keeps snapshots
+      tile.append(img);
+    }
+    if ((d.kind === 'doorbell' || d.kind === 'camera') && d.live && d.available) {
+      tile.append(h('div', { class: 'actions' }, btn(t('Live view'), () => nestLive(d), 'small primary')));
+    }
     if (d.kind === 'lock' && d.available) {
       tile.append(h('div', { class: 'actions' }, d.on
         ? btn(t('Lock'), () => homeDo(d, 'off'), 'small')
@@ -395,6 +407,124 @@
         if (!hm.configured && !body.api_key) return setSave(t('Enter an access token.'), 'err');
         await saveHome(body);
       }, 'primary')));
+  }
+
+  // ---- Google Nest -------------------------------------------------------------
+
+  const eventLabel = (kind) => ({ chime: t('Doorbell rang'), person: t('Person seen'), motion: t('Motion'), sound: t('Sound') }[kind] || kind);
+  function eventTime(s) {
+    const d = new Date(s);
+    if (isNaN(d)) return '';
+    const today = new Date().toDateString() === d.toDateString();
+    return today ? d.toLocaleTimeString(locale(), { timeStyle: 'short' }) : d.toLocaleString(locale(), { dateStyle: 'short', timeStyle: 'short' });
+  }
+  const eventText = (e) => eventLabel(e.kind) + ' · ' + eventTime(e.time);
+  const eventImage = (e) => '/api/v1/home/nest/event-image?device=' + encodeURIComponent(e.device) + '&event=' + encodeURIComponent(e.event_id);
+
+  /**
+   * Live view of a Nest camera or doorbell over WebRTC. Google wants an offer with audio, video and a data
+   * channel, in that order; the stream lasts five minutes and is extended while the window is open.
+   */
+  async function nestLive(d) {
+    const video = h('video', { autoplay: true, playsinline: true, muted: true, class: 'live-video' });
+    const status = h('span', { class: 'result' }, t('Connecting'));
+    const overlay = h('div', { class: 'overlay', role: 'dialog', 'aria-label': d.name });
+    let pc = null, session = '', extend = 0, closed = false;
+    async function close() {
+      if (closed) return;
+      closed = true;
+      clearInterval(extend);
+      overlay.remove();
+      if (pc) pc.close();
+      if (session) api('/api/v1/home/nest/stream', { method: 'POST', body: { id: d.id, action: 'stop', session } }).catch(() => {});
+    }
+    overlay.append(h('div', { class: 'card live-card' },
+      h('div', { class: 'card-head' }, h('div', {}, h('h3', {}, d.name), h('div', { class: 'sub' }, t('Live view'))),
+        btn(t('Close'), close, 'small')),
+      video, status));
+    overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(); });
+    overlay.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+    document.body.append(overlay);
+    try {
+      pc = new RTCPeerConnection();
+      pc.addTransceiver('audio', { direction: 'recvonly' });
+      pc.addTransceiver('video', { direction: 'recvonly' });
+      pc.createDataChannel('dataSendChannel');
+      pc.ontrack = (ev) => { if (ev.track.kind === 'video') { video.srcObject = ev.streams[0] || new MediaStream([ev.track]); status.textContent = ''; } };
+      await pc.setLocalDescription(await pc.createOffer());
+      // Google takes the whole offer at once, so wait (briefly) for the network candidates.
+      await new Promise((resolve) => {
+        if (pc.iceGatheringState === 'complete') return resolve();
+        const done = () => { if (pc.iceGatheringState === 'complete') resolve(); };
+        pc.addEventListener('icegatheringstatechange', done);
+        setTimeout(resolve, 2500);
+      });
+      const r = await api('/api/v1/home/nest/stream', { method: 'POST', body: { id: d.id, offer: pc.localDescription.sdp } });
+      if (closed) { api('/api/v1/home/nest/stream', { method: 'POST', body: { id: d.id, action: 'stop', session: r.session } }).catch(() => {}); return; }
+      session = r.session;
+      await pc.setRemoteDescription({ type: 'answer', sdp: r.answer });
+      extend = setInterval(() => api('/api/v1/home/nest/stream', { method: 'POST', body: { id: d.id, action: 'extend', session } }).catch(() => {}), 4 * 60_000);
+    } catch (e) {
+      if (e instanceof LoginNeeded) { close(); return showLogin(); }
+      status.className = 'result err';
+      status.textContent = e.message;
+    }
+  }
+
+  /** Google Nest setup: Device Access project, OAuth client, Pub/Sub subscription, then link the Google account. */
+  function nestCard(cls = '') {
+    const n = (store.home && store.home.nest) || {};
+    const redirect = location.origin + '/api/v1/home/nest/callback';
+    const head = !n.configured ? pill(t('Not set up')) : !n.linked ? pill(t('Not linked'), 'warn')
+      : n.connected ? pill(t('Connected'), 'ok') : pill(t('Error'), 'err');
+    const project = input(n.project_id || '', null, { placeholder: 'abc123-…' });
+    const client = input(n.client_id || '', null, { placeholder: '….apps.googleusercontent.com' });
+    const secretEl = secretInput(n.configured);
+    const sub = input(n.subscription || '', null, { placeholder: 'projects/my-home/subscriptions/nest-events' });
+    const link = (href, text) => h('a', { href, target: '_blank', rel: 'noopener noreferrer' }, text);
+    const steps = h('ol', { class: 'steps' },
+      h('li', {}, t('Register for Device Access (one-time fee of $5) and create a project:'), ' ', link('https://console.nest.google.com/device-access', 'Device Access Console')),
+      h('li', {}, t('In Google Cloud, turn on the Smart Device Management API and create an OAuth client of the type Web application with this redirect address:'),
+        ' ', link('https://console.cloud.google.com/apis/credentials', 'Google Cloud Console'),
+        h('code', { class: 'copy' }, redirect)),
+      h('li', {}, t('For events (doorbell, person, motion): turn on events in the Device Access project and create a Pub/Sub subscription to the topic shown there.')),
+      h('li', {}, t('Fill in the fields below, save, and link your Google account.')));
+    const local = /^(localhost|127\.0\.0\.1)(:|$)/.test(location.host);
+    return card({ title: 'Google Nest', sub: t('Doorbell, cameras and thermostat'), cls, head },
+      n.linked ? null : steps,
+      n.linked || local ? null : h('span', { class: 'result err' }, t('Google only allows linking from the server itself. Open AuraCore at http://localhost on the server to link.')),
+      n.error ? h('span', { class: 'result err' }, n.error) : null,
+      n.connected ? h('div', { class: 'rows' },
+        row(t('Devices'), num(store.home.devices.filter((d) => d.id.startsWith('nest:')).length)),
+        row(t('Events'), n.events ? t('On') : n.subscription ? t('Waiting') : t('Off'))) : null,
+      h('div', { class: 'fields' },
+        field(t('Device Access project ID'), project),
+        field(t('OAuth client ID'), client),
+        field(t('OAuth client secret'), secretEl),
+        field(t('Pub/Sub subscription (for events)'), sub)),
+      h('div', { class: 'actions' },
+        btn(t('Save'), async () => {
+          const body = { project_id: project.value.trim(), client_id: client.value.trim(), subscription: sub.value.trim() };
+          if (secretEl.value.trim()) body.client_secret = secretEl.value.trim();
+          setSave(t('Saving …'));
+          try { store.home = await api('/api/v1/home/nest/config', { method: 'PUT', body }); setSave(t('Saved'), 'ok'); renderHero(); renderPage(); }
+          catch (e) { handleError(e, t('Could not save')); }
+        }),
+        n.configured ? linkBtn(n.linked ? t('Link again') : t('Link Google account'), '/api/v1/home/nest/link', n.linked ? '' : 'primary') : null,
+        n.linked ? btn(t('Unlink'), async () => {
+          if (!confirm(t('Unlink Google Nest from AuraCore?'))) return;
+          store.home = await api('/api/v1/home/nest', { method: 'DELETE' });
+          renderHero(); renderPage();
+        }, 'danger') : null));
+  }
+
+  function eventsCard() {
+    const events = ((store.home && store.home.events) || []).slice().reverse().slice(0, 12);
+    if (!events.length) return null;
+    return card({ title: t('Recent events'), sub: 'Google Nest', cls: 'wide' },
+      h('div', { class: 'rows' }, events.map((e) => h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, eventLabel(e.kind)), h('div', { class: 'row-sub' }, e.device_name || '')),
+        h('span', { class: 'val' }, eventTime(e.time))))));
   }
 
   /** Matter: AuraCore's own Matter controller. Devices shared from Google Home / Apple Home join with their pairing code. */
@@ -714,9 +844,10 @@
           homeSetupCard(),
           hueSetupCard(),
           matterCard(),
+          nestCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
             h('div', { class: 'rows' },
-              row(t('Rooms and devices'), 'Home Assistant · Philips Hue · Matter'),
+              row(t('Rooms and devices'), 'Home Assistant · Philips Hue · Matter · Google Nest'),
               row(t('Lights and scenes'), t('On, off and dimming from AuraCore, AuraBox and AuraAmp')),
               row(t('Cinema mode'), t('Lights dim when a movie starts on AuraBox')))),
         ];
@@ -735,6 +866,7 @@
           h('div', { class: 'room-pills', role: 'group', 'aria-label': t('Rooms') }, roomPill(t('All'), ''), hm.rooms.map((r) => roomPill(r, r))),
           scenes.length ? h('div', { class: 'room-pills' }, scenes.map((d) =>
             h('button', { type: 'button', class: 'scene-pill', onClick: () => homeDo(d, 'activate') }, svg(ICON.scene), d.name))) : null),
+        eventsCard(),
         ...(list.length ? list.map(deviceTile) : [card({ title: t('No devices'), cls: 'wide' }, empty(t('Home Assistant has no lights, switches or sensors in this room.')))]),
         card({ title: t('Cinema mode'), sub: t('Runs a scene when a movie starts, pauses or stops'), cls: 'wide',
           head: pill(cin.enabled ? t('On') : t('Off'), cin.enabled ? 'ok' : '') },
@@ -957,6 +1089,7 @@
         homeSetupCard(),
         hueSetupCard(),
         matterCard(),
+        nestCard(),
 
         card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
@@ -1062,6 +1195,13 @@
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
   store.tab = TABS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'oversikt';
   applyStatic();
+  {
+    const nest = new URLSearchParams(location.search).get('nest');
+    if (nest) {
+      history.replaceState(null, '', location.pathname + location.hash);
+      setTimeout(() => setSave(nest === 'linked' ? t('Google Nest is linked.') : t('Google Nest could not be linked. Try again.'), nest === 'linked' ? 'ok' : 'err'), 300);
+    }
+  }
   tick();
   setInterval(tick, 30_000);
   let ticks = 0;

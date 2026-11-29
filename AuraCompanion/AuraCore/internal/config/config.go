@@ -146,6 +146,18 @@ type SmartHome struct {
 	Cinema  CinemaMode `json:"cinema"`
 	Hue     HueBridge  `json:"hue"`
 	Matter  bool       `json:"matter"` // run AuraCore's Matter controller
+	Nest    NestConfig `json:"nest"`
+}
+
+// NestConfig is Google Nest through Google's Smart Device Management (SDM) API. ProjectID is the
+// Device Access project; ClientID/ClientSecret the Google Cloud OAuth client; Subscription the
+// Pub/Sub subscription (projects/<gcp>/subscriptions/<name>) that receives Nest events.
+type NestConfig struct {
+	ProjectID    string `json:"project_id,omitempty"`
+	ClientID     string `json:"client_id,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty"`
+	RefreshToken string `json:"refresh_token,omitempty"`
+	Subscription string `json:"subscription,omitempty"`
 }
 
 // HueBridge is a Philips Hue bridge on the home network, used directly over its local API.

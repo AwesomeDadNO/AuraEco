@@ -29,19 +29,21 @@ import (
 
 // Device is one controllable or readable Home Assistant entity, simplified for Aura apps.
 type Device struct {
-	ID          string   `json:"id"`    // entity id, e.g. light.living_room
-	Name        string   `json:"name"`  // friendly name
-	Kind        string   `json:"kind"`  // light, switch, fan, cover, climate, lock, media, sensor, scene, script
-	Room        string   `json:"room"`  // Home Assistant area name, empty if none
-	State       string   `json:"state"` // raw Home Assistant state
-	On          bool     `json:"on"`    // lit, running, open, unlocked, playing
-	Available   bool     `json:"available"`
-	Brightness  *int     `json:"brightness,omitempty"` // 0–100 for dimmable lights that are on
-	Dimmable    bool     `json:"dimmable,omitempty"`
-	Value       *float64 `json:"value,omitempty"`  // sensor reading or current temperature
-	Target      *float64 `json:"target,omitempty"` // climate target temperature
-	Unit        string   `json:"unit,omitempty"`
-	DeviceClass string   `json:"device_class,omitempty"`
+	ID          string     `json:"id"`    // entity id, e.g. light.living_room
+	Name        string     `json:"name"`  // friendly name
+	Kind        string     `json:"kind"`  // light, switch, fan, cover, climate, lock, media, sensor, scene, script
+	Room        string     `json:"room"`  // Home Assistant area name, empty if none
+	State       string     `json:"state"` // raw Home Assistant state
+	On          bool       `json:"on"`    // lit, running, open, unlocked, playing
+	Available   bool       `json:"available"`
+	Brightness  *int       `json:"brightness,omitempty"` // 0–100 for dimmable lights that are on
+	Dimmable    bool       `json:"dimmable,omitempty"`
+	Value       *float64   `json:"value,omitempty"`  // sensor reading or current temperature
+	Target      *float64   `json:"target,omitempty"` // climate target temperature
+	Unit        string     `json:"unit,omitempty"`
+	DeviceClass string     `json:"device_class,omitempty"`
+	Live        bool       `json:"live,omitempty"`       // camera with a WebRTC live view
+	LastEvent   *HomeEvent `json:"last_event,omitempty"` // newest doorbell/camera event
 }
 
 // Snapshot is what the dashboard and apps get from GET /api/v1/home.
@@ -58,6 +60,8 @@ type Snapshot struct {
 	Cinema     config.CinemaMode `json:"cinema"`
 	Hue        HueStatus         `json:"hue"`
 	Matter     MatterStatus      `json:"matter"`
+	Nest       NestStatus        `json:"nest"`
+	Events     []HomeEvent       `json:"events"`
 	UpdatedAt  time.Time         `json:"updated_at"`
 }
 
@@ -73,7 +77,19 @@ type Service struct {
 	version  string
 	playback map[string]string // device id -> "play", "pause" or "stop"
 	matter   MatterBackend
+
+	// Google Nest
+	nestAccess      string
+	nestAccessFor   string // refresh token the access token belongs to
+	nestAccessUntil time.Time
+	nestNames       map[string]string // nest:<id> -> name, for events
+	nestPullOK      bool
+	nestPullErr     string
+	events          []HomeEvent // newest last
 }
+
+// Logf writes to AuraCore's log.
+func (s *Service) Logf(format string, args ...any) { log.Printf(format, args...) }
 
 func New(store *config.Store) *Service {
 	return &Service{
@@ -175,6 +191,7 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	}
 	s.huePart(ctx, sh.Hue, &snap)
 	s.matterPart(ctx, sh.Matter, &snap)
+	s.nestPart(ctx, sh.Nest, &snap)
 
 	rooms := map[string]bool{}
 	for _, d := range snap.Devices {
@@ -370,6 +387,9 @@ type Action struct {
 func (s *Service) Do(ctx context.Context, a Action) error {
 	if strings.HasPrefix(a.EntityID, huePrefix) {
 		return s.hueDo(ctx, a)
+	}
+	if strings.HasPrefix(a.EntityID, nestPrefix) {
+		return s.nestDo(ctx, a)
 	}
 	if strings.HasPrefix(a.EntityID, matterPrefix) {
 		return s.matterDo(ctx, a)
