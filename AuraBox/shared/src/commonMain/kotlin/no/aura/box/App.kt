@@ -354,9 +354,10 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     SideMenu(destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, if (!search && details.isEmpty() && pluginPage == null) page else null, ::navigate,
                         pluginPages = pluginPages, activePlugin = pluginPage?.key, onPlugin = ::openPlugin) {
-                        if (page == Destination.Music && details.isEmpty()) {
-                            platform.extensions?.MusicSidebar()
-                        } else if (page == Destination.Home && !search && details.isEmpty() && ampEnabled) {
+                        // AuraAmp has its own sidebar; every other page (titles, search and plugins too) shows Continue watching.
+                        if (page == Destination.Music) {
+                            if (details.isEmpty()) platform.extensions?.MusicSidebar()
+                        } else {
                             platform.extensions?.ContinueRow(vertical = true, open = ::open)
                         }
                     }
