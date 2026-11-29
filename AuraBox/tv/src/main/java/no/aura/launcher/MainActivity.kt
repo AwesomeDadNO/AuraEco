@@ -236,6 +236,7 @@ internal enum class Destination(private val labelKey: String, val icon: ImageVec
     Music("AuraAmp", Icons.Outlined.GraphicEq),
     Sports("Sports", Icons.Outlined.SportsSoccer),
     Live("Live", Icons.Outlined.Sensors),
+    SmartHome("Smart home", Icons.Outlined.Lightbulb),
     Profile("Profile", Icons.Outlined.AccountCircle),
     Settings("Settings", Icons.Outlined.Settings);
 
@@ -411,10 +412,11 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val continueWatching = if (child) childResume else (resumeCandidates + localSharedResume + if (auraSync.auraAutoSync) syncResume else emptyList()).sortedByDescending { it.updatedAt }
         .distinctBy { it.episodeKey ?: it.id }.take(ContinueHistoryLimit)
     val allowChildAnime = child && profiles.options(profiles.active).allowAnime
-    val visiblePages = remember(modules.flags, mediaServers?.videoServerState, child, canSettings, allowChildAnime, profiles.allowsMusic) {
+    val visiblePages = remember(modules.flags, mediaServers?.videoServerState, child, canSettings, allowChildAnime, profiles.allowsMusic, auraCore?.server) {
         visibleDestinations(modules.flags, mediaServers?.hasConnectedVideoServer == true).filter { destination ->
             (!child || destination in setOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes) ||
-                (allowChildAnime && destination == Destination.Anime) || (profiles.allowsMusic && destination == Destination.Music)) && (destination != Destination.Settings || canSettings)
+                (allowChildAnime && destination == Destination.Anime) || (profiles.allowsMusic && destination == Destination.Music)) && (destination != Destination.Settings || canSettings) &&
+                (destination != Destination.SmartHome || auraCore?.server != null)
         }
     }
     LaunchedEffect(visiblePages, page) {
@@ -698,6 +700,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 }
             } else if (allApps) {
                 AllAppsPage(menu, entry, { returnTarget = it }) { allApps = false }
+            } else if (page == Destination.SmartHome) {
+                SmartHomePage(menu, entry)
             } else if (page == Destination.Live) {
                 LivePage(menu, entry)
             } else if (page == Destination.Home && homeGenre != null) {
@@ -894,6 +898,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         editingFavoriteApps = false
     }
     TvMusicRuntime(musicPlatform, showSettings = ampSettings, closeSettings = { ampSettings = false })
+    DoorbellAlerts(auraCore)
     if (profiles.active == "main") no.aura.box.ProfileBackupReceiver(musicPlatform.extensions) { id, archive ->
         profiles.applyArchive(id, archive).also { if (it) profiles.reloadRestoredProfile() }
     }
