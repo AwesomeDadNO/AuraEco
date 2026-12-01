@@ -15,6 +15,17 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 )
 
+// BuiltinTMDBKey is AuraSystems' own TMDB key, set when building (-ldflags "-X …/media.BuiltinTMDBKey=…")
+// from tmdb.key or AURA_TMDB_KEY, so it is never in the source. The admin's own key, if set, is used instead.
+var BuiltinTMDBKey = ""
+
+func tmdbKey(mm config.MediaManager) string {
+	if k := strings.TrimSpace(mm.TMDBKey); k != "" {
+		return k
+	}
+	return strings.TrimSpace(BuiltinTMDBKey)
+}
+
 // Service is AuraMediaManager. It is always there; while the module is turned off it does nothing.
 type Service struct {
 	store   *config.Store
@@ -269,13 +280,14 @@ func (s *Service) runEnrich(ctx context.Context) {
 		case <-s.enrichNow:
 		}
 		cfg := s.store.Get().MediaManager
-		if !cfg.Enabled || strings.TrimSpace(cfg.TMDBKey) == "" {
+		key := tmdbKey(cfg)
+		if !cfg.Enabled || key == "" {
 			continue
 		}
 		s.mu.Lock()
 		s.enriching = true
 		s.mu.Unlock()
-		err := s.enrich(ctx, strings.TrimSpace(cfg.TMDBKey), cfg.Language)
+		err := s.enrich(ctx, key, cfg.Language)
 		s.mu.Lock()
 		s.enriching = false
 		s.enrichErr = ""
@@ -360,7 +372,9 @@ type Status struct {
 	Folders   []FolderStatus `json:"folders"`
 	Stats     Stats          `json:"stats"`
 	TMDB      struct {
-		KeySet   bool   `json:"key_set"`
+		KeySet   bool   `json:"key_set"` // the admin's own key
+		Builtin  bool   `json:"builtin"` // this build carries AuraSystems' key
+		Active   bool   `json:"active"`  // lookups run (own or built-in key)
 		Language string `json:"language"`
 		Working  bool   `json:"working"`
 		Matched  int    `json:"matched"`
@@ -384,6 +398,7 @@ func (s *Service) Status() Status {
 		st.Folders = append(st.Folders, FolderStatus{Path: f.Path, Kind: f.Kind, Error: s.folderErr[f.Path]})
 	}
 	st.TMDB.KeySet, st.TMDB.Language, st.TMDB.Working, st.TMDB.Error = mm.TMDBKey != "", mm.Language, s.enriching, s.enrichErr
+	st.TMDB.Builtin, st.TMDB.Active = BuiltinTMDBKey != "", tmdbKey(mm) != ""
 	if st.TMDB.Language == "" {
 		st.TMDB.Language = "en-US"
 	}

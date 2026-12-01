@@ -16,6 +16,10 @@ if [ ! -d matter/node_modules/@project-chip/matter.js ]; then
   echo "Install the Matter helper's packages first: (cd matter && npm ci --ignore-scripts)" >&2
   exit 1
 fi
+# AuraSystems' TMDB key comes from tmdb.key (git-ignored) or AURA_TMDB_KEY, never from the source.
+TMDB_KEY="${AURA_TMDB_KEY:-$(cat tmdb.key 2>/dev/null || true)}"
+TMDB_KEY="$(printf %s "$TMDB_KEY" | tr -d '[:space:]')"
+[ -n "$TMDB_KEY" ] || echo "Note: no tmdb.key or AURA_TMDB_KEY; this build has no built-in TMDB key." >&2
 DIST="dist/$VERSION"
 if [ -e "$DIST" ]; then
   echo "Refusing to overwrite existing release directory: $DIST" >&2
@@ -26,7 +30,7 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$DIST" "$WORK/AuraCore.app/Contents/MacOS" "$WORK/AuraCore.app/Contents/Resources"
 
 GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -trimpath \
-  -ldflags "-s -w -X main.version=$VERSION" \
+  -ldflags "-s -w -X main.version=$VERSION -X github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media.BuiltinTMDBKey=$TMDB_KEY" \
   -o "$WORK/AuraCore.app/Contents/MacOS/AuraCoreServer" ./cmd/auracore
 xcrun --sdk macosx clang -fobjc-arc -O -target arm64-apple-macos12.0 \
   -isysroot /Library/Developer/CommandLineTools/SDKs/MacOSX15.4.sdk \

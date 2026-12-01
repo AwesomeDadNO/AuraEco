@@ -57,3 +57,6 @@ graphify-out/cache/
 # ---- OS clutter --------------------------------------------------------------------------------
 .DS_Store
 Thumbs.db
+
+# AuraCore: AuraSystems' TMDB API key, added to builds by scripts/build-macos.sh and release.sh
+tmdb.key

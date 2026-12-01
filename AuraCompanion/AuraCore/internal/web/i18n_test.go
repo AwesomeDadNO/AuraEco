@@ -16,6 +16,11 @@ func TestTranslationsComplete(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	setupJS, err := uiFiles.ReadFile("ui/setup.js")
+	if err != nil {
+		t.Fatal(err)
+	}
+	js = append(append(js, '\n'), setupJS...)
 	html, _ := uiFiles.ReadFile("ui/index.html")
 	i18n, err := uiFiles.ReadFile("ui/i18n.js")
 	if err != nil {

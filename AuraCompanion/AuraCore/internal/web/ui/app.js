@@ -1553,18 +1553,14 @@
   async function openMM(id, quiet) {
     const L = store.mmLib;
     L.open = id;
-    const item = (L.items || []).find((x) => x.id === id);
+    const item = (L.items || []).find((x) => x.id === id) || (L.recent || []).find((x) => x.id === id);
     try {
       if (item && item.episode_count != null) L.detail = { type: 'show', ...(await api('/api/v1/media/shows/' + id)) };
       else if (item && item.versions != null) L.detail = { type: 'movie', ...(await api('/api/v1/media/movies/' + id)) };
       else if (item) L.detail = { type: 'clip', ...item };
       else { L.open = null; L.detail = null; }
     } catch (e) { L.open = null; L.detail = null; if (!quiet) handleError(e, t('Error')); }
-    if (!quiet) {
-      renderPage();
-      const el = document.querySelector('.mm-detail');
-      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
+    showMMDetail();
   }
   function posterFig(m, onClick) {
     const sub = [m.year, m.episode_count != null ? tn(m.episode_count, '{n} episode', '{n} episodes') : m.quality].filter(Boolean).join(' · ');
@@ -1620,28 +1616,82 @@
         f.corrected ? pill(t('Corrected'), 'ok') : null),
       fixBox);
   }
-  function mmDetail() {
+  /** The film, series or video panel over the page (Escape or the backdrop closes it). */
+  function showMMDetail() {
+    const old = document.getElementById('mm-overlay');
     const d = store.mmLib.detail;
-    if (!d) return null;
-    const close = btn(t('Close'), () => { store.mmLib.open = null; store.mmLib.detail = null; renderPage(); }, 'small');
-    const facts = [d.year, d.runtime ? fmtDur(d.runtime * 60000) : '', (d.genres || []).join(', '), d.rating ? '★ ' + num(d.rating, 1) : ''].filter(Boolean).join(' · ');
-    const head = h('div', { class: 'mm-head' },
-      d.poster_url ? h('img', { class: 'mm-poster', src: d.poster_url, alt: '' }) : null,
-      h('div', { class: 'mm-text' },
-        h('h3', {}, d.title || '–'),
-        facts ? h('div', { class: 'sub' }, facts) : null,
-        d.tagline ? h('p', { class: 'muted' }, d.tagline) : null,
-        d.overview ? h('p', {}, d.overview) : null,
-        d.cast && d.cast.length ? h('div', { class: 'row-sub' }, t('Cast') + ': ' + d.cast.join(', ')) : null,
-        !d.tmdb_id && (d.type === 'movie' || d.type === 'show') && store.mm && store.mm.status.tmdb.key_set ? h('div', { class: 'row-sub' }, t('Not matched on TMDB.')) : null));
+    if (!d) { if (old) old.remove(); return; }
+    const closeIt = () => { store.mmLib.open = null; store.mmLib.detail = null; showMMDetail(); };
+    const facts = [d.year, d.runtime ? fmtDur(d.runtime * 60000) : '', (d.genres || []).join(', '), d.rating ? '★ ' + num(d.rating, 1) : '',
+      d.season_count ? tn(d.season_count, '{n} season', '{n} seasons') : ''].filter(Boolean).join(' · ');
     let body = [];
-    if (d.type === 'movie') body = [...(d.files || []).map((f, i) => fileBlock(f, (d.files.length > 1 ? t('Version {n}', { n: i + 1 }) + ' · ' : '') + (f.edition || f.quality || f.title))),
+    if (d.type === 'movie') body = [...(d.files || []).map((f, i) => fileBlock(f, (d.files.length > 1 ? t('Version {n}', { n: i + 1 }) + ' · ' : '') + (f.edition || f.quality || t('Film')))),
       ...(d.extras && d.extras.length ? [subhead(t('Extra material')), ...d.extras.map((f) => fileBlock(f))] : [])];
     if (d.type === 'show') body = (d.seasons || []).map((s) => h('details', { class: 'mm-season', open: d.seasons.length === 1 ? '' : null },
       h('summary', {}, (s.number === 0 ? t('Specials') : t('Season {n}', { n: s.number })) + ' · ' + tn(s.episodes.length, '{n} episode', '{n} episodes')),
-      ...s.episodes.map((e) => fileBlock(e, 'E' + String(e.episode).padStart(2, '0') + (e.episode_end ? '–E' + String(e.episode_end).padStart(2, '0') : '') + ' · ' + (e.title || '')))));
+      ...s.episodes.map((e) => fileBlock(e, 'E' + String(e.episode).padStart(2, '0') + (e.episode_end ? '–E' + String(e.episode_end).padStart(2, '0') : '') + (e.title ? ' · ' + e.title : '')))));
     if (d.type === 'clip') body = [fileBlock(d, [d.artist, d.title].filter(Boolean).join(' – '))];
-    return card({ title: d.type === 'show' ? t('Series') : d.type === 'movie' ? t('Film') : t('Video'), cls: 'wide mm-detail', head: close }, head, ...body);
+    const panel = h('div', { class: 'mm-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': d.title || t('Video'), tabindex: '-1' },
+      h('div', { class: 'mm-hero' + (d.backdrop_url ? ' has-backdrop' : '') },
+        d.backdrop_url ? h('img', { class: 'mm-backdrop', src: d.backdrop_url, alt: '' }) : null,
+        h('button', { type: 'button', class: 'icon-btn mm-close', 'aria-label': t('Close'), onClick: closeIt }, svg('M6 6l12 12M18 6L6 18')),
+        h('div', { class: 'mm-head' },
+          d.poster_url ? h('img', { class: 'mm-poster', src: d.poster_url, alt: '' }) : null,
+          h('div', { class: 'mm-text' },
+            h('div', { class: 'mm-kind' }, d.type === 'show' ? t('Series') : d.type === 'movie' ? t('Film') : t('Video')),
+            h('h2', {}, d.title || '–'),
+            facts ? h('div', { class: 'mm-facts' }, facts) : null,
+            d.tagline ? h('p', { class: 'mm-tagline' }, d.tagline) : null))),
+      h('div', { class: 'mm-body' },
+        d.overview ? h('p', { class: 'mm-overview' }, d.overview) : null,
+        d.cast && d.cast.length ? h('div', { class: 'row-sub' }, t('Cast') + ': ' + d.cast.join(', ')) : null,
+        !d.tmdb_id && (d.type === 'movie' || d.type === 'show') && store.mm && store.mm.status.tmdb.active ? h('p', { class: 'note' }, t('Not matched on TMDB.')) : null,
+        ...body));
+    const overlay = h('div', { class: 'mm-overlay', id: 'mm-overlay' }, panel);
+    overlay.addEventListener('click', (ev) => { if (ev.target === overlay) closeIt(); });
+    overlay.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closeIt(); });
+    if (old) old.replaceWith(overlay); else document.body.append(overlay);
+    panel.focus();
+  }
+  function mmSettings(st, s) {
+    const folders = st.folders || [];
+    const setFolders = (list) => mmConfig({ folders: list.map((f) => ({ path: f.path, kind: f.kind })) });
+    const newPath = input('', null, { placeholder: '/Volumes/Media/Filmer' }), newKind = select(MM_KINDS(), 'auto');
+    const tm = st.tmdb;
+    return [
+      card({ title: 'AuraMediaManager', sub: t('Films, series, home videos and music videos from your own folders'), head: pill(onOff(st.enabled), st.enabled ? 'ok' : '') },
+        sw(t('AuraMediaManager on'), st.enabled, (on) => mmConfig({ enabled: on })),
+        st.enabled ? h('div', { class: 'rows' },
+          row(t('Films'), num(s.movies)), row(t('Series'), t('{shows} · {episodes} episodes', { shows: num(s.shows), episodes: num(s.episodes) })),
+          row(t('Home videos'), num(s.home_videos)), row(t('Music videos'), num(s.music_videos)), row(t('Unsorted'), num(s.unsorted)),
+          row(t('Size'), fmtSize(s.bytes)), row(t('Last scanned'), st.scanning ? t('Scanning') : fmtDate(st.scanned_at))) : empty(t('Point AuraCore at the folders with your videos. It works out what each file is and sorts it by itself.')),
+        st.enabled ? h('div', { class: 'actions' }, btn(t('Scan now'), async () => { store.mm = await api('/api/v1/media/scan', { method: 'POST' }); setSave(t('Scanning'), 'ok'); setTimeout(() => refreshMM(true), 3000); })) : null),
+
+      card({ title: t('Media folders'), sub: t('AuraCore reads every folder below these') },
+        folders.length ? h('div', { class: 'rows' }, folders.map((f, i) => h('div', { class: 'folder-row' },
+          h('div', { class: 'folder-path' }, h('div', { class: 'mono' }, f.path), f.error ? h('div', { class: 'row-sub err' }, f.error) : null),
+          select(MM_KINDS(), f.kind, (k) => setFolders(folders.map((x, j) => (j === i ? { ...x, kind: k } : x)))),
+          btn(t('Remove'), () => setFolders(folders.filter((_, j) => j !== i)), 'small')))) : empty(t('No folders yet.')),
+        h('div', { class: 'inline' }, field(t('Folder'), newPath), field(t('Contains'), newKind),
+          btn(t('Add'), () => { if (newPath.value.trim()) setFolders([...folders, { path: newPath.value.trim(), kind: newKind.value }]); }, 'primary')),
+        h('p', { class: 'help' }, t('"Work it out" sorts each file by its name and folder. Pick a kind when a folder only holds one kind of video.'))),
+
+      card({ title: 'TMDB', sub: t('Posters, descriptions and episode names'), head: pill(tm.active ? (tm.working ? t('Fetching') : t('On')) : t('Off'), tm.active ? 'ok' : '') },
+        tm.builtin ? h('p', { class: 'help' }, tm.key_set ? t('Uses your own key.') : t('Ready to use: AuraCore has AuraSystems\' TMDB key built in.')) : null,
+        field(t('Language'), select(MM_LANGS, tm.language, (v) => mmConfig({ language: v }))),
+        tm.active ? h('div', { class: 'rows' }, row(t('Matched'), num(tm.matched)), row(t('Not found'), num(tm.missing))) : null,
+        tm.error ? h('p', { class: 'error' }, tm.error) : null,
+        h('details', { class: 'more', open: !tm.builtin && !tm.key_set ? '' : null },
+          h('summary', {}, tm.builtin ? t('Use your own TMDB key') : t('Add a TMDB key')),
+          secret(t('TMDB API key'), tm.key_set, (v) => mmConfig({ tmdb_key: v })),
+          h('ol', { class: 'steps' },
+            h('li', {}, t('Make a free account on themoviedb.org.')),
+            h('li', {}, t('Under Settings → API, ask for a key (personal use).')),
+            h('li', {}, t('Paste the API key or the read access token here.'))),
+          tm.key_set ? h('div', { class: 'actions' }, btn(t('Remove key'), () => mmConfig({ tmdb_key: '' }), 'small')) : null),
+        h('p', { class: 'help' }, t('Only titles and years are sent to TMDB. Without a key, AuraCore uses the file names and any poster.jpg and .nfo files.')),
+        h('div', { class: 'tmdb-credit' }, h('span', { class: 'tmdb-badge' }, 'TMDB'), h('span', {}, 'This product uses the TMDB API but is not endorsed or certified by TMDB.'))),
+    ];
   }
   function tidyCard(st) {
     const L = store.mmLib, plan = L.plan;
@@ -1662,7 +1712,7 @@
       setTimeout(() => refreshMM(true), 800);
     };
     const kindName = { movie: t('Film'), episode: t('Episode'), home: t('Home video'), music_video: t('Music video'), extra: t('Extra material') };
-    return card({ title: t('Tidy my files'), sub: t('Sort the files into folders by what they are'), cls: plan ? 'wide' : '', head: pill(onOff(st.organize.enabled), st.organize.enabled ? 'ok' : '') },
+    return card({ title: t('Tidy my files'), sub: t('Sort the files into folders by what they are'), cls: 'wide tidy-card', head: pill(onOff(st.organize.enabled), st.organize.enabled ? 'ok' : '') },
       sw(t('Let AuraCore tidy the files'), st.organize.enabled, (on) => mmConfig({ organize: { enabled: on, root: st.organize.custom || '' } }),
         t('Nothing is moved until you have seen the list and said yes. Every tidy-up can be undone.')),
       st.organize.enabled ? field(t('Tidy into this folder'), input(st.organize.root, (v) => mmConfig({ organize: { enabled: true, root: v } }), { placeholder: '/Volumes/Media' }),
@@ -1687,66 +1737,131 @@
         }, 'small')))) : null);
   }
 
+  // ---- Backup and restore -----------------------------------------------------
+
+  async function backupPut(body) {
+    setSave(t('Saving …'));
+    try { store.backup = await api('/api/v1/backup', { method: 'PUT', body }); setSave(t('Saved'), 'ok'); } catch (e) { handleError(e, t('Could not save')); }
+    renderPage();
+  }
+  /** Fetches a file with POST and hands it to the browser as a download. */
+  async function downloadPost(path, body) {
+    const res = await fetch(path, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+    if (res.status === 401) throw new LoginNeeded();
+    if (!res.ok) { const d = await res.json().catch(() => ({})); throw new Error(d.error || 'HTTP ' + res.status); }
+    const name = (/filename="([^"]+)"/.exec(res.headers.get('Content-Disposition') || '') || [])[1] || 'AuraCore.aurabackup';
+    const url = URL.createObjectURL(await res.blob());
+    const a = h('a', { href: url, download: name });
+    document.body.append(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 10000);
+  }
+  function backupCard() {
+    const b = store.backup;
+    if (!b) return card({ title: t('Backup') }, empty(t('Loading …')));
+    const pw = input('', null, { type: 'password', placeholder: b.password_set ? t('Saved – type to replace') : t('At least 8 characters') });
+    const pw2 = input('', null, { type: 'password', placeholder: t('Repeat password') });
+    const savePw = async () => {
+      if (pw.value.length < 8) return setSave(t('The password needs at least 8 characters.'), 'err');
+      if (pw.value !== pw2.value) return setSave(t('The passwords are not the same.'), 'err');
+      await backupPut({ password: pw.value });
+    };
+    const files = b.files || [];
+    return card({ title: t('Backup'), sub: t('Settings, devices, profiles, history and pairings in one file'), head: pill(b.auto ? t('Every night') : t('Off'), b.auto ? 'ok' : '') },
+      h('p', { class: 'help' }, t('Use the file to move AuraCore to a new machine, or to get everything back after a reinstall or a crash. Media files themselves are not in it.')),
+      subhead(t('Backup password')),
+      h('div', { class: 'fields' }, field(t('Password'), pw), field(t('Repeat password'), pw2)),
+      h('div', { class: 'actions' }, btn(b.password_set ? t('Change password') : t('Save password'), savePw)),
+      h('p', { class: 'help' }, t('Write the password down somewhere safe. Without it, nobody can open the backup – not even you.')),
+      sw(t('Back up every night'), b.auto, (on) => backupPut({ auto: on }), b.password_set ? null : t('Save a backup password first.')),
+      h('div', { class: 'fields' },
+        field(t('Backup folder'), input(b.dir, (v) => backupPut({ dir: v }), { placeholder: b.default_dir }), t('Pick another disk or a NAS, so a disk failure does not take the backups with it.')),
+        field(t('Keep'), select([[7, '7'], [14, '14'], [30, '30'], [90, '90']].map(([v, l]) => [String(v), tn(Number(l), '{n} backup', '{n} backups')]), String(b.keep), (v) => backupPut({ keep: Number(v) })))),
+      b.last_error ? h('p', { class: 'error' }, t('The last backup failed: {error}', { error: b.last_error })) : null,
+      h('div', { class: 'actions' },
+        btn(t('Back up now'), async () => {
+          store.backup = await api('/api/v1/backup/now', { method: 'POST' });
+          setSave(t('Backup saved'), 'ok'); renderPage();
+        }, 'primary'),
+        btn(t('Download a backup'), async () => { await downloadPost('/api/v1/backup/download', { password: '' }); setSave(t('Backup downloaded'), 'ok'); })),
+      files.length ? subhead(t('Saved backups')) : null,
+      files.length ? h('div', { class: 'rows' }, files.slice(0, 8).map((f) => h('div', { class: 'row' },
+        h('div', {}, h('div', { class: 'row-title' }, fmtDate(f.at)), h('div', { class: 'row-sub' }, fmtSize(f.size))),
+        h('a', { class: 'btn small', href: '/api/v1/backup/files/' + encodeURIComponent(f.name), download: f.name }, t('Download'))))) : null);
+  }
+  function restoreCard() {
+    const R = store.restore || (store.restore = {});
+    const err = h('p', { class: 'error', role: 'alert' }, R.error || '');
+    if (R.restarting) return card({ title: t('Restore') }, h('div', { class: 'spinner' }), empty(t('AuraCore restarts with the backup. This takes a few seconds.')));
+    if (!R.info) {
+      const file = h('input', { type: 'file', accept: '.aurabackup' }), pw = input('', null, { type: 'password' });
+      return card({ title: t('Restore'), sub: t('Bring back settings from a backup file') },
+        field(t('Backup file'), file), field(t('Backup password'), pw), err,
+        h('div', { class: 'actions' }, btn(t('Open backup'), async () => {
+          const f = file.files[0];
+          if (!f) return;
+          const res = await fetch('/api/v1/restore/inspect', { method: 'POST', credentials: 'same-origin', headers: { 'X-Backup-Password': pw.value, 'Content-Type': 'application/octet-stream' }, body: f });
+          const d = await res.json().catch(() => ({}));
+          if (res.status === 401) return showLogin();
+          if (!res.ok) { R.error = d.error || 'HTTP ' + res.status; renderPage(); return; }
+          Object.assign(R, { info: d, password: pw.value, error: '' });
+          renderPage();
+        })));
+    }
+    const m = R.info.manifest, inputs = (R.info.paths || []).map((p) => ({ p, el: input(p.path) }));
+    return card({ title: t('Restore {name}', { name: m.server_name || 'AuraCore' }), cls: 'wide' },
+      h('div', { class: 'rows' }, row(t('Made'), fmtDate(m.created)), row(t('Version'), m.version || '–'), row(t('Paired devices'), num(m.devices)), row(t('Profiles'), num(m.profiles))),
+      inputs.length ? subhead(t('Folders on this machine')) : null,
+      ...inputs.map(({ p, el }) => field(t(p.label), el, p.exists ? null : t('Not found on this machine.'))),
+      h('p', { class: 'note' }, t('Everything AuraCore has now is replaced by the backup. The current files are kept in a before-restore folder.')),
+      R.info.bridge && !R.info.same_server ? h('p', { class: 'note' }, t('Turn off AuraCore on the old machine first, so the Matter bridge does not show up twice in Google Home and Apple Home.')) : null,
+      err,
+      h('div', { class: 'actions' },
+        btn(t('Restore and restart'), async () => {
+          if (!confirm(t('Replace everything with the backup and restart AuraCore?'))) return;
+          await api('/api/v1/restore/apply', { method: 'POST', body: { password: R.password, paths: Object.fromEntries(inputs.map(({ p, el }) => [p.key, el.value.trim()])) } });
+          R.restarting = true; renderPage();
+          const started = Date.now();
+          const poll = async () => {
+            try { const r = await fetch('/api/v1/state', { cache: 'no-store' }); if (r.ok && Date.now() - started > 3000) { location.reload(); return; } } catch { /* restarting */ }
+            setTimeout(poll, 1500);
+          };
+          setTimeout(poll, 2500);
+        }, 'primary'),
+        btn(t('Cancel'), () => { store.restore = {}; renderPage(); })));
+  }
+
   const PAGES = {
     bibliotek() {
       const mm = store.mm;
       if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaManager' }, empty(t('Loading …')))]; }
       const st = mm.status, L = store.mmLib, s = st.stats || {};
-      const folders = st.folders || [];
-      const setFolders = (list) => mmConfig({ folders: list.map((f) => ({ path: f.path, kind: f.kind })) });
-      const newPath = input('', null, { placeholder: '/Volumes/Media/Filmer' }), newKind = select(MM_KINDS(), 'auto');
-      const out = [
-        card({ title: 'AuraMediaManager', sub: t('Films, series, home videos and music videos from your own folders'), head: pill(onOff(st.enabled), st.enabled ? 'ok' : '') },
-          sw(t('AuraMediaManager on'), st.enabled, (on) => mmConfig({ enabled: on })),
-          st.enabled ? h('div', { class: 'rows' },
-            row(t('Films'), num(s.movies)), row(t('Series'), t('{shows} · {episodes} episodes', { shows: num(s.shows), episodes: num(s.episodes) })),
-            row(t('Home videos'), num(s.home_videos)), row(t('Music videos'), num(s.music_videos)), row(t('Unsorted'), num(s.unsorted)),
-            row(t('Size'), fmtSize(s.bytes)), row(t('Last scanned'), st.scanning ? t('Scanning') : fmtDate(st.scanned_at))) : empty(t('Point AuraCore at the folders with your videos. It works out what each file is and sorts it by itself.')),
-          st.enabled ? h('div', { class: 'actions' }, btn(t('Scan now'), async () => { store.mm = await api('/api/v1/media/scan', { method: 'POST' }); setSave(t('Scanning'), 'ok'); setTimeout(() => refreshMM(true), 3000); })) : null),
-
-        card({ title: t('Media folders'), sub: t('AuraCore reads every folder below these') },
-          folders.length ? h('div', { class: 'rows' }, folders.map((f, i) => h('div', { class: 'folder-row' },
-            h('div', { class: 'folder-path' }, h('div', { class: 'mono' }, f.path), f.error ? h('div', { class: 'row-sub err' }, f.error) : null),
-            select(MM_KINDS(), f.kind, (k) => setFolders(folders.map((x, j) => (j === i ? { ...x, kind: k } : x)))),
-            btn(t('Remove'), () => setFolders(folders.filter((_, j) => j !== i)), 'small')))) : empty(t('No folders yet.')),
-          h('div', { class: 'inline' }, field(t('Folder'), newPath), field(t('Contains'), newKind),
-            btn(t('Add'), () => { if (newPath.value.trim()) setFolders([...folders, { path: newPath.value.trim(), kind: newKind.value }]); }, 'primary')),
-          h('p', { class: 'help' }, t('"Work it out" sorts each file by its name and folder. Pick a kind when a folder only holds one kind of video.'))),
-
-        card({ title: 'TMDB', sub: t('Posters, descriptions and episode names'), head: pill(st.tmdb.key_set ? (st.tmdb.working ? t('Fetching') : t('On')) : t('Off'), st.tmdb.key_set ? 'ok' : '') },
-          secret(t('TMDB API key'), st.tmdb.key_set, (v) => mmConfig({ tmdb_key: v })),
-          field(t('Language'), select(MM_LANGS, st.tmdb.language, (v) => mmConfig({ language: v }))),
-          st.tmdb.key_set ? h('div', { class: 'rows' }, row(t('Matched'), num(st.tmdb.matched)), row(t('Not found'), num(st.tmdb.missing))) : null,
-          st.tmdb.error ? h('p', { class: 'error' }, st.tmdb.error) : null,
-          h('ol', { class: 'steps' },
-            h('li', {}, t('Make a free account on themoviedb.org.')),
-            h('li', {}, t('Under Settings → API, ask for a key (personal use).')),
-            h('li', {}, t('Paste the API key or the read access token here.'))),
-          h('p', { class: 'help' }, t('Only titles and years are sent to TMDB. Without a key, AuraCore uses the file names and any poster.jpg and .nfo files.')),
-          h('p', { class: 'help' }, 'This product uses the TMDB API but is not endorsed or certified by TMDB.'),
-          st.tmdb.key_set ? h('div', { class: 'actions' }, btn(t('Remove key'), () => mmConfig({ tmdb_key: '' }), 'small')) : null),
-
-        tidyCard(st),
-      ];
-      if (!st.enabled) return out;
+      const ready = st.enabled && (st.folders || []).length > 0;
+      const section = ready ? (L.section || 'library') : 'settings';
+      const tabs = h('div', { class: 'wide-row mm-tabs' }, h('div', { class: 'room-pills', role: 'tablist' },
+        [['library', t('Library')], ['settings', t('Settings')], ['tidy', t('Tidy my files')]].map(([id, label]) =>
+          h('button', { type: 'button', role: 'tab', class: 'room-pill', 'aria-pressed': String(section === id), 'aria-selected': String(section === id), disabled: !ready && id !== 'settings' ? '' : null,
+            onClick: () => { L.section = id; renderPage(); } }, label))));
+      if (section === 'tidy') return [tabs, tidyCard(st)];
+      if (section === 'settings') return [tabs, ...mmSettings(st, s)];
 
       const views = [['movies', t('Films'), s.movies], ['shows', t('Series'), s.shows], ['home', t('Home videos'), s.home_videos], ['music', t('Music videos'), s.music_videos], ['unsorted', t('Unsorted'), s.unsorted]];
       const q = input(L.q, null, { type: 'search', placeholder: t('Search') });
       let timer;
       q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => { L.q = q.value.trim(); await loadMMLib(); renderPage(); const el = document.querySelector('.mm-search input'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 300); });
       const items = L.items;
-      const grid = L.view === 'home' || L.view === 'music' || L.view === 'unsorted'
+      const list = L.view === 'home' || L.view === 'music' || L.view === 'unsorted'
         ? h('div', { class: 'rows' }, (items || []).map((f) => h('button', { type: 'button', class: 'row clip-row', onClick: () => openMM(f.id) },
           h('div', {}, h('div', { class: 'row-title' }, [f.artist, f.title].filter(Boolean).join(' – ') || '–'),
             h('div', { class: 'row-sub' }, [f.date ? fmtDate(f.date) : '', fmtDur(f.duration_ms), f.quality, f.rel].filter(Boolean).join(' · '))),
           h('span', { class: 'val' }, fmtSize(f.size)))))
         : h('div', { class: 'poster-grid' }, (items || []).map((m) => posterFig(m, () => openMM(m.id))));
-      out.push(mmDetail());
-      out.push(card({ title: t('Library'), cls: 'wide', head: h('div', { class: 'mm-search' }, q) },
+      if (L.open && L.detail && !document.getElementById('mm-overlay')) queueMicrotask(showMMDetail);
+      return [tabs, card({ title: t('Library'), cls: 'wide mm-library',
+        sub: [tn(s.movies || 0, '{n} film', '{n} films'), tn(s.shows || 0, '{n} series', '{n} series'), fmtSize(s.bytes), st.scanning ? t('Scanning') : ''].filter(Boolean).join(' · '),
+        head: h('div', { class: 'mm-search' }, q) },
         L.q.length >= 2 ? null : h('div', { class: 'room-pills' }, views.map(([id, label, n]) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(L.view === id),
-          onClick: async () => { L.view = id; L.open = null; L.detail = null; L.items = null; renderPage(); await loadMMLib(); renderPage(); } }, label + ' · ' + num(n || 0)))),
-        items == null ? empty(t('Loading …')) : items.length ? grid : empty(L.q ? t('No results.') : t('Nothing here yet.'))));
-      return out;
+          onClick: async () => { L.view = id; L.items = null; renderPage(); await loadMMLib(); renderPage(); } }, label, h('span', { class: 'count' }, num(n || 0))))),
+        items == null ? empty(t('Loading …')) : items.length ? list : empty(L.q ? t('No results.') : t('Nothing here yet.')))];
     },
     oversikt() {
       const editing = !!store.editHome;
@@ -2129,7 +2244,10 @@
         logBox.scrollTop = logBox.scrollHeight;
       }
       queueMicrotask(loadLogs);
+      if (!store.backup) tryApi('/api/v1/backup').then((d) => { if (d) { store.backup = d; if (store.tab === 'system') renderPage(); } });
       return [
+        backupCard(),
+        restoreCard(),
         card({ title: t('Server'), sub: 'AuraCore ' + (st.version || '') },
           field(t('Name'), input(cfg.server_name, (v) => saveSettings((c) => { c.server_name = v || 'AuraCore'; }))),
           h('div', { class: 'rows' }, row(t('Address'), location.host), row(t('Server ID'), st.server_id || '–')),

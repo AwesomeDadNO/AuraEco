@@ -16,7 +16,11 @@ mkdir -p "$DIST"
 export GOTMPDIR="/tmp"
 mkdir -p /tmp/auracore-build
 
-LDFLAGS="-s -w -X main.version=$VERSION"
+# AuraSystems' TMDB key comes from tmdb.key (git-ignored) or AURA_TMDB_KEY, never from the source.
+TMDB_KEY="${AURA_TMDB_KEY:-$(cat tmdb.key 2>/dev/null || true)}"
+TMDB_KEY="$(printf %s "$TMDB_KEY" | tr -d '[:space:]')"
+[ -n "$TMDB_KEY" ] || echo "Note: no tmdb.key or AURA_TMDB_KEY; this build has no built-in TMDB key." >&2
+LDFLAGS="-s -w -X main.version=$VERSION -X github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media.BuiltinTMDBKey=$TMDB_KEY"
 build() { # goos goarch out [goarm]
   echo "  $1/$2${4:+ v$4} -> $3"
   TMPDIR="/tmp/auracore-build" CGO_ENABLED=0 GOOS="$1" GOARCH="$2" GOARM="${4:-}" \

@@ -50,6 +50,14 @@ func (s *Service) SetAdminChecker(fn func(r *http.Request) bool) {
 	s.adminLogged = fn
 }
 
+// BackupTo writes a consistent copy of the AuraSync database to path (which must not exist).
+func (s *Service) BackupTo(path string) error {
+	s.store.writes.Lock()
+	defer s.store.writes.Unlock()
+	_, err := s.store.db.Exec("VACUUM INTO ?", path)
+	return err
+}
+
 func (s *Service) Close() error {
 	if s.store != nil {
 		return s.store.Close()

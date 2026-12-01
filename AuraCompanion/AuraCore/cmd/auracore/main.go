@@ -23,6 +23,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/backup"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/matter"
@@ -66,6 +67,13 @@ func run() string {
 	closeLog := setupLog(filepath.Dir(*cfgPath))
 	defer closeLog()
 	log.Printf("AuraCore Master Hub %s", version)
+
+	// A restore chosen on the admin page is put in place now, before anything opens the files.
+	if applied, err := backup.ApplyPending(filepath.Dir(*cfgPath)); err != nil {
+		log.Printf("Restore failed: %v", err)
+	} else if applied {
+		log.Printf("Restore: the backup is in place (the old files are in before-restore-…)")
+	}
 
 	store, err := config.Open(*cfgPath)
 	if err != nil {

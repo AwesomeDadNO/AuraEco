@@ -71,6 +71,14 @@ func ensureColumn(db *sql.DB, table, column, definition string) error {
 	return err
 }
 
+// BackupTo writes a consistent copy of the database to path (which must not exist) while it is in use.
+func (d *DB) BackupTo(path string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, err := d.db.Exec("VACUUM INTO ?", path)
+	return err
+}
+
 func (d *DB) Close() error {
 	d.mu.Lock()
 	defer d.mu.Unlock()

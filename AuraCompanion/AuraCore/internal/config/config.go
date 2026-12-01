@@ -32,6 +32,7 @@ type Config struct {
 	AMC           AMCConfig         `json:"amc"`
 	AuraSync      AuraSyncConfig    `json:"aurasync"`
 	MediaManager  MediaManager      `json:"media_manager"`
+	Backup        BackupConfig      `json:"backup"`
 
 	// Core & Engine settings (matches settings dashboard)
 	MusicQuality     string          `json:"music_quality,omitempty"`
@@ -87,6 +88,18 @@ type MediaFolder struct {
 type MediaOrganize struct {
 	Enabled bool   `json:"enabled"`
 	Root    string `json:"root,omitempty"` // empty: the first folder
+}
+
+// BackupConfig is automatic nightly backups. Key is derived from the backup password (never stored); the
+// password alone opens the files, so they can be restored on a new server.
+type BackupConfig struct {
+	Auto    bool   `json:"auto"`
+	Dir     string `json:"dir,omitempty"` // empty: "backups" in AuraCore's data folder
+	Keep    int    `json:"keep,omitempty"`
+	Salt    string `json:"salt,omitempty"`
+	Key     string `json:"key,omitempty"`
+	LastAt  string `json:"last_at,omitempty"`
+	LastErr string `json:"last_error,omitempty"`
 }
 
 // AuraSyncConfig controls the embedded AuraSync state event journal module.

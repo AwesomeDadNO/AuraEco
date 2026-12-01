@@ -77,6 +77,7 @@ func New(store *config.Store, db *database.DB) *Server {
 		media:     media.New(store, filepath.Dir(store.Path())),
 	}
 	go s.media.Run(context.Background())
+	go s.runBackups(context.Background())
 	// Cinema mode: Aura playback devices publish their state here; the home module reacts to it.
 	s.startNestEvents()
 	s.startEnergy()
@@ -164,6 +165,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerInfoRoutes(mux)
 	s.registerBridgeRoutes(mux)
 	s.registerMediaRoutes(mux)
+	s.registerBackupRoutes(mux)
 
 	// AuraRemote (ARC) Stream
 	mux.Handle("GET /api/v1/remote/stream", s.requireDevice(s.remoteStream))
