@@ -237,9 +237,24 @@
   const sw = (label, checked, onToggle, help) =>
     h('div', { class: 'switch-row' }, h('div', {}, h('div', { class: 'label' }, label), help ? h('div', { class: 'help' }, help) : null), switchBtn(label, checked, onToggle));
 
+  // Browsers and password managers fill in fields on their own (a saved user name in a folder field, a saved
+  // password in a key field). Fields therefore never look like a login form, and only save after the admin
+  // has clicked or typed in them: something filled in by the browser is never saved.
+  function guardAutofill(el) {
+    el.setAttribute('data-lpignore', 'true');
+    el.setAttribute('data-1p-ignore', '');
+    el.setAttribute('data-form-type', 'other');
+    const touch = () => { el.dataset.touched = '1'; };
+    el.addEventListener('focus', touch);
+    el.addEventListener('keydown', touch);
+    el.addEventListener('paste', touch);
+    return () => el.dataset.touched === '1';
+  }
   function input(value, onSave, { type = 'text', placeholder, min, max, step } = {}) {
-    const el = h('input', { type, placeholder, min, max, step, value: value ?? '', spellcheck: 'false', autocomplete: 'off' });
-    if (onSave) el.addEventListener('change', () => onSave(el.value.trim()));
+    const el = h('input', { type, placeholder, min, max, step, value: value ?? '', spellcheck: 'false',
+      autocomplete: type === 'password' ? 'new-password' : 'off', name: 'aura-' + Math.random().toString(36).slice(2, 8) });
+    const touched = guardAutofill(el);
+    if (onSave) el.addEventListener('change', () => { if (touched()) onSave(el.value.trim()); });
     return el;
   }
   function select(options, value, onSave) {
@@ -252,7 +267,7 @@
   const secretInput = (isSet) => input('', null, { type: 'password', placeholder: isSet ? t('Saved – type to replace') : t('Not set') });
   function secret(label, isSet, onSave) {
     const el = secretInput(isSet);
-    el.addEventListener('change', () => { const v = el.value.trim(); if (v) onSave(v); });
+    el.addEventListener('change', () => { const v = el.value.trim(); if (v && el.dataset.touched === '1') onSave(v); });
     return field(label, el);
   }
 
@@ -763,7 +778,7 @@
     const head = st.connected ? pill(tn(st.devices ?? st.zones ?? 0, '{n} device', '{n} devices'), 'ok') : st.configured ? pill(t('Error'), 'err') : pill(t('Not set up'));
     const out = h('span', { class: 'result' });
     const inputs = fields.map(([key, label, type, placeholder]) => [key, type === 'password'
-      ? h('input', { class: 'input', type: 'password', placeholder: st.configured ? t('Saved – type to replace') : placeholder || '' })
+      ? h('input', { class: 'input', type: 'password', autocomplete: 'new-password', 'data-lpignore': 'true', 'data-1p-ignore': '', placeholder: st.configured ? t('Saved – type to replace') : placeholder || '' })
       : input('', null, { placeholder: placeholder || '' }), label]);
     return card({ title, sub, head },
       empty(intro),
@@ -2360,7 +2375,7 @@
 
       const account = (name, path, a) => {
         const user = input(a.user || '', null, { placeholder: t('E-mail') });
-        const pass = h('input', { class: 'input', type: 'password', placeholder: t('Password') });
+        const pass = h('input', { class: 'input', type: 'password', autocomplete: 'new-password', 'data-lpignore': 'true', 'data-1p-ignore': '', placeholder: t('Password') });
         return card({ title: name, sub: t('EV charger'), head: a.configured ? (a.error ? pill(t('Error'), 'err') : pill(t('Connected'), 'ok')) : pill(t('Not set up')) },
           a.error ? h('span', { class: 'result err' }, a.error) : null,
           h('div', { class: 'fields' }, field(t('E-mail'), user), field(t('Password'), pass)),
