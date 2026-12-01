@@ -181,13 +181,31 @@
 
   // ---- Small components ----------------------------------------------------
 
-  function card({ title, sub, cls = '', head } = {}, ...body) {
-    return h('section', { class: 'card ' + cls },
+  function card({ title, sub, cls = '', head, menu } = {}, ...body) {
+    const el = h('section', { class: 'card ' + cls },
       h('div', { class: 'card-head' },
         h('div', {}, h('h3', {}, title), sub ? h('div', { class: 'sub' }, sub) : null),
         head || null),
       ...body);
+    if (menu) addMenu(el, menu);
+    return el;
   }
+  /** The ⋯ button in a card's corner: a short list of actions ([label, onClick], null entries skipped). */
+  function addMenu(el, items) {
+    const head = el.querySelector('.card-head');
+    if (!head || head.querySelector('.card-menu')) return;
+    const list = h('div', { class: 'menu-pop', role: 'menu', hidden: true });
+    const open = (on) => { list.hidden = !on; b.setAttribute('aria-expanded', String(on)); };
+    for (const it of items.filter(Boolean)) {
+      list.append(h('button', { type: 'button', role: 'menuitem', class: 'menu-item' + (it[2] ? ' ' + it[2] : ''), onClick: () => { open(false); it[1](); } }, it[0]));
+    }
+    const b = h('button', { type: 'button', class: 'more-btn', 'aria-label': t('More'), 'aria-haspopup': 'menu', 'aria-expanded': 'false',
+      onClick: (ev) => { ev.stopPropagation(); document.querySelectorAll('.menu-pop').forEach((m) => { if (m !== list) m.hidden = true; }); open(list.hidden); } },
+      svg('M5 12h.01M12 12h.01M19 12h.01'));
+    list.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { open(false); b.focus(); } });
+    head.append(h('div', { class: 'card-menu' }, b, list));
+  }
+  document.addEventListener('click', (ev) => { if (!ev.target.closest('.card-menu')) document.querySelectorAll('.menu-pop').forEach((m) => { m.hidden = true; }); });
   const big = (value, unit, huge) => h('div', { class: 'big' + (huge ? ' huge' : '') }, h('b', {}, value), unit ? h('span', {}, unit) : null);
   const row = (left, right) => h('div', { class: 'row' }, h('span', {}, left), h('span', { class: 'val' }, right));
   const pill = (text, tone) => h('span', { class: 'pill' + (tone ? ' ' + tone : '') }, text);
@@ -326,6 +344,18 @@
     } catch (e) { handleError(e, t('Error')); }
     delete store.homeBusy[d.id];
     if (store.tab === 'hjem') renderPage();
+  }
+
+  /** Sets several lights at once (dimmable ones to pct, the others on or off), then refreshes once. */
+  async function setLights(list, pct) {
+    if (!list.length) return;
+    try {
+      await Promise.all(list.map((d) => api('/api/v1/home/action', { method: 'POST', body: d.dimmable && pct > 0
+        ? { entity_id: d.id, action: 'brightness', value: pct } : { entity_id: d.id, action: pct > 0 ? 'on' : 'off' } })));
+      await new Promise((r) => setTimeout(r, 400));
+      await refreshHome();
+    } catch (e) { handleError(e, t('Error')); }
+    renderPage();
   }
 
   const modeName = (m) => ({ auto: t('Auto'), cool: t('Cooling'), dry: t('Drying'), fan: t('Fan only'), heat: t('Heating'),
@@ -963,7 +993,13 @@
       status(t('Music (AMC)'), onOff(st.amc_active), st.amc_active, 'media'),
       status('AuraSync', onOff(st.aurasync_active), st.aurasync_active, 'synk'));
     $('#side-foot').replaceChildren(h('strong', {}, name), h('span', {}, 'AuraCore ' + (st.version || '') + ' · ' + location.host));
-    $('#server-chip').replaceChildren(h('span', { class: 'dot ok' }), h('span', {}, name));
+    $('#server-chip').replaceChildren(h('span', { class: 'dot ok' }), h('span', {}, t('{name} online', { name })));
+    // Amber chips for what needs attention: a smart home that does not answer, devices that went offline.
+    const alerts = [];
+    if (hm && hm.configured && hm.enabled && !hm.connected) alerts.push(['Home Assistant ' + t('offline'), 'hjem']);
+    for (const d of (hm && hm.devices) || []) if (d.kind === 'climate' && !d.available) alerts.push([t('{name} offline', { name: d.name }), 'hjem']);
+    if (store.backup && store.backup.last_error) alerts.push([t('Backup failed'), 'system']);
+    $('#alerts').replaceChildren(...alerts.slice(0, 2).map(([label, tab]) => h('button', { type: 'button', class: 'alert-chip', onClick: () => go(tab) }, label)));
     $('#server-chip').title = t('AuraCore {version} is running', { version: st.version || '' });
     renderQuick();
   }
@@ -1097,6 +1133,7 @@
 
   function renderPage() {
     $('#page-title').textContent = t(TABS.find(([id]) => id === store.tab)[1]);
+    $('#page').dataset.tab = store.tab;
     $('#page').replaceChildren(...PAGES[store.tab]().filter(Boolean));
     layoutGrid();
   }
@@ -1110,7 +1147,11 @@
     const height = el.getBoundingClientRect().height;
     el.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((height + GRID_GAP) / GRID_ROW));
   }
+  // Sliders fill orange up to their value.
+  const fillSlider = (r) => r.style.setProperty('--p', ((Number(r.value) - Number(r.min || 0)) / ((Number(r.max) || 100) - Number(r.min || 0)) * 100) + '%');
+  document.addEventListener('input', (ev) => { if (ev.target.matches && ev.target.matches('input.dim')) fillSlider(ev.target); });
   function layoutGrid() {
+    document.querySelectorAll('input.dim').forEach(fillSlider);
     gridWatch.disconnect();
     for (const el of $('#page').children) { spanFor(el); gridWatch.observe(el); }
   }
@@ -1119,7 +1160,7 @@
   // The Overview page is a set of modules the admin can reorder (drag, or the arrows), add and remove,
   // plus shortcut buttons. The layout is saved in AuraCore (/api/v1/dashboard).
 
-  const DEFAULT_MODULES = ['core', 'shortcuts', 'weather', 'power', 'departures', 'home', 'climate', 'media', 'films', 'music', 'remote', 'sync'];
+  const DEFAULT_MODULES = ['homeclimate', 'nowplaying', 'network', 'quickscenes'];
   const dash = () => store.dashboard || {};
   const homeModules = () => {
     const saved = (dash().modules || []).filter((id) => MODULES[id]);
@@ -1135,6 +1176,107 @@
   const homeClimate = () => (store.home ? store.home.devices.filter((d) => d.kind === 'climate') : []);
 
   const MODULES = {
+    homeclimate: {
+      name: () => t('Home & climate'), about: () => t('Rooms, a light dimmer, the thermostat and locks'), available: () => true, page: 'hjem',
+      render() {
+        const hm = store.home;
+        if (!homeReady()) {
+          return card({ title: t('Home & climate'), cls: 'wide' }, empty(t('Connect your smart home to control lights, heating and locks from here.')),
+            h('div', { class: 'actions' }, btn(t('Set up'), () => go('hjem'), 'primary')));
+        }
+        const room = hm.rooms.includes(store.dashRoom) ? store.dashRoom : '';
+        const inRoom = (d) => !room || d.room === room;
+        const lights = hm.devices.filter((d) => d.kind === 'light' && d.available && inRoom(d));
+        const lit = lights.filter((d) => d.on);
+        const level = lit.length ? Math.round(lit.reduce((a, d) => a + (d.brightness ?? 100), 0) / lit.length) : 0;
+        const climate = hm.devices.filter((d) => d.kind === 'climate' && inRoom(d))[0] || hm.devices.find((d) => d.kind === 'climate');
+        const locks = hm.devices.filter((d) => d.kind === 'lock' && inRoom(d));
+        const open = locks.filter((d) => d.on);
+        const pill2 = (label, value) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(room === value), onClick: () => { store.dashRoom = value; renderPage(); } }, label);
+        const dimmer = h('input', { type: 'range', class: 'dim', min: 0, max: 100, step: 5, value: level, 'aria-label': t('Quick light dimmer'), disabled: lights.length ? null : '' });
+        dimmer.addEventListener('change', () => setLights(lights, Number(dimmer.value)));
+        return card({ title: t('Home & climate'), cls: 'wide home-climate' },
+          h('div', { class: 'hc' },
+            h('div', { class: 'hc-main' },
+              h('div', { class: 'room-pills' }, hm.rooms.slice(0, 6).map((r) => pill2(r, r)), pill2(t('All rooms'), '')),
+              h('div', { class: 'dimmer-row' },
+                h('span', { class: 'dimmer-label' }, t('Quick light dimmer')), dimmer,
+                h('button', { type: 'button', class: 'bulb' + (lit.length ? ' on' : ''), 'aria-label': lit.length ? t('Turn off the lights') : t('Turn on the lights'),
+                  disabled: lights.length ? null : '', onClick: () => setLights(lights, lit.length ? 0 : 100) }, svg(ICON.light))),
+              h('div', { class: 'row-sub' }, lights.length ? tn(lit.length, '{n} light on', '{n} lights on') + ' · ' + tn(lights.length, '{n} light', '{n} lights') : t('No lights in this room.'))),
+            climate ? h('button', { type: 'button', class: 'hc-side', onClick: () => go('hjem') },
+              h('span', { class: 'hc-label' }, climate.name),
+              h('b', { class: 'hc-temp' }, climate.value != null ? num(climate.value, 1) : climate.target != null ? num(climate.target, 1) : '–', h('sup', {}, '°C')),
+              h('span', { class: 'hc-label' }, climate.target != null ? t('Target {n}°', { n: num(climate.target, 1) }) : homeState(climate))) : null,
+            locks.length ? h('button', { type: 'button', class: 'hc-side', onClick: () => go('hjem') },
+              h('span', { class: 'lock-ring' + (open.length ? ' open' : '') }, svg(open.length ? ICON.unlock : ICON.lock)),
+              h('span', { class: 'hc-label' }, open.length ? tn(open.length, '{n} unlocked', '{n} unlocked') : t('All locked'))) : null));
+      },
+    },
+    nowplaying: {
+      name: () => t('Now playing & media'), about: () => t('Speakers, the music library and films'), available: () => true, page: 'media',
+      render() {
+        const playing = ((store.home && store.home.devices) || []).filter((d) => d.kind === 'media' && d.media && d.available);
+        const now = playing.find((d) => d.on) || playing[0];
+        const lib = store.lib, mh = store.mediaHome;
+        const poster = mh && [...(mh.recent_movies || []), ...(mh.recent_shows || [])].find((m) => m.poster_url);
+        const stats = [lib ? t('{n} tracks', { n: num(lib.tracks) }) : null, lib ? tn(lib.albums || 0, '{n} album', '{n} albums') : null,
+          mh ? tn(mh.stats.movies || 0, '{n} film', '{n} films') : null, mh ? tn(mh.stats.shows || 0, '{n} series', '{n} series') : null].filter(Boolean);
+        return card({ title: t('Now playing & media') },
+          now ? h('div', { class: 'np' },
+            h('button', { type: 'button', class: 'np-play', 'aria-label': now.on ? t('Pause') : t('Play'), onClick: () => homeDo(now, now.on ? 'off' : 'on') }, svg(now.on ? 'M8 5v14M16 5v14' : 'M7 4l13 8-13 8z')),
+            h('div', { class: 'np-wave' + (now.on ? ' live' : ''), 'aria-hidden': 'true' }, Array.from({ length: 36 }, (_, i) => h('i', { style: '--h:' + (20 + ((i * 37) % 70)) + '%;--d:' + ((i % 7) * 0.11).toFixed(2) + 's' }))),
+            h('div', { class: 'np-text' }, h('b', {}, now.media.title || now.name), h('span', {}, [now.media.artist, now.name].filter(Boolean).join(' · ')))) : null,
+          h('div', { class: 'np-lib' },
+            poster ? h('img', { class: 'np-cover', src: poster.poster_url, alt: '' }) : h('div', { class: 'np-cover empty' }, svg(ICON.library)),
+            h('div', { class: 'np-stats' },
+              h('div', { class: 'row-title' }, t('Library')),
+              h('div', { class: 'row-sub' }, stats.length ? stats.join(' · ') : t('No library yet.')),
+              h('div', { class: 'actions' },
+                btn(t('Scan library'), async () => {
+                  if (lib) await scanLibrary();
+                  if (mh) await api('/api/v1/media/scan', { method: 'POST' });
+                  setSave(t('Scanning'), 'ok');
+                }, 'small'),
+                btn(t('Open library'), () => go(mh ? 'bibliotek' : 'media'), 'small')))));
+      },
+    },
+    network: {
+      name: () => t('AuraSync & network'), about: () => t('Profiles, remote access and devices'), available: () => true, page: 'synk',
+      render() {
+        const st = store.state || {}, ts = store.ts || {}, profiles = store.profiles || [];
+        const colors = ['#ff7a1a', '#3b82f6', '#22c55e', '#a855f7', '#ef4444', '#14b8a6'];
+        return card({ title: t('AuraSync & network') },
+          h('div', { class: 'net' },
+            h('div', { class: 'avatars', 'aria-label': tn(profiles.length, '{n} profile', '{n} profiles') },
+              profiles.slice(0, 5).map((p, i) => h('span', { class: 'avatar', title: p.name, style: 'background:' + colors[i % colors.length] }, (p.name || '?').trim().slice(0, 1).toUpperCase())),
+              profiles.length > 5 ? h('span', { class: 'avatar more' }, '+' + (profiles.length - 5)) : null,
+              !profiles.length ? h('span', { class: 'muted small' }, t('No profiles yet.')) : null),
+            h('div', { class: 'net-text' },
+              h('div', { class: 'row-title' }, ts.running ? t('Remote access on') : t('Home network only')),
+              h('div', { class: 'row-sub mono' }, ts.running ? (ts.magic_dns || ts.ip || 'Tailscale') : location.host))),
+          h('div', { class: 'rows' },
+            row(t('Paired devices'), num(st.devices_count)),
+            row('AuraSync', st.aurasync_active ? tn(profiles.length, '{n} profile', '{n} profiles') : t('Off')),
+            row(t('Music (AMC)'), onOff(st.amc_active))));
+      },
+    },
+    quickscenes: {
+      name: () => t('Quick scenes'), about: () => t('Scenes and your shortcuts as big buttons'), available: () => true, page: 'hjem',
+      render() {
+        const scenes = ((store.home && store.home.scenes) || []).slice(0, 6);
+        const shortcuts = (dash().shortcuts || []).slice(0, 6);
+        if (!scenes.length && !shortcuts.length) {
+          return card({ title: t('Quick scenes'), cls: 'wide' }, empty(t('Scenes from Home Assistant or Hue show up here, together with your shortcuts.')),
+            h('div', { class: 'actions' }, btn(t('Edit home screen'), () => { store.editHome = true; renderPage(); }, 'small')));
+        }
+        return card({ title: t('Quick scenes'), cls: 'wide' },
+          h('div', { class: 'scene-grid' },
+            scenes.map((d) => h('button', { type: 'button', class: 'scene-btn', onClick: async (ev) => { ev.currentTarget.classList.add('fired'); await homeDo(d, 'activate'); setSave(t('{name} started', { name: d.name }), 'ok'); } },
+              svg(ICON.scene), h('span', {}, d.name))),
+            shortcuts.map((sc) => h('button', { type: 'button', class: 'scene-btn alt', onClick: () => runShortcut(sc) }, svg('M13 2L4 14h7l-1 8 9-12h-7z'), h('span', {}, sc.label)))));
+      },
+    },
     core: {
       name: () => 'AuraCore', about: () => t('Server, address and paired devices'), available: () => true,
       render() {
@@ -1830,6 +1972,134 @@
         btn(t('Cancel'), () => { store.restore = {}; renderPage(); })));
   }
 
+  // ---- Smart home page: grouped controls ---------------------------------------
+
+  const roomOf = (d) => (store.room ? '' : d.room || '');
+  /** One light: switch, name, level and (if dimmable) a slider. */
+  function lightRow(d) {
+    const slider = d.dimmable && d.available ? h('input', { type: 'range', class: 'dim', min: 1, max: 100, step: 1, value: d.on ? d.brightness ?? 100 : 0, 'aria-label': t('Brightness') + ' – ' + d.name }) : null;
+    if (slider) slider.addEventListener('change', () => homeDo(d, Number(slider.value) > 0 ? 'brightness' : 'off', Number(slider.value)));
+    return h('div', { class: 'ctl-row' + (d.available ? '' : ' unavailable') + (store.homeBusy[d.id] ? ' busy' : '') },
+      d.available ? switchBtn(d.name, d.on, () => homeDo(d, 'toggle')) : h('span', { class: 'ctl-icon' }, svg(ICON.light)),
+      h('div', { class: 'ctl-name' }, h('span', {}, d.name), roomOf(d) ? h('small', {}, roomOf(d)) : null),
+      h('span', { class: 'ctl-val' }, !d.available ? t('Unavailable') : d.on ? (d.brightness != null ? d.brightness + '%' : t('On')) : t('Off')),
+      slider || h('span'));
+  }
+  function lightingCard(lights) {
+    if (!lights.length) return null;
+    const on = lights.filter((d) => d.on && d.available);
+    return card({ title: t('Lighting'), sub: tn(on.length, '{n} light on', '{n} lights on'),
+      menu: [[t('Turn on all'), () => setLights(lights.filter((d) => d.available), 100)], [t('Turn off all'), () => setLights(lights.filter((d) => d.available), 0)]] },
+      h('div', { class: 'ctl-list' }, lights.map(lightRow)));
+  }
+
+  /** A dial for a thermostat or heat pump: the arc shows the target between 10 and 30 °C. */
+  function gauge(value, target) {
+    const min = 10, max = 30, r = 78, cx = 100, cy = 100;
+    const pt = (v) => {
+      const a = (135 + 270 * (Math.min(max, Math.max(min, v)) - min) / (max - min)) * Math.PI / 180;
+      return [cx + r * Math.cos(a), cy + r * Math.sin(a)];
+    };
+    const arc = (v) => { const [x0, y0] = pt(min), [x1, y1] = pt(v); const large = (270 * (v - min) / (max - min)) > 180 ? 1 : 0; return `M${x0} ${y0} A${r} ${r} 0 ${large} 1 ${x1} ${y1}`; };
+    const ns = 'http://www.w3.org/2000/svg';
+    const el = (tag, attrs) => { const e = document.createElementNS(ns, tag); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+    const g = el('svg', { viewBox: '0 0 200 170', class: 'gauge', 'aria-hidden': 'true' });
+    g.append(el('path', { d: arc(max), class: 'gauge-track' }));
+    const v = target ?? value;
+    if (v != null) {
+      g.append(el('path', { d: arc(Math.max(min + 0.01, v)), class: 'gauge-fill' }));
+      const [kx, ky] = pt(v);
+      g.append(el('circle', { cx: kx, cy: ky, r: 9, class: 'gauge-knob' }));
+    }
+    return g;
+  }
+  function climateCard(list) {
+    if (!list.length) return null;
+    const d = list.find((x) => x.id === store.climatePick) || list[0];
+    const wx = store.info && store.info.weather && store.info.weather.now;
+    const step = d.modes ? 1 : 0.5;
+    const shown = d.target ?? d.value;
+    const others = list.filter((x) => x !== d);
+    return card({ title: t('Climate'), sub: d.name + (roomOf(d) ? ' · ' + roomOf(d) : ''), head: d.available ? null : pill(t('Unavailable'), 'err') },
+      h('div', { class: 'climate' },
+        h('div', { class: 'gauge-wrap' }, gauge(d.value, d.target),
+          h('div', { class: 'gauge-num' }, h('b', {}, shown != null ? num(shown, step < 1 ? 1 : 0) : '–'), h('sup', {}, '°C'))),
+        d.available && d.target != null ? h('div', { class: 'climate-steps' },
+          h('button', { type: 'button', class: 'round-btn', 'aria-label': t('Lower'), onClick: () => homeDo(d, 'temperature', d.target - step) }, '−'),
+          h('button', { type: 'button', class: 'round-btn', 'aria-label': t('Higher'), onClick: () => homeDo(d, 'temperature', d.target + step) }, '+')) : null,
+        h('div', { class: 'climate-temps' }, [d.value != null ? t('Indoor {n}°C', { n: num(d.value, 1) }) : null, wx ? t('Outdoor {n}°C', { n: num(wx.temp, 1) }) : null].filter(Boolean).join(' / ') || homeState(d)),
+        d.available && d.modes ? h('div', { class: 'mode-btns' },
+          d.modes.slice(0, 4).map((m) => h('button', { type: 'button', class: 'mode-btn', 'aria-pressed': String(d.on && d.mode === m), onClick: () => homeDo(d, 'mode', null, m) }, modeName(m))),
+          h('button', { type: 'button', class: 'mode-btn', 'aria-pressed': String(!d.on), onClick: () => homeDo(d, d.on ? 'off' : 'on') }, d.on ? t('Off') : t('On'))) : null,
+        d.available && d.fans ? field(t('Fan'), select(d.fans.map((f) => [f, fanName(f)]), d.fan, (v) => homeDo(d, 'fan', null, v))) : null),
+      others.length ? h('div', { class: 'rows' }, others.map((x) => h('button', { type: 'button', class: 'row clip-row', onClick: () => { store.climatePick = x.id; renderPage(); } },
+        h('span', {}, x.name), h('span', { class: 'val' }, [x.value != null ? num(x.value, 1) + '°' : null, homeState(x)].filter(Boolean).join(' · '))))) : null);
+  }
+
+  function securityCard(locks, doors, cams) {
+    const events = ((store.home && store.home.events) || []).slice().reverse().slice(0, 4);
+    if (!locks.length && !doors.length && !cams.length && !events.length) return null;
+    const lockRow = (d) => h('div', { class: 'sec-row' },
+      h('span', { class: 'sec-icon' }, svg(d.on ? ICON.unlock : ICON.lock)),
+      h('span', { class: 'sec-name' }, d.name),
+      !d.available ? h('span', { class: 'muted' }, t('Unavailable'))
+        : d.on ? h('button', { type: 'button', class: 'state-pill', onClick: () => homeDo(d, 'off') }, t('Unlocked'))
+          : h('button', { type: 'button', class: 'state-pill on', onClick: async () => { if (confirm(t('Unlock {name}?', { name: d.name }))) await homeDo(d, 'on'); } }, t('Locked')));
+    const doorRow = (d) => h('div', { class: 'sec-row' }, h('span', { class: 'sec-icon' }, svg(ICON.cover)), h('span', { class: 'sec-name' }, d.name), h('span', { class: d.on ? 'warn-text' : 'muted' }, homeState(d)));
+    const camRow = (d) => h('div', { class: 'sec-row' }, h('span', { class: 'sec-icon' }, svg(d.kind === 'doorbell' ? ICON.doorbell : ICON.camera)),
+      h('span', { class: 'sec-name' }, d.name, h('small', {}, homeState(d))), d.live && d.available ? btn(t('Live view'), () => nestLive(d), 'small') : h('span'));
+    return card({ title: t('Security & locks'), sub: locks.length ? (locks.some((d) => d.on) ? tn(locks.filter((d) => d.on).length, '{n} unlocked', '{n} unlocked') : t('All locked')) : null },
+      h('div', { class: 'sec-list' }, locks.map(lockRow), doors.map(doorRow), cams.map(camRow)),
+      events.length ? h('div', { class: 'event-list' }, events.map((e) => h('div', { class: 'event-row' },
+        h('span', {}, eventLabel(e.kind) + (e.device_name ? ' – ' + e.device_name : '')), h('span', { class: 'muted' }, eventTime(e.time))))) : null);
+  }
+
+  function automationsCard(scenes) {
+    const hm = store.home, cin = hm.cinema || {};
+    const sceneOpts = [['', t('Do nothing')], ...hm.scenes.map((d) => [d.id, d.name])];
+    const playback = devices().filter((d) => ['TV', 'DESKTOP', 'TABLET'].includes(d.type));
+    const setCinema = (patch) => saveHome({ cinema: { ...cin, ...patch } });
+    return card({ title: t('Scenes & automations') },
+      scenes.length ? h('div', { class: 'ctl-list' }, scenes.map((d) => h('div', { class: 'ctl-row two' },
+        h('span', { class: 'ctl-icon' }, svg(ICON.scene)), h('div', { class: 'ctl-name' }, h('span', {}, d.name), roomOf(d) ? h('small', {}, roomOf(d)) : null),
+        btn(t('Run'), () => homeDo(d, 'activate'), 'small')))) : empty(t('Create scenes in Home Assistant or the Hue app first, for example "Movie" and "Normal".')),
+      h('div', { class: 'ctl-row two' },
+        h('span', { class: 'ctl-icon' }, svg('M3 5h18v12H3zM8 21h8')),
+        h('div', { class: 'ctl-name' }, h('span', {}, t('Cinema mode')), h('small', {}, t('Runs a scene when a movie starts, pauses or stops'))),
+        switchBtn(t('Cinema mode'), cin.enabled, (on) => setCinema({ enabled: on }))),
+      cin.enabled ? h('details', { class: 'more' }, h('summary', {}, t('Cinema mode settings')),
+        h('div', { class: 'fields' },
+          field(t('Playback device'), select([['', t('Any Aura device')], ...playback.map((d) => [d.id, d.name])], cin.device_id || '', (v) => setCinema({ device_id: v }))),
+          field(t('When a movie starts'), select(sceneOpts, cin.on_play || '', (v) => setCinema({ on_play: v }))),
+          field(t('When paused'), select(sceneOpts, cin.on_pause || '', (v) => setCinema({ on_pause: v }))),
+          field(t('When stopped'), select(sceneOpts, cin.on_stop || '', (v) => setCinema({ on_stop: v }))))) : null);
+  }
+
+  function speakersCard(list) {
+    if (!list.length) return null;
+    return card({ title: t('Speakers and TVs'), sub: tn(list.filter((d) => d.on).length, '{n} playing', '{n} playing') },
+      h('div', { class: 'ctl-list' }, list.map((d) => h('div', { class: 'speaker' + (d.available ? '' : ' unavailable') },
+        h('div', { class: 'ctl-name' }, h('span', {}, d.name), h('small', {}, homeState(d))),
+        ...(d.media && d.available ? mediaControls(d) : [])))));
+  }
+
+  function sensorsCard(list) {
+    if (!list.length) return null;
+    return card({ title: t('Sensors'), cls: list.length > 4 ? 'wide' : '' },
+      h('div', { class: 'sensor-grid' }, list.map((d) => h('div', { class: 'sensor' + (d.available ? '' : ' unavailable') },
+        h('b', {}, d.value != null ? homeValue(d) : homeState(d)),
+        h('span', {}, d.name), h('small', {}, [roomOf(d), d.value != null ? homeState(d) : null].filter(Boolean).join(' · '))))));
+  }
+
+  function switchesCard(list) {
+    if (!list.length) return null;
+    return card({ title: t('Switches and plugs') },
+      h('div', { class: 'ctl-list' }, list.map((d) => h('div', { class: 'ctl-row two' + (d.available ? '' : ' unavailable') },
+        h('span', { class: 'ctl-icon' }, svg(ICON[d.kind] || ICON.switch)),
+        h('div', { class: 'ctl-name' }, h('span', {}, d.name), h('small', {}, [roomOf(d), homeState(d)].filter(Boolean).join(' · '))),
+        d.available ? switchBtn(d.name, d.on, () => homeDo(d, 'toggle')) : h('span')))));
+  }
+
   const PAGES = {
     bibliotek() {
       const mm = store.mm;
@@ -1868,6 +2138,15 @@
       const ids = homeModules();
       const cards = ids.map((id) => {
         const el = MODULES[id] && MODULES[id].render();
+        if (el && !editing) {
+          const at = ids.indexOf(id), moveTo = (to) => { const list = ids.filter((x) => x !== id); list.splice(Math.max(0, to), 0, id); saveDashboard({ ...dash(), modules: list }); };
+          addMenu(el, [
+            MODULES[id].page ? [t('Open'), () => go(MODULES[id].page)] : null,
+            at > 0 ? [t('Move up'), () => moveTo(at - 1)] : null,
+            at < ids.length - 1 ? [t('Move down'), () => moveTo(at + 1)] : null,
+            [t('Remove from home screen'), () => saveDashboard({ ...dash(), modules: ids.filter((x) => x !== id) }), 'danger'],
+          ]);
+        }
         return el ? (editing ? editableModule(id, el, ids) : el) : (editing ? editableModule(id, card({ title: MODULES[id].name() }, empty(t('Nothing to show yet.'))), ids) : null);
       });
       const bar = h('div', { class: 'wide-row home-bar' },
@@ -1960,27 +2239,25 @@
       const roomPill = (label, value) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(store.room === value), onClick: () => { store.room = value; renderPage(); } }, label);
       const list = hm.devices.filter((d) => !store.room || d.room === store.room);
       const scenes = hm.scenes.filter((d) => !store.room || !d.room || d.room === store.room);
-      const cin = hm.cinema || {};
-      const sceneOpts = [['', t('Do nothing')], ...hm.scenes.map((d) => [d.id, d.name])];
-      const playback = devices().filter((d) => ['TV', 'DESKTOP', 'TABLET'].includes(d.type));
-      const setCinema = (patch) => saveHome({ cinema: { ...cin, ...patch } });
-
+      const of = (...kinds) => list.filter((d) => kinds.includes(d.kind));
+      const doors = list.filter((d) => d.kind === 'sensor' && d.device_class === 'door');
+      const sensors = list.filter((d) => d.kind === 'sensor' && d.device_class !== 'door');
+      const known = ['light', 'climate', 'lock', 'camera', 'doorbell', 'media', 'sensor', 'switch', 'fan', 'cover', 'scene'];
+      const cards = [
+        lightingCard(of('light')),
+        climateCard(of('climate')),
+        securityCard(of('lock'), doors, of('camera', 'doorbell')),
+        automationsCard(scenes),
+        speakersCard(of('media')),
+        sensorsCard(sensors),
+        switchesCard(of('switch', 'fan', 'cover')),
+        ...list.filter((d) => !known.includes(d.kind)).map(deviceTile),
+      ].filter(Boolean);
       return [
-        h('div', { class: 'wide-row' },
-          h('div', { class: 'room-pills', role: 'group', 'aria-label': t('Rooms') }, roomPill(t('All'), ''), hm.rooms.map((r) => roomPill(r, r))),
-          scenes.length ? h('div', { class: 'room-pills' }, scenes.map((d) =>
-            h('button', { type: 'button', class: 'scene-pill', onClick: () => homeDo(d, 'activate') }, svg(ICON.scene), d.name))) : null),
-        eventsCard(),
-        ...(list.length ? list.map(deviceTile) : [card({ title: t('No devices'), cls: 'wide' }, empty(t('Home Assistant has no lights, switches or sensors in this room.')))]),
-        card({ title: t('Cinema mode'), sub: t('Runs a scene when a movie starts, pauses or stops'), cls: 'wide',
-          head: pill(cin.enabled ? t('On') : t('Off'), cin.enabled ? 'ok' : '') },
-          sw(t('Cinema mode'), cin.enabled, (on) => setCinema({ enabled: on })),
-          h('div', { class: 'fields' },
-            field(t('Playback device'), select([['', t('Any Aura device')], ...playback.map((d) => [d.id, d.name])], cin.device_id || '', (v) => setCinema({ device_id: v }))),
-            field(t('When a movie starts'), select(sceneOpts, cin.on_play || '', (v) => setCinema({ on_play: v }))),
-            field(t('When paused'), select(sceneOpts, cin.on_pause || '', (v) => setCinema({ on_pause: v }))),
-            field(t('When stopped'), select(sceneOpts, cin.on_stop || '', (v) => setCinema({ on_stop: v })))),
-          hm.scenes.length ? null : empty(t('Create scenes in Home Assistant or the Hue app first, for example "Movie" and "Normal".'))),
+        h('div', { class: 'wide-row page-bar' },
+          h('div', { class: 'room-pills', role: 'group', 'aria-label': t('Rooms') }, roomPill(t('All rooms'), ''), hm.rooms.map((r) => roomPill(r, r))),
+          h('button', { type: 'button', class: 'btn primary', onClick: () => go('integrasjoner') }, svg('M12 5v14M5 12h14'), t('Add device'))),
+        ...(cards.length ? cards : [card({ title: t('No devices'), cls: 'wide' }, empty(t('Home Assistant has no lights, switches or sensors in this room.')))]),
       ];
     },
 
