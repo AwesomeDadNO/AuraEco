@@ -32,11 +32,17 @@ interface JvmEnv {
     /** Where AuraConnect callbacks run: the UI thread. */
     val callbackExecutor: Executor
     fun audio(): AudioBackend
+    val localCastAudioCache: LocalCastAudioCache? get() = null
     /** Video inside the app (UltraMax, Plex/Jellyfin/Emby). [url] is never shown or logged. [expanded] = fullscreen. */
     @Composable fun VideoPlayer(session: VideoSession, expanded: Boolean, onExpand: (Boolean) -> Unit, onClose: () -> Unit)
     @Composable fun ScreensaverVideo(resourcePath: String, modifier: androidx.compose.ui.Modifier) {}
     fun setMusicFullscreen(enabled: Boolean) {}
     val spotify: SpotifyRedirect
+}
+
+/** Cache a verified phone-local AuraPlay source and return a local playback URL. */
+interface LocalCastAudioCache {
+    suspend fun load(senderId: String, ref: String, open: suspend () -> String?): String?
 }
 
 object ScreensaverResources {

@@ -8,7 +8,10 @@ import no.aura.cortex.CortexJson
 import no.aura.os.v2.mediaserver.JsonOut
 import no.aura.os.v2.mediaserver.MediaHttp
 import no.aura.os.v2.mediaserver.MediaRequest
+import no.aura.os.v2.mediaserver.MediaResponse
 import no.aura.os.v2.mediaserver.ServerAddress
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TimeSource
 
 internal typealias CoreJson = Map<String, Any?>
 
@@ -41,6 +44,8 @@ internal class AuraCoreClient(
     private val deviceName: String,
     private val deviceType: String,
     private val route: (String) -> String? = { null },
+    /** Finds AuraCore servers on the home network, to follow this one when it gets a new address. */
+    private val discover: suspend () -> List<CoreDiscovery> = { emptyList() },
 ) {
     internal class Pairing(val server: CoreServer, val address: ServerAddress, val token: String)
     val musicSession: Pairing? get() = pairing
@@ -162,10 +167,22 @@ internal class AuraCoreClient(
             mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
 
+    suspend fun mediaRequest(path: String) = authenticated("GET", "/media$path")
+    suspend fun mediaSearch(query: String) = mediaRequest("/search?q=" + query.take(100).encoded())
+    fun mediaUrl(value: Any?, kind: String): String? {
+        val current = pairing ?: return null
+        return coreMediaPath(value, kind)?.let { routedBase(current.address.base).trimEnd('/') + it }
+    }
+
     // Smart home on AuraCore (Home Assistant, Hue, Matter, Google Nest): needs remote-control rights.
     suspend fun home() = authenticated("GET", "/home")
-    suspend fun homeAction(id: String, action: String, value: Double? = null) =
-        authenticated("POST", "/home/action", buildMap { put("entity_id", id); put("action", action); if (value != null) put("value", value) })
+    suspend fun homeAction(id: String, action: String, value: Double? = null, option: String? = null) =
+        authenticated("POST", "/home/action", buildMap {
+            put("entity_id", id)
+            put("action", action)
+            if (value != null) put("value", value)
+            if (option != null) put("option", option)
+        })
     /** Doorbell presses and camera events as they happen. Returns the HTTP status when the stream ends. */
     suspend fun homeEvents(onEvent: suspend (CoreJson) -> Unit): Int {
         val current = pairing ?: return 401
@@ -173,7 +190,58 @@ internal class AuraCoreClient(
             mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
 
-    fun routedBase(base: String): String = route(base) ?: base
+    suspend fun maintenanceStatus() = authenticated("GET", "/link/maintenance")
+    suspend fun maintenanceErrors() = authenticated("GET", "/link/maintenance/errors")
+    suspend fun maintenanceBackup() = authenticated("POST", "/link/maintenance/backup")
+    suspend fun maintenanceRestart() = authenticated("POST", "/link/maintenance/restart")
+
+    // When the Tailscale tunnel stops answering while the home network works, every AuraCore address (calls,
+    // music, film streams, pictures) goes over the home network for a minute before the tunnel is tried again.
+    private var tunnelDown: TimeSource.Monotonic.ValueTimeMark? = null
+
+    fun routedBase(base: String): String {
+        if (tunnelDown?.let { it.elapsedNow() < 60.seconds } == true) return base
+        return route(base) ?: base
+    }
+
+    /**
+     * Sends a call to AuraCore: through the built-in Tailscale while it is connected, straight over the home
+     * network when the tunnel does not answer, and, when the saved address does not answer at all (the server
+     * got a new IP address), to the same AuraCore found again on the network.
+     */
+    private suspend fun send(address: ServerAddress, method: String, path: String, headers: Map<String, String>, body: String?): MediaResponse {
+        val routed = routedBase(address.base)
+        var reply = http.send(MediaRequest(method, routed + "/api/v1$path", headers, body))
+        if (reply.code == 0 && routed != address.base) {
+            reply = http.send(MediaRequest(method, address.base + "/api/v1$path", headers, body))
+            if (reply.code != 0) tunnelDown = TimeSource.Monotonic.markNow()
+        }
+        if (reply.code == 0 && pairing?.address == address) {
+            relocate()?.let { moved -> reply = http.send(MediaRequest(method, moved.base + "/api/v1$path", headers, body)) }
+        }
+        return reply
+    }
+
+    private var lastSearch: TimeSource.Monotonic.ValueTimeMark? = null
+
+    /** Looks for this AuraCore (same server id) under a new address on the network and keeps the pairing. */
+    private suspend fun relocate(): ServerAddress? {
+        val current = pairing ?: return null
+        if (lastSearch?.let { it.elapsedNow() < 30.seconds } == true) return null
+        lastSearch = TimeSource.Monotonic.markNow()
+        for (found in runCatching { discover() }.getOrDefault(emptyList())) {
+            val base = address(found.address) ?: continue
+            if (base == current.address) continue
+            val info = http.send(MediaRequest("GET", base.base + "/api/v1/link/info"))
+            if (info.code !in 200..299 || parseCoreJson(info.body)?.get("server_id") != current.server.id) continue
+            val record = JsonOut.obj("server_id" to current.server.id, "server_name" to current.server.name,
+                "address" to base.base, "token" to current.token)
+            if (!runCatching { vault.put("pairing", record); vault.get("pairing") == record }.getOrDefault(false)) return null
+            pairing = Pairing(CoreServer(current.server.id, current.server.name, base.base), base, current.token)
+            return base
+        }
+        return null
+    }
 
     private suspend fun authenticated(method: String, path: String, body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {
         val current = pairing ?: return CoreResult.Error(401, "Koble til AuraCore først.")
@@ -186,7 +254,7 @@ internal class AuraCoreClient(
             if (token != null) put("Authorization", "Bearer $token")
             if (path.startsWith("/sync/")) put("X-Profile-ID", profileId)
         }
-        val reply = http.send(MediaRequest(method, routedBase(address.base) + "/api/v1$path", headers, body?.let(JsonOut::write)))
+        val reply = send(address, method, path, headers, body?.let(JsonOut::write))
         if (reply.code !in 200..299) return CoreResult.Error(reply.code, when (reply.code) {
             0 -> "Kunne ikke nå AuraCore."
             400 -> if (path == "/link/claim") "Koden er feil eller utløpt." else "AuraCore avviste forespørselen."

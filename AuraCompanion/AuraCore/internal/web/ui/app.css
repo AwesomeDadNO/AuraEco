@@ -552,3 +552,20 @@ input.dim:disabled { opacity: .4; }
 .step-val { display: inline-flex; align-items: center; gap: 6px; }
 .step-num { width: 78px; height: 40px; border-radius: 12px; border: 0; background: var(--pill); padding: 0 10px; color: var(--text); }
 @media (max-width: 640px) { .scene-dev { grid-template-columns: 1fr; } }
+
+/* Folder picker */
+.path-input { display: flex; gap: 8px; align-items: center; }
+.path-input input { flex: 1; min-width: 0; }
+.path-input .btn { flex-shrink: 0; }
+.folder-panel { width: min(640px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 96px); }
+.folder-roots { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 26px 10px; }
+.folder-roots .room-pill { height: 38px; padding: 0 16px; font-size: 14px; }
+.folder-crumbs { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 0 26px 10px; font-size: 13px; }
+.crumb { border: 0; background: transparent; color: var(--brand); cursor: pointer; padding: 2px 4px; border-radius: 6px; font: inherit; }
+.crumb:hover { background: var(--pill); }
+.folder-list { display: flex; flex-direction: column; gap: 4px; padding: 0 26px 12px; overflow-y: auto; min-height: 220px; }
+.folder-list .folder-row { display: flex; align-items: center; gap: 12px; height: 46px; padding: 0 14px; border: 0; border-radius: 12px; background: var(--nav); color: var(--text); cursor: pointer; text-align: left; font: inherit; font-size: 15px; grid-template-columns: none; }
+.folder-list .folder-row:hover { background: var(--pill-hover); }
+.folder-list .folder-row svg { color: var(--brand); flex-shrink: 0; }
+.folder-list .folder-row.up svg { color: var(--text-2); }
+.folder-chosen { overflow-wrap: anywhere; }

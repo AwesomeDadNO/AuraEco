@@ -17,12 +17,25 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     actual fun select(prefs: JvmPrefs) { store = create(prefs) }
 
     @Composable
+    actual fun ProfileSwitches() {
+        if (store.count == 0) return
+        PluginSwitchList {
+            if (store.demoInstalled) ProfilePluginSwitch(StoreDemo.name, store.demoEnabled, store::setDemoEnabled)
+            store.plugins.forEach { plugin ->
+                key(plugin.id, plugin.origin) {
+                    ProfilePluginSwitch(plugin.name, store.isEnabled(plugin)) { store.setEnabled(plugin, it) }
+                }
+            }
+        }
+    }
+
+    @Composable
     actual fun Configure(ultraMax: AuraStoreBuiltInPlugin) = InstalledPluginTabs(store, ultraMax)
     actual val supported = true
     actual val pages get() = store.pages
     actual suspend fun pageDocument(endpoint: String) = AuraStoreNetwork.json(endpoint)
-    actual fun installed(id: String) = store.plugins.any { it.id == id }
-    actual val installedCount get() = store.plugins.size + if (store.demoInstalled) 1 else 0
+    actual fun installed(id: String) = store.active(id)
+    actual val installedCount get() = store.count
     actual fun supports(titleKey: String) = store.supports(titleKey)
     actual suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?) =
         store.sources(titleKey, imdb, season, episode)

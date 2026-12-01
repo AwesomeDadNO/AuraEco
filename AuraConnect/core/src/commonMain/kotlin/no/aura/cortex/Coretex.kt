@@ -285,16 +285,33 @@ data class AuraTrackReference(
     }
 }
 
+/** Repeat modes shared across AuraPlay controllers and receivers (v2+ wire value for "repeatMode"). */
+object AuraRepeatMode {
+    const val OFF = "off"
+    const val ALL = "all"
+    const val ONE = "one"
+    val ALL_MODES = setOf(OFF, ALL, ONE)
+
+    fun normalize(mode: String?, on: Boolean?): String = when (mode?.lowercase()) {
+        OFF -> OFF
+        ALL -> ALL
+        ONE -> ONE
+        else -> if (on == true) ALL else OFF
+    }
+}
+
 /** Platform adapter implemented by the receiving app around its own live music player. */
 interface AuraPlaybackTarget {
     fun resume(); fun pause(); fun next(); fun previous()
     fun seek(positionMs: Long)
     fun setShuffle(on: Boolean?); fun setRepeat(on: Boolean?)
+    /** Three-state repeat: "off" (no repeat), "all" (repeat playlist/queue), "one" (repeat current track). */
+    fun setRepeatMode(mode: String) { setRepeat(mode != AuraRepeatMode.OFF) }
     fun add(track: AuraTrackReference, position: String)
     fun removeFromQueue(index: Int); fun moveInQueue(from: Int, to: Int); fun clearQueue()
     /** Replace the queue with [track] + [upcoming] and start playing at [positionMs] (AuraPlay v2; 0 = from the start). */
     fun handoff(track: AuraTrackReference, upcoming: List<AuraTrackReference>, positionMs: Long)
-    /** Keys: title, artist, album, cover, playing, positionMs, durationMs, index, shuffle, repeat, queue[{id,title,artist,cover}]. */
+    /** Keys: title, artist, album, cover, playing, positionMs, durationMs, index, shuffle, repeat, repeatMode, queue[{id,title,artist,cover}]. */
     fun snapshot(): Map<String, Any?>
 }
 
@@ -315,7 +332,10 @@ class AuraPlaybackCommandHandler(private val target: () -> AuraPlaybackTarget?) 
             AuraConnectContract.PLAYBACK_PREVIOUS -> player.previous()
             AuraConnectContract.PLAYBACK_SEEK -> player.seek((args["positionMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L)
             AuraConnectContract.PLAYBACK_SHUFFLE -> player.setShuffle(args["on"] as? Boolean)
-            AuraConnectContract.PLAYBACK_REPEAT -> player.setRepeat(args["on"] as? Boolean)
+            AuraConnectContract.PLAYBACK_REPEAT -> {
+                val mode = (args["mode"] as? String)?.lowercase()?.takeIf { it in AuraRepeatMode.ALL_MODES }
+                if (mode != null) player.setRepeatMode(mode) else player.setRepeat(args["on"] as? Boolean)
+            }
             AuraConnectContract.QUEUE_ADD -> {
                 val track = AuraTrackReference.fromWire(args["track"])
                     ?: (args["trackId"] as? String)?.takeIf { it.isNotBlank() }?.let { AuraTrackReference(it, "", "", 0L) }

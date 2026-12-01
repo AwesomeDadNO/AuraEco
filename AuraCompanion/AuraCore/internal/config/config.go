@@ -146,6 +146,7 @@ type Device struct {
 	TokenHash   string    `json:"token_hash"` // SHA-256 of Bearer token
 	CanInvite   bool      `json:"can_invite"`
 	CanStream   bool      `json:"can_stream"`
+	CanMaintain bool      `json:"can_maintain,omitempty"`
 	CanRemote   bool      `json:"can_remote"`
 	CanDownload bool      `json:"can_download"`
 	PairedAt    time.Time `json:"paired_at"`

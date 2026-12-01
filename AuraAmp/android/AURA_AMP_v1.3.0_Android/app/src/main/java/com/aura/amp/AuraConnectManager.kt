@@ -1,11 +1,16 @@
 package com.aura.amp
 
 import android.content.Context
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.os.Handler
 import android.os.Looper
 import android.widget.Toast
 import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.data.UserPreferences
+import com.aura.amp.player.RepeatMode
 import com.aura.amp.ui.model.Track
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -40,6 +45,7 @@ object AuraConnectManager {
         val shuffle: Boolean = false, val repeat: Boolean = false, val index: Int = -1, val queueOffset: Int = 0,
         val queueItems: List<QueueItem> = emptyList(), val message: String? = null, val auraplay: Int = 1,
         val updatedAt: Long = 0,
+        val repeatMode: RepeatMode = if (repeat) RepeatMode.ALL else RepeatMode.OFF,
     ) {
         /** v1 shape kept for existing UI: (title, artist) of the current and upcoming songs. */
         val queue: List<Pair<String, String>> get() = queueItems.map { it.title to it.artist }
@@ -94,12 +100,21 @@ object AuraConnectManager {
     private val pollRunnable = object : Runnable {
         override fun run() {
             val id = connectedDeviceId ?: return
-            if (!pushing) {
+            val current = _remote.value
+            val staleLimitMs = if (current?.playing == true) 25_000L else 45_000L
+            val isStale = current == null || System.currentTimeMillis() - current.updatedAt > staleLimitMs
+            if (!pushing || isStale) {
                 AuraCortex.connect.call(id, AuraConnectContract.PLAYBACK_STATUS, emptyMap()) { res ->
-                    if (res.ok) main.post { applyState(res.data) }
+                    if (res.ok) {
+                        main.post { applyState(res.data) }
+                    } else if (unreachable(res) && connectedDeviceId == id) {
+                        // Proactively heal the AuraConnect session if Wi-Fi/power-save interrupted it.
+                        AuraCortex.connect.connect(id)
+                        controller?.renewNow()
+                    }
                 }
             }
-            main.postDelayed(this, if (pushing) 15_000L else 2_000L)
+            main.postDelayed(this, if (pushing) 12_000L else 2_000L)
         }
     }
 
@@ -118,6 +133,7 @@ object AuraConnectManager {
 
     private fun applyState(data: Map<String, Any?>) {
         val rows = (data["queue"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
+        val repeatMode = RepeatMode.fromWire(data["repeatMode"] as? String, data["repeat"] as? Boolean)
         _remote.value = RemoteState(
             title = data["title"] as? String ?: "",
             artist = data["artist"] as? String ?: "",
@@ -128,7 +144,7 @@ object AuraConnectManager {
             playing = data["playing"] as? Boolean ?: false,
             active = true,
             shuffle = data["shuffle"] as? Boolean ?: false,
-            repeat = data["repeat"] as? Boolean ?: false,
+            repeat = repeatMode != RepeatMode.OFF,
             index = (data["index"] as? Number)?.toInt() ?: -1,
             queueOffset = (data["queueOffset"] as? Number)?.toInt() ?: 0,
             queueItems = rows.map {
@@ -137,6 +153,7 @@ object AuraConnectManager {
             message = data["message"] as? String,
             auraplay = (data["auraplay"] as? Number)?.toInt() ?: 1,
             updatedAt = System.currentTimeMillis(),
+            repeatMode = repeatMode,
         )
     }
 
@@ -198,7 +215,40 @@ object AuraConnectManager {
             }
         } catch (_: Exception) {}
 
+        registerNetworkWatcher(app!!)
         scan()
+    }
+
+    private var networkCallbackRegistered = false
+    private val networkRecoverRunnable = Runnable {
+        val id = connectedDeviceId ?: return@Runnable
+        Thread({
+            runCatching { AuraCortex.restartNetwork() }
+            runCatching { mediaServer.restart() }
+            runCatching { AuraCortex.connect.connect(id) }
+            main.post { if (connectedDeviceId == id) controller?.renewNow() }
+        }, "auraplay-net-recover").apply { isDaemon = true }.start()
+    }
+
+    private fun registerNetworkWatcher(context: Context) {
+        if (networkCallbackRegistered) return
+        networkCallbackRegistered = true
+        runCatching {
+            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+            val req = NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .build()
+            cm.registerNetworkCallback(req, object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) = scheduleNetworkRecovery()
+                override fun onLinkPropertiesChanged(network: Network, linkProperties: android.net.LinkProperties) = scheduleNetworkRecovery()
+            })
+        }
+    }
+
+    private fun scheduleNetworkRecovery() {
+        if (connectedDeviceId == null) return
+        main.removeCallbacks(networkRecoverRunnable)
+        main.postDelayed(networkRecoverRunnable, 1_200L)
     }
 
     // ---- one-tap pairing on the same Wi-Fi (codeless, numeric comparison) ------------------------------------
@@ -239,6 +289,7 @@ object AuraConnectManager {
         _message.value = "Playing on ${tv.name}"
         keepScanning = false
         startFollowing(tv.deviceId)
+        app?.let { AuraPlayCastService.start(it) }
         app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.putString(KEY_ACTIVE_TV, tv.deviceId)?.apply()
     }
 
@@ -267,6 +318,7 @@ object AuraConnectManager {
         _remote.value = null
         _phase.value = Phase.IDLE
         _message.value = "Playing on this phone"
+        app?.let { AuraPlayCastService.stop(it) }
         app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.remove(KEY_ACTIVE_TV)?.apply()
         handOver?.let { (tracks, positionMs) ->
             com.aura.amp.player.AudioPlayerManager.endMirror()
@@ -433,6 +485,7 @@ object AuraConnectManager {
                     keepScanning = false
                     try { AuraCortex.connect.stopScanning() } catch (_: Exception) {}
                     paired?.let { startFollowing(it.deviceId) }
+                    app?.let { AuraPlayCastService.start(it) }
                     refreshPaired()
                     app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()
                         ?.putString(KEY_LAST_TV, device.name)?.putString(KEY_ACTIVE_TV, paired?.deviceId)?.apply()
@@ -471,16 +524,41 @@ object AuraConnectManager {
     fun togglePlay() = if (_remote.value?.playing == true) pause() else resume()
     fun seek(positionMs: Long) = command(AuraConnectContract.PLAYBACK_SEEK, mapOf("positionMs" to positionMs.coerceAtLeast(0)))
     fun setShuffle(on: Boolean) = command(AuraConnectContract.PLAYBACK_SHUFFLE, mapOf("on" to on))
-    fun setRepeat(on: Boolean) = command(AuraConnectContract.PLAYBACK_REPEAT, mapOf("on" to on))
+    fun setRepeat(on: Boolean) = setRepeatMode(if (on) RepeatMode.ALL else RepeatMode.OFF)
+    fun setRepeatMode(mode: RepeatMode): Boolean {
+        _remote.value = _remote.value?.copy(repeat = mode != RepeatMode.OFF, repeatMode = mode)
+        return command(
+            AuraConnectContract.PLAYBACK_REPEAT,
+            mapOf("on" to (mode != RepeatMode.OFF), "mode" to mode.wireValue),
+        )
+    }
+    fun cycleRepeat() {
+        val current = _remote.value?.repeatMode ?: RepeatMode.OFF
+        val next = when (current) {
+            RepeatMode.OFF -> RepeatMode.ALL
+            RepeatMode.ALL -> RepeatMode.ONE
+            RepeatMode.ONE -> RepeatMode.OFF
+        }
+        setRepeatMode(next)
+    }
     fun removeFromQueue(index: Int) = command(AuraConnectContract.QUEUE_REMOVE, mapOf("index" to index))
     fun clearUpcoming() = command(AuraConnectContract.QUEUE_CLEAR)
 
-    private fun command(op: String, args: Map<String, Any?> = emptyMap()): Boolean {
+    private fun command(op: String, args: Map<String, Any?> = emptyMap(), retryOnTransient: Boolean = true): Boolean {
         val id = connectedDeviceId ?: return false.also { _message.value = "Not connected to a TV" }
         AuraCortex.connect.call(id, op, args) { res ->
             main.post {
+                if (connectedDeviceId != id) return@post
                 when {
                     res.ok -> applyState(res.data)
+                    retryOnTransient && res.error in setOf(CallError.UNREACHABLE, CallError.TIMEOUT) -> {
+                        // A brief Wi-Fi sleep or power-save blip shouldn't tear down the cast session: reconnect and retry once.
+                        AuraCortex.connect.connect(id)
+                        controller?.renewNow()
+                        main.postDelayed({
+                            if (connectedDeviceId == id) command(op, args, retryOnTransient = false)
+                        }, 1_200L)
+                    }
                     unreachable(res) -> fallBackToPhone { }
                     else -> _message.value = res.message ?: "Command failed"
                 }
@@ -498,18 +576,35 @@ object AuraConnectManager {
         }
         val deviceName = _connectedTo.value?.name ?: "The TV"
         rememberCast(listOf(track))
+        sendQueueAdd(id, track, next, deviceName, retryOnTransient = true)
+        return true
+    }
+
+    private fun sendQueueAdd(
+        id: String,
+        track: Track,
+        next: Boolean,
+        deviceName: String,
+        retryOnTransient: Boolean,
+    ) {
         AuraCortex.connect.call(id, AuraConnectContract.QUEUE_ADD,
             mapOf("track" to wireTrack(track).toWire(), "position" to if (next) "next" else "end")) { res ->
             main.post {
                 if (connectedDeviceId != id) return@post
                 when {
                     res.ok -> applyState(res.data)
+                    retryOnTransient && res.error in setOf(CallError.UNREACHABLE, CallError.TIMEOUT) -> {
+                        AuraCortex.connect.connect(id)
+                        controller?.renewNow()
+                        main.postDelayed({
+                            if (connectedDeviceId == id) sendQueueAdd(id, track, next, deviceName, retryOnTransient = false)
+                        }, 1_200L)
+                    }
                     unreachable(res) -> queueError("Could not confirm the queue change on $deviceName. Check its queue before trying again.")
                     else -> queueError(res.message ?: "$deviceName did not accept the queue change.")
                 }
             }
         }
-        return true
     }
 
     private fun queueError(message: String) {
@@ -538,15 +633,38 @@ object AuraConnectManager {
         val ordered = (playable.drop(start) + playable.take(start)).take(TV_QUEUE_LIMIT + 1)
         rememberCast(ordered)
         val wire = ordered.map { wireTrack(it).toWire() }
+        sendHandoff(id, ordered, wire, positionMs, retryOnTransient = true)
+        return "Playing on ${_connectedTo.value?.name ?: "TV"}"
+    }
+
+    private fun sendHandoff(
+        id: String,
+        ordered: List<Track>,
+        wire: List<Map<String, Any?>>,
+        positionMs: Long,
+        retryOnTransient: Boolean,
+    ) {
         AuraCortex.connect.call(id, AuraConnectContract.PLAYBACK_HANDOFF,
             mapOf("track" to wire.first(), "upcoming" to wire.drop(1), "positionMs" to positionMs.coerceAtLeast(0))) { res ->
             main.post {
-                if (res.ok) { applyState(res.data); _message.value = "Playing on ${_connectedTo.value?.name ?: "TV"}" }
-                else if (unreachable(res)) fallBackToPhone { com.aura.amp.player.AudioPlayerManager.playQueue(ordered, 0, app, positionMs) }
-                else _message.value = res.message ?: "The TV didn't accept the queue"
+                if (connectedDeviceId != id) return@post
+                when {
+                    res.ok -> {
+                        applyState(res.data)
+                        _message.value = "Playing on ${_connectedTo.value?.name ?: "TV"}"
+                    }
+                    retryOnTransient && res.error in setOf(CallError.UNREACHABLE, CallError.TIMEOUT) -> {
+                        AuraCortex.connect.connect(id)
+                        controller?.renewNow()
+                        main.postDelayed({
+                            if (connectedDeviceId == id) sendHandoff(id, ordered, wire, positionMs, retryOnTransient = false)
+                        }, 1_200L)
+                    }
+                    unreachable(res) -> fallBackToPhone { com.aura.amp.player.AudioPlayerManager.playQueue(ordered, 0, app, positionMs) }
+                    else -> _message.value = res.message ?: "The TV didn't accept the queue"
+                }
             }
         }
-        return "Playing on ${_connectedTo.value?.name ?: "TV"}"
     }
 
     /** Metadata + source identifiers only — never a stream URL or a server token. */

@@ -24,7 +24,20 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 
-enum class RepeatMode { OFF, ALL, ONE }
+enum class RepeatMode(val wireValue: String) {
+    OFF("off"),
+    ALL("all"),
+    ONE("one");
+
+    companion object {
+        fun fromWire(mode: String?, on: Boolean?): RepeatMode = when (mode?.lowercase()) {
+            "off" -> OFF
+            "all" -> ALL
+            "one" -> ONE
+            else -> if (on == true) ALL else OFF
+        }
+    }
+}
 
 /**
  * Single-player audio engine with a real queue: next / previous, shuffle, and repeat (off / all / one) with
@@ -113,7 +126,7 @@ object AudioPlayerManager {
         _durationMs.value = state.durationMs.coerceAtLeast(1000L)
         _progressFraction.value = remoteFraction(state)
         _shuffle.value = state.shuffle
-        _repeatMode.value = if (state.repeat) RepeatMode.ALL else RepeatMode.OFF
+        _repeatMode.value = state.repeatMode
         _queue.value = items
     }
 
@@ -287,13 +300,13 @@ object AudioPlayerManager {
 
     // ---- Transport ----------------------------------------------------------
 
-    /** Advance to the next track (wraps when repeat is ALL; stops at the end otherwise). */
+    /** Advance to the next track (wraps when repeat is active; stops at the end otherwise). */
     fun next() {
         if (mirroring) { AuraConnectManager.next(); return }
         if (playOrder.isEmpty()) return
         when {
             pos < playOrder.lastIndex -> { pos++; playCurrent() }
-            _repeatMode.value == RepeatMode.ALL -> { pos = 0; playCurrent() }
+            _repeatMode.value != RepeatMode.OFF -> { pos = 0; playCurrent() }
             else -> { /* end of queue, no repeat: stay on last track */ }
         }
     }
@@ -317,7 +330,12 @@ object AudioPlayerManager {
     fun skipPrevious() = previous()
 
     fun toggleShuffle() {
-        if (mirroring) { AuraConnectManager.setShuffle(!_shuffle.value); return }
+        if (mirroring || AuraConnectManager.isCasting) {
+            val next = !_shuffle.value
+            _shuffle.value = next
+            AuraConnectManager.setShuffle(next)
+            return
+        }
         val currentBaseIdx = playOrder.getOrNull(pos) ?: 0
         _shuffle.value = !_shuffle.value
         if (baseQueue.isEmpty()) return
@@ -331,14 +349,20 @@ object AudioPlayerManager {
         }
     }
 
-    /** Cycle OFF → ALL → ONE → OFF. */
+    /** Set repeat mode directly (OFF = no repeat, ALL = repeat playlist, ONE = repeat current track). */
+    fun setRepeatMode(mode: RepeatMode) {
+        _repeatMode.value = mode
+        if (mirroring || AuraConnectManager.isCasting) AuraConnectManager.setRepeatMode(mode)
+    }
+
+    /** Cycle OFF → ALL (repeat playlist) → ONE (repeat current track) → OFF. */
     fun cycleRepeat() {
-        if (mirroring) { AuraConnectManager.setRepeat(_repeatMode.value == RepeatMode.OFF); return }
-        _repeatMode.value = when (_repeatMode.value) {
+        val next = when (_repeatMode.value) {
             RepeatMode.OFF -> RepeatMode.ALL
             RepeatMode.ALL -> RepeatMode.ONE
             RepeatMode.ONE -> RepeatMode.OFF
         }
+        setRepeatMode(next)
     }
 
     // ---- Internals ----------------------------------------------------------

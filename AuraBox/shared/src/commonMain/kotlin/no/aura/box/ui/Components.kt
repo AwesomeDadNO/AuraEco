@@ -50,7 +50,9 @@ internal val SurfaceColor = Color(0xFF242D31)
 internal val PanelColor = Color(0xFF252E32)
 internal val PillDark = Color(0xFF2A2D2F)
 internal val Muted = Color(0xFF959CA3)
-internal val Backdrop = Brush.verticalGradient(listOf(Color(0xFF202B30), Night, Night))
+val AuraBackdropTop = Color(0xFF202B30)
+internal val Backdrop = Brush.verticalGradient(listOf(AuraBackdropTop, Night, Night))
+val LocalStrongDpadFocus = androidx.compose.runtime.staticCompositionLocalOf { false }
 internal val PanelShape = RoundedCornerShape(28.dp)
 
 internal fun TmdbTitle.summary(): String =
@@ -74,6 +76,7 @@ internal fun Pill(
     val (source, lit) = rememberHighlight()
     Row(
         modifier.heightIn(min = 46.dp).clip(CircleShape).background(if (primary) Color.White else if (lit) Color(0xFF383C3F) else PillDark)
+            .then(if (LocalStrongDpadFocus.current && lit) Modifier.border(3.dp, Brand, CircleShape) else Modifier)
             .hoverable(source).clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
             .padding(start = if (!primary && icon != null) 14.dp else 22.dp, end = if (primary && icon != null) 5.dp else 22.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -98,6 +101,7 @@ internal fun Panel(modifier: Modifier = Modifier, content: @Composable ColumnSco
 internal fun FilterButton(label: String, selected: Boolean, modifier: Modifier = Modifier, selectedColor: Color = Mint, onClick: () -> Unit) {
     val (source, lit) = rememberHighlight()
     Row(modifier.heightIn(min = 38.dp).clip(CircleShape).background(if (selected) selectedColor else if (lit) Color(0xFF383C3F) else PillDark)
+        .then(if (LocalStrongDpadFocus.current && lit) Modifier.border(3.dp, Color.White, CircleShape) else Modifier)
         .hoverable(source).clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
         .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically) {
         // Light text on Aura orange (colour spec); dark text on the light selection colours.

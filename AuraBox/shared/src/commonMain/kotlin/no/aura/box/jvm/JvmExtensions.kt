@@ -62,10 +62,47 @@ import no.aura.compat.URI
 class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override val syncSimklPlayback = true
     internal val auraCore = createAuraCore(env)
+    private val coreMedia = no.aura.corelink.CoreMedia(auraCore)
+    override val hasAuraCoreMedia get() = auraCore.server != null && !auraStoreRestricted
+    override val sharedVideoActive get() = video != null
+    override fun closeSharedVideo() { video = null; videoExpanded = false }
+
+    @Composable
+    override fun CoreMediaPage(entry: Modifier) {
+        if (!hasAuraCoreMedia) return
+        key(auraCore.server?.id) {
+            AuraCoreMediaPage(coreMedia, entry) { item, file ->
+                val medium = when (item.kind) {
+                    no.aura.corelink.CoreMediaKind.Movies -> no.aura.box.PlaybackMedium.Movie
+                    no.aura.corelink.CoreMediaKind.Shows -> no.aura.box.PlaybackMedium.Series
+                    else -> null
+                }
+                playVideo(VideoSession(file.title.ifBlank { item.title },
+                    listOf(VideoSource("AuraCore", item.title, file.quality) { file.url }),
+                    artwork = item.artwork, audioLanguage = audioLanguage.ifBlank { null },
+                    subtitleLanguage = subtitleLanguage.ifBlank { null }, playbackMedium = medium))
+            }
+        }
+    }
+
+    override suspend fun coreMediaSources(title: String, titleKey: String, season: Int?, episode: Int?): List<no.aura.box.AuraStoreSource> {
+        if (!hasAuraCoreMedia) return emptyList()
+        val ref = TitleRef.parse(titleKey) ?: return emptyList()
+        val series = ref.type == MediaType.TV
+        if (series && (season == null || episode == null)) return emptyList()
+        val item = coreMedia.match(title, ref.id, series) ?: return emptyList()
+        return coreMedia.files(item).orEmpty().filter {
+            !series || it.season == season && episode != null && it.episode?.let { first -> episode in first..(it.episodeEnd ?: first) } == true
+        }.map { file ->
+            no.aura.box.AuraStoreSource(file.quality.ifBlank { "AuraCore" }, "AuraCore", file.height, file.url)
+        }
+    }
     private val coreSmartHome = object : no.aura.box.SmartHomeLink {
         override suspend fun snapshot() = (auraCore.home() as? no.aura.corelink.CoreResult.Ok)?.data
         override suspend fun action(id: String, action: String, value: Double?) =
             auraCore.homeAction(id, action, value) is no.aura.corelink.CoreResult.Ok
+        override suspend fun actionOption(id: String, action: String, option: String) =
+            auraCore.homeAction(id, action, option = option) is no.aura.corelink.CoreResult.Ok
         override suspend fun events(onEvent: suspend (Map<String, Any?>) -> Unit) = auraCore.homeEvents(onEvent)
     }
     /** Reads AuraCore's pairing state, so the menu entry appears and disappears with the pairing. */
@@ -231,18 +268,19 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     internal val playback = PlaybackSettings({ profileCodeStore(pluginProfile) }, pluginProfiles.prefs(pluginProfile))
     private var activePluginPrefs by mutableStateOf(pluginProfiles.prefs(pluginProfile))
     private val auraStore = AuraStoreApi(activePluginPrefs)
-    override val pluginPages get() = if (auraStoreRestricted) emptyList() else auraStore.pages
+    private var pluginShareTargets by mutableStateOf(emptyList<no.aura.box.AuraBackupProfile>())
+    override val pluginPages get() = auraStore.pages.filter { !auraStoreRestricted || it.layout == "catalog_rows" }
 
     @Composable
-    override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)?) {
-        if (page !in pluginPages) return
+    override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)?, policy: no.aura.box.ProfileOptions?) {
+        if (page !in pluginPages || auraStoreRestricted && policy == null) return
         val iptv = profileIptvSettings
         if (page.key == no.aura.box.AuraIptvId && iptv != null) {
             SharedIptvPage(page.title, iptv, entry, onSettings) { url, title ->
                 playVideo(VideoSession(title, listOf(VideoSource("Live TV", "", "") { url })))
             }
         } else {
-            no.aura.box.PluginDocumentPage(page, entry, auraStore::pageDocument, onSettings, onPlay ?: { url, title -> playVideo(url, title) }, onOpenTitle)
+            no.aura.box.PluginDocumentPage(page, entry, auraStore::pageDocument, onSettings, onPlay ?: { url, title -> playVideo(url, title) }, onOpenTitle, policy)
         }
     }
 
@@ -262,6 +300,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         return true
     }
     override val hasAuraStore = true
+    override val pluginCapacityCount get() = auraStore.installedCount
     override val installedAuraStorePlugins get() = auraStore.installedCount + if (playback.ultraMax.enabled) 1 else 0
     override fun hasAuraStoreSourceFor(titleKey: String) = !auraStoreRestricted && auraStore.supports(titleKey)
 
@@ -301,14 +340,25 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override fun AuraStorePage(modules: List<no.aura.box.AuraStoreModule>,
         ultraMax: no.aura.box.AuraStoreBuiltInPlugin?, urlField: (@Composable (String, (String) -> Unit) -> Unit)?) {
         val plugin = ultraMax ?: ultraMaxEntry()
-        if (auraStore.supported) auraStore.Content(modules, plugin, urlField)
-        else UltraMaxStoreListing(plugin)
+        CompositionLocalProvider(LocalPluginSharing provides pluginSharing()) {
+            if (auraStore.supported) auraStore.Content(modules, plugin, urlField)
+            else UltraMaxStoreListing(plugin)
+        }
     }
 
     private fun ultraMaxEntry() = no.aura.box.AuraStoreBuiltInPlugin(playback.ultraMax.enabled, playback.ultraMax::setEnabled) { UltraMaxSettings() }
 
+    private fun pluginSharing(): PluginSharing? {
+        if (pluginProfile != "p_admin" || auraStoreRestricted) return null
+        return PluginSharing(pluginShareTargets.filter { it.id != pluginProfile }, pluginProfiles::share)
+    }
+
+    @Composable override fun ProfilePluginSwitches() = auraStore.ProfileSwitches()
+
     @Composable override fun PluginsPage(ultraMax: no.aura.box.AuraStoreBuiltInPlugin?) {
-        key(pluginProfile) { auraStore.Configure(ultraMax ?: ultraMaxEntry()) }
+        CompositionLocalProvider(LocalPluginSharing provides pluginSharing()) {
+            key(pluginProfile) { auraStore.Configure(ultraMax ?: ultraMaxEntry()) }
+        }
     }
     internal val servers = MediaServers(env)
     private val ownerAmpLibrary = AmpLibrary(env.prefs("aura_amp_library"))
@@ -369,10 +419,16 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
      * player falls back to a Deezer match. Plex/Jellyfin/Emby need the same server signed in here; without a server id
      * from the sender, only an unambiguous single account of that kind is used.
      */
+    private suspend fun localCastUrl(senderId: String, ref: String): String? {
+        val cache = env.localCastAudioCache ?: return amp.openCastMedia(senderId, ref)
+        var stream: String? = null
+        return cache.load(senderId, ref) { amp.openCastMedia(senderId, ref).also { stream = it } } ?: stream
+    }
+
     private suspend fun castUrl(track: AmpTrack, cast: CastRef): String? = runCatching {
         val ref = cast.ref ?: return@runCatching null
         when (cast.source) {
-            AuraPlaySource.LOCAL -> cast.senderId?.let { amp.openCastMedia(it, ref) }
+            AuraPlaySource.LOCAL -> cast.senderId?.let { localCastUrl(it, ref) }
             AuraPlaySource.PLEX, AuraPlaySource.JELLYFIN, AuraPlaySource.EMBY -> {
                 val kind = when (cast.source) {
                     AuraPlaySource.PLEX -> no.aura.os.v2.mediaserver.ServerKind.PLEX
@@ -391,7 +447,10 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             } else null
             else -> null
         }
-    }.getOrNull()
+    }.getOrElse {
+        if (it is kotlinx.coroutines.CancellationException) throw it
+        null
+    }
     private data class AuraProgress(val request: WatchRequest, val position: Long, val duration: Long, val status: String)
     private val auraProgress = Channel<AuraProgress>(24, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     private val watchlistAdds = Channel<TitleRef>(Channel.UNLIMITED)
@@ -553,6 +612,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val refreshConnections by rememberUpdatedState(connectionsChanged)
         val pinAccess by rememberUpdatedState(parentalPin)
         val setAge by rememberUpdatedState(updateAge)
+        val recipients = if (canManage) rows() else emptyList()
+        SideEffect { pluginShareTargets = recipients }
         val sync = amp.localProfileSync
         DisposableEffect(sync) {
             sync.profiles = LocalProfileSync.Profiles({ list() }, { id ->
@@ -788,6 +849,15 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             if (ampEnabled && amc.connected) { amc.refresh(); amc.refreshMusicState(); amc.events() }
         }
         LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
+        val cache = env.localCastAudioCache
+        val upcoming = player.queue.drop((player.index + 1).coerceAtLeast(0)).take(2)
+        LaunchedEffect(player.request, player.remote, player.playing, upcoming) {
+            if (cache == null || player.remote != null || !player.playing) return@LaunchedEffect
+            for (track in upcoming) {
+                val cast = track.cast?.takeIf { it.source == AuraPlaySource.LOCAL } ?: continue
+                castUrl(track, cast)
+            }
+        }
         LaunchedEffect(player.advance) { if (player.advance > 0) player.next(automatic = true) }
     }
 
@@ -822,9 +892,10 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         var loading by remember(ref) { mutableStateOf(false) }
         var note by remember(ref) { mutableStateOf<String?>(null) }
         val series = ref.type == MediaType.TV
-        val preferredServer by produceState<String?>(null, ref, title, year, season, episode, servers.accounts) {
+        val preferredServer by produceState<String?>(null, ref, title, year, season, episode, servers.accounts, auraCore.server) {
             value = null
-            value = servers.matches(ref, title, year).firstOrNull { servers.playableMatch(it, season, episode) }?.account?.kind?.title
+            value = if (coreMediaSources(title, ref.key, season, episode).isNotEmpty()) "AuraCore"
+                else servers.matches(ref, title, year).firstOrNull { servers.playableMatch(it, season, episode) }?.account?.kind?.title
         }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -857,7 +928,10 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     private suspend fun resolveVideo(request: WatchRequest): String? {
         val detail = (no.aura.box.Catalog.details(request.ref) as? TmdbResult.Ok)?.value
-        val fromServers = servers.matches(request.ref, request.title, request.year).map { match ->
+        val fromCore = coreMediaSources(request.title, request.ref.key, request.season, request.episode).map { source ->
+            VideoSource(source.label, source.provider, source.height.takeIf { it > 0 }?.let { "${it}p" }.orEmpty()) { source.url }
+        }
+        val fromServers = fromCore + servers.matches(request.ref, request.title, request.year).map { match ->
             VideoSource(match.account.kind.title, match.account.serverName, "") {
                 servers.openMatch(listOf(match), request.season, request.episode)
             }

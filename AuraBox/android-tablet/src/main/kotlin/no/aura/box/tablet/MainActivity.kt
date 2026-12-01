@@ -44,7 +44,13 @@ class MainActivity : ComponentActivity() {
         val locationPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
             platform?.onLocationPermission(granted)
         }
-        val activePlatform = TabletPlatform(applicationContext) { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
+        val homeRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+        val activePlatform = TabletPlatform(applicationContext,
+            requestLocation = { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
+            requestHome = {
+                val requested = androidRequestHomeRole(this)?.let { runCatching { homeRole.launch(it) }.isSuccess } == true
+                requested || openAndroidHomeSettings(this)
+            })
         platform = activePlatform
         val prefs = getSharedPreferences("aurabox_location", MODE_PRIVATE)
         if (!activePlatform.hasLocationPermission && !prefs.getBoolean("asked", false)) {
@@ -72,11 +78,9 @@ private class TabletStore(context: Context) : KeyValueStore {
     override fun putSecret(key: String, value: String?) { if (value == null) secure.remove(key) else secure.put(key, value) }
 }
 
-private class TabletApps(private val context: Context) : AppCatalog {
+private class TabletApps(private val context: Context, private val requestHome: () -> Boolean) : AppCatalog {
     override val supportsDefaultHome = true
-    override fun requestDefaultHome(): Boolean = runCatching {
-        context.startActivity(Intent(android.provider.Settings.ACTION_HOME_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-    }.isSuccess
+    override fun requestDefaultHome() = requestHome()
 
     private fun category(info: android.content.pm.ApplicationInfo): String = if (Build.VERSION.SDK_INT < 26) {
         if (info.flags and android.content.pm.ApplicationInfo.FLAG_IS_GAME != 0) "Games" else "Other"
@@ -116,7 +120,8 @@ private class TabletApps(private val context: Context) : AppCatalog {
     }
 }
 
-private class TabletPlatform(private val app: Context, private val requestLocation: () -> Unit) : AuraPlatform {
+private class TabletPlatform(private val app: Context, private val requestLocation: () -> Unit,
+                             requestHome: () -> Boolean) : AuraPlatform {
     @androidx.compose.runtime.Composable
     override fun ProfilePhotoPicker(onPhoto: (ByteArray) -> Unit) = no.aura.box.AndroidProfilePhotoPicker(onPhoto)
     override val device = Device.TABLET
@@ -126,7 +131,7 @@ private class TabletPlatform(private val app: Context, private val requestLocati
     override val store: KeyValueStore = TabletStore(app)
     // A tablet is touched; a Chromebook or a tablet with a mouse still works, rows just have no arrows.
     override val hasMouse = app.packageManager.hasSystemFeature("android.hardware.type.pc")
-    override val apps: AppCatalog = TabletApps(app)
+    override val apps: AppCatalog = TabletApps(app, requestHome)
     // The TV app's integrations: AuraAmp/AMC, AuraConnect (receiver for AuraAmp on a phone), SIMKL, Spotify, UltraMax.
     override val extensions: AuraExtensions = JvmExtensions(AndroidEnv(app,
         if (app.resources.configuration.smallestScreenWidthDp >= 600) "AuraBox tablet" else "AuraBox phone",

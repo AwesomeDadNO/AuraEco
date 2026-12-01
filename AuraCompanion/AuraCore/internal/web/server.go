@@ -15,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
@@ -58,11 +59,12 @@ type Server struct {
 	AMC           *amc.Service
 	AuraSync      *aurasync.Service
 
-	Port           int
-	Version        string
-	OnShutdown     func()
-	OnServerAction func(string)
-	mu             sync.Mutex
+	Port                    int
+	Version                 string
+	OnShutdown              func()
+	OnServerAction          func(string)
+	maintenanceBackupActive atomic.Bool
+	mu                      sync.Mutex
 }
 
 func New(store *config.Store, db *database.DB) *Server {
@@ -166,7 +168,9 @@ func (s *Server) Handler() http.Handler {
 	s.registerInfoRoutes(mux)
 	s.registerBridgeRoutes(mux)
 	s.registerMediaRoutes(mux)
+	s.registerFolderRoutes(mux)
 	s.registerBackupRoutes(mux)
+	s.registerMaintenance(mux)
 
 	// AuraRemote (ARC) Stream
 	mux.Handle("GET /api/v1/remote/stream", s.requireDevice(s.remoteStream))

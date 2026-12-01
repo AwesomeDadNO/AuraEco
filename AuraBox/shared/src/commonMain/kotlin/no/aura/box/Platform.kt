@@ -87,8 +87,10 @@ class AuraStoreSource(val label: String, val provider: String, val height: Int, 
 
 interface AuraExtensions {
     val pluginPages: List<AuraPluginPage> get() = emptyList()
-    @Composable fun PluginPage(page: AuraPluginPage, entry: Modifier = Modifier, onSettings: (() -> Unit)? = null, onPlay: ((String, String) -> Unit)? = null, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)? = null) {}
+    @Composable fun PluginPage(page: AuraPluginPage, entry: Modifier = Modifier, onSettings: (() -> Unit)? = null, onPlay: ((String, String) -> Unit)? = null, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)? = null, policy: ProfileOptions? = null) {}
     val hasAuraStore: Boolean get() = false
+    val pluginCapacityCount: Int get() = 0
+    @Composable fun ProfilePluginSwitches() {}
     val installedAuraStorePlugins: Int get() = 0
     fun hasAuraStoreSourceFor(titleKey: String): Boolean = false
     fun selectAuraStoreProfile(id: String, restricted: Boolean) {}
@@ -105,6 +107,11 @@ interface AuraExtensions {
         urlField: (@Composable (String, (String) -> Unit) -> Unit)? = null) {}
     /** AuraCore's smart home while AuraBox is paired with AuraCore; null otherwise. */
     val smartHome: SmartHomeLink? get() = null
+    val hasAuraCoreMedia: Boolean get() = false
+    @Composable fun CoreMediaPage(entry: Modifier = Modifier) {}
+    suspend fun coreMediaSources(title: String, titleKey: String, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
+    val sharedVideoActive: Boolean get() = false
+    fun closeSharedVideo() {}
     fun selectMusicProfile(id: String) {}
     fun portablePlayback(): AuraPlaybackPreferences = AuraPlaybackPreferences()
     @Composable fun LocalProfileSyncSettings() {}

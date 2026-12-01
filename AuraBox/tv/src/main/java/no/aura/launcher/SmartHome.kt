@@ -46,7 +46,7 @@ internal data class HomeEvt(val device: String, val deviceName: String, val kind
 internal data class HomeDev(
     val id: String, val name: String, val kind: String, val room: String, val on: Boolean, val available: Boolean,
     val dimmable: Boolean, val brightness: Int?, val value: Double?, val target: Double?, val unit: String,
-    val deviceClass: String, val lastEvent: HomeEvt?,
+    val deviceClass: String, val lastEvent: HomeEvt?, val options: no.aura.box.ui.AuraHomeOptions,
 )
 
 internal data class HomeSnap(val rooms: List<String>, val devices: List<HomeDev>, val scenes: List<HomeDev>)
@@ -62,7 +62,7 @@ private fun parseDevice(m: Map<*, *>) = HomeDev(
     id = m["id"].str(), name = m["name"].str(), kind = m["kind"].str(), room = m["room"].str(),
     on = m["on"] == true, available = m["available"] != false, dimmable = m["dimmable"] == true,
     brightness = m["brightness"].dbl()?.toInt(), value = m["value"].dbl(), target = m["target"].dbl(),
-    unit = m["unit"].str(), deviceClass = m["device_class"].str(), lastEvent = parseEvent(m["last_event"] as? Map<*, *>),
+    unit = m["unit"].str(), deviceClass = m["device_class"].str(), lastEvent = parseEvent(m["last_event"] as? Map<*, *>), options = no.aura.box.ui.AuraHomeOptions.parse(m),
 )
 
 internal fun parseHome(json: Map<String, Any?>): HomeSnap = HomeSnap(
@@ -135,10 +135,11 @@ internal fun SmartHomePage(menu: FocusRequester, entry: FocusRequester) {
         val client = core ?: return@LaunchedEffect
         while (true) { load(client); delay(10_000) }
     }
-    fun act(d: HomeDev, action: String, value: Double? = null) {
+    var actionFailed by remember { mutableStateOf(false) }
+    fun act(d: HomeDev, action: String, value: Double? = null, option: String? = null) {
         val client = core ?: return
         scope.launch {
-            client.homeAction(d.id, action, value)
+            actionFailed = client.homeAction(d.id, action, value, option) !is CoreResult.Ok
             delay(400) // let the device report its new state
             load(client)
         }
@@ -162,6 +163,7 @@ internal fun SmartHomePage(menu: FocusRequester, entry: FocusRequester) {
         }
         val data = current!!
         val lightsOn = data.devices.count { it.kind == "light" && it.on }
+        if (actionFailed) Text(t("AuraCore could not control this device."), color = HomeBrand)
         Text(t("Lights on: %s", lightsOn), color = HomeMuted, fontSize = 16.sp)
 
         // Rooms, then the scenes in the chosen room.
@@ -204,13 +206,13 @@ private fun HomePill(label: String, selected: Boolean, modifier: Modifier = Modi
 }
 
 @Composable
-private fun HomeTile(d: HomeDev, showRoom: Boolean, act: (HomeDev, String, Double?) -> Unit) {
+private fun HomeTile(d: HomeDev, showRoom: Boolean, act: (HomeDev, String, Double?, String?) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val lit = d.on && d.kind in toggleKinds
     val canToggle = d.available && d.kind in toggleKinds
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
     Surface(
-        onClick = { if (canToggle) act(d, "toggle", null) },
+        onClick = { if (canToggle) act(d, "toggle", null, null) },
         modifier = Modifier.width(240.dp).heightIn(min = 150.dp).onFocusChanged { focused = it.isFocused },
         shape = RoundedCornerShape(24.dp), color = HomePanel,
         border = if (focused) BorderStroke(2.dp, HomeBrand) else null,
@@ -234,10 +236,13 @@ private fun HomeTile(d: HomeDev, showRoom: Boolean, act: (HomeDev, String, Doubl
     // Small buttons below need their own focus targets, so they sit in a row under the tile.
     when {
         d.kind == "light" && d.dimmable && d.available -> TileSteps(
-            onMinus = { act(d, "brightness", ((d.brightness ?: 0) - 20).coerceAtLeast(0).toDouble()) },
-            onPlus = { act(d, "brightness", ((d.brightness ?: 0) + 20).coerceAtMost(100).toDouble()) })
+            onMinus = { act(d, "brightness", ((d.brightness ?: 0) - 20).coerceAtLeast(0).toDouble(), null) },
+            onPlus = { act(d, "brightness", ((d.brightness ?: 0) + 20).coerceAtMost(100).toDouble(), null) })
         d.kind == "climate" && d.available && d.target != null -> TileSteps(
-            onMinus = { act(d, "temperature", d.target - 0.5) }, onPlus = { act(d, "temperature", d.target + 0.5) })
+            onMinus = { act(d, "temperature", d.target - 0.5, null) }, onPlus = { act(d, "temperature", d.target + 0.5, null) })
+    }
+    if (d.available) Column(Modifier.width(240.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        d.options.Controls(d.id) { action, value, option -> act(d, action, value, option) }
     }
     }
 }

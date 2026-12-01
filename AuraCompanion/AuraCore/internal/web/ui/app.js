@@ -1853,7 +1853,8 @@
           h('div', { class: 'folder-path' }, h('div', { class: 'mono' }, f.path), f.error ? h('div', { class: 'row-sub err' }, f.error) : null),
           select(MM_KINDS(), f.kind, (k) => setFolders(folders.map((x, j) => (j === i ? { ...x, kind: k } : x)))),
           btn(t('Remove'), () => setFolders(folders.filter((_, j) => j !== i)), 'small')))) : empty(t('No folders yet.')),
-        h('div', { class: 'inline' }, field(t('Folder'), newPath), field(t('Contains'), newKind),
+        h('div', { class: 'inline' }, field(t('Folder'), h('div', { class: 'path-input' }, newPath,
+          btn(t('Browse …'), () => folderPicker(newPath.value.trim(), (p) => { newPath.value = p; newPath.dataset.touched = '1'; }), 'small'))), field(t('Contains'), newKind),
           btn(t('Add'), () => { if (newPath.value.trim()) setFolders([...folders, { path: newPath.value.trim(), kind: newKind.value }]); }, 'primary')),
         h('p', { class: 'help' }, t('"Work it out" sorts each file by its name and folder. Pick a kind when a folder only holds one kind of video.'))),
 
@@ -1896,7 +1897,7 @@
     return card({ title: t('Tidy my files'), sub: t('Sort the files into folders by what they are'), cls: 'wide tidy-card', head: pill(onOff(st.organize.enabled), st.organize.enabled ? 'ok' : '') },
       sw(t('Let AuraCore tidy the files'), st.organize.enabled, (on) => mmConfig({ organize: { enabled: on, root: st.organize.custom || '' } }),
         t('Nothing is moved until you have seen the list and said yes. Every tidy-up can be undone.')),
-      st.organize.enabled ? field(t('Tidy into this folder'), input(st.organize.root, (v) => mmConfig({ organize: { enabled: true, root: v } }), { placeholder: '/Volumes/Media' }),
+      st.organize.enabled ? field(t('Tidy into this folder'), pathInput(st.organize.root, (v) => mmConfig({ organize: { enabled: true, root: v } }), '/Volumes/Media'),
         t('Gets the folders Movies, Series, Home Videos and Music Videos. It must be on the same disk as the files.')) : null,
       st.organize.enabled && !plan ? h('div', { class: 'actions' }, btn(t('Show what would be moved'), preview, 'primary')) : null,
       plan ? (plan.length ? h('div', { class: 'tidy-list' }, plan.map((m) => {
@@ -1955,7 +1956,7 @@
       h('p', { class: 'help' }, t('Write the password down somewhere safe. Without it, nobody can open the backup – not even you.')),
       sw(t('Back up every night'), b.auto, (on) => backupPut({ auto: on }), b.password_set ? null : t('Save a backup password first.')),
       h('div', { class: 'fields' },
-        field(t('Backup folder'), input(b.dir, (v) => backupPut({ dir: v }), { placeholder: b.default_dir }), t('Pick another disk or a NAS, so a disk failure does not take the backups with it.')),
+        field(t('Backup folder'), pathInput(b.dir, (v) => backupPut({ dir: v }), b.default_dir), t('Pick another disk or a NAS, so a disk failure does not take the backups with it.')),
         field(t('Keep'), select([[7, '7'], [14, '14'], [30, '30'], [90, '90']].map(([v, l]) => [String(v), tn(Number(l), '{n} backup', '{n} backups')]), String(b.keep), (v) => backupPut({ keep: Number(v) })))),
       b.last_error ? h('p', { class: 'error' }, t('The last backup failed: {error}', { error: b.last_error })) : null,
       h('div', { class: 'actions' },
@@ -1992,7 +1993,8 @@
     return card({ title: t('Restore {name}', { name: m.server_name || 'AuraCore' }), cls: 'wide' },
       h('div', { class: 'rows' }, row(t('Made'), fmtDate(m.created)), row(t('Version'), m.version || '–'), row(t('Paired devices'), num(m.devices)), row(t('Profiles'), num(m.profiles))),
       inputs.length ? subhead(t('Folders on this machine')) : null,
-      ...inputs.map(({ p, el }) => field(t(p.label), el, p.exists ? null : t('Not found on this machine.'))),
+      ...inputs.map(({ p, el }) => field(t(p.label), h('div', { class: 'path-input' }, el,
+        btn(t('Browse …'), () => folderPicker(el.value.trim(), (v) => { el.value = v; }), 'small')), p.exists ? null : t('Not found on this machine.'))),
       h('p', { class: 'note' }, t('Everything AuraCore has now is replaced by the backup. The current files are kept in a before-restore folder.')),
       R.info.bridge && !R.info.same_server ? h('p', { class: 'note' }, t('Turn off AuraCore on the old machine first, so the Matter bridge does not show up twice in Google Home and Apple Home.')) : null,
       err,
@@ -2280,6 +2282,57 @@
     ];
   }
 
+  // ---- Folder picker: browse the folders on the machine AuraCore runs on --------------------
+
+  function folderPicker(start, onPick) {
+    const close = () => document.getElementById('folder-overlay')?.remove();
+    const st = { path: start || '', data: null, error: '' };
+    async function open(path) {
+      try {
+        st.data = await api('/api/v1/folders' + (path ? '?path=' + encodeURIComponent(path) : ''));
+        st.path = st.data.path; st.error = '';
+      } catch (e) {
+        if (e instanceof LoginNeeded) { close(); return showLogin(); }
+        st.error = e.message;
+        if (!st.data && path) return open(''); // a path that no longer exists: start at home
+      }
+      draw();
+    }
+    function draw() {
+      const d = st.data || { folders: [], roots: [] };
+      const crumbs = (st.path || '').split(/[\\/]/).filter(Boolean);
+      const sep = d.separator || '/';
+      const panel = h('div', { class: 'mm-panel folder-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': t('Choose a folder'), tabindex: '-1' },
+        h('div', { class: 'scene-head' }, h('h2', {}, t('Choose a folder')),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('Close'), onClick: close }, svg('M6 6l12 12M18 6L6 18'))),
+        h('div', { class: 'folder-roots' }, (d.roots || []).map((r) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(st.path === r.path), onClick: () => open(r.path) }, r.name))),
+        h('div', { class: 'folder-crumbs mono' },
+          sep === '/' ? h('button', { type: 'button', class: 'crumb', onClick: () => open('/') }, '/') : null,
+          crumbs.map((c, i) => [h('button', { type: 'button', class: 'crumb', onClick: () => open((sep === '/' ? '/' : '') + crumbs.slice(0, i + 1).join(sep) + (sep === '/' ? '' : sep)) }, c), i < crumbs.length - 1 ? h('span', { class: 'muted' }, sep) : null])),
+        h('div', { class: 'folder-list' },
+          d.parent ? h('button', { type: 'button', class: 'folder-row up', onClick: () => open(d.parent) }, svg('M15 18l-6-6 6-6'), t('Up one level')) : null,
+          st.error ? h('p', { class: 'error' }, st.error) : null,
+          (d.folders || []).length ? d.folders.map((f) => h('button', { type: 'button', class: 'folder-row', onClick: () => open(f.path) }, svg('M3 6h6l2 2h10v11H3z'), h('span', {}, f.name)))
+            : !st.error && st.data ? h('p', { class: 'muted small' }, t('No folders in here.')) : null),
+        h('div', { class: 'scene-foot' },
+          h('span', { class: 'mono small folder-chosen' }, st.path),
+          btn(t('Cancel'), close),
+          btn(t('Choose this folder'), () => { close(); onPick(st.path); }, 'primary')));
+      const overlay = h('div', { class: 'mm-overlay', id: 'folder-overlay' }, panel);
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(); });
+      overlay.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+      const old = document.getElementById('folder-overlay');
+      if (old) old.replaceWith(overlay); else { document.body.append(overlay); panel.focus(); }
+    }
+    open(start);
+  }
+  /** A folder path field with a Browse button; onSave gets the path (typed or picked). */
+  function pathInput(value, onSave, placeholder) {
+    const el = input(value, onSave, { placeholder });
+    return h('div', { class: 'path-input' }, el,
+      btn(t('Browse …'), () => folderPicker(el.value.trim() || value || '', (p) => { el.value = p; el.dataset.touched = '1'; if (onSave) onSave(p); }), 'small'));
+  }
+
   const PAGES = {
     library() {
       const mm = store.mm;
@@ -2474,7 +2527,7 @@
           lib ? big(num(lib.tracks), t('tracks')) : null,
           lib ? h('div', { class: 'rows' }, row(t('Albums · artists'), num(lib.albums) + ' · ' + num(lib.artists)), row(t('Last scanned'), fmtDate(lib.scanned_at)), lib.error ? row(t('Error'), lib.error) : null) : null,
           sw(t('AMC on'), amc.enabled !== false, (on) => setAMC((a) => { a.enabled = on; }), t('May need a restart of AuraCore')),
-          field(t('Music folder'), input(cfg.music_dir, (v) => saveSettings((c) => { c.music_dir = v; }), { placeholder: '/path/to/music' })),
+          field(t('Music folder'), pathInput(cfg.music_dir, (v) => saveSettings((c) => { c.music_dir = v; }), '/path/to/music')),
           field(t('Audio quality'), select([['High Quality', t('High quality')], ['Original', t('Original (FLAC)')], ['Standard', t('Standard (320 kbps MP3)')]],
             cfg.music_quality, (v) => saveSettings((c) => { c.music_quality = v; }))),
           h('div', { class: 'actions' }, lib ? btn(t('Scan now'), scanLibrary) : null, linkBtn(t('Open library'), '/library'))),
@@ -2554,6 +2607,12 @@
             h('div', { class: 'tags' }, perms(d).map((p) => h('span', { class: 'tag' }, p)),
               d.tailnet_blocked ? h('span', { class: 'tag' }, t('Tailscale blocked')) : null),
             h('div', { class: 'actions' },
+              String(d.type).toUpperCase() === 'TV' ? btn(
+                d.can_maintain ? t('Revoke TV maintenance') : t('Allow TV maintenance'), async () => {
+                  if (!d.can_maintain && !confirm(t('Allow this TV to restart AuraCore, make backups and read recent errors?'))) return;
+                  await deviceAction('/api/v1/admin/devices/' + encodeURIComponent(d.id) + '/maintenance', 'PUT', { enabled: !d.can_maintain },
+                    t('Saved'));
+                }, 'small') : null,
               btn(d.tailnet_blocked ? t('Allow Tailscale') : t('Block Tailscale'), async () => {
                 if (!d.tailnet_blocked && !confirm(t('Block Tailscale for {name}? It is taken off the tailnet now and cannot get a new key until you allow it again.', { name: d.name || d.id }))) return;
                 await deviceAction('/api/v1/admin/devices/' + encodeURIComponent(d.id) + '/tailnet', 'POST', { blocked: !d.tailnet_blocked },

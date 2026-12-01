@@ -10,6 +10,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <!-- Offline downloads run in a foreground service so they continue in the background. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <!-- Needed on Android 11+ (API 30+) to query web browsers and external packages -->
     <queries>
@@ -38,6 +39,7 @@
                 <action android:name="android.media.browse.MediaBrowserService"/>
             </intent-filter>
         </service>
+        <service android:name=".AuraPlayCastService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
         <service android:name=".data.DownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="keyboardHidden|orientation|screenSize|uiMode" android:launchMode="singleTask">
             <intent-filter>

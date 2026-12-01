@@ -186,14 +186,20 @@ class TcpTransport(
     override fun setIncomingHandler(handler: (String, String, (String) -> Unit) -> Unit) { this.handler = handler }
 
     private fun acceptLoop(s: ServerSocket) {
-        while (!s.isClosed) {
-            val c = try { s.accept() } catch (e: IOException) { break }
-            try { workers.execute { serve(c) } } catch (e: RejectedExecutionException) { closeQuietly(c) }
+        try {
+            while (!s.isClosed) {
+                val c = try { s.accept() } catch (e: IOException) { break }
+                try { workers.execute { serve(c) } } catch (e: RejectedExecutionException) { closeQuietly(c) }
+            }
+        } finally {
+            synchronized(this) { if (server === s) server = null }
         }
     }
 
     private fun serve(c: Socket) {
         try {
+            c.tcpNoDelay = true
+            c.keepAlive = true
             c.soTimeout = 15_000
             val input = DataInputStream(BufferedInputStream(c.getInputStream()))
             val output = DataOutputStream(BufferedOutputStream(c.getOutputStream()))
@@ -219,7 +225,9 @@ class TcpTransport(
                 // Kun IP-adresser (aldri DNS-oppslag av vilkårlige navn).
                 require(host.isNotEmpty() && host.all { it.isDigit() || it == '.' || it == ':' || it in 'a'..'f' })
                 Socket().use { s ->
-                    s.connect(InetSocketAddress(InetAddress.getByName(host), p), 4_000)
+                    s.tcpNoDelay = true
+                    s.keepAlive = true
+                    s.connect(InetSocketAddress(InetAddress.getByName(host), p), 6_000)
                     s.soTimeout = (REPLY_WAIT_MS + 5_000).toInt()
                     val out = DataOutputStream(BufferedOutputStream(s.getOutputStream()))
                     writeFrame(out, message)

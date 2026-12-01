@@ -1253,7 +1253,13 @@ internal fun NowPlayingCard(player: AmpPlayer, onModeChange: (AmpPlayerMode) -> 
                 Icon(if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow, null, Modifier.size(23.dp), tint = if (playHighlighted) Brand else Color.White)
             }
             AmpSideButton(Icons.Rounded.SkipNext, t("Next"), modifier = transportFocus(3), size = controlSize) { player.next() }
-            AmpSideButton(Icons.Rounded.Repeat, t("Repeat"), player.repeat, transportFocus(4), size = controlSize) { player.repeat = !player.repeat }
+            val repeatIcon = if (player.repeatMode == no.aura.cortex.AuraRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
+            val repeatLabel = when (player.repeatMode) {
+                no.aura.cortex.AuraRepeatMode.ONE -> t("Repeat 1")
+                no.aura.cortex.AuraRepeatMode.ALL -> t("Repeat all")
+                else -> t("Repeat")
+            }
+            AmpSideButton(repeatIcon, repeatLabel, player.repeat, transportFocus(4), size = controlSize) { player.cycleRepeat() }
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
             Text(clockText(seeking?.let { (it * duration).toLong() } ?: position), fontSize = 10.sp, color = Color.White)

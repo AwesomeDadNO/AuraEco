@@ -173,16 +173,17 @@ internal fun TopBarAction(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     modifier: Modifier = Modifier,
     active: Boolean = false,
+    description: String = label ?: t("All apps"),
     onClick: () -> Unit,
 ) {
     var focused by remember { mutableStateOf(false) }
     val tint = if (focused || active) Orange else Color.White
     Row(modifier.height(33.dp).onFocusChanged { focused = it.isFocused }
-        .clickable(onClickLabel = label ?: t("All apps"), interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+        .clickable(onClickLabel = description, interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
             indication = null, onClick = onClick)
         .padding(horizontal = 6.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-        androidx.compose.material3.Icon(icon, if (label == null) t("All apps") else null, Modifier.size(20.dp), tint = tint)
+        androidx.compose.material3.Icon(icon, if (label == null) description else null, Modifier.size(20.dp), tint = tint)
         if (label != null) Text(label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
     }
 }

@@ -46,7 +46,7 @@ private data class HomeEvent(val device: String, val deviceName: String, val kin
 private data class HomeDevice(
     val id: String, val name: String, val kind: String, val room: String, val on: Boolean, val available: Boolean,
     val dimmable: Boolean, val brightness: Int?, val value: Double?, val target: Double?, val unit: String,
-    val deviceClass: String, val lastEvent: HomeEvent?,
+    val deviceClass: String, val lastEvent: HomeEvent?, val options: AuraHomeOptions,
 )
 
 private class HomeData(val rooms: List<String>, val devices: List<HomeDevice>, val scenes: List<HomeDevice>)
@@ -60,7 +60,7 @@ private fun parseDevice(m: Map<*, *>) = HomeDevice(
     id = m["id"].str(), name = m["name"].str(), kind = m["kind"].str(), room = m["room"].str(), on = m["on"] == true,
     available = m["available"] != false, dimmable = m["dimmable"] == true, brightness = m["brightness"].dbl()?.toInt(),
     value = m["value"].dbl(), target = m["target"].dbl(), unit = m["unit"].str(), deviceClass = m["device_class"].str(),
-    lastEvent = parseEvent(m["last_event"] as? Map<*, *>),
+    lastEvent = parseEvent(m["last_event"] as? Map<*, *>), options = AuraHomeOptions.parse(m),
 )
 
 private fun parseHome(json: Map<String, Any?>) = HomeData(
@@ -134,13 +134,19 @@ internal fun SmartHomePage(link: SmartHomeLink?) {
         val l = link ?: return@LaunchedEffect
         while (true) { load(l); delay(10_000) }
     }
-    fun act(d: HomeDevice, action: String, value: Double? = null) {
+    var actionFailed by remember { mutableStateOf(false) }
+    fun act(d: HomeDevice, action: String, value: Double? = null, option: String? = null) {
         val l = link ?: return
-        scope.launch { l.action(d.id, action, value); delay(400); load(l) }
+        scope.launch {
+            actionFailed = !(if (option == null) l.action(d.id, action, value) else l.actionOption(d.id, action, option))
+            delay(400)
+            load(l)
+        }
     }
 
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Text(t("Smart home"), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
+        if (actionFailed) Text(t("AuraCore could not control this device."), color = Orange)
         val current = data
         when {
             link == null || (failed && current == null) -> { Text(t("Could not reach AuraCore."), color = Muted); return@Column }
@@ -169,13 +175,13 @@ internal fun SmartHomePage(link: SmartHomeLink?) {
 }
 
 @Composable
-private fun DeviceTile(d: HomeDevice, showRoom: Boolean, act: (HomeDevice, String, Double?) -> Unit) {
+private fun DeviceTile(d: HomeDevice, showRoom: Boolean, act: (HomeDevice, String, Double?, String?) -> Unit) {
     val lit = d.on && d.kind in toggleKinds
     val canToggle = d.available && d.kind in toggleKinds
     val (source, hovered) = rememberHighlight()
     Column(
         Modifier.width(250.dp).heightIn(min = 160.dp).clip(PanelShape).background(if (hovered && canToggle) SurfaceColor else PanelColor)
-            .then(if (canToggle) Modifier.hoverable(source).clickable(interactionSource = source, indication = null) { act(d, "toggle", null) } else Modifier)
+            .then(if (canToggle) Modifier.hoverable(source).clickable(interactionSource = source, indication = null) { act(d, "toggle", null, null) } else Modifier)
             .padding(18.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
@@ -184,7 +190,7 @@ private fun DeviceTile(d: HomeDevice, showRoom: Boolean, act: (HomeDevice, Strin
                 Icon(iconFor(d), null, Modifier.size(20.dp), tint = if (lit) Brand else Muted)
             }
             Spacer(Modifier.weight(1f))
-            if (canToggle) Switch(d.on, { act(d, "toggle", null) }, colors = SwitchDefaults.colors(checkedTrackColor = Orange,
+            if (canToggle) Switch(d.on, { act(d, "toggle", null, null) }, colors = SwitchDefaults.colors(checkedTrackColor = Orange,
                 checkedThumbColor = Color.White, uncheckedTrackColor = Night, uncheckedBorderColor = Night, uncheckedThumbColor = Muted))
         }
         if (d.kind == "sensor" || d.kind == "climate") d.value?.let {
@@ -195,14 +201,15 @@ private fun DeviceTile(d: HomeDevice, showRoom: Boolean, act: (HomeDevice, Strin
             color = if (lit) Brand else Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         if (d.kind == "light" && d.dimmable && d.available) {
             var level by remember(d.id, d.brightness, d.on) { mutableFloatStateOf(if (d.on) (d.brightness ?: 100).toFloat() else 0f) }
-            Slider(level, { level = it }, valueRange = 0f..100f, onValueChangeFinished = { act(d, "brightness", level.roundToInt().toDouble()) },
+            Slider(level, { level = it }, valueRange = 0f..100f, onValueChangeFinished = { act(d, "brightness", level.roundToInt().toDouble(), null) },
                 colors = SliderDefaults.colors(thumbColor = Orange, activeTrackColor = Orange, inactiveTrackColor = Night))
         }
         if (d.kind == "climate" && d.available && d.target != null) Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterButton("−", false) { act(d, "temperature", d.target - 0.5) }
-            FilterButton("+", false) { act(d, "temperature", d.target + 0.5) }
+            FilterButton("−", false) { act(d, "temperature", d.target - 0.5, null) }
+            FilterButton("+", false) { act(d, "temperature", d.target + 0.5, null) }
         }
-        if (d.kind == "lock" && d.available && d.on) FilterButton(t("Lock"), false) { act(d, "off", null) }
+        if (d.kind == "lock" && d.available && d.on) FilterButton(t("Lock"), false) { act(d, "off", null, null) }
+        if (d.available) d.options.Controls(d.id) { action, value, option -> act(d, action, value, option) }
     }
 }
 

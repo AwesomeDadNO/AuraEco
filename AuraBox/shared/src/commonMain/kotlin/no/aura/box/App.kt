@@ -13,6 +13,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.rememberScrollState
@@ -61,9 +63,9 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
     Music("AuraAmp", "AuraAmp", AuraAmpGlyph),
     Anime("Anime", "Anime", AnimeHeadIcon),
     Servers("Media servers", "Servers", Icons.Rounded.Dns),
+    CoreMedia("AuraCore library", "AuraCore", Icons.Rounded.VideoLibrary),
     List("My List", "List", Icons.Rounded.Bookmark),
     Likes("Liked", "Liked", Icons.Rounded.Favorite),
-    Sports("Sports", "Sports", Icons.Rounded.SportsSoccer),
     SmartHome("Smart home", "Smart home", Icons.Rounded.Lightbulb),
     Apps("All apps", "Apps", Icons.Rounded.Apps),
     Settings("Settings", "Settings", Icons.Rounded.Settings),
@@ -73,18 +75,19 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
 }
 
 /** Pages this device has. t("All apps") only where the platform can list and start apps. */
-internal fun visibleDestinations(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true, animeEnabled: Boolean = true, auraHomeEnabled: Boolean = true): List<Destination> =
+internal fun visibleDestinations(platform: AuraPlatform, ampEnabled: Boolean = true, animeEnabled: Boolean = true, auraHomeEnabled: Boolean = true): List<Destination> =
     Destination.entries.filter {
         it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
             (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
-            (it != Destination.Sports || sportsEnabled) && (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled) &&
+            (it != Destination.CoreMedia || platform.extensions?.hasAuraCoreMedia == true) &&
+            (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled) &&
             (it != Destination.SmartHome || auraHomeEnabled && platform.extensions?.smartHome != null)
     }
 
 /** On a phone-width screen the bottom bar holds five pages; the rest sit under t("More"). */
-internal fun compactBar(platform: AuraPlatform, sportsEnabled: Boolean = true, ampEnabled: Boolean = true) = listOf(
+internal fun compactBar(platform: AuraPlatform, ampEnabled: Boolean = true) = listOf(
     Destination.Home, Destination.Popular, Destination.List,
-    when { platform.extensions != null && ampEnabled -> Destination.Music; sportsEnabled -> Destination.Sports; else -> Destination.Likes },
+    if (platform.extensions != null && ampEnabled) Destination.Music else Destination.Likes,
     Destination.More)
 
 /** The whole AuraBox app. Each platform's entry point (window, activity, view controller) calls this. */
@@ -185,10 +188,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
         while (syncServer != null) { refreshAuraSync(); delay(10_000) }
     }
     val weather = remember(platform) { LocalWeather(platform) }
-    val sports = remember(platform) { Sports(platform) }
-    LaunchedEffect(LocalAuraProfileRevision.current) { sports.reloadProfilePreferences() }
     var animeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.anime") != "false") }
-    var sportsEnabled by remember(platform) { mutableStateOf(platform.store.get("module.sports") != "false") }
     var ampEnabled by remember(platform) { mutableStateOf(profileAllowsMusic && platform.store.get("module.amp") != "false") }
     var auraHomeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.auraHome") != "false") }
     var weatherReload by remember { mutableIntStateOf(0) }
@@ -218,14 +218,8 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     var genre by remember { mutableStateOf<Pair<WheelGenre, List<MediaType>>?>(null) }
     val details = remember { mutableStateListOf<TmdbTitle>() }
 
-    LaunchedEffect(sports, sportsEnabled, page, sports.providerRevision, sports.euro.configured) {
-        while (sportsEnabled && sports.configured && page == Destination.Home) {
-            sports.refresh()
-            delay(120_000)
-        }
-    }
-    val destinations = visibleDestinations(platform, sportsEnabled, ampEnabled, animeEnabled, auraHomeEnabled)
-    val compactBar = compactBar(platform, sportsEnabled, ampEnabled)
+    val destinations = visibleDestinations(platform, ampEnabled, animeEnabled, auraHomeEnabled)
+    val compactBar = compactBar(platform, ampEnabled)
     LaunchedEffect(destinations, page) { if (page !in destinations && page !in setOf(Destination.Home, Destination.More)) page = Destination.Home }
     fun open(title: TmdbTitle) { details.add(title) }
     fun navigate(to: Destination) { openPluginSettings = false; pluginKey = null; search = false; query = ""; genre = null; details.clear(); page = to }
@@ -298,7 +292,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 }) else null, onOpenTitle = ::open)
                             }
                             else -> when (page) {
-                                Destination.Home -> HomePage(catalog, genres, sports, sportsEnabled, ampEnabled, library, { catalog = null; reload++ }, ::open,
+                                Destination.Home -> HomePage(catalog, genres, ampEnabled, library, { catalog = null; reload++ }, ::open,
                                     { w, t -> genre = w to t })
                                 Destination.Popular -> PopularPage(genres, library, ::open) { w, t -> genre = w to t }
                                 Destination.ComingSoon -> ComingSoonPage(genres, library, ::open)
@@ -306,19 +300,18 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 Destination.Shows -> MediaPage(MediaType.TV, genres, library, ::open) { w, t -> genre = w to t }
                                 Destination.Music -> platform.extensions?.MusicPage({ navigate(Destination.Settings) }, query)
                                 Destination.Anime -> GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), { navigate(Destination.Home) }, ::open)
+                                Destination.CoreMedia -> extensions?.CoreMediaPage()
                                 Destination.Servers -> platform.extensions?.ServersPage(::open) { navigate(Destination.Settings) }
                                 Destination.List -> SavedPage(t("My List"), library.saved + sharedWatchlist + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open, watchlist = true, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
-                                Destination.Sports -> SportsPage(sports) { navigate(Destination.Settings) }
                                 Destination.SmartHome -> no.aura.box.ui.SmartHomePage(platform.extensions?.smartHome)
                                 Destination.Apps -> platform.apps?.let { AppsPage(it) }
-                                Destination.Settings -> SettingsPage(platform, weather, sports, sportsEnabled, ampEnabled, animeEnabled, auraHomeEnabled,
+                                Destination.Settings -> SettingsPage(platform, weather, ampEnabled, animeEnabled, auraHomeEnabled,
                                     onAuraHomeEnabled = { enabled ->
                                         auraHomeEnabled = enabled
                                         platform.store.put("module.auraHome", enabled.toString())
                                     },
                                     onAnimeEnabled = { animeEnabled = it; platform.store.put("module.anime", it.toString()) },
-                                    onSportsEnabled = { enabled -> sportsEnabled = enabled; platform.store.put("module.sports", enabled.toString()) },
                                     onAmpEnabled = { enabled ->
                                         if (profileAllowsMusic) {
                                             ampEnabled = enabled
@@ -326,7 +319,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                             onAmpChanged(enabled)
                                         }
                                     }, openPlugins = openPluginSettings) { weatherReload++ }
-                                Destination.More -> MorePage(destinations.filter { it !in compactBar && it !in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, ::navigate, pluginPages, ::openPlugin)
+                                Destination.More -> MorePage(destinations.filter { it !in compactBar && it !in setOf(Destination.Movies, Destination.Shows, Destination.Servers, Destination.Settings) }, ::navigate, pluginPages, ::openPlugin)
                             }
                         }
                     }
@@ -373,8 +366,6 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 Box(Modifier.fillMaxSize().then(inset)) { ext.Overlay() }
                 ext.ConnectPrompts()
                 if (auraHomeEnabled) no.aura.box.ui.DoorbellAlert(ext.smartHome)
-                SportsLiveBanner(sports, sportsEnabled && (ext.videoExpanded || VideoActivity.active || ext.ambientActive),
-                    Modifier.align(Alignment.TopEnd).padding(top = if (ext.ambientActive) 70.dp else 20.dp, end = 20.dp))
             }
         }
     }
@@ -412,7 +403,6 @@ internal fun SideMenu(destinations: List<Destination>, current: Destination?, na
                 Text(if (destination == Destination.Home) homeLabel else destination.label, color = ink, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
-        // Installed plugins sit right above Settings.
         destinations.filter { it != Destination.Settings }.forEach { page(it) }
         for (plugin in pluginPages) {
             val selected = activePlugin == plugin.key
@@ -422,11 +412,10 @@ internal fun SideMenu(destinations: List<Destination>, current: Destination?, na
                 .clickable(interactionSource = source, indication = null) { onPlugin(plugin) }.padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Icon(plugin.icon, null, Modifier.size(19.dp), tint = ink)
-                Text(if (plugin.key == AuraIptvId) t(plugin.title) else plugin.title, color = ink, maxLines = 1,
+                Text(t(plugin.title), color = ink, maxLines = 1,
                     fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal)
             }
         }
-        if (Destination.Settings in destinations) page(Destination.Settings)
         }
         Spacer(Modifier.height(16.dp))
         Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) { resume() }
@@ -443,45 +432,64 @@ internal fun TopBar(
 ) {
     var categories by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf(false) }
-    Row(Modifier.fillMaxWidth().height(if (compact) 60.dp else 72.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-        if (compact) Icon(painterResource(Res.drawable.aurabox_film_mark), "AuraBox", Modifier.size(34.dp), tint = Color.Unspecified)
-        Box {
-            Surface(onClick = { if (restrictedLabel != null) navigate(Destination.Home) else categories = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
-                Row(Modifier.height(if (compact) 44.dp else 50.dp).padding(horizontal = if (compact) 10.dp else 16.dp),
-                    verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                    Text(restrictedLabel ?: if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label)
-                    if (restrictedLabel == null) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+    val rightGutter = if (compact) 7.dp else 12.dp
+    Row(Modifier.fillMaxWidth().height(if (compact) 56.dp else 64.dp), verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
+        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
+            if (compact) Icon(painterResource(Res.drawable.aurabox_film_mark), "AuraBox", Modifier.size(34.dp), tint = Color.Unspecified)
+            Box {
+                Surface(onClick = { if (restrictedLabel != null) navigate(Destination.Home) else categories = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
+                    Row(Modifier.height(if (compact) 44.dp else 50.dp).padding(horizontal = if (compact) 10.dp else 16.dp),
+                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text(restrictedLabel ?: if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label)
+                        if (restrictedLabel == null) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+                    }
+                }
+                DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
+                    listOf(Destination.Movies, Destination.Shows).forEach { destination ->
+                        DropdownMenuItem(text = { Text(destination.label) }, onClick = { categories = false; navigate(destination) })
+                    }
                 }
             }
-            DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
-                listOf(Destination.Movies, Destination.Shows).forEach { destination ->
-                    DropdownMenuItem(text = { Text(destination.label) }, onClick = { categories = false; navigate(destination) })
+            Row(Modifier.weight(1f, fill = false).widthIn(max = 580.dp).height(if (compact) 36.dp else 40.dp)
+                .clip(RoundedCornerShape(12.dp)).background(PanelColor)
+                .padding(horizontal = if (compact) 9.dp else 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = Muted)
+                Box(Modifier.weight(1f)) {
+                    if (query.isEmpty()) Text(placeholder, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    androidx.compose.foundation.text.BasicTextField(query, { onQuery(it.take(100)) }, Modifier.fillMaxWidth(), singleLine = true,
+                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Orange))
                 }
+                if (query.isNotEmpty()) Icon(Icons.Outlined.Close, t("Clear"), Modifier.size(18.dp).clip(CircleShape).clickable { onQuery("") }, tint = Muted)
             }
         }
-        Row(Modifier.weight(1f).height(if (compact) 44.dp else 50.dp).clip(RoundedCornerShape(14.dp)).background(PanelColor)
-            .padding(horizontal = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = Muted)
-            Box(Modifier.weight(1f)) {
-                if (query.isEmpty()) Text(placeholder, color = Muted, fontSize = 14.sp, maxLines = 1)
-                androidx.compose.foundation.text.BasicTextField(query, { onQuery(it.take(100)) }, Modifier.fillMaxWidth(), singleLine = true,
-                    textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
-                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Orange))
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
+            if (restrictedLabel == null) {
+                HeaderIcon(Icons.Outlined.Settings, t("Settings"), compact) { navigate(Destination.Settings) }
+                ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact, onAlert = onAlert)
             }
-            if (query.isNotEmpty()) Icon(Icons.Outlined.Close, t("Clear"), Modifier.size(18.dp).clip(CircleShape).clickable { onQuery("") }, tint = Muted)
-        }
-        if (restrictedLabel == null) ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact, onAlert)
-        Box {
-            val portrait = LocalProfilePortrait.current
-            ProfileAvatarButton(portrait.avatar, portrait.photo, t("Profile") + " · " + profileName,
-                if (compact) 42.dp else 46.dp) { profile = true }
-            DropdownMenu(expanded = profile, onDismissRequest = { profile = false }) {
-                LocalOpenProfileManager.current?.let { open ->
-                    DropdownMenuItem(text = { Text(t("My profile")) }, onClick = { profile = false; open() })
+            Box {
+                val portrait = LocalProfilePortrait.current
+                ProfileAvatarButton(portrait.avatar, portrait.photo, t("Profile") + " · " + profileName,
+                    if (compact) 42.dp else 46.dp) { profile = true }
+                AuraHeaderMenu(profile, { profile = false }, 244) {
+                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        ProfilePhoto(portrait.avatar, portrait.photo, Modifier.size(38.dp))
+                        Text(profileName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    HorizontalDivider(color = Color.White.copy(alpha = .10f), modifier = Modifier.padding(horizontal = 10.dp))
+                    LocalOpenProfileManager.current?.let { open ->
+                        AuraHeaderMenuItem({ profile = false; open() }, leading = {
+                            Icon(Icons.Outlined.Person, null, Modifier.size(20.dp), tint = Brand)
+                        }) { Text(t("My profile"), color = Color.White) }
+                    }
+                    AuraHeaderMenuItem({ profile = false; switchProfile() }, leading = {
+                        Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(20.dp), tint = Brand)
+                    }) { Text(t("Switch profile"), color = Color.White) }
                 }
-                DropdownMenuItem(text = { Text(t("Switch profile")) }, onClick = { profile = false; switchProfile() })
-                if (restrictedLabel == null) DropdownMenuItem(text = { Text(Destination.Settings.label) }, onClick = { profile = false; navigate(Destination.Settings) })
             }
         }
     }
@@ -493,7 +501,7 @@ private fun MorePage(items: List<Destination>, navigate: (Destination) -> Unit,
     Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Text(t("More"), fontSize = 30.sp, fontWeight = FontWeight.ExtraBold)
         items.forEach { d -> Pill(d.label, d.icon, modifier = Modifier.fillMaxWidth()) { navigate(d) } }
-        plugins.forEach { plugin -> Pill(if (plugin.key == AuraIptvId) t(plugin.title) else plugin.title, plugin.icon,
+        plugins.forEach { plugin -> Pill(t(plugin.title), plugin.icon,
             modifier = Modifier.fillMaxWidth()) { openPlugin(plugin) } }
     }
 }
@@ -501,12 +509,37 @@ private fun MorePage(items: List<Destination>, navigate: (Destination) -> Unit,
 @Composable
 fun ReleaseNotificationBell(
     platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, compact: Boolean,
+    profileId: String = LocalAuraRemoteProfile.current,
     onAlert: (ReleaseAlert) -> Unit,
 ) {
     val extensions = platform.extensions
     val followedForAlerts = if (ampEnabled) extensions?.followedMusicArtists.orEmpty() else emptySet()
     var alerts by remember { mutableStateOf(emptyList<ReleaseAlert>()) }
     var alertsLoading by remember { mutableStateOf(false) }
+    val pluginCount = extensions?.pluginCapacityCount ?: 0
+    val warningKey = "notifications.aurastore.capacity.$profileId"
+    var highestThreshold by remember(platform, warningKey) { mutableIntStateOf(platform.store.get(warningKey)?.toIntOrNull() ?: 0) }
+    val threshold = when {
+        pluginCount >= no.aura.box.jvm.MaxInstalledPlugins -> no.aura.box.jvm.MaxInstalledPlugins
+        pluginCount > no.aura.box.jvm.PluginCapacityWarning -> no.aura.box.jvm.PluginCapacityWarning
+        else -> 0
+    }
+    LaunchedEffect(platform, threshold) {
+        if (threshold > highestThreshold) {
+            highestThreshold = threshold
+            platform.store.put(warningKey, threshold.toString())
+        }
+    }
+    val allAlerts = buildList {
+        val reached = maxOf(threshold, highestThreshold)
+        if (reached >= no.aura.box.jvm.MaxInstalledPlugins) {
+            add(ReleaseAlert("aurastore-capacity-50:$profileId", "AuraStore", t("You have reached the limit of 50 installed plugins."), ""))
+        }
+        if (reached >= no.aura.box.jvm.PluginCapacityWarning) {
+            add(ReleaseAlert("aurastore-capacity-40:$profileId", "AuraStore", t("You have more than 40 installed plugins. The limit is 50."), ""))
+        }
+        addAll(alerts)
+    }
     var readAlerts by remember(platform) {
         mutableStateOf(platform.store.get("notifications.read")?.split(',')?.filter(String::isNotBlank)?.toSet().orEmpty())
     }
@@ -524,31 +557,73 @@ fun ReleaseNotificationBell(
     }
 
     var open by remember { mutableStateOf(false) }
-    val unread = alerts.any { it.id !in readAlerts }
+    val unread = allAlerts.any { it.id !in readAlerts }
     Box {
-        Surface(onClick = { open = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
-            Box(Modifier.size(if (compact) 40.dp else 50.dp), contentAlignment = Alignment.Center) {
-                BadgedBox(badge = { if (unread) Badge(containerColor = Brand) }) {
-                    Icon(Icons.Outlined.Notifications, t("Notifications"), Modifier.size(22.dp), tint = if (unread) Color.White else Muted)
-                }
+        HeaderIcon(Icons.Outlined.Notifications, t("Notifications"), compact, unread) { open = true }
+        AuraHeaderMenu(open, { open = false }, 320) {
+            Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Icon(Icons.Outlined.Notifications, null, Modifier.size(20.dp), tint = Brand)
+                Text(t("Notifications"), color = Color.White, fontWeight = FontWeight.SemiBold)
             }
-        }
-        DropdownMenu(open, onDismissRequest = { open = false }, modifier = Modifier.widthIn(min = 246.dp, max = 330.dp).heightIn(max = 500.dp)) {
-            Text(t("Notifications"), Modifier.padding(horizontal = 14.dp, vertical = 8.dp), fontWeight = FontWeight.SemiBold)
-            if (alerts.isEmpty()) {
+            HorizontalDivider(color = Color.White.copy(alpha = .10f), modifier = Modifier.padding(horizontal = 10.dp))
+            if (allAlerts.isEmpty()) {
                 Text(if (alertsLoading) t("Loading …") else t("No new releases"), Modifier.padding(14.dp), color = Muted, fontSize = 13.sp)
             } else {
-                if (unread) DropdownMenuItem(text = { Text(t("Mark all as read"), color = Brand, fontSize = 13.sp) }, onClick = { markRead(alerts.map { it.id }) })
-                alerts.forEach { alert ->
-                    DropdownMenuItem(text = {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(alert.title, color = if (alert.id in readAlerts) Color.White else Brand, maxLines = 2, fontWeight = FontWeight.Medium)
-                            Text(alert.description, color = Muted, fontSize = 12.sp)
-                            Text(alert.date, color = Muted, fontSize = 11.sp)
+                if (unread) AuraHeaderMenuItem({ markRead(allAlerts.map { it.id }) }) {
+                    Text(t("Mark all as read"), color = Brand, fontSize = 13.sp)
+                }
+                allAlerts.forEach { alert ->
+                    val isNew = alert.id !in readAlerts
+                    AuraHeaderMenuItem(onClick = {
+                        open = false
+                        markRead(listOf(alert.id))
+                        if (alert.video != null || alert.artistKey != null) onAlert(alert)
+                    }, leading = {
+                        Box(Modifier.size(7.dp).background(if (isNew) Brand else Muted, CircleShape))
+                    }) {
+                        Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(alert.title, color = Color.White, maxLines = 2, fontWeight = FontWeight.SemiBold)
+                            Text(alert.description, color = Color(0xFFC0C7CB), fontSize = 12.sp)
+                            if (alert.date.isNotEmpty()) Text(alert.date, color = Muted, fontSize = 11.sp)
                         }
-                    }, onClick = { open = false; markRead(listOf(alert.id)); onAlert(alert) })
+                    }
                 }
             }
         }
     }
+}
+
+@Composable
+private fun HeaderIcon(icon: ImageVector, label: String, compact: Boolean, unread: Boolean = false, click: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    Surface(onClick = click, shape = shape, color = if (focused) SurfaceColor else PanelColor,
+        modifier = Modifier.onFocusChanged { focused = it.isFocused },
+        border = if (focused) androidx.compose.foundation.BorderStroke(2.dp, Brand) else null) {
+        Box(Modifier.size(if (compact) 38.dp else 42.dp), contentAlignment = Alignment.Center) {
+            BadgedBox(badge = { if (unread) Badge(containerColor = Brand) }) {
+                Icon(icon, label, Modifier.size(21.dp), tint = if (focused || unread) Color.White else Color(0xFFCED4D7))
+            }
+        }
+    }
+}
+
+@Composable
+private fun AuraHeaderMenu(open: Boolean, onClose: () -> Unit, width: Int, content: @Composable ColumnScope.() -> Unit) {
+    val shape = RoundedCornerShape(18.dp)
+    DropdownMenu(open, onDismissRequest = onClose,
+        modifier = Modifier.width(width.dp).heightIn(max = 430.dp),
+        shape = shape, containerColor = Night, tonalElevation = 0.dp, shadowElevation = 12.dp,
+        border = androidx.compose.foundation.BorderStroke(1.dp, Color.White.copy(alpha = .16f)), content = content)
+}
+
+@Composable
+private fun AuraHeaderMenuItem(onClick: () -> Unit, leading: (@Composable () -> Unit)? = null, content: @Composable () -> Unit) {
+    val (interaction, lit) = rememberHighlight()
+    val shape = RoundedCornerShape(10.dp)
+    DropdownMenuItem(text = content, leadingIcon = leading, onClick = onClick, interactionSource = interaction,
+        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp).clip(shape)
+            .hoverable(interaction).background(if (lit) PanelColor else Color.Transparent)
+            .then(if (lit) Modifier.border(1.dp, Brand, shape) else Modifier))
 }

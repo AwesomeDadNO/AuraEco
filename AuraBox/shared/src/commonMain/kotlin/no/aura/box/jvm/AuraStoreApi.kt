@@ -12,6 +12,7 @@ internal expect class AuraStoreApi(prefs: JvmPrefs) {
     suspend fun pageDocument(endpoint: String): String?
     fun select(prefs: JvmPrefs)
     fun installed(id: String): Boolean
+    @Composable fun ProfileSwitches()
     @Composable fun Configure(ultraMax: AuraStoreBuiltInPlugin)
     fun supports(titleKey: String): Boolean
     suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource>

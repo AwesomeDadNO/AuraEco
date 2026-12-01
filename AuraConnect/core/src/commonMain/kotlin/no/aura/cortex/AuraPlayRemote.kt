@@ -20,6 +20,7 @@ class AuraPlayRemote(
         val playing: Boolean, val positionMs: Long, val durationMs: Long,
         val shuffle: Boolean, val repeat: Boolean, val index: Int,
         val queue: List<QueueItem>, val message: String?, val auraplay: Int, val receivedAtMs: Long,
+        val repeatMode: String = if (repeat) AuraRepeatMode.ALL else AuraRepeatMode.OFF,
     ) {
         /** Where the receiver is now, counting the time since this snapshot while it plays. */
         fun positionNowMs(nowMs: Long = System.currentTimeMillis()): Long =
@@ -46,6 +47,9 @@ class AuraPlayRemote(
         connect.connect(deviceId)
         controller.follow(deviceId)
     }
+
+    /** Reconnect and re-subscribe immediately (e.g. after a Wi-Fi change or wakeup). */
+    fun renewNow() = controller.renewNow()
 
     /** Stop controlling; the device keeps whatever it is doing unless [pause]. */
     fun release(pause: Boolean = false) {
@@ -74,7 +78,11 @@ class AuraPlayRemote(
     fun previous() = command(AuraConnectContract.PLAYBACK_PREVIOUS)
     fun seek(positionMs: Long) = command(AuraConnectContract.PLAYBACK_SEEK, mapOf("positionMs" to positionMs.coerceAtLeast(0)))
     fun shuffle(on: Boolean) = command(AuraConnectContract.PLAYBACK_SHUFFLE, mapOf("on" to on))
-    fun repeat(on: Boolean) = command(AuraConnectContract.PLAYBACK_REPEAT, mapOf("on" to on))
+    fun repeat(on: Boolean) = repeatMode(if (on) AuraRepeatMode.ALL else AuraRepeatMode.OFF)
+    fun repeatMode(mode: String) {
+        val normalized = AuraRepeatMode.normalize(mode, null)
+        command(AuraConnectContract.PLAYBACK_REPEAT, mapOf("on" to (normalized != AuraRepeatMode.OFF), "mode" to normalized))
+    }
     fun remove(index: Int) = command(AuraConnectContract.QUEUE_REMOVE, mapOf("index" to index))
     fun clearUpcoming() = command(AuraConnectContract.QUEUE_CLEAR)
 
@@ -100,14 +108,16 @@ class AuraPlayRemote(
             fun str(k: String) = data[k] as? String ?: ""
             fun num(k: String) = (data[k] as? Number)?.toLong() ?: 0L
             val rows = (data["queue"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
+            val repeatMode = AuraRepeatMode.normalize(data["repeatMode"] as? String, data["repeat"] as? Boolean)
             return State(
                 deviceId = deviceId, title = str("title"), artist = str("artist"), album = str("album"), cover = str("cover"),
                 playing = data["playing"] as? Boolean ?: false, positionMs = num("positionMs"), durationMs = num("durationMs"),
-                shuffle = data["shuffle"] as? Boolean ?: false, repeat = data["repeat"] as? Boolean ?: false,
+                shuffle = data["shuffle"] as? Boolean ?: false, repeat = repeatMode != AuraRepeatMode.OFF,
                 index = (data["index"] as? Number)?.toInt() ?: -1,
                 queue = rows.map { QueueItem(it["id"] as? String ?: "", it["title"] as? String ?: "", it["artist"] as? String ?: "", it["cover"] as? String ?: "") },
                 message = data["message"] as? String, auraplay = (data["auraplay"] as? Number)?.toInt() ?: 1,
                 receivedAtMs = System.currentTimeMillis(),
+                repeatMode = repeatMode,
             )
         }
     }

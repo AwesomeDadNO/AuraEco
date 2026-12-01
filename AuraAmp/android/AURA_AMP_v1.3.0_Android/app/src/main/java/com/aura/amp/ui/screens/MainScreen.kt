@@ -96,9 +96,15 @@ fun MainScreen() {
             if (AudioPlayerManager.isPlaying.value) {
                 val (queue, index) = AudioPlayerManager.remainingQueue()
                 val positionMs = AudioPlayerManager.currentPositionMs()
+                val localRepeat = AudioPlayerManager.repeatMode.value
+                val localShuffle = AudioPlayerManager.shuffle.value
                 AudioPlayerManager.pause()
                 // AuraPlay v2: the TV continues the same song from the same second.
-                if (queue.isNotEmpty()) AuraConnectManager.castQueue(queue, index, positionMs)
+                if (queue.isNotEmpty()) {
+                    AuraConnectManager.castQueue(queue, index, positionMs)
+                    if (localRepeat != RepeatMode.OFF) AuraConnectManager.setRepeatMode(localRepeat)
+                    if (localShuffle) AuraConnectManager.setShuffle(true)
+                }
             }
         }
     }
@@ -386,7 +392,11 @@ private fun PlayerControlsDock(
             IconButton(onClick = { AudioPlayerManager.cycleRepeat() }) {
                 Icon(
                     imageVector = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
-                    contentDescription = "Repeat",
+                    contentDescription = when (repeatMode) {
+                        RepeatMode.OFF -> "Repeat off"
+                        RepeatMode.ALL -> "Repeat playlist"
+                        RepeatMode.ONE -> "Repeat 1"
+                    },
                     tint = if (repeatMode == RepeatMode.OFF) Color.White else AuraNavActiveBtn
                 )
             }

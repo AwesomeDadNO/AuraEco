@@ -33,8 +33,8 @@ class AmpNavigationModelTest {
     fun `entertainment navigation follows content first order`() {
         assertEquals(
             listOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.Shows,
-                Destination.Movies, Destination.List, Destination.Likes, Destination.Anime, Destination.MediaServer,
-                Destination.Music, Destination.Sports, Destination.Live, Destination.SmartHome, Destination.Profile, Destination.Settings),
+                Destination.Movies, Destination.List, Destination.Likes, Destination.Anime, Destination.CoreMedia, Destination.MediaServer,
+                Destination.Music, Destination.Live, Destination.SmartHome, Destination.Profile, Destination.Settings),
             Destination.entries.toList(),
         )
         assertNotNull(Destination.Popular.icon)

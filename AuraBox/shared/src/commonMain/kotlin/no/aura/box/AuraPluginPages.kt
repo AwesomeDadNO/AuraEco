@@ -22,7 +22,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import coil3.ImageLoader
 import coil3.compose.AsyncImage
+import coil3.compose.setSingletonImageLoaderFactory
+import coil3.network.ktor3.KtorNetworkFetcherFactory
+import coil3.request.crossfade
 import no.aura.compat.Http
 import no.aura.os.v2.tmdb.Json
 import no.aura.os.v2.tmdb.MediaType
@@ -32,8 +36,10 @@ import no.aura.os.v2.tmdb.obj
 import no.aura.box.ui.HomeHeroCarousel
 import no.aura.box.ui.HomePosters
 import no.aura.box.ui.LocalHeroLibrary
+import no.aura.box.ui.LocalMetrics
 import no.aura.box.ui.PageColumn
 import no.aura.box.ui.StatusText
+import no.aura.box.ui.metricsFor
 
 // Installed manifests can request host-rendered pages. They never supply executable UI.
 data class AuraPluginPage internal constructor(
@@ -191,8 +197,12 @@ internal fun PluginDocumentPage(
     load: suspend (String) -> String?,
     onSettings: (() -> Unit)?,
     play: ((String, String) -> Unit)?,
-    onOpenTitle: ((TmdbTitle) -> Unit)? = null
+    onOpenTitle: ((TmdbTitle) -> Unit)? = null,
+    policy: ProfileOptions? = null,
 ) {
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+    }
     var retry by remember(page.key) { mutableIntStateOf(0) }
     var document by remember(page.key) { mutableStateOf<Map<String, Any?>?>(null) }
     var loading by remember(page.key) { mutableStateOf(true) }
@@ -225,46 +235,78 @@ internal fun PluginDocumentPage(
         }
     }
 
+    if (policy?.restricted == true) {
+        val allowed by produceState<List<TmdbTitle>?>(null, rows, policy) {
+            value = null
+            val refs = rows.mapNotNull { it.toTmdbTitle()?.ref }.distinct()
+            value = refs.mapNotNull { ref ->
+                val details = (Catalog.details(ref) as? no.aura.os.v2.tmdb.TmdbResult.Ok)?.value ?: return@mapNotNull null
+                val title = details.asTitle()
+                val rating = details.norwegianCertification?.takeIf { policy.age == ProfileAge.TEEN } ?: details.certification
+                title.takeIf { policy.canWatch(rating, details.originalLanguage == "ja",
+                    title.genreIds.isEmpty() || 16 in title.genreIds) }
+            }
+        }
+        PageColumn {
+            item {
+                Text(t(page.title), fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                OutlinedButton({ retry++ }, entry) { Text(t("Refresh")) }
+            }
+            val titles = allowed
+            when {
+                loading || titles == null -> item { StatusText(t("Loading …")) }
+                document == null -> item { StatusText(t("Could not load the plugin page.")) }
+                titles.isEmpty() -> item { StatusText(t("No titles are available for this age group.")) }
+                else -> item { HomePosters(titles, open = { onOpenTitle?.invoke(it) }, label = t(page.title)) }
+            }
+        }
+        return
+    }
+
     if (page.layout == "catalog_rows") {
         val heroes = remember(rows) {
-            val tagged = rows.filter { it.hero }.mapNotNull { it.toTmdbTitle() }
+            val tagged = rows.filter { it.hero }.mapNotNull { it.toTmdbTitle() }.distinctBy { it.ref.key }
             if (tagged.isNotEmpty()) tagged
-            else rows.groupBy { it.group }.values.mapNotNull { it.firstOrNull()?.toTmdbTitle() }.take(5)
+            else rows.groupBy { it.group }.values.mapNotNull { it.firstOrNull()?.toTmdbTitle() }.distinctBy { it.ref.key }.take(5)
         }
         val list = androidx.compose.foundation.lazy.rememberLazyListState()
         LaunchedEffect(heroes.isNotEmpty()) { if (heroes.isNotEmpty()) list.scrollToItem(0) }
         val library = LocalHeroLibrary.current
 
-        PageColumn(list) {
-            if (heroes.isNotEmpty()) {
-                item("hero") {
-                    HomeHeroCarousel(
-                        items = heroes,
-                        genres = emptyMap(),
-                        liked = library?.liked.orEmpty(),
-                        onLike = { library?.toggleLiked(it.ref.key) },
-                        onOpen = { onOpenTitle?.invoke(it) }
-                    )
-                }
-            }
-            rows.groupBy { it.group }.forEach { (name, items) ->
-                val titles = items.mapNotNull { it.toTmdbTitle() }
-                if (titles.isNotEmpty()) {
-                    item(name ?: "catalog_row") {
-                        HomePosters(titles, open = { onOpenTitle?.invoke(it) }, label = name.orEmpty())
+        BoxWithConstraints(entry.fillMaxSize()) {
+            CompositionLocalProvider(LocalMetrics provides metricsFor(maxWidth, maxHeight)) {
+                PageColumn(list) {
+                    if (heroes.isNotEmpty()) {
+                        item("hero") {
+                            HomeHeroCarousel(
+                                items = heroes,
+                                genres = emptyMap(),
+                                liked = library?.liked.orEmpty(),
+                                onLike = { library?.toggleLiked(it.ref.key) },
+                                onOpen = { onOpenTitle?.invoke(it) }
+                            )
+                        }
                     }
-                }
-            }
-            if (loading) {
-                item("loading") {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        CircularProgressIndicator()
+                    rows.groupBy { it.group }.forEach { (name, items) ->
+                        val titles = items.mapNotNull { it.toTmdbTitle() }.distinctBy { it.ref.key }
+                        if (titles.isNotEmpty()) {
+                            item("row:${name.orEmpty()}") {
+                                HomePosters(titles, open = { onOpenTitle?.invoke(it) }, label = t(name.orEmpty()))
+                            }
+                        }
                     }
-                }
-            } else if (document == null) {
-                item("error") {
-                    Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        StatusText(t("Could not load the plugin page."))
+                    if (loading) {
+                        item("loading") {
+                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                CircularProgressIndicator()
+                            }
+                        }
+                    } else if (document == null) {
+                        item("error") {
+                            Box(Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
+                                StatusText(t("Could not load the plugin page."))
+                            }
+                        }
                     }
                 }
             }
@@ -276,7 +318,7 @@ internal fun PluginDocumentPage(
 
     Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-            Text(page.title, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+            Text(t(page.title), fontSize = 28.sp, fontWeight = FontWeight.Bold)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton({ retry++ }, entry) { Text(t("Refresh")) }
                 if (onSettings != null) OutlinedButton(onSettings) { Text(t("Settings")) }
@@ -291,7 +333,7 @@ internal fun PluginDocumentPage(
                 val groups = rows.mapNotNull { it.group }.distinct()
                 if (groups.isNotEmpty()) LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     item { FilterChip(group == null, { group = null }, { Text(t("All")) }) }
-                    items(groups) { name -> FilterChip(group == name, { group = name }, { Text(name) }) }
+                    items(groups) { name -> FilterChip(group == name, { group = name }, { Text(t(name)) }) }
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     items(rows.filter { group == null || it.group == group }) { PluginCard(it, play, onOpenTitle, Modifier.fillMaxWidth()) }

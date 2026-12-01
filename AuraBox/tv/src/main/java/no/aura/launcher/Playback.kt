@@ -69,7 +69,10 @@ internal class PlaybackSettings(context: Context, val auraCore: AuraCoreClient? 
     val ultraMax get() = profileExtensions?.profileUltraMax ?: legacyUltraMax
     val connected get() = ultraMax.connected
     fun storeCanPlay(ref: TitleRef) = storeExtensions?.hasAuraStoreSourceFor(ref.key) == true
-    fun videoSourceConnected(ref: TitleRef) = connected || storeCanPlay(ref)
+    fun videoSourceConnected(ref: TitleRef) = connected || storeCanPlay(ref) || storeExtensions?.hasAuraCoreMedia == true
+    suspend fun coreSources(selection: PlaySelection): List<UltraStream> =
+        storeExtensions?.coreMediaSources(selection.title, selection.ref.key, selection.season, selection.episode).orEmpty()
+            .map { UltraStream(it.label, it.provider, Quality.detect("${it.height}p"), it.url) }
     val client = UltraMaxClient(UrlConnectionUltraHttp())
 
     suspend fun refresh() {
@@ -214,7 +217,7 @@ internal fun AuraBoxPlayer(
             player.prepare()
             player.play()
         } else {
-            streams = emptyList()
+            streams = sortStreamsForDisplay(settings.coreSources(selection), dvSupported)
         }
     }
     LaunchedEffect(useServer, streams, sourceIndex, ultraPending, storePending) {
@@ -433,7 +436,6 @@ internal fun AuraBoxPlayer(
             resizeMode = resizeMode,
             onSelectResizeMode = { resizeMode = it })
         Box(Modifier.align(Alignment.TopEnd).padding(18.dp)) {
-            no.aura.box.LocalSportsBanner.current?.invoke()
         }
     }
 }

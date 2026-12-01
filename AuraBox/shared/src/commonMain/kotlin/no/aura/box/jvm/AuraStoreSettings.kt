@@ -1,5 +1,8 @@
 package no.aura.box.jvm
 
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.FlowRow
@@ -125,8 +128,8 @@ internal fun PluginSettingsContent(
         current.sections.forEach { section ->
             key(section.id, section.title) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text(section.title, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                    section.description?.let { Text(it, color = Color.LightGray, fontSize = 13.sp) }
+                    Text(t(section.title), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
+                    section.description?.let { Text(t(it), color = Color.LightGray, fontSize = 13.sp) }
                     section.fields.forEach { field -> key(field.id) { PluginFieldRow(field, busy, ::save) } }
                 }
             }
@@ -144,17 +147,17 @@ private fun PluginFieldRow(field: PluginField, busy: Boolean, save: (Map<String,
                 .toggleable(on, enabled = !busy, role = Role.Switch) { save(mapOf(field.id to it)) },
                 horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
-                    Text(field.label, color = Color.White, fontSize = 15.sp)
-                    field.description?.let { Text(it, color = Color.LightGray, fontSize = 12.sp, maxLines = 2) }
+                    Text(t(field.label), color = Color.White, fontSize = 15.sp)
+                    field.description?.let { Text(t(it), color = Color.LightGray, fontSize = 12.sp, maxLines = 2) }
                 }
                 Switch(on, onCheckedChange = null, colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = Orange))
             }
         }
         "select" -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Text(field.label, color = Color.White, fontSize = 15.sp)
+            Text(t(field.label), color = Color.White, fontSize = 15.sp)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 field.options.forEach { (value, label) ->
-                    FilterButton(label, selected = field.value == value, selectedColor = Orange) {
+                    FilterButton(t(label), selected = field.value == value, selectedColor = Orange) {
                         if (!busy && field.value != value) save(mapOf(field.id to value))
                     }
                 }
@@ -168,7 +171,7 @@ private fun PluginFieldRow(field: PluginField, busy: Boolean, save: (Map<String,
                 verticalAlignment = Alignment.CenterVertically) {
                 OutlinedTextField(
                     text, { text = it.take(300) }, Modifier.weight(1f),
-                    label = { Text(field.label + if (secret && field.set) " · " + t("Key saved") else "") }, singleLine = true,
+                    label = { Text(t(field.label) + if (secret && field.set) " · " + t("Key saved") else "") }, singleLine = true,
                     placeholder = { Text(field.placeholder ?: "") },
                     visualTransformation = if (secret) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
                 )
@@ -204,4 +207,67 @@ internal fun UltraMaxStoreListing(plugin: no.aura.box.AuraStoreBuiltInPlugin) {
         Text(t("Playback fallback"), color = Color.LightGray)
         Pill(t(if (plugin.enabled) "Disable" else "Enable")) { plugin.setEnabled(!plugin.enabled) }
     }
+}
+
+internal data class PluginSharing(
+    val profiles: List<no.aura.box.AuraBackupProfile>,
+    val share: (String, String?, String?) -> Boolean,
+)
+
+internal val LocalPluginSharing = androidx.compose.runtime.staticCompositionLocalOf<PluginSharing?> { null }
+
+@Composable
+internal fun SharePluginButton(title: String, url: String? = null, manifest: String? = null) {
+    val sharing = LocalPluginSharing.current ?: return
+    var open by remember(url, title) { mutableStateOf(false) }
+    var error by remember(url, title) { mutableStateOf(false) }
+    var recipient by remember(url, title) { mutableStateOf<String?>(null) }
+    Pill(recipient?.let { t("Shared with %s", it) } ?: t("Share plugin")) { error = false; open = true }
+    if (!open) return
+    androidx.compose.material3.AlertDialog(
+        onDismissRequest = { open = false },
+        title = { Text(t("Share plugin") + " · " + title) },
+        text = {
+            Column(Modifier.heightIn(max = 320.dp).verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (sharing.profiles.isEmpty()) {
+                    Text(t("Create another profile under Settings → Users to share this plugin."))
+                } else {
+                    Text(t("Shares the manifest link and its configuration. Saved account settings stay with your profile."))
+                }
+                sharing.profiles.forEach { profile ->
+                    Pill(profile.name + if (profile.age != no.aura.box.ProfileAge.ADULT) " · " + t(profile.age.label) else "") {
+                        error = !sharing.share(profile.id, url, manifest)
+                        if (!error) {
+                            recipient = profile.name
+                            open = false
+                        }
+                    }
+                }
+                if (error) Text(t("Could not share the plugin. Check the target profile’s installed plugin limit."))
+            }
+        },
+        confirmButton = { Pill(t("Close")) { open = false } }
+    )
+}
+
+@Composable
+internal fun PluginSwitchList(content: @Composable () -> Unit) {
+    var expanded by remember { mutableStateOf(false) }
+    Pill(t("Plugins")) { expanded = !expanded }
+    if (expanded) Column(Modifier.heightIn(max = 220.dp).verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        content()
+    }
+}
+
+@Composable
+internal fun ProfilePluginSwitch(title: String, enabled: Boolean, change: (Boolean) -> Boolean) {
+    var failed by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().toggleable(enabled, role = Role.Switch) { failed = !change(it) },
+        horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(title, Modifier.weight(1f), color = Color.White)
+        Switch(enabled, onCheckedChange = null)
+    }
+    if (failed) Text(t("Could not save plugin changes."))
 }

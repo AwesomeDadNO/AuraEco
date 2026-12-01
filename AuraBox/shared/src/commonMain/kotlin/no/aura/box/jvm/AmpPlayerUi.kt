@@ -22,6 +22,7 @@ import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -118,7 +119,13 @@ internal fun AmpFullscreenPlayer(player: AmpPlayer, mode: AmpPlayerMode, env: Jv
                     AmpSideButton(if (player.playing) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
                         if (player.playing) t("Pause") else t("Play")) { player.toggle() }
                     AmpSideButton(Icons.Rounded.SkipNext, t("Next")) { player.next() }
-                    AmpSideButton(Icons.Rounded.Repeat, t("Repeat"), player.repeat) { player.repeat = !player.repeat }
+                    val repeatIcon = if (player.repeatMode == no.aura.cortex.AuraRepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat
+                    val repeatLabel = when (player.repeatMode) {
+                        no.aura.cortex.AuraRepeatMode.ONE -> t("Repeat 1")
+                        no.aura.cortex.AuraRepeatMode.ALL -> t("Repeat all")
+                        else -> t("Repeat")
+                    }
+                    AmpSideButton(repeatIcon, repeatLabel, player.repeat) { player.cycleRepeat() }
                 }
                 AmpSideButton(Icons.Rounded.Lyrics, t("Lyrics"), mode == AmpPlayerMode.Lyrics) {
                     onModeChange(if (mode == AmpPlayerMode.Lyrics) AmpPlayerMode.Fullscreen else AmpPlayerMode.Lyrics)

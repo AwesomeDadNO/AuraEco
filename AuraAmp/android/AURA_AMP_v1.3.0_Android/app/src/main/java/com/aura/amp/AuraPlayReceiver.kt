@@ -65,8 +65,19 @@ object AuraPlayReceiver {
             if (on == null || on != AudioPlayerManager.shuffle.value) AudioPlayerManager.toggleShuffle()
         }
         override fun setRepeat(on: Boolean?) {
-            val want = on ?: (AudioPlayerManager.repeatMode.value == RepeatMode.OFF)
-            repeat(3) { if ((AudioPlayerManager.repeatMode.value != RepeatMode.OFF) != want) AudioPlayerManager.cycleRepeat() }
+            val next = when (on) {
+                true -> RepeatMode.ALL
+                false -> RepeatMode.OFF
+                null -> when (AudioPlayerManager.repeatMode.value) {
+                    RepeatMode.OFF -> RepeatMode.ALL
+                    RepeatMode.ALL -> RepeatMode.ONE
+                    RepeatMode.ONE -> RepeatMode.OFF
+                }
+            }
+            AudioPlayerManager.setRepeatMode(next)
+        }
+        override fun setRepeatMode(mode: String) {
+            AudioPlayerManager.setRepeatMode(RepeatMode.fromWire(mode, null))
         }
         override fun add(track: AuraTrackReference, position: String) {
             val t = track.toTrack()
@@ -85,13 +96,16 @@ object AuraPlayReceiver {
         override fun snapshot(): Map<String, Any?> {
             val t = AudioPlayerManager.currentTrack.value
             val (upNext, _) = AudioPlayerManager.remainingQueue()
+            val repeatMode = AudioPlayerManager.repeatMode.value
             return mapOf(
                 "title" to t?.title.orEmpty(), "artist" to t?.artist.orEmpty(), "album" to t?.album.orEmpty(),
                 "cover" to t?.coverUrl?.takeIf { it.startsWith("https://") }.orEmpty(),
                 "playing" to AudioPlayerManager.isPlaying.value,
                 "positionMs" to AudioPlayerManager.currentPositionMs(), "durationMs" to AudioPlayerManager.durationMs.value,
                 "index" to 0, "queueOffset" to 0, "queueSize" to upNext.size,
-                "shuffle" to AudioPlayerManager.shuffle.value, "repeat" to (AudioPlayerManager.repeatMode.value != RepeatMode.OFF),
+                "shuffle" to AudioPlayerManager.shuffle.value,
+                "repeat" to (repeatMode != RepeatMode.OFF),
+                "repeatMode" to repeatMode.wireValue,
                 "auraplay" to AuraConnectContract.AURAPLAY_VERSION,
                 "queue" to upNext.take(40).map { mapOf("id" to it.wireId(), "title" to it.title, "artist" to it.artist,
                     "cover" to it.coverUrl.takeIf { c -> c.startsWith("https://") }.orEmpty()) },

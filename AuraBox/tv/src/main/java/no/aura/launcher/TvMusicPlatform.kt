@@ -8,6 +8,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -75,13 +76,21 @@ internal fun TvMusicRuntime(platform: TvMusicPlatform, showSettings: Boolean, cl
                 music.MusicSettings()
             }
         }
-        if (music.musicExpanded) Dialog(onDismissRequest = music::closeExpandedMusic,
+        if (music.sharedVideoActive) Dialog(onDismissRequest = music::closeSharedVideo,
+            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
+            BackHandler { music.closeSharedVideo() }
+            DisposableEffect(Unit) {
+                no.aura.box.VideoActivity.begin()
+                onDispose { no.aura.box.VideoActivity.end() }
+            }
+            Box(Modifier.fillMaxSize().background(Color.Black)) { music.Overlay() }
+        }
+        if (music.musicExpanded && !music.sharedVideoActive) Dialog(onDismissRequest = music::closeExpandedMusic,
             properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
             BackHandler { music.closeExpandedMusic() }
             Box(Modifier.fillMaxSize().background(Color.Black)) {
                 music.Overlay()
                 if (music.ambientActive) Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 70.dp, end = 20.dp)) {
-                    no.aura.box.LocalSportsBanner.current?.invoke()
                 }
             }
         }

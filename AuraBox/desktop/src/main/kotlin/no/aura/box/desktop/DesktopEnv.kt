@@ -90,6 +90,7 @@ internal object DesktopEnv : JvmEnv {
     override val ultraCodeStore = VaultUltraCodeStore(vault("aura_v2_ultramax"))
     override val simklTokens = VaultSimklTokens(vault("aura_v2_simkl_tokens"))
     override val callbackExecutor = Executor { block -> SwingUtilities.invokeLater(block) }
+    override val localCastAudioCache by lazy { no.aura.box.jvm.JvmLocalCastAudioCache(File(dataDir, "cache/auraplay-audio")) }
     override fun audio(): AudioBackend = Vlc.factory?.let(::VlcAudio) ?: ExternalAudio
     override val mediaAccounts = VaultMediaAccountStore(vault("aura_v2_media_servers"))
     override val spotify: SpotifyRedirect = LoopbackSpotifyRedirect

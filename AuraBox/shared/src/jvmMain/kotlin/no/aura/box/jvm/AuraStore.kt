@@ -110,18 +110,18 @@ internal class AuraStore(
     var demoInstalled by mutableStateOf(prefs.getBoolean("open-films", false))
         private set
     var plugins by mutableStateOf(
-        (Json.parse(prefs.getString("plugins")) as? List<*>).orEmpty().take(12).mapNotNull { item ->
-            val row = item.obj() ?: return@mapNotNull null
+        pluginRows(prefs).mapNotNull { row ->
             parse(row["url"] as? String ?: return@mapNotNull null, row["manifest"] as? String ?: return@mapNotNull null, local = true)
                 ?.takeUnless { it.id == StoreDemo.id }
         }.distinctBy { it.id to it.origin }
     )
         private set
+    val count get() = plugins.size + if (demoInstalled) 1 else 0
     val available get() = demoInstalled || plugins.isNotEmpty()
 
     /** Installed plugins switched off on this device ("id|origin", and "demo" for Open Films): kept, but never asked. */
     var disabled by mutableStateOf(
-        (Json.parse(prefs.getString("disabled-plugins")) as? List<*>).orEmpty().filterIsInstance<String>().take(64).toSet()
+        (Json.parse(prefs.getString(DisabledPluginsKey)) as? List<*>).orEmpty().filterIsInstance<String>().take(64).toSet()
     )
         private set
 
@@ -135,13 +135,15 @@ internal class AuraStore(
     private fun setDisabled(key: String, off: Boolean): Boolean {
         val next = if (off) disabled + key else disabled - key
         if (next == disabled) return true
-        if (!prefs.putString("disabled-plugins", JsonOut.write(next.toList()))) return false
+        if (!prefs.putString(DisabledPluginsKey, JsonOut.write(next.toList()))) return false
         disabled = next
         return true
     }
 
     /** Installed plugins AuraBox may ask now: switched on, and local ones only while the developer switch is on. */
     private val usable get() = plugins.filter { isEnabled(it) && (!it.local || AuraStoreDeveloper.localPlugins) }
+
+    fun active(id: String) = usable.any { it.id == id }
 
     val pages get() = usable.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
 
@@ -231,6 +233,7 @@ internal class AuraStore(
     }
 
     fun setDemo(enabled: Boolean): Boolean {
+        if (enabled && !demoInstalled && count >= MaxInstalledPlugins) return false
         if (!prefs.putBoolean("open-films", enabled)) return false
         demoInstalled = enabled
         if (!enabled) setDisabled("demo", false)
@@ -240,7 +243,7 @@ internal class AuraStore(
     fun install(plugin: StorePlugin): Boolean {
         if (plugin.id == StoreDemo.id) return false
         val existing = plugins.indexOfFirst { it.id == plugin.id && it.origin == plugin.origin }
-        if (existing == -1) return plugins.size < 12 && save(plugins + plugin)
+        if (existing == -1) return count < MaxInstalledPlugins && save(plugins + plugin)
         return save(plugins.toMutableList().apply { set(existing, plugin) })
     }
 

@@ -10,6 +10,7 @@ interface SmartHomeLink {
 
     /** POST /api/v1/home/action. Returns false when AuraCore refused or could not be reached. */
     suspend fun action(id: String, action: String, value: Double? = null): Boolean
+    suspend fun actionOption(id: String, action: String, option: String): Boolean = false
 
     /** Home events (doorbell, person, motion, sound) as they happen; returns when the stream ends. */
     suspend fun events(onEvent: suspend (Map<String, Any?>) -> Unit): Int

@@ -2,6 +2,17 @@ package no.aura.box
 
 // Translations for the smart home page and doorbell alerts: English → [nb, de, fr, es, pt, nl, da, sv, pl, ru, uk, ja, ko, zh].
 internal val I18nSmartHome: Map<String, Array<String>> = mapOf(
+    "AuraCore library" to r("AuraCore-bibliotek"),
+    "Search AuraCore library" to r("Søk i AuraCore-biblioteket"),
+    "Home videos" to r("Hjemmevideoer"),
+    "Music videos" to r("Musikkvideoer"),
+    "Check this device’s AuraCore permissions." to r("Sjekk AuraCore-tillatelsene for denne enheten."),
+    "Enable the media library on AuraCore, then refresh." to r("Aktiver mediebiblioteket i AuraCore, og oppdater deretter."),
+    "AuraCore could not control this device." to r("AuraCore kunne ikke styre denne enheten."),
+    "Fan speed" to r("Viftehastighet"),
+    "Volume −" to r("Volum −"),
+    "Volume +" to r("Volum +"),
+
     "Smart home" to r("Smarthjem", "Smart Home", "Maison connectée", "Hogar inteligente", "Casa inteligente", "Slim huis", "Smart home", "Smarta hemmet", "Inteligentny dom", "Умный дом", "Розумний дім", "スマートホーム", "스마트 홈", "智能家居"),
     "Rooms" to r("Rom", "Räume", "Pièces", "Habitaciones", "Divisões", "Kamers", "Rum", "Rum", "Pokoje", "Комнаты", "Кімнати", "部屋", "방", "房间"),
     "Scenes" to r("Scener", "Szenen", "Scènes", "Escenas", "Cenas", "Scènes", "Scener", "Scener", "Sceny", "Сцены", "Сцени", "シーン", "장면", "场景"),

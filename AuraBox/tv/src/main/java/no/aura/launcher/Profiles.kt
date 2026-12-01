@@ -559,15 +559,37 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         val input = remember(id) { FocusRequester() }
         val parentRequired = profiles.needsParentPin(id)
         val personalRequired = profiles.needsPersonalPin(id)
+        var enterPersonal by remember(id) { mutableStateOf(!parentRequired) }
+        val current = if (enterPersonal) personalPin else pin
+        fun type(value: String) {
+            if (enterPersonal) personalPin = value.take(8) else pin = value.take(8)
+            wrong = false
+        }
         AlertDialog(onDismissRequest = { selecting = null }, title = { Text(t("PIN for %s", profiles.users[id])) },
-            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                no.aura.box.KeepPinDialogPosition()
-                if (parentRequired) PinField(pin, { pin = it; wrong = false }, t("Parental PIN"), Modifier.focusRequester(input), wrong)
-                if (personalRequired) PinField(personalPin, { personalPin = it; wrong = false }, t("Profile PIN"),
-                    if (parentRequired) Modifier else Modifier.focusRequester(input), wrong)
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                if (parentRequired && personalRequired) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(t("Parental PIN"), primary = !enterPersonal) { enterPersonal = false }
+                        Pill(t("Profile PIN"), primary = enterPersonal) { enterPersonal = true }
+                    }
+                } else Text(t(if (enterPersonal) "Profile PIN" else "Parental PIN"))
+                Text("•".repeat(current.length).ifEmpty { "–" }, color = Color.White, fontSize = 22.sp)
+                (1..9).chunked(3).forEach { digits ->
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (digit in digits) Pill(digit.toString(), modifier = if (digit == 1) Modifier.focusRequester(input) else Modifier) {
+                            type(current + digit)
+                        }
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Pill("0") { type(current + "0") }
+                    Pill(t("Delete digit")) { type(current.dropLast(1)) }
+                }
+                if (wrong) Text(t("Incorrect PIN."), color = Orange)
             } },
-            confirmButton = { Pill(t("Open")) {
-                if (profiles.select(id, pin, personalPin)) { selecting = null; onSelected() } else wrong = true
+            confirmButton = { Pill(t(if (parentRequired && personalRequired && !enterPersonal) "Next" else "Open")) {
+                if (parentRequired && personalRequired && !enterPersonal) enterPersonal = true
+                else if (profiles.select(id, pin, personalPin)) { selecting = null; onSelected() } else wrong = true
             } }, dismissButton = { Pill(t("Cancel")) { selecting = null } })
         LaunchedEffect(id) { withFrameNanos { }; input.requestFocus() }
     }

@@ -75,7 +75,7 @@ internal fun AuraStoreContent(
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            val installed = store.plugins.size + (if (store.demoInstalled) 1 else 0) + (if (ultraMax?.enabled == true) 1 else 0)
+            val installed = store.count
             listOf(t("Discover"), "${t("Installed")} ($installed)", "+ ${t("Add plugin")}").forEachIndexed { index, label ->
                 FilterButton(label, selected = tab == index, selectedColor = Orange) { tab = index }
             }
@@ -113,11 +113,12 @@ internal fun AuraStoreContent(
                         var error by remember { mutableStateOf(false) }
                         val reachable = !plugin.local || store.localPlugins && AuraStoreDeveloper.available
                         val subtitle = listOfNotNull(plugin.publisher, plugin.origin, if (plugin.local) t("Local plugin") else null)
-                        StoreCard(plugin.name, subtitle.joinToString(" · "),
+                        StoreCard(t(plugin.name), subtitle.joinToString(" · "),
                             action = { PluginSwitch(store.isEnabled(plugin)) { error = !store.setEnabled(plugin, it) } }) {
-                            Text(plugin.description, color = if (store.isEnabled(plugin)) Color.LightGray else Color.Gray)
+                            Text(t(plugin.description), color = if (store.isEnabled(plugin)) Color.LightGray else Color.Gray)
                             if (!reachable) Text(t("Developer only: plugins on this computer or the home network, also over http."), color = Color.LightGray, fontSize = 13.sp)
                             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                SharePluginButton(plugin.name, plugin.manifestUrl.toString(), plugin.document)
                                 Pill(t("Remove")) { error = !store.remove(plugin) }
                             }
                             if (error) Text(t("Could not save plugin changes."))
@@ -212,6 +213,7 @@ private fun StoreDemoCard(store: AuraStore, modifier: Modifier = Modifier) {
     }) {
         Text(t("Adds Big Buck Bunny as a playback source."), color = Color.White, fontSize = 14.sp)
         Text(StoreDemo.attribution, color = Color.LightGray, fontSize = 12.sp)
+        if (store.demoInstalled) SharePluginButton(StoreDemo.name)
         if (error) Text(t("Could not save plugin changes."))
     }
 }
@@ -321,7 +323,7 @@ private fun CatalogPluginCard(
     val scope = rememberCoroutineScope()
 
     StoreCard(
-        title = item.name,
+        title = t(item.name),
         subtitle = "${t(item.badge)} · ${item.publisher}",
         modifier = modifier,
         action = {
@@ -353,7 +355,7 @@ private fun CatalogPluginCard(
             }
         }
     ) {
-        Text(item.description, color = Color.LightGray)
+        Text(t(item.description), color = Color.LightGray)
         if (error != null) {
             Text(error!!, color = Orange, fontSize = 12.sp)
         }
@@ -467,9 +469,10 @@ internal fun InstalledPluginTabs(store: AuraStore, ultraMax: AuraStoreBuiltInPlu
     PluginTabs(names) { selected ->
         when (selected) {
             "ultra" -> ultraMax.content()
-            "demo" -> Text(t("No configurable options."), color = Color.LightGray)
+            "demo" -> SharePluginButton(StoreDemo.name)
             else -> {
                 val plugin = store.plugins.firstOrNull { it.id + "|" + it.origin == selected } ?: return@PluginTabs
+                SharePluginButton(plugin.name, plugin.manifestUrl.toString(), plugin.document)
                 when {
                     plugin.local && !store.localPlugins -> Text(t("Enable local plugins on this device first."))
                     plugin.id in setOf("no.aura.streams", "no.aura.iptv") || plugin.settingsPath != null ->

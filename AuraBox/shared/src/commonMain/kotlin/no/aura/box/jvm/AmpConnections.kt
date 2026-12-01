@@ -318,9 +318,15 @@ internal class AmpConnections(private val env: JvmEnv) {
         val upNext = p.queue.drop(p.index.coerceAtLeast(0))
         val positionMs = p.position()
         val wasPlaying = p.playing
+        val localRepeatMode = p.repeatMode
+        val localShuffle = p.shuffle
         remote.select(device.deviceId)
         p.attachRemote(remote, device.name)
-        if (upNext.isNotEmpty() && (wasPlaying || positionMs > 0)) remote.handoff(upNext.map { it.toReference() }, positionMs)
+        if (upNext.isNotEmpty() && (wasPlaying || positionMs > 0)) {
+            remote.handoff(upNext.map { it.toReference() }, positionMs)
+            if (localRepeatMode != AuraRepeatMode.OFF) remote.repeatMode(localRepeatMode)
+            if (localShuffle) remote.shuffle(true)
+        }
     }
 
     /** Move the music back here: the other device pauses, its queue continues on this one from the same second. */
@@ -347,7 +353,12 @@ internal class AmpConnections(private val env: JvmEnv) {
         override fun previous() = p().previous()
         override fun seek(positionMs: Long) = p().seekTo(positionMs)
         override fun setShuffle(on: Boolean?) { val pl = p(); pl.shuffle = on ?: !pl.shuffle }
-        override fun setRepeat(on: Boolean?) { val pl = p(); pl.repeat = on ?: !pl.repeat }
+        override fun setRepeat(on: Boolean?) {
+            val pl = p()
+            if (on == null) pl.cycleRepeat()
+            else pl.repeatMode = if (on) AuraRepeatMode.ALL else AuraRepeatMode.OFF
+        }
+        override fun setRepeatMode(mode: String) { p().repeatMode = AuraRepeatMode.normalize(mode, null) }
         override fun add(track: AuraTrackReference, position: String) =
             if (position == "next") p().insertNext(track.local()) else p().add(track.local())
         override fun removeFromQueue(index: Int) = p().removeAt(index)
@@ -378,7 +389,7 @@ internal class AmpConnections(private val env: JvmEnv) {
                 env.callbackExecutor.execute {
                     val p = player ?: return@execute
                     val current = p.queue.getOrNull(p.index)
-                    val signature = "${p.index}|${p.queue.size}|${current?.id}|${p.playing}|${p.shuffle}|${p.repeat}|${p.message}"
+                    val signature = "${p.index}|${p.queue.size}|${current?.id}|${p.playing}|${p.shuffle}|${p.repeatMode}|${p.message}"
                     val now = System.currentTimeMillis()
                     if (signature != last || (p.playing && now - lastPush > 5_000)) {
                         last = signature
@@ -395,17 +406,27 @@ internal class AmpConnections(private val env: JvmEnv) {
      * LAN address that is the sender's own address, so a paired device can't point this player anywhere else.
      */
     suspend fun openCastMedia(senderId: String, ref: String): String? {
-        val senderHost = connect.pairedDevice(senderId)?.ipAddress?.substringBeforeLast(':')?.trim('[', ']') ?: return null
-        val reply = kotlinx.coroutines.CompletableDeferred<CommandResult>()
-        connect.call(senderId, AuraConnectContract.MEDIA_OPEN, mapOf("sourceRef" to ref)) { reply.complete(it) }
-        val result = kotlinx.coroutines.withTimeoutOrNull(8_000) { reply.await() } ?: return null
-        val url = (result.data["url"] as? String)?.takeIf { result.ok } ?: return null
-        val uri = runCatching { URI(url) }.getOrNull() ?: return null
-        val host = uri.host ?: return null
-        return url.takeIf {
-            uri.scheme == "http" && uri.userInfo == null && host == senderHost &&
-                no.aura.os.v2.mediaserver.ServerAddress.isPrivateLan(host) && it.length <= 512
+        repeat(2) { attempt ->
+            val senderHost = connect.pairedDevice(senderId)?.ipAddress?.substringBeforeLast(':')?.trim('[', ']') ?: return null
+            val reply = kotlinx.coroutines.CompletableDeferred<CommandResult>()
+            connect.call(senderId, AuraConnectContract.MEDIA_OPEN, mapOf("sourceRef" to ref)) { reply.complete(it) }
+            val result = kotlinx.coroutines.withTimeoutOrNull(10_000) { reply.await() }
+            if (result != null && result.ok) {
+                val url = result.data["url"] as? String ?: return null
+                val uri = runCatching { URI(url) }.getOrNull() ?: return null
+                val host = uri.host ?: return null
+                val latestHost = connect.pairedDevice(senderId)?.ipAddress?.substringBeforeLast(':')?.trim('[', ']') ?: senderHost
+                return url.takeIf {
+                    uri.scheme == "http" && uri.userInfo == null && (host == senderHost || host == latestHost) &&
+                        no.aura.os.v2.mediaserver.ServerAddress.isPrivateLan(host) && it.length <= 512
+                }
+            }
+            val transient = result == null || result.error in setOf(CallError.UNREACHABLE, CallError.TIMEOUT)
+            if (!transient || attempt > 0) return null
+            runCatching { connect.connect(senderId) }
+            delay(800L)
         }
+        return null
     }
 
     fun decide(approved: Boolean, receiveArl: Boolean = false) {

@@ -266,7 +266,7 @@ func (s *Server) putBackup(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.backupStatus())
 }
 
-func (s *Server) backupNow(w http.ResponseWriter, r *http.Request) {
+func (s *Server) runBackupNow() (string, error) {
 	name, err := s.writeBackup()
 	_, _ = s.store.Update(func(c *config.Config) error {
 		c.Backup.LastAt, c.Backup.LastErr = time.Now().UTC().Format(time.RFC3339), ""
@@ -275,6 +275,11 @@ func (s *Server) backupNow(w http.ResponseWriter, r *http.Request) {
 		}
 		return nil
 	})
+	return name, err
+}
+
+func (s *Server) backupNow(w http.ResponseWriter, r *http.Request) {
+	name, err := s.runBackupNow()
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return

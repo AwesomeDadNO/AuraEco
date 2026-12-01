@@ -7,10 +7,10 @@ import kotlin.test.assertTrue
 class ModuleSettingsTest {
     @Test
     fun `module flags and server availability filter destinations`() {
-        val visible = visibleDestinations(ModuleFlags(amp = false, sports = true, live = false), hasVideoServer = false)
+        val visible = visibleDestinations(ModuleFlags(amp = false, live = false), hasVideoServer = false)
 
         assertFalse(Destination.Music in visible)
-        assertTrue(Destination.Sports in visible)
+        assertFalse(visible.any { it.name == "Sports" })
         assertFalse(Destination.Live in visible)
         assertFalse(Destination.MediaServer in visible)
         assertTrue(Destination.Home in visible)
@@ -25,8 +25,8 @@ class ModuleSettingsTest {
 
     @Test
     fun `active disabled module routes home`() {
-        val visible = visibleDestinations(ModuleFlags(amp = false, sports = true, live = true), hasVideoServer = true)
+        val visible = visibleDestinations(ModuleFlags(amp = false, live = true), hasVideoServer = true)
         assertTrue(safeDestination(Destination.Music, visible) == Destination.Home)
-        assertTrue(safeDestination(Destination.Sports, visible) == Destination.Sports)
+        assertTrue(safeDestination(Destination.Live, visible) == Destination.Live)
     }
 }

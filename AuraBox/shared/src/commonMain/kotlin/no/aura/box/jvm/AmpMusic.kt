@@ -211,13 +211,28 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
     var request by mutableIntStateOf(0)
         private set
     private var shuffleOn by mutableStateOf(false)
-    private var repeatOn by mutableStateOf(false)
+    private var repeatModeState by mutableStateOf(no.aura.cortex.AuraRepeatMode.OFF)
     var shuffle: Boolean
         get() = shuffleOn
         set(value) { val r = remote; if (r != null) { r.shuffle(value); shuffleOn = value } else shuffleOn = value }
+    var repeatMode: String
+        get() = repeatModeState
+        set(value) {
+            val normalized = no.aura.cortex.AuraRepeatMode.normalize(value, null)
+            val r = remote
+            if (r != null) r.repeatMode(normalized)
+            repeatModeState = normalized
+        }
     var repeat: Boolean
-        get() = repeatOn
-        set(value) { val r = remote; if (r != null) { r.repeat(value); repeatOn = value } else repeatOn = value }
+        get() = repeatModeState != no.aura.cortex.AuraRepeatMode.OFF
+        set(value) { repeatMode = if (value) no.aura.cortex.AuraRepeatMode.ALL else no.aura.cortex.AuraRepeatMode.OFF }
+    fun cycleRepeat() {
+        repeatMode = when (repeatModeState) {
+            no.aura.cortex.AuraRepeatMode.OFF -> no.aura.cortex.AuraRepeatMode.ALL
+            no.aura.cortex.AuraRepeatMode.ALL -> no.aura.cortex.AuraRepeatMode.ONE
+            else -> no.aura.cortex.AuraRepeatMode.OFF
+        }
+    }
     private var loadedRequest = -1
     private var wantPlayback = false
     private var localCastLoaded = false
@@ -253,7 +268,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         index = if (queue.isEmpty()) -1 else 0
         playing = state.playing
         shuffleOn = state.shuffle
-        repeatOn = state.repeat
+        repeatModeState = no.aura.cortex.AuraRepeatMode.normalize(state.repeatMode, state.repeat)
         message = state.message
     }
 
@@ -288,7 +303,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
     }
 
     private fun retryLocalCast(positionMs: Long): Boolean {
-        if (!wantPlayback || localCastRetries >= 2) return false
+        if (!wantPlayback || localCastRetries >= 4) return false
         localCastRetries++
         recoveringLocalCast = true
         pendingSeekMs = positionMs.coerceAtLeast(0L)
@@ -378,10 +393,10 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         remote?.let { r -> if (!automatic) r.next(); return }
         if (index !in queue.indices) return
         when {
-            automatic && repeat -> select(index)
+            automatic && repeatModeState == no.aura.cortex.AuraRepeatMode.ONE -> select(index)
             shuffle && queue.size > 1 -> select((index + (1 until queue.size).random()) % queue.size)
             index < queue.lastIndex -> select(index + 1)
-            repeat -> select(0)
+            repeatModeState != no.aura.cortex.AuraRepeatMode.OFF -> select(0)
         }
     }
 
@@ -419,7 +434,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
             "album" to track?.album.orEmpty(), "cover" to track?.cover.orEmpty(), "playing" to playing,
             "positionMs" to position(), "durationMs" to duration(),
             "index" to index, "queueOffset" to from, "queueSize" to queue.size,
-            "shuffle" to shuffle, "repeat" to repeat, "message" to message,
+            "shuffle" to shuffle, "repeat" to repeat, "repeatMode" to repeatModeState, "message" to message,
             "auraplay" to no.aura.cortex.AuraConnectContract.AURAPLAY_VERSION,
             "queue" to queue.drop(from).take(40).map {
                 mapOf("id" to it.id, "title" to it.title, "artist" to it.artist, "cover" to it.cover.orEmpty())
@@ -470,7 +485,7 @@ internal class AmpPlayer(private val backend: AudioBackend, private val amp: Amp
         }
         if (request != requestId || remote != null || queue.getOrNull(index) !== track) return
         if (url == null) { message = t("The track has no available audio source."); return }
-        localCastLoaded = castUrl != null && track.cast?.source == no.aura.cortex.AuraPlaySource.LOCAL
+        localCastLoaded = castUrl?.startsWith("http://") == true && track.cast?.source == no.aura.cortex.AuraPlaySource.LOCAL
         recoveringLocalCast = false
         loadedRequest = requestId
         backend.load(url)

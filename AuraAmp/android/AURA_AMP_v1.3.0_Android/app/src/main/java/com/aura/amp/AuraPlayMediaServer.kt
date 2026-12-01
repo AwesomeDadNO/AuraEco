@@ -23,23 +23,32 @@ import java.util.concurrent.Executors
  * gets 404. HTTP Range is supported so the TV can seek. The server stops when casting ends.
  */
 class AuraPlayMediaServer {
-    private data class Offer(val file: File, val clientHost: String, val expiresAt: Long)
+    private data class Offer(val file: File, val clientHost: String, @Volatile var expiresAt: Long)
 
     private val offers = ConcurrentHashMap<String, Offer>()
-    private val workers = Executors.newFixedThreadPool(6) { r -> Thread(r, "auraplay-media").apply { isDaemon = true } }
+    private val workers = Executors.newCachedThreadPool { r -> Thread(r, "auraplay-media").apply { isDaemon = true } }
     private val random = SecureRandom()
     @Volatile private var server: ServerSocket? = null
 
     /** A link for [file] that only [clientHost] may open, valid for [ttlMs]. Null if the server can't start. */
     @Synchronized
-    fun offer(file: File, clientHost: String, ttlMs: Long = 6 * 60 * 60_000L): String? {
-        val localHost = localAddressToward(clientHost) ?: return null
-        val socket = server ?: start() ?: return null
-        val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+    fun offer(file: File, clientHost: String, ttlMs: Long = DEFAULT_TTL_MS): String? {
+        val normalizedHost = normalizeHost(clientHost)
+        val localHost = localAddressToward(normalizedHost) ?: return null
+        val socket = server?.takeIf { !it.isClosed && it.isBound } ?: start() ?: return null
         val now = System.currentTimeMillis()
         offers.entries.removeAll { it.value.expiresAt < now }
-        offers[token] = Offer(file, clientHost, now + ttlMs)
+        val token = ByteArray(32).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        offers[token] = Offer(file, normalizedHost, now + ttlMs)
         return "http://$localHost:${socket.localPort}/auraplay/$token"
+    }
+
+    /** Re-open the listening socket after a Wi-Fi reconnect / IP change while keeping existing tokens ready. */
+    @Synchronized
+    fun restart() {
+        runCatching { server?.close() }
+        server = null
+        start()
     }
 
     @Synchronized
@@ -52,20 +61,28 @@ class AuraPlayMediaServer {
     private fun start(): ServerSocket? = runCatching {
         ServerSocket().apply {
             reuseAddress = true
-            bind(InetSocketAddress(0), 16)
+            bind(InetSocketAddress(0), 32)
         }
     }.getOrNull()?.also { socket ->
         server = socket
         Thread({
-            while (!socket.isClosed) {
-                val client = runCatching { socket.accept() }.getOrNull() ?: break
-                workers.execute { runCatching { client.use(::handle) } }
+            try {
+                while (!socket.isClosed) {
+                    val client = runCatching { socket.accept() }.getOrNull() ?: break
+                    workers.execute { runCatching { client.use(::handle) } }
+                }
+            } finally {
+                synchronized(this@AuraPlayMediaServer) {
+                    if (server === socket) server = null
+                }
             }
         }, "auraplay-media-accept").apply { isDaemon = true }.start()
     }
 
     private fun handle(client: Socket) {
-        client.soTimeout = 20_000
+        client.tcpNoDelay = true
+        client.keepAlive = true
+        client.soTimeout = HEADER_TIMEOUT_MS
         val input = client.getInputStream()
         val out = client.getOutputStream()
         val requestLine = readLine(input) ?: return
@@ -81,12 +98,16 @@ class AuraPlayMediaServer {
         val path = parts.getOrNull(1).orEmpty()
         val token = path.removePrefix("/auraplay/").takeIf { path.startsWith("/auraplay/") && it.matches(Regex("[0-9a-f]{64}")) }
         val offer = token?.let { offers[it] }
-        val clientHost = client.inetAddress?.hostAddress.orEmpty()
-        if (method !in setOf("GET", "HEAD") || offer == null || offer.expiresAt < System.currentTimeMillis() ||
+        val clientHost = normalizeHost(client.inetAddress?.hostAddress.orEmpty())
+        val now = System.currentTimeMillis()
+        if (method !in setOf("GET", "HEAD") || offer == null || offer.expiresAt < now ||
             offer.clientHost != clientHost || !offer.file.isFile) {
             respond(out, "404 Not Found", emptyMap())
             return
         }
+        // Keep the offer fresh while the receiver is actively seeking/streaming or repeating this track.
+        offer.expiresAt = now + DEFAULT_TTL_MS
+        client.soTimeout = STREAM_TIMEOUT_MS
 
         val length = offer.file.length()
         val range = headers["range"]?.let { parseRange(it, length) }
@@ -161,10 +182,19 @@ class AuraPlayMediaServer {
 
     private fun mimeType(file: File) = when (file.extension.lowercase(Locale.ROOT)) {
         "mp3" -> "audio/mpeg"
-        "m4a" -> "audio/mp4"
+        "m4a", "mp4" -> "audio/mp4"
+        "flac" -> "audio/flac"
         "wav" -> "audio/wav"
+        "ogg", "oga" -> "audio/ogg"
+        "opus" -> "audio/opus"
+        "aac" -> "audio/aac"
+        "aif", "aiff" -> "audio/aiff"
+        "webm" -> "audio/webm"
         else -> "application/octet-stream"
     }
+
+    private fun normalizeHost(host: String): String =
+        host.trim().trim('[', ']').substringBefore('%').removePrefix("::ffff:")
 
     /** This phone's IPv4 address on the interface that routes to [host] (no packets are sent). */
     private fun localAddressToward(host: String): String? = runCatching {
@@ -173,4 +203,10 @@ class AuraPlayMediaServer {
             (s.localAddress as? Inet4Address)?.hostAddress?.takeIf { it != "0.0.0.0" }
         }
     }.getOrNull()
+
+    companion object {
+        private const val DEFAULT_TTL_MS = 12 * 60 * 60_000L
+        private const val HEADER_TIMEOUT_MS = 15_000
+        private const val STREAM_TIMEOUT_MS = 60_000
+    }
 }

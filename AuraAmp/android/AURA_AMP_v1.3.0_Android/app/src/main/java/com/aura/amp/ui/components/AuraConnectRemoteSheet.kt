@@ -32,6 +32,7 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.aura.amp.AuraConnectManager
 import com.aura.amp.AuraConnectManager.Phase
+import com.aura.amp.player.RepeatMode
 import com.aura.amp.ui.theme.*
 import kotlinx.coroutines.delay
 
@@ -182,7 +183,17 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
             }
         }
 
+        val shuffleOn = r?.shuffle == true
+        val repeatMode = r?.repeatMode ?: RepeatMode.OFF
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
+            IconButton(onClick = { AuraConnectManager.setShuffle(!shuffleOn) }, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    Icons.Default.Shuffle,
+                    contentDescription = if (shuffleOn) "Shuffle on" else "Shuffle off",
+                    tint = if (shuffleOn) AuraOrangeAccent else AuraTextSecondary,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
             IconButton(onClick = { AuraConnectManager.previous() }, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = AuraTextPrimary, modifier = Modifier.size(36.dp))
             }
@@ -196,6 +207,33 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
             IconButton(onClick = { AuraConnectManager.next() }, modifier = Modifier.size(56.dp)) {
                 Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = AuraTextPrimary, modifier = Modifier.size(36.dp))
             }
+            IconButton(onClick = { AuraConnectManager.cycleRepeat() }, modifier = Modifier.size(48.dp)) {
+                Icon(
+                    imageVector = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
+                    contentDescription = when (repeatMode) {
+                        RepeatMode.OFF -> "Repeat off"
+                        RepeatMode.ALL -> "Repeat playlist"
+                        RepeatMode.ONE -> "Repeat 1"
+                    },
+                    tint = if (repeatMode == RepeatMode.OFF) AuraTextSecondary else AuraOrangeAccent,
+                    modifier = Modifier.size(24.dp),
+                )
+            }
+        }
+        val modeBadges = buildList {
+            if (shuffleOn) add("Shuffle")
+            when (repeatMode) {
+                RepeatMode.ALL -> add("Repeat playlist")
+                RepeatMode.ONE -> add("Repeat 1 song")
+                RepeatMode.OFF -> Unit
+            }
+        }
+        if (modeBadges.isNotEmpty()) {
+            Text(
+                modeBadges.joinToString(" · "),
+                style = TextStyle(fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = AuraOrangeAccent),
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
         }
 
         SendPlaylistsSection(tv)

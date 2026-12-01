@@ -7,7 +7,6 @@ import androidx.compose.runtime.setValue
 
 internal data class ModuleFlags(
     val amp: Boolean = true,
-    val sports: Boolean = true,
     val live: Boolean = true,
     val anime: Boolean = true,
     val auraHome: Boolean = true,
@@ -17,7 +16,6 @@ internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): L
     Destination.entries.filter { destination ->
         when (destination) {
             Destination.Music -> flags.amp
-            Destination.Sports -> flags.sports
             Destination.Live -> flags.live
             Destination.Anime -> flags.anime
             Destination.SmartHome -> flags.auraHome
@@ -36,21 +34,19 @@ internal class ModuleSettings(context: Context, namespace: String = "aura_module
 
     private fun load() = ModuleFlags(
         amp = prefs.getBoolean("amp", defaults.amp),
-        sports = prefs.getBoolean("sports", defaults.sports),
         live = prefs.getBoolean("live", defaults.live),
         anime = prefs.getBoolean("anime", defaults.anime),
         auraHome = prefs.getBoolean("auraHome", defaults.auraHome),
     )
 
     fun setAmp(enabled: Boolean) = update(flags.copy(amp = enabled))
-    fun setSports(enabled: Boolean) = update(flags.copy(sports = enabled))
     fun setAnime(enabled: Boolean) = update(flags.copy(anime = enabled))
     fun setLive(enabled: Boolean) = update(flags.copy(live = enabled))
     fun setAuraHome(enabled: Boolean) = update(flags.copy(auraHome = enabled))
 
     private fun update(next: ModuleFlags) {
         flags = next
-        prefs.edit().putBoolean("amp", next.amp).putBoolean("sports", next.sports).putBoolean("live", next.live).putBoolean("anime", next.anime)
+        prefs.edit().putBoolean("amp", next.amp).putBoolean("live", next.live).putBoolean("anime", next.anime)
             .putBoolean("auraHome", next.auraHome).apply()
     }
 }

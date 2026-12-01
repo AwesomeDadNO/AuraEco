@@ -1,5 +1,7 @@
 package no.aura.box
 
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Image
@@ -486,7 +488,7 @@ internal fun SharedProfileGate(
                                 onRestored = profiles::reload,
                                 settings = {
                                     AuraPortableSettings(I18n.language, platform.store.get("module.amp") != "false",
-                                        platform.store.get("module.sports") != "false", platform.store.get("module.anime") != "false",
+                                        false, platform.store.get("module.anime") != "false",
                                         platform.store.get("module.auraHome") != "false").encode()
                                 },
                                 applySettings = { data ->
@@ -494,7 +496,6 @@ internal fun SharedProfileGate(
                                     if (settings == null) false else {
                                         platform.store.put("language", settings.language.code)
                                         platform.store.put("module.amp", settings.amp.toString())
-                                        platform.store.put("module.sports", settings.sports.toString())
                                         platform.store.put("module.anime", settings.anime.toString())
                                         platform.store.put("module.auraHome", settings.auraHome.toString())
                                         I18n.language = settings.language
@@ -616,10 +617,22 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
         if (policy.allowAnime) add(Destination.Anime)
         if (musicEnabled && player != null) add(Destination.Music)
     }
+    val pluginPages = player?.pluginPages.orEmpty()
+    var pluginKey by remember { mutableStateOf<String?>(null) }
+    var showPlugins by remember { mutableStateOf(false) }
+    val plugin = pluginPages.firstOrNull { it.key == pluginKey }
+    LaunchedEffect(pluginPages) { if (plugin == null) pluginKey = null }
     var tab by remember { mutableStateOf(Destination.Home) }
     var query by remember { mutableStateOf("") }
     var rows by remember(tab, policy, query) { mutableStateOf<List<TmdbTitle>?>(null) }
     var selected by remember { mutableStateOf<TmdbTitle?>(null) }
+    PlatformBackHandler(plugin != null || showPlugins) {
+        when {
+            selected != null -> selected = null
+            plugin != null -> pluginKey = null
+            else -> showPlugins = false
+        }
+    }
     fun allowed(title: TmdbTitle?, detail: TmdbDetails?): Boolean {
         if (detail == null) return false
         val rating = detail.norwegianCertification?.takeIf { policy.age == ProfileAge.TEEN } ?: detail.certification
@@ -665,6 +678,12 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
         tab = destination
         query = ""
         selected = null
+        pluginKey = null
+        showPlugins = false
+    }
+    fun openPlugin(page: AuraPluginPage) {
+        navigate(Destination.Home)
+        pluginKey = page.key
     }
     BoxWithConstraints(Modifier.fillMaxSize().background(Backdrop)) {
         val metrics = metricsFor(maxWidth, maxHeight)
@@ -681,6 +700,14 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                         } else if (title != null) {
                             TitleDetails(title, library, onRelated = {}, onClose = { selected = null },
                                 allowDetails = { allowed(title, it) }, allowPlayback = tab != Destination.ComingSoon)
+                        } else if (query.isBlank() && plugin != null) {
+                            key(plugin.key) { player?.PluginPage(plugin, onOpenTitle = { selected = it }, policy = policy) }
+                        } else if (query.isBlank() && showPlugins) {
+                            PageColumn {
+                                pluginPages.forEach { page ->
+                                    item(page.key) { no.aura.box.ui.Pill(page.title, page.icon) { openPlugin(page) } }
+                                }
+                            }
                         } else key(tab, query.isNotBlank()) {
                             PageColumn {
                                 val items = rows
@@ -712,16 +739,23 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                     NavigationBar(containerColor = SurfaceColor) {
                         sections.forEach { destination ->
                             val label = if (destination == Destination.Home) homeLabel else destination.short
-                            NavigationBarItem(tab == destination && selected == null && query.isBlank(),
+                            NavigationBarItem(tab == destination && selected == null && query.isBlank() && plugin == null && !showPlugins,
                                 { navigate(destination) }, { Icon(destination.icon, label) }, label = { Text(label) },
                                 colors = NavigationBarItemDefaults.colors(selectedIconColor = Brand, selectedTextColor = Brand,
                                     indicatorColor = Color.Transparent))
+                        }
+                        if (pluginPages.isNotEmpty()) {
+                            val label = t("Plugins")
+                            NavigationBarItem(plugin != null || showPlugins,
+                                { navigate(Destination.Home); showPlugins = true },
+                                { Icon(Icons.Rounded.Apps, label) }, label = { Text(label) })
                         }
                     }
                 }
             } else {
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-                    SideMenu(sections, tab.takeIf { selected == null && query.isBlank() }, ::navigate, homeLabel) {}
+                    SideMenu(sections, tab.takeIf { selected == null && query.isBlank() && plugin == null }, ::navigate, homeLabel,
+                        pluginPages = pluginPages, activePlugin = plugin?.key, onPlugin = ::openPlugin) {}
                     Box(Modifier.weight(1f)) { content() }
                 }
             }
@@ -903,6 +937,9 @@ private fun ProfileManager(
                 Pill(t("Profile PIN")) { personalPin = true }
             }
             if (!profiles.hasPin && options.restricted) Text(t("Set a parental PIN before saving a kids or teen profile."))
+            if (personal && selected?.id == activeId && activeId != "main") {
+                platform.extensions?.ProfilePluginSwitches()
+            }
             HorizontalDivider(color = Color(0xFF373D43))
             Text(t("Profile picture"), color = Color.White)
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {

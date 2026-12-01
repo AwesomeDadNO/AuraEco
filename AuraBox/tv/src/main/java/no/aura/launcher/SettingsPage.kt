@@ -1,5 +1,9 @@
 package no.aura.launcher
 
+import android.content.Intent
+import android.provider.Settings
+import android.widget.Toast
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import no.aura.box.I18n
@@ -59,7 +63,7 @@ internal data class SettingsInputModel(
 
 private enum class SettingsSection(private val labelKey: String) {
     General("General & interface"), Store("AuraStore"), Plugins("Plugins"), Playback("Playback"), Core("AuraCore & Sync"),
-    Connections("Connections"), Users("Users & filters"), Sports("Sports"), About("System & About");
+    Connections("Connections"), Users("Users & filters"), About("System & About");
 
     val label get() = t(labelKey)
 }
@@ -67,13 +71,14 @@ private enum class SettingsSection(private val labelKey: String) {
 @Composable
 internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
-    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openSports: Boolean = false, openPlugins: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
+    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openPlugins: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
     weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
-    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, sportsSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
+    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
     val simkl = LocalSimkl.current
     val auraCore = LocalAuraCore.current
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     LaunchedEffect(playback) { playback.refresh() }
     var current by remember { mutableStateOf<ServerKind?>(null) }
@@ -83,7 +88,6 @@ internal fun SettingsPanel(
     val sections = if (owner) SettingsSection.entries else listOf(SettingsSection.General, SettingsSection.Playback, SettingsSection.About)
     var section by remember(owner) { mutableStateOf(when {
         owner && openPlugins -> SettingsSection.Plugins
-        owner && openSports -> SettingsSection.Sports
         else -> SettingsSection.General
     }) }
     var generalDetail by remember { mutableStateOf<GeneralDetail?>(null) }
@@ -91,7 +95,8 @@ internal fun SettingsPanel(
     val density = LocalDensity.current
     Dialog(onDismissRequest = { if (current != null) current = null else close() },
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        CompositionLocalProvider(LocalDensity provides Density(density.density * .82f, density.fontScale)) {
+        CompositionLocalProvider(LocalDensity provides Density(density.density * .82f, density.fontScale),
+            no.aura.box.ui.LocalStrongDpadFocus provides true) {
             Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 30.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
@@ -138,6 +143,9 @@ internal fun SettingsPanel(
                                     if (auraCore != null && profiles?.active == "main") {
                                         item { SettingsCard("AuraCore") { no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore) } }
                                         item { SettingsCard(t("AuraCore backup and sync")) { syncSettings() } }
+                                        if (auraCore.server != null) item {
+                                            SettingsCard(t("AuraCore maintenance")) { AuraCoreMaintenance(auraCore) }
+                                        }
                                         item { connectSettings() }
                                     } else item { Text(t("AuraCore is managed by the main profile.")) }
                                 }
@@ -185,6 +193,14 @@ internal fun SettingsPanel(
                                             }
                                         }
                                     }
+                                    if (owner && profiles?.active == "main") item {
+                                        SettingsRow(t("Android system settings")) {
+                                            runCatching { context.startActivity(Intent(Settings.ACTION_SETTINGS)) }
+                                                .onFailure {
+                                                    Toast.makeText(context, t("Could not open Android settings."), Toast.LENGTH_SHORT).show()
+                                                }
+                                        }
+                                    }
                                     if (owner) {
                                         item {
                                             SettingsRow(t("Home app")) { generalDetail = generalDetail.toggle(GeneralDetail.Launcher) }
@@ -205,7 +221,7 @@ internal fun SettingsPanel(
                                     }
                                     if (owner) {
                                         val flags = modules.flags
-                                        val enabledModules = listOf(flags.amp, flags.sports, flags.auraHome, flags.anime, flags.live).count { it }
+                                        val enabledModules = listOf(flags.amp, flags.auraHome, flags.anime, flags.live).count { it }
                                         val core = auraCore?.server
                                         item { SettingsHeading(t("Quick status")) }
                                         item {
@@ -220,7 +236,6 @@ internal fun SettingsPanel(
                                     } else item {
                                         SettingsCard(t("Modules")) {
                                             SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
-                                            SettingsToggle("AuraSports", modules.flags.sports, modules::setSports)
                                             SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
                                             SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
                                             SettingsToggle("AuraHome", modules.flags.auraHome, modules::setAuraHome)
@@ -228,7 +243,6 @@ internal fun SettingsPanel(
                                         }
                                     }
                                 }
-                                SettingsSection.Sports -> item { sportsSettings() }
                                 SettingsSection.Users -> item {
                                     if (profiles != null) SettingsCard("Lokale profiler") { ProfileControls(profiles, manage = true) }
                                 }
@@ -292,6 +306,8 @@ internal fun SettingsPanel(
     }
 }
 
+private val SettingsFocusStroke = Color(0xFFFFC99D)
+private val SettingsFocusFill = Color(0xFF49342A)
 private val SettingsMuted = Color(0xFFB1B8BD)
 private enum class GeneralDetail { Language, Launcher, Weather }
 private fun GeneralDetail?.toggle(detail: GeneralDetail) = detail.takeUnless { it == this }
@@ -301,8 +317,8 @@ private fun SettingsCategory(label: String, active: Boolean, modifier: Modifier 
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
     Box(modifier.fillMaxWidth().heightIn(min = 48.dp).clip(shape)
-        .background(if (active || focused) SurfaceColor else Color.Transparent)
-        .border(2.dp, if (focused) Orange else Color.Transparent, shape)
+        .background(if (focused) SettingsFocusFill else if (active) SurfaceColor else Color.Transparent)
+        .border(3.dp, if (focused) SettingsFocusStroke else Color.Transparent, shape)
         .onFocusChanged { focused = it.isFocused }.semantics { selected = active }
         .clickable(role = Role.Tab, onClick = select), contentAlignment = Alignment.CenterStart) {
         if (active) Box(Modifier.matchParentSize()) {
@@ -323,8 +339,8 @@ private fun SettingsHeading(label: String) {
 private fun SettingsRow(label: String, value: String? = null, open: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(12.dp)
-    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(SurfaceColor)
-        .border(2.dp, if (focused) Orange else Color.Transparent, shape)
+    Row(Modifier.fillMaxWidth().heightIn(min = 52.dp).clip(shape).background(if (focused) SettingsFocusFill else SurfaceColor)
+        .border(3.dp, if (focused) SettingsFocusStroke else Color.Transparent, shape)
         .onFocusChanged { focused = it.isFocused }.clickable(role = Role.Button, onClick = open)
         .padding(horizontal = 16.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -351,7 +367,8 @@ private fun SettingsStatus(title: String, value: String, modifier: Modifier, con
 private fun SettingsToggle(label: String, enabled: Boolean, change: (Boolean) -> Unit) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
-    Row(Modifier.fillMaxWidth().clip(shape).border(2.dp, if (focused) Orange else Color.Transparent, shape)
+    Row(Modifier.fillMaxWidth().clip(shape).background(if (focused) SettingsFocusFill else Color.Transparent)
+        .border(3.dp, if (focused) SettingsFocusStroke else Color.Transparent, shape)
         .onFocusChanged { focused = it.isFocused }.toggleable(enabled, role = Role.Switch, onValueChange = change)
         .padding(horizontal = 9.dp), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
         Text(label)
@@ -444,8 +461,10 @@ internal fun TvSettingsField(
     val inputFocus = remember { FocusRequester() }
     val scope = rememberCoroutineScope()
     val shape = RoundedCornerShape(10.dp)
-    Row(Modifier.fillMaxWidth().height(48.dp).background(Color(0x55172127), shape)
-        .border(1.dp, Color(0x45FFFFFF), shape).focusRequester(rowFocus)
+    var focused by remember { mutableStateOf(false) }
+    Row(Modifier.fillMaxWidth().height(48.dp).background(if (focused) SettingsFocusFill else Color(0x55172127), shape)
+        .border(if (focused) 3.dp else 1.dp, if (focused) SettingsFocusStroke else Color(0x45FFFFFF), shape)
+        .focusRequester(rowFocus).onFocusChanged { focused = it.isFocused }
         .clickable { draft = value; editing = true }.padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         Text(label, color = Color.LightGray)

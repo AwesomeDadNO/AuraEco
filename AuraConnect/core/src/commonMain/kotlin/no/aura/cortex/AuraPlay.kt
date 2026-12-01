@@ -1,5 +1,6 @@
 package no.aura.cortex
 
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -7,6 +8,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import no.aura.compat.ConcurrentHashMap
 import no.aura.compat.System
 import no.aura.compat.synchronized
@@ -113,6 +115,7 @@ class AuraPlayEvents(
 /**
  * Controller side: receives the receiver's pushed state and keeps the subscription alive while casting.
  * Only the device we are subscribed to may push state; anything else is refused.
+ * Renews aggressively with fast reconnect backoff so brief Wi-Fi sleep or power-saving hiccups recover automatically.
  */
 class AuraPlayController(
     private val connect: AuraConnect,
@@ -134,14 +137,56 @@ class AuraPlayController(
     fun follow(deviceId: String, onFirst: (Boolean) -> Unit = {}) {
         stop()
         target = deviceId
+        startRenewer(deviceId, onFirst)
+    }
+
+    /** Immediately reconnect and renew the active subscription (e.g. after a Wi-Fi change or wakeup). */
+    fun renewNow() {
+        val deviceId = target ?: return
+        renewer?.cancel()
+        connect.connect(deviceId)
+        startRenewer(deviceId) { }
+    }
+
+    private fun startRenewer(deviceId: String, onFirst: (Boolean) -> Unit) {
         renewer = scope.launch {
             var first = true
+            var failures = 0
             while (isActive && target == deviceId) {
+                val reply = CompletableDeferred<CommandResult>()
                 connect.call(deviceId, AuraConnectContract.PLAY_SUBSCRIBE, mapOf("leaseMs" to LEASE_MS)) { result ->
-                    if (result.ok) onState(deviceId, result.data)
-                    if (first) { first = false; onFirst(result.ok) }
+                    reply.complete(result)
                 }
-                delay(LEASE_MS - 30_000L)
+                val result = withTimeoutOrNull(SUBSCRIBE_TIMEOUT_MS) { reply.await() }
+                val ok = result?.ok == true
+                if (ok) {
+                    failures = 0
+                    onState(deviceId, result!!.data)
+                } else {
+                    failures++
+                    // Re-establish the session so the next attempt succeeds as soon as the link is back.
+                    if (result == null || result.error in setOf(CallError.UNREACHABLE, CallError.TIMEOUT)) {
+                        connect.connect(deviceId)
+                    }
+                }
+                if (first) {
+                    first = false
+                    onFirst(ok)
+                }
+                val nextDelay = if (ok) {
+                    RENEW_INTERVAL_MS
+                } else if (result?.error == CallError.UNKNOWN_OPERATION) {
+                    // Older v1 receiver without play.subscribe: no need to hammer it.
+                    LEASE_MS
+                } else {
+                    when (failures) {
+                        1 -> 3_000L
+                        2 -> 5_000L
+                        3 -> 10_000L
+                        else -> 15_000L
+                    }
+                }
+                delay(nextDelay)
             }
         }
     }
@@ -155,6 +200,8 @@ class AuraPlayController(
     }
 
     companion object {
-        const val LEASE_MS = 2 * 60_000L
+        const val LEASE_MS = 3 * 60_000L
+        const val RENEW_INTERVAL_MS = 45_000L
+        private const val SUBSCRIBE_TIMEOUT_MS = 10_000L
     }
 }

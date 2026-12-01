@@ -19,6 +19,24 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     actual val supported = true
     private var activePrefs by mutableStateOf(prefs)
     private var plugins by mutableStateOf(installedPlugins(prefs))
+    private var disabled by mutableStateOf(disabledPlugins(prefs))
+    private var demo by mutableStateOf(prefs.getBoolean("open-films", false))
+
+    private fun disabledPlugins(prefs: JvmPrefs) =
+        (Json.parse(prefs.getString(DisabledPluginsKey)) as? List<*>).orEmpty().filterIsInstance<String>().toSet()
+
+    private fun keyOf(item: Installed): String {
+        val address = Url(item.url)
+        val origin = "https://" + address.host + if (address.port == 443) "" else ":${address.port}"
+        return item.id + "|" + origin
+    }
+
+    private fun setEnabled(key: String, enabled: Boolean): Boolean {
+        val next = if (enabled) disabled - key else disabled + key
+        if (!activePrefs.putString(DisabledPluginsKey, JsonOut.write(next.toList()))) return false
+        disabled = next
+        return true
+    }
 
     private data class Installed(val url: String, val manifest: String, val id: String, val title: String, val pages: List<AuraPluginPage>)
 
@@ -46,9 +64,7 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
         return Installed(url.toString(), manifest, id, name, pages)
     }
 
-    private fun storedRows(prefs: JvmPrefs) = runCatching {
-        (Json.parse(prefs.getString("plugins")) as? List<*>).orEmpty().take(12).mapNotNull { it.obj() }
-    }.getOrDefault(emptyList())
+    private fun storedRows(prefs: JvmPrefs) = pluginRows(prefs)
 
     private fun installedPlugins(prefs: JvmPrefs) = storedRows(prefs).mapNotNull { item ->
             candidate(item["url"] as? String ?: return@mapNotNull null,
@@ -59,26 +75,47 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
         val known = plugins.map { it.url }.toSet()
         val remaining = storedRows(activePrefs).filter { it["url"] !in known }
         val rows = remaining + items.map { mapOf("url" to it.url, "manifest" to it.manifest) }
-        if (rows.size > 12 || !activePrefs.putString("plugins", JsonOut.write(rows))) return false
+        if (rows.size + (if (demo) 1 else 0) > MaxInstalledPlugins || !activePrefs.putString("plugins", JsonOut.write(rows))) return false
         plugins = items
         return true
     }
 
-    actual val pages get() = plugins.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
+    actual val pages get() = plugins.filter { keyOf(it) !in disabled }.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
     actual suspend fun pageDocument(endpoint: String) = publicPluginPage(endpoint)
 
-    actual fun installed(id: String) = plugins.any { it.id == id }
-    actual val installedCount get() = plugins.size
+    actual fun installed(id: String) = plugins.any { it.id == id && keyOf(it) !in disabled }
+    actual val installedCount get() = plugins.size + if (demo) 1 else 0
     actual fun select(prefs: JvmPrefs) {
         activePrefs = prefs
         plugins = installedPlugins(prefs)
+        disabled = disabledPlugins(prefs)
+        demo = prefs.getBoolean("open-films", false)
+    }
+
+    @Composable
+    actual fun ProfileSwitches() {
+        if (installedCount == 0) return
+        PluginSwitchList {
+            if (demo) ProfilePluginSwitch("Open Films", "demo" !in disabled) { setEnabled("demo", it) }
+            plugins.forEach { plugin ->
+                val id = keyOf(plugin)
+                key(id) { ProfilePluginSwitch(plugin.title, id !in disabled) { setEnabled(id, it) } }
+            }
+        }
     }
 
     @Composable
     actual fun Configure(ultraMax: AuraStoreBuiltInPlugin) {
-        val tabs = mapOf("ultra" to "UltraMax") + plugins.associate { it.id to it.title }
-        PluginTabs(tabs) { id ->
-            when (id) {
+        val tabs = buildMap {
+            put("ultra", "UltraMax")
+            if (demo) put("demo", "Open Films")
+            plugins.forEach { put(keyOf(it), it.title) }
+        }
+        PluginTabs(tabs) { selected ->
+            val item = plugins.firstOrNull { keyOf(it) == selected }
+            if (item != null) SharePluginButton(item.title, item.url, item.manifest)
+            when (val id = item?.id ?: selected) {
+                "demo" -> SharePluginButton("Open Films")
                 "ultra" -> ultraMax.content()
                 "no.aura.streams" -> {
                     val settings = AuraStreamsProfileSettings(activePrefs)
@@ -92,8 +129,10 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
             }
         }
     }
-    actual fun supports(titleKey: String) = false
-    actual suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
+    actual fun supports(titleKey: String) = demo && "demo" !in disabled && titleKey == "tmdb:movie:10378"
+    actual suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> =
+        if (supports(titleKey)) listOf(AuraStoreSource("Big Buck Bunny", "Open Films", 0, "https://media.w3.org/2010/05/bunny/movie.mp4"))
+        else emptyList()
     @Composable
     actual fun Content(modules: List<AuraStoreModule>, ultraMax: AuraStoreBuiltInPlugin,
                        urlField: (@Composable (String, (String) -> Unit) -> Unit)?) {
@@ -117,17 +156,38 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
             }
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 UltraMaxStoreListing(ultraMax)
-                if (!installed(AuraIptvId)) {
+                if (plugins.none { it.id == AuraIptvId }) {
                     Text("AuraLive / IPTV")
                     OutlinedButton({
                         failure = candidate(AuraIptvUrl, AuraIptvManifest)?.let { save(plugins + it) } != true
                     }) { Text(t("Install")) }
                 }
-                Text(t("Installed"))
+                Text(t("Installed") + " (" + installedCount + ")")
+                if (demo) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Open Films", Modifier.weight(1f))
+                        Switch("demo" !in disabled, { enabled ->
+                            val next = if (enabled) disabled - "demo" else disabled + "demo"
+                            failure = !activePrefs.putString(DisabledPluginsKey, JsonOut.write(next.toList()))
+                            if (!failure) disabled = next
+                        })
+                        SharePluginButton("Open Films")
+                        OutlinedButton({
+                            failure = !activePrefs.putBoolean("open-films", false)
+                            if (!failure) demo = false
+                        }) { Text(t("Remove")) }
+                    }
+                }
                 plugins.forEach { item ->
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(item.title, Modifier.weight(1f))
-                        OutlinedButton({ failure = !save(plugins - item) }) { Text(t("Remove")) }
+                        val enabled = keyOf(item) !in disabled
+                        Switch(enabled, { failure = !setEnabled(keyOf(item), it) })
+                        SharePluginButton(item.title, item.url, item.manifest)
+                        OutlinedButton({
+                            failure = !save(plugins - item)
+                            if (!failure) setEnabled(keyOf(item), true)
+                        }) { Text(t("Remove")) }
                     }
                 }
                 OutlinedTextField(input, { input = it.take(8192) }, label = { Text(t("Manifest URL")) }, singleLine = true)

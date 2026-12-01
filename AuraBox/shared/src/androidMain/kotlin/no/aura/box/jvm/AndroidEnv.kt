@@ -57,6 +57,7 @@ class AndroidEnv(context: Context, override val deviceName: String, override val
     }
     override val mediaAccounts: no.aura.os.v2.mediaserver.MediaAccountStore = no.aura.os.v2.mediaserver.KeystoreMediaAccountStore(app)
     override val callbackExecutor: no.aura.compat.Executor = no.aura.compat.Executor { block -> app.mainExecutor.execute(block) }
+    override val localCastAudioCache by lazy { JvmLocalCastAudioCache(File(app.cacheDir, "auraplay-audio")) }
     override fun audio(): AudioBackend = Media3Audio(app)
     override val spotify: SpotifyRedirect = AndroidSpotifyRedirect(app)
 

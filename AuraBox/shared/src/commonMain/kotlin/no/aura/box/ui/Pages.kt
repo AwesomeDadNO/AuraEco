@@ -61,8 +61,7 @@ internal fun StatusText(text: String) = Text(text, color = Color.LightGray, font
 // ---- Hjem ------------------------------------------------------------------------
 
 @Composable
-internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit) {
-    var homeMatch by remember { mutableStateOf<FootballMatch?>(null) }
+internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit) {
     val movies = titles(catalog?.movies)
     val series = titles(catalog?.series)
     val heroes = remember(movies, series) { homeHeroItems(movies, series) }
@@ -82,16 +81,6 @@ internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Spor
         }
         if (popular.isNotEmpty()) item("most-viewed") { HomePosters(popular, open) }
         extensions?.let { ext -> item("continue") { if (LocalMetrics.current.compact) ext.ContinueRow(open = open) } }
-        if (sportsEnabled) sports.favouriteMatch?.let { fav -> item("favourite-match") {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                SectionTitle(t("Your match"))
-                MatchCard(fav, Modifier.widthIn(max = 420.dp).fillMaxWidth(), sports) { homeMatch = fav }
-            }
-        } }
-        val live = if (sportsEnabled) sports.matches.orEmpty().filter { it.live && sports.included(it) } else emptyList()
-        if (live.isNotEmpty()) item("live") {
-            Shelf(t("Live now")) { items(live.take(10), key = { it.id }) { MatchCard(it, Modifier.width(260.dp), sports) { homeMatch = it } } }
-        }
         if (movies.isNotEmpty()) item("movies") { ContentRow(t("Trending movies"), movies, portrait = false, open = open) }
         if (series.isNotEmpty()) item("series") { ContentRow(t("Trending series"), series, portrait = false, open = open) }
         val failure = (catalog?.movies as? TmdbResult.Failure) ?: (catalog?.series as? TmdbResult.Failure)
@@ -101,9 +90,6 @@ internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, sports: Spor
                 if (catalog != null) Pill(t("Try again"), onClick = onRetry)
             }
         }
-    }
-    homeMatch?.let { selected ->
-        FootballDetails(sports, sports.matches.orEmpty().firstOrNull { it.id == selected.id } ?: selected) { homeMatch = null }
     }
 }
 
@@ -765,15 +751,16 @@ internal fun AppsPage(apps: AppCatalog) {
 private enum class AuraSettingsSection(val label: String, val integration: AuraIntegrationSection? = null) {
     General("General"), Store("AuraStore"), Plugins("Plugins"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
     Connections("Connections", AuraIntegrationSection.Connections),
-    Playback("Playback", AuraIntegrationSection.Playback), Sports("Sports"), Users("Users"), About("About"),
+    Playback("Playback", AuraIntegrationSection.Playback), Users("Users"), About("About"),
 }
 
 @Composable
-internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports: Sports, sportsEnabled: Boolean, ampEnabled: Boolean, animeEnabled: Boolean, auraHomeEnabled: Boolean,
-    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onSportsEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onWeatherChanged: () -> Unit) {
+internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnabled: Boolean, animeEnabled: Boolean, auraHomeEnabled: Boolean,
+    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onWeatherChanged: () -> Unit) {
     val profileSync = LocalAuraProfileSettings.current
     val openUsers = no.aura.box.LocalOpenUsers.current
     val owner = no.aura.box.LocalProfileSettingsAccess.current
+    val apps = platform.apps
     val sections = if (owner) AuraSettingsSection.entries.filter {
         when (it) {
             AuraSettingsSection.Users -> openUsers != null
@@ -797,7 +784,6 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
                     if (section == AuraSettingsSection.Store) item("aurastore") {
                         platform.extensions?.AuraStorePage(listOf(
                             no.aura.box.AuraStoreModule("AuraAmp", "Music library and playback", ampEnabled, toggle = onAmpEnabled),
-                            no.aura.box.AuraStoreModule("AuraSports", "Football scores and match events", sportsEnabled, toggle = onSportsEnabled),
                             no.aura.box.AuraStoreModule("AuraHome", "Smart home controls", auraHomeEnabled,
                                 requirement = "Requires AuraCore", toggle = onAuraHomeEnabled),
                         ))
@@ -814,9 +800,17 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
                             item("auracore-services") { extension.SettingsSections(ampEnabled, AuraIntegrationSection.Connect) }
                         }
                     }
+                    if (owner && section == AuraSettingsSection.General && apps?.supportsDefaultHome == true) {
+                        item("home-app") {
+                            var failed by remember { mutableStateOf(false) }
+                            SettingsCard(t("Home app")) {
+                                Pill(t("Set as default Home app")) { failed = !apps.requestDefaultHome() }
+                                if (failed) Text(t("Could not open Android Home settings."), color = Muted)
+                            }
+                        }
+                    }
                     if (section == AuraSettingsSection.General) item("modules") {
                         SettingsCard(t("Modules")) {
-                            ModuleSwitch(t("Sports"), sportsEnabled, onSportsEnabled)
                             ModuleSwitch(t("Anime"), animeEnabled, onAnimeEnabled)
                             ModuleSwitch("AuraHome", auraHomeEnabled, onAuraHomeEnabled)
                             Text(t("Requires AuraCore"), color = Muted, fontSize = 13.sp)
@@ -852,7 +846,6 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, sports:
                             weather.place?.let { Text(t("Showing the weather for: %s", it), fontSize = 13.sp) }
                         }
                     }
-                    if (section == AuraSettingsSection.Sports) item("sportapi") { SettingsCard("SportAPI") { SportApiPreferences(sports) } }
                     section.integration?.let { group ->
                         platform.extensions?.let { ext -> item("integrations") { ext.SettingsSections(ampEnabled, group) } }
                     }
