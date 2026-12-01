@@ -133,7 +133,8 @@
       tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/sync/manage/profiles'),
       tryApi('/api/v1/home'), tryApi('/api/v1/dashboard'), tryApi('/api/v1/energy'),
     ]);
-    api('/api/v1/media').then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
+    (settings && settings.media_manager && settings.media_manager.enabled ? api('/api/v1/media') : Promise.reject(new Error('off')))
+      .then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
       .then(() => { if (store.tab === 'oversikt' && !document.activeElement.matches('input, select')) renderPage(); });
     if (state && !state.setup_complete) { location.href = '/setup'; return; }
     Object.assign(store, { state, settings, lib, ts, home, energy, dashboard: dashboard || {}, profiles: profiles ? profiles.profiles || [] : null });
@@ -1668,9 +1669,16 @@
   async function refreshMM(lib) {
     const d = await tryApi('/api/v1/media/admin');
     if (store.needLogin) return showLogin();
+    const was = store.mm && store.mm.status;
     store.mm = d;
-    if (lib && d && d.status.enabled) await loadMMLib();
+    const st = d && d.status;
+    // A finished scan or TMDB lookup brings new films: load the library again.
+    const changed = was && st && (was.scanned_at !== st.scanned_at || (was.tmdb.working && !st.tmdb.working));
+    if ((lib || changed) && st && st.enabled) await loadMMLib();
     if (store.tab === 'bibliotek' && !document.activeElement.matches('input, select, textarea')) renderPage();
+    // While AuraCore scans or fetches posters, follow along every two seconds.
+    clearTimeout(store.mmPoll);
+    if (store.tab === 'bibliotek' && st && st.enabled && (st.scanning || st.tmdb.working || !st.scanned_at)) store.mmPoll = setTimeout(() => refreshMM(false), 2000);
   }
   async function mmConfig(body) {
     setSave(t('Saving …'));
@@ -1680,6 +1688,7 @@
       if (store.mm.status.enabled) loadMMLib().then(() => renderPage());
     } catch (e) { handleError(e, t('Could not save')); }
     renderPage();
+    refreshMM(false); // follow the scan that a change starts
   }
   async function loadMMLib() {
     const L = store.mmLib;
@@ -1807,7 +1816,7 @@
           row(t('Films'), num(s.movies)), row(t('Series'), t('{shows} · {episodes} episodes', { shows: num(s.shows), episodes: num(s.episodes) })),
           row(t('Home videos'), num(s.home_videos)), row(t('Music videos'), num(s.music_videos)), row(t('Unsorted'), num(s.unsorted)),
           row(t('Size'), fmtSize(s.bytes)), row(t('Last scanned'), st.scanning ? t('Scanning') : fmtDate(st.scanned_at))) : empty(t('Point AuraCore at the folders with your videos. It works out what each file is and sorts it by itself.')),
-        st.enabled ? h('div', { class: 'actions' }, btn(t('Scan now'), async () => { store.mm = await api('/api/v1/media/scan', { method: 'POST' }); setSave(t('Scanning'), 'ok'); setTimeout(() => refreshMM(true), 3000); })) : null),
+        st.enabled ? h('div', { class: 'actions' }, btn(t('Scan now'), async () => { store.mm = await api('/api/v1/media/scan', { method: 'POST' }); setSave(t('Scanning'), 'ok'); setTimeout(() => refreshMM(true), 800); })) : null),
 
       card({ title: t('Media folders'), sub: t('AuraCore reads every folder below these') },
         folders.length ? h('div', { class: 'rows' }, folders.map((f, i) => h('div', { class: 'folder-row' },
@@ -2106,7 +2115,8 @@
       if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaManager' }, empty(t('Loading …')))]; }
       const st = mm.status, L = store.mmLib, s = st.stats || {};
       const ready = st.enabled && (st.folders || []).length > 0;
-      const section = ready ? (L.section || 'library') : 'settings';
+      if (!ready) L.section = 'settings'; // stays on Settings while the module is being set up, also after turning it on
+      const section = L.section || 'library';
       const tabs = h('div', { class: 'wide-row mm-tabs' }, h('div', { class: 'room-pills', role: 'tablist' },
         [['library', t('Library')], ['settings', t('Settings')], ['tidy', t('Tidy my files')]].map(([id, label]) =>
           h('button', { type: 'button', role: 'tab', class: 'room-pill', 'aria-pressed': String(section === id), 'aria-selected': String(section === id), disabled: !ready && id !== 'settings' ? '' : null,
