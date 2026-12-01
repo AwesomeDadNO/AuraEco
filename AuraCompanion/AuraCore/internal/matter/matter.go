@@ -29,6 +29,9 @@ import (
 type Helper struct {
 	logf   func(string, ...any)
 	client *http.Client
+	script string   // aura-matter.mjs (controller) or aura-bridge.mjs (bridge)
+	data   string   // storage folder name under AuraCore's data folder
+	env    []string // extra environment for the script
 
 	mu      sync.Mutex
 	state   string // off, not bundled, starting, running, error
@@ -43,7 +46,15 @@ func New(logf func(string, ...any)) *Helper {
 	if logf == nil {
 		logf = func(string, ...any) {}
 	}
-	return &Helper{logf: logf, client: &http.Client{Timeout: 90 * time.Second}, state: "off"}
+	return &Helper{logf: logf, client: &http.Client{Timeout: 90 * time.Second}, state: "off", script: "aura-matter.mjs", data: "matter"}
+}
+
+// NewBridge makes the helper for AuraCore's Matter bridge (aura-bridge.mjs), which makes AuraCore's devices
+// available in Google Home, Apple Home and other Matter apps.
+func NewBridge(logf func(string, ...any)) *Helper {
+	h := New(logf)
+	h.script, h.data = "aura-bridge.mjs", "matter-bridge"
+	return h
 }
 
 // Status reports the helper's state and last error.
@@ -60,12 +71,12 @@ func (h *Helper) Start(appDataDir string) error {
 	if h.cancel != nil {
 		return nil
 	}
-	nodePath, script, err := locate()
+	nodePath, script, err := locate(h.script)
 	if err != nil {
 		h.state, h.lastErr = "not bundled", err.Error()
 		return err
 	}
-	dataDir := filepath.Join(appDataDir, "matter")
+	dataDir := filepath.Join(appDataDir, h.data)
 	if err := os.MkdirAll(dataDir, 0o700); err != nil {
 		h.state, h.lastErr = "error", err.Error()
 		return err
@@ -103,7 +114,7 @@ func (h *Helper) supervise(ctx context.Context, nodePath, script, dataDir string
 		token := randomToken()
 		cmd := exec.CommandContext(ctx, nodePath, script)
 		cmd.Dir = filepath.Dir(script)
-		cmd.Env = append(os.Environ(), "AURA_MATTER_PORT="+fmt.Sprint(port), "AURA_MATTER_TOKEN="+token, "AURA_MATTER_DATA="+dataDir)
+		cmd.Env = append(append(os.Environ(), h.env...), "AURA_MATTER_PORT="+fmt.Sprint(port), "AURA_MATTER_TOKEN="+token, "AURA_MATTER_DATA="+dataDir)
 		cmd.Stdout, cmd.Stderr = logWriter{h.logf}, logWriter{h.logf}
 		cmd.Cancel = func() error { return cmd.Process.Signal(os.Interrupt) }
 		cmd.WaitDelay = 5 * time.Second
@@ -145,7 +156,7 @@ func (h *Helper) watchReady(ctx context.Context, port int, token string) {
 					h.state, h.lastErr = "running", ""
 				}
 				h.mu.Unlock()
-				h.logf("Matter: kontroller klar")
+				h.logf("Matter: %s ready", strings.TrimSuffix(h.script, ".mjs"))
 				return
 			}
 		}
@@ -229,7 +240,7 @@ func (h *Helper) Remove(ctx context.Context, node string) error {
 
 // locate finds the bundled Node runtime (<root>/node/node) and the helper script. AURA_NODE and
 // AURA_MATTER_DIR override both, for development.
-func locate() (nodePath, script string, err error) {
+func locate(name string) (nodePath, script string, err error) {
 	exe, err := os.Executable()
 	if err != nil {
 		return "", "", err
@@ -253,11 +264,11 @@ func locate() (nodePath, script string, err error) {
 		}
 	}
 	if d := os.Getenv("AURA_MATTER_DIR"); d != "" {
-		script = filepath.Join(d, "aura-matter.mjs")
+		script = filepath.Join(d, name)
 	}
 	for _, r := range roots {
-		if script == "" && isFile(filepath.Join(r, "matter", "aura-matter.mjs")) {
-			script = filepath.Join(r, "matter", "aura-matter.mjs")
+		if script == "" && isFile(filepath.Join(r, "matter", name)) {
+			script = filepath.Join(r, "matter", name)
 		}
 	}
 	switch {
@@ -297,4 +308,66 @@ func (w logWriter) Write(p []byte) (int, error) {
 		}
 	}
 	return len(p), nil
+}
+
+// ---- Bridge ---------------------------------------------------------------------------------------------
+
+// SetEnv sets extra environment for the next Start (the bridge's pairing code and name).
+func (h *Helper) SetEnv(env ...string) {
+	h.mu.Lock()
+	h.env = env
+	h.mu.Unlock()
+}
+
+// BridgeStatus is what the bridge reports: whether a Matter app has added it, the pairing codes, and
+// which apps (fabrics) control it.
+type BridgeStatus struct {
+	Commissioned bool   `json:"commissioned"`
+	Manual       string `json:"manual"`
+	QR           string `json:"qr"`
+	QRSVG        string `json:"qr_svg"`
+	Fabrics      []struct {
+		Label  string `json:"label"`
+		Vendor int    `json:"vendor"`
+	} `json:"fabrics"`
+	Devices int `json:"devices"`
+}
+
+// BridgeDevice is one AuraCore device as the bridge sees it.
+type BridgeDevice struct {
+	ID          string   `json:"id"`
+	Name        string   `json:"name"`
+	Kind        string   `json:"kind"`
+	On          bool     `json:"on"`
+	Level       *int     `json:"level"`
+	Value       *float64 `json:"value"`
+	DeviceClass string   `json:"device_class,omitempty"`
+	Available   bool     `json:"available"`
+}
+
+// BridgeCommand is what a Matter app asked for.
+type BridgeCommand struct {
+	ID     string   `json:"id"`
+	Action string   `json:"action"`
+	Value  *float64 `json:"value"`
+}
+
+func (h *Helper) BridgeStatus(ctx context.Context) (BridgeStatus, error) {
+	var st BridgeStatus
+	err := h.call(ctx, http.MethodGet, "/health", nil, &st)
+	return st, err
+}
+
+// BridgeSync sends the device list and returns the commands that came in since the last sync.
+func (h *Helper) BridgeSync(ctx context.Context, devices []BridgeDevice) ([]BridgeCommand, error) {
+	var out struct {
+		Commands []BridgeCommand `json:"commands"`
+	}
+	err := h.call(ctx, http.MethodPost, "/sync", map[string]any{"devices": devices}, &out)
+	return out.Commands, err
+}
+
+// BridgeReset removes every Matter app from the bridge.
+func (h *Helper) BridgeReset(ctx context.Context) error {
+	return h.call(ctx, http.MethodDelete, "/fabrics", nil, nil)
 }

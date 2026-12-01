@@ -98,6 +98,10 @@ func run() string {
 	matterHelper := matter.New(log.Printf)
 	srv.SetMatter(matterHelper)
 	defer matterHelper.Stop()
+	// Matter bridge (AuraCore's devices in Google Home and Apple Home); runs only while it is turned on.
+	bridgeHelper := matter.NewBridge(log.Printf)
+	srv.SetBridge(bridgeHelper)
+	defer bridgeHelper.Stop()
 	srv.Port = port
 	srv.Version = version
 	srv.OnShutdown = stop

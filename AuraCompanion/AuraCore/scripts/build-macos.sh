@@ -36,7 +36,7 @@ cp "$NODE_BIN" "$WORK/AuraCore.app/Contents/Resources/node/node"
 # Matter helper: the script plus its packages, without source maps, type files and CommonJS builds (it runs as ESM).
 MATTER="$WORK/AuraCore.app/Contents/Resources/matter"
 mkdir -p "$MATTER"
-cp matter/aura-matter.mjs matter/package.json "$MATTER/"
+cp matter/aura-matter.mjs matter/aura-bridge.mjs matter/package.json "$MATTER/"
 cp -R matter/node_modules "$MATTER/node_modules"
 find "$MATTER/node_modules" \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.cts" -o -name "*.d.mts" \) -delete
 find "$MATTER/node_modules" -type d -path "*/dist/cjs" -prune -exec rm -rf {} +

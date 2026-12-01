@@ -21,7 +21,9 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/energy"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/info"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/remote"
 )
@@ -43,8 +45,12 @@ type Server struct {
 	remoteHub     *remote.Hub
 	home          *home.Service
 	matter        MatterControl
+	bridge        BridgeControl
+	bridgeState   bridgeState
 	nest          nestStates
 	tailnet       tailnetState
+	energy        *energy.Service
+	info          *info.Service
 	TailscaleNode *network.TailscaleNode
 	AMC           *amc.Service
 	AuraSync      *aurasync.Service
@@ -64,9 +70,13 @@ func New(store *config.Store, db *database.DB) *Server {
 		sessions:  auth.NewSessions(7 * 24 * time.Hour),
 		remoteHub: remote.NewHub(),
 		home:      home.New(store),
+		energy:    energy.New(store),
+		info:      info.New(store),
 	}
 	// Cinema mode: Aura playback devices publish their state here; the home module reacts to it.
 	s.startNestEvents()
+	s.startEnergy()
+	go s.home.RunMQTT(context.Background())
 	s.remoteHub.OnState(func(st remote.SessionState) {
 		s.home.OnPlayback(st.DeviceID, st.IsPlaying, st.MediaID != "" || st.Title != "")
 	})
@@ -96,6 +106,8 @@ func (s *Server) Handler() http.Handler {
 
 	// Admin API
 	mux.Handle("GET /api/v1/settings", s.requireAdmin(s.getSettings))
+	mux.Handle("GET /api/v1/dashboard", s.requireAdmin(s.getDashboard))
+	mux.Handle("PUT /api/v1/dashboard", s.requireAdmin(s.putDashboard))
 	mux.Handle("PUT /api/v1/settings", s.requireAdmin(s.putSettings))
 	mux.Handle("GET /api/v1/tailscale/status", s.requireAdmin(s.tailscaleStatus))
 	mux.Handle("POST /api/v1/admin/tailscale/oauth/test", s.requireAdmin(s.tailnetOAuthTest))
@@ -144,6 +156,9 @@ func (s *Server) Handler() http.Handler {
 
 	// Smart home (Home Assistant) and cinema mode
 	s.registerHomeRoutes(mux)
+	s.registerEnergyRoutes(mux)
+	s.registerInfoRoutes(mux)
+	s.registerBridgeRoutes(mux)
 
 	// AuraRemote (ARC) Stream
 	mux.Handle("GET /api/v1/remote/stream", s.requireDevice(s.remoteStream))

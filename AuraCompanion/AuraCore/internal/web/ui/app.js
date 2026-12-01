@@ -73,6 +73,7 @@
   const TABS = [
     ['oversikt', 'Overview', 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
     ['hjem', 'Home', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
+    ['strom', 'Power', 'M13 2L4 14h7l-1 8 9-12h-7z'],
     ['media', 'Media', 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
     ['enheter', 'Devices', 'M4 5h16v10H4zM8 19h8M12 15v4'],
     ['synk', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
@@ -126,17 +127,19 @@
 
   async function load() {
     store.needLogin = false;
-    const [state, settings, lib, ts, profiles, home] = await Promise.all([
+    const [state, settings, lib, ts, profiles, home, dashboard, energy] = await Promise.all([
       tryApi('/api/v1/state'), tryApi('/api/v1/settings'),
       tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/sync/manage/profiles'),
-      tryApi('/api/v1/home'),
+      tryApi('/api/v1/home'), tryApi('/api/v1/dashboard'), tryApi('/api/v1/energy'),
     ]);
     if (state && !state.setup_complete) { location.href = '/setup'; return; }
-    Object.assign(store, { state, settings, lib, ts, home, profiles: profiles ? profiles.profiles || [] : null });
+    Object.assign(store, { state, settings, lib, ts, home, energy, dashboard: dashboard || {}, profiles: profiles ? profiles.profiles || [] : null });
     if (store.needLogin) { showLogin(); return; }
     $('#login').hidden = true;
     render();
+    refreshInfo().then(() => { if (store.tab === 'oversikt' && !document.activeElement.matches('input, select')) renderPage(); });
   }
+  async function refreshInfo() { const d = await tryApi('/api/v1/info'); if (d) store.info = d; }
 
   async function saveSettings(mutate) {
     if (!store.settings) return;
@@ -282,7 +285,9 @@
     || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0)
     || !!(store.home.nest && store.home.nest.connected)
     || !!(store.home.gree && store.home.gree.devices && store.home.gree.devices.length)
-    || !!(store.home.tuya && store.home.tuya.connected));
+    || !!(store.home.tuya && store.home.tuya.connected)
+    || ['nobo', 'adax', 'mill', 'dirigera', 'mqtt', 'airthings', 'netatmo'].some((k) => store.home[k] && store.home[k].connected)
+    || !!(store.home.shelly && store.home.shelly.devices && store.home.shelly.devices.length));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -296,13 +301,15 @@
       case 'switch': case 'fan': return onOff(d.on);
       case 'cover': return d.on ? t('Open') : t('Closed');
       case 'lock': return d.on ? t('Unlocked') : t('Locked');
-      case 'media': return d.on ? t('Playing') : d.state === 'off' ? t('Off') : t('Idle');
+      case 'media': return d.on ? t('Playing') : d.state === 'paused' ? t('Paused') : d.state === 'off' ? t('Off') : t('Idle');
       case 'climate':
         if (d.modes && !d.on) return t('Off');
         return [d.modes ? modeName(d.mode) : null, d.target != null ? t('Target {n}°', { n: num(d.target, 1) }) : onOff(d.on)].filter(Boolean).join(' · ');
       case 'sensor':
         if (d.device_class === 'door') return d.on ? t('Open') : t('Closed');
-        return d.device_class === 'humidity' ? t('Humidity') : t('Temperature');
+        if (d.device_class === 'binary' || d.device_class === 'motion' || d.device_class === 'occupancy') return d.on ? t('Motion') : t('No motion');
+        return { humidity: t('Humidity'), radon: 'Radon', carbon_dioxide: 'CO₂', volatile_organic_compounds: 'VOC', pressure: t('Air pressure'),
+          pm25: 'PM2.5', power: t('Power use') }[d.device_class] || (d.unit === '°C' ? t('Temperature') : d.state);
       case 'doorbell': case 'camera': return d.last_event ? eventText(d.last_event) : t('No events yet');
       default: return d.state;
     }
@@ -318,7 +325,8 @@
     if (store.tab === 'hjem') renderPage();
   }
 
-  const modeName = (m) => ({ auto: t('Auto'), cool: t('Cooling'), dry: t('Drying'), fan: t('Fan only'), heat: t('Heating') }[m] || m);
+  const modeName = (m) => ({ auto: t('Auto'), cool: t('Cooling'), dry: t('Drying'), fan: t('Fan only'), heat: t('Heating'),
+    normal: t('Week program'), comfort: t('Comfort'), eco: t('Eco'), away: t('Away') }[m] || m);
   const fanName = (f) => (f === 'auto' ? t('Auto') : f);
 
   function deviceTile(d) {
@@ -340,6 +348,7 @@
       r.addEventListener('change', () => homeDo(d, 'brightness', Number(r.value)));
       tile.append(r);
     }
+    if (d.kind === 'media' && d.media && d.available) tile.append(...mediaControls(d));
     if (d.kind === 'climate' && d.available && d.target != null) {
       const step = d.modes ? 1 : 0.5; // heat pumps take whole degrees
       tile.append(h('div', { class: 'actions' },
@@ -366,6 +375,114 @@
     }
     if (busy) tile.setAttribute('aria-busy', 'true');
     return tile;
+  }
+
+  /** What a speaker or TV plays, with volume and (for Sonos) skip; Chromecast can stop the app. */
+  function mediaControls(d) {
+    const m = d.media;
+    const out = [];
+    if (m.title || m.artist) out.push(h('div', { class: 'now-playing' }, m.title ? h('b', {}, m.title) : null, m.artist ? h('span', {}, m.artist) : null));
+    if (m.volume != null) {
+      const r = h('input', { type: 'range', class: 'dim', min: 0, max: 100, step: 1, value: m.volume, 'aria-label': t('Volume') + ' – ' + d.name });
+      r.addEventListener('change', () => homeDo(d, 'volume', Number(r.value)));
+      out.push(r);
+    }
+    const sonos = d.id.startsWith('sonos:');
+    out.push(h('div', { class: 'actions' },
+      sonos ? btn('⏮', () => homeDo(d, 'previous'), 'small') : null,
+      btn(d.on ? t('Pause') : t('Play'), () => homeDo(d, d.on ? 'off' : 'on'), 'small'),
+      sonos ? btn('⏭', () => homeDo(d, 'next'), 'small') : null,
+      !sonos && d.state !== 'idle' ? btn(t('Stop'), () => homeDo(d, 'stop'), 'small') : null));
+    return out;
+  }
+
+  /** AuraCore as a Matter bridge: its devices in Google Home, Apple Home, Alexa and SmartThings. */
+  const BRIDGE_APPS = { 0x6006: 'Google Home', 0x1349: 'Apple Home', 0x1217: 'Amazon Alexa', 0x110a: 'SmartThings', 0xfff1: 'AuraCore' };
+  async function refreshBridge() { const d = await tryApi('/api/v1/home/bridge'); if (d) store.bridge = d; }
+  function bridgeCard() {
+    const br = store.bridge;
+    if (br === undefined) {
+      store.bridge = null;
+      refreshBridge().then(() => { if (['hjem', 'integrasjoner'].includes(store.tab)) renderPage(); });
+    }
+    const b = br || {};
+    const st = b.status || {};
+    const put = async (body) => {
+      try {
+        store.bridge = await api('/api/v1/home/bridge', { method: 'PUT', body: { enabled: !!b.enabled, ...body } });
+        if (body.enabled) setTimeout(async () => { await refreshBridge(); renderPage(); }, 6000);
+      } catch (e) { handleError(e, t('Could not save')); }
+      renderPage();
+    };
+    const head = !b.enabled ? pill(t('Off')) : b.state !== 'running' ? pill(b.state === 'error' ? t('Error') : t('Starting'), b.state === 'error' ? 'err' : 'warn')
+      : st.commissioned ? pill(t('Paired'), 'ok') : pill(t('Ready to pair'), 'warn');
+    const manual = (st.manual || '').replace(/^(\d{4})(\d{3})(\d{4})$/, '$1-$2-$3');
+    const hidden = new Set(b.hidden || []);
+    const devs = b.devices || [];
+    return card({ title: t('Share with Google and Apple'), sub: t('AuraCore as a Matter bridge'), head },
+      empty(t('Add AuraCore in Google Home, Apple Home, Alexa or SmartThings as a Matter device. Lights, plugs and temperature sensors from every system here then show up there too, and voice control works.')),
+      sw(t('Matter bridge on'), !!b.enabled, (on) => put({ enabled: on })),
+      b.error ? h('span', { class: 'result err' }, b.error) : null,
+      b.enabled && b.state === 'running' && st.qr ? h('div', { class: 'bridge-pair' },
+        h('img', { class: 'bridge-qr', src: 'data:image/svg+xml;base64,' + btoa(st.qr_svg), alt: t('Matter QR code') }),
+        h('div', {},
+          h('div', { class: 'row-sub' }, t('Pairing code')),
+          h('b', { class: 'bridge-code' }, manual),
+          h('ol', { class: 'steps', style: 'margin:8px 0 0;padding-left:18px;font-size:13px;color:var(--muted)' },
+            h('li', {}, t('In Google Home or Apple Home: Add device → Matter.')),
+            h('li', {}, t('Scan the code or type the number. Accept that it is not certified.')),
+            h('li', {}, t('To add it to one more app, share it from the first app (Linked Matter apps).'))))) : null,
+      (st.fabrics || []).length ? h('div', { class: 'rows' }, st.fabrics.map((f) => row(BRIDGE_APPS[f.vendor] || f.label || t('Matter app'), t('Connected')))) : null,
+      b.enabled && devs.length ? subhead(tn(devs.length - devs.filter((d) => hidden.has(d.id)).length, '{n} device shared', '{n} devices shared')) : null,
+      b.enabled && devs.length ? h('div', { class: 'rows bridge-devices' }, devs.map((d) => h('div', { class: 'row' },
+        h('span', {}, d.name),
+        switchBtn(d.name, !hidden.has(d.id), (on) => {
+          const next = new Set(hidden);
+          if (on) next.delete(d.id); else next.add(d.id);
+          put({ hidden: [...next] });
+        })))) : null,
+      b.enabled && st.commissioned ? h('div', { class: 'actions' }, btn(t('Remove from all apps'), async () => {
+        if (!confirm(t('Remove AuraCore from Google Home, Apple Home and every other Matter app? You can add it again with the same code.'))) return;
+        await api('/api/v1/home/bridge/fabrics', { method: 'DELETE' });
+        setTimeout(async () => { await refreshBridge(); renderPage(); }, 4000);
+      }, 'danger')) : null);
+  }
+
+  /** Sonos speakers and Chromecast / Google TV on the home network. */
+  function mediaCard() {
+    const hm = store.home || {};
+    const so = hm.sonos || {};
+    const casts = (hm.devices || []).filter((d) => d.id.startsWith('cast:'));
+    const ip = input('', null, { placeholder: '192.168.1.40' });
+    const out = h('span', { class: 'result' });
+    const run = async (fn) => {
+      out.className = 'result'; out.textContent = t('Searching …');
+      try {
+        const d = await fn();
+        out.className = 'result ok'; out.textContent = tn(d.devices, '{n} device found', '{n} devices found');
+        await refreshHome(); renderHero(); renderPage();
+      } catch (e) {
+        if (e instanceof LoginNeeded) return showLogin();
+        out.className = 'result err'; out.textContent = e.message;
+      }
+    };
+    const forget = async (which) => { await api('/api/v1/home/media/' + which, { method: 'DELETE' }); await refreshHome(); renderHero(); renderPage(); };
+    const n = (so.groups || 0) + casts.length;
+    return card({ title: t('Speakers and TVs'), sub: 'Sonos · Chromecast · Google TV', head: n ? pill(tn(n, '{n} device', '{n} devices'), 'ok') : so.error ? pill(t('Error'), 'err') : pill(t('Not set up')) },
+      empty(t('AuraCore finds them on the home network. You see what plays, and can pause, skip and change the volume.')),
+      h('div', { class: 'rows' },
+        row('Sonos', so.connected ? tn(so.groups, '{n} group', '{n} groups') : so.configured ? t('Not connected') : t('Not set up')),
+        row('Chromecast', casts.length ? tn(casts.length, '{n} device', '{n} devices') : t('Not set up'))),
+      so.error ? h('span', { class: 'result err' }, so.error) : null,
+      h('div', { class: 'actions' },
+        btn(t('Find Sonos'), () => run(() => api('/api/v1/home/media/sonos/scan', { method: 'POST' })), 'primary'),
+        btn(t('Find Chromecast'), () => run(() => api('/api/v1/home/media/cast/scan', { method: 'POST' })), 'primary')),
+      field(t('Sonos speaker address'), ip, t('Only needed if the search finds nothing, for example on a separate network for smart devices.')),
+      h('div', { class: 'actions' },
+        btn(t('Add'), () => run(() => api('/api/v1/home/media/sonos', { method: 'POST', body: { ip: ip.value.trim() } }))),
+        so.configured ? btn(t('Remove Sonos'), () => forget('sonos'), 'danger') : null,
+        casts.length ? btn(t('Remove Chromecast'), () => forget('cast'), 'danger') : null,
+        out));
   }
 
   function homeSetupCard(cls = '') {
@@ -605,6 +722,144 @@
       rows.length ? h('div', { class: 'rows' }, rows) : null);
   }
 
+  /** Norwegian panel heaters: Nobø (local hub), Adax and Mill (cloud). One card each. */
+  function heaterCard(which, title, sub, intro, fields, base = '/api/v1/home/heating/') {
+    const st = (store.home && store.home[which]) || {};
+    const head = st.connected ? pill(tn(st.devices ?? st.zones ?? 0, '{n} device', '{n} devices'), 'ok') : st.configured ? pill(t('Error'), 'err') : pill(t('Not set up'));
+    const out = h('span', { class: 'result' });
+    const inputs = fields.map(([key, label, type, placeholder]) => [key, type === 'password'
+      ? h('input', { class: 'input', type: 'password', placeholder: st.configured ? t('Saved – type to replace') : placeholder || '' })
+      : input('', null, { placeholder: placeholder || '' }), label]);
+    return card({ title, sub, head },
+      empty(intro),
+      h('div', { class: 'fields' }, inputs.map(([, el, label]) => field(label, el))),
+      st.error ? h('span', { class: 'result err' }, st.error) : null,
+      h('div', { class: 'actions' },
+        btn(t('Connect'), async () => {
+          out.className = 'result'; out.textContent = t('Connecting …');
+          try {
+            const d = await api(base + which, { method: 'PUT', body: Object.fromEntries(inputs.map(([k, el]) => [k, el.value.trim()])) });
+            out.className = 'result ok'; out.textContent = tn(d.devices, '{n} device found', '{n} devices found');
+            await refreshHome(); renderHero(); renderPage();
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            out.className = 'result err'; out.textContent = e.message;
+          }
+        }, 'primary'),
+        st.configured ? btn(t('Disconnect'), async () => {
+          await api(base + which, { method: 'DELETE' });
+          await refreshHome(); renderHero(); renderPage();
+        }, 'danger') : null,
+        out));
+  }
+  const indoorCards = () => [
+    heaterCard('airthings', 'Airthings', t('Radon, CO₂ and air quality'), t('On dashboard.airthings.com: Integrations → API → New API client. Copy the client ID and secret.'),
+      [['client_id', t('Client ID'), 'text', ''], ['secret', t('Client secret'), 'password', '']], '/api/v1/home/indoor/'),
+    heaterCard('netatmo', 'Netatmo', t('Weather station and thermostats'), t('On dev.netatmo.com: create an app, then use its token generator with the scopes read_station, read_thermostat and write_thermostat. Paste the app keys and the refresh token.'),
+      [['client_id', t('Client ID'), 'text', ''], ['secret', t('Client secret'), 'password', ''], ['refresh', t('Refresh token'), 'password', '']], '/api/v1/home/indoor/'),
+  ];
+  const heaterCards = () => [
+    heaterCard('nobo', 'Nobø', 'Nobø Energy Control', t('AuraCore finds the Nobø hub on your network. Enter the last three digits of the serial number on the label under the hub.'),
+      [['serial', t('Serial number (last 3 digits)'), 'text', '012'], ['ip', t('IP address (optional)'), 'text', '192.168.1.20']]),
+    heaterCard('adax', 'Adax', t('Panel heaters'), t('In the Adax app: Account → Remote API. Copy the account ID and create a credential.'),
+      [['account_id', t('Account ID'), 'text', '123456'], ['secret', t('Credential'), 'password', '']]),
+    heaterCard('mill', 'Mill', t('Panel heaters'), t('Sign in with the Mill app account. AuraCore keeps only a sign-in token, not the password.'),
+      [['user', t('E-mail'), 'text', ''], ['password', t('Password'), 'password', '']]),
+  ];
+
+  /** Shelly on the home network: find them all, or add one by IP; name, room and remove. */
+  function shellyCard() {
+    const list = (store.home && store.home.shelly && store.home.shelly.devices) || [];
+    const out = h('span', { class: 'result' });
+    const ip = input('', null, { placeholder: '192.168.1.40' });
+    const run = async (fn) => {
+      out.className = 'result'; out.textContent = t('Searching …');
+      try { await fn(); out.textContent = ''; await refreshHome(); renderHero(); renderPage(); } catch (e) {
+        if (e instanceof LoginNeeded) return showLogin();
+        out.className = 'result err'; out.textContent = e.message;
+      }
+    };
+    return card({ title: 'Shelly', sub: t('Relays, plugs, dimmers and shutters'), head: list.length ? pill(tn(list.length, '{n} device', '{n} devices'), 'ok') : pill(t('Not set up')) },
+      empty(t('AuraCore looks for Shelly devices on your home network and controls them directly, without the cloud.')),
+      h('div', { class: 'actions' }, btn(t('Find Shelly devices'), () => run(async () => {
+        const d = await api('/api/v1/home/shelly/scan', { method: 'POST' });
+        setSave(tn((d.devices || []).length, '{n} device found', '{n} devices found'), 'ok');
+      }), 'primary')),
+      h('div', { class: 'inline' }, field(t('Or add by IP address'), ip), btn(t('Add'), () => ip.value.trim() && run(() => api('/api/v1/home/shelly', { method: 'POST', body: { ip: ip.value.trim() } })), 'small')),
+      out,
+      list.length ? h('div', { class: 'rows' }, list.map((d) => {
+        const name = input(d.name, null, { placeholder: t('Name') });
+        const room = input('', null, { placeholder: t('Room') });
+        return h('div', { class: 'row', style: 'flex-wrap:wrap' },
+          h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.model, d.ip, d.locked ? t('Password protected') : d.available ? t('Online') : t('Unavailable')].filter(Boolean).join(' · '))),
+          h('div', { class: 'inline' }, name, room,
+            btn(t('Save'), () => run(() => api('/api/v1/home/shelly/' + encodeURIComponent(d.mac), { method: 'PUT', body: { name: name.value.trim(), room: room.value.trim() } })), 'small'),
+            btn(t('Remove'), () => run(() => api('/api/v1/home/shelly/' + encodeURIComponent(d.mac), { method: 'DELETE' })), 'small danger')));
+      })) : null);
+  }
+
+  /** IKEA Dirigera: enter the hub's address, then press the action button on the hub. */
+  function dirigeraCard() {
+    const st = (store.home && store.home.dirigera) || {};
+    const ip = input(st.ip || '', null, { placeholder: '192.168.1.30' });
+    const out = h('span', { class: 'result' });
+    return card({ title: 'IKEA Dirigera', sub: t('IKEA lights, plugs, blinds and sensors'), head: st.connected ? pill(tn(st.devices, '{n} device', '{n} devices'), 'ok') : st.configured ? pill(t('Error'), 'err') : pill(t('Not set up')) },
+      empty(t('AuraCore talks to the IKEA hub on your home network. Find its IP address in your router or the IKEA Home smart app.')),
+      field(t('IP address'), ip),
+      st.error ? h('span', { class: 'result err' }, st.error) : null,
+      h('div', { class: 'actions' },
+        btn(t('Connect'), async () => {
+          out.className = 'result'; out.textContent = t('Connecting …');
+          try {
+            await api('/api/v1/home/dirigera/start', { method: 'POST', body: { ip: ip.value.trim() } });
+            out.className = 'result warn'; out.textContent = t('Now press the action button on the back of the hub.');
+            for (let i = 0; i < 45; i++) {
+              await new Promise((r) => setTimeout(r, 2000));
+              const d = await api('/api/v1/home/dirigera/finish', { method: 'POST' });
+              if (d.done) {
+                out.className = 'result ok'; out.textContent = tn(d.devices, '{n} device found', '{n} devices found');
+                await refreshHome(); renderHero(); renderPage();
+                return;
+              }
+            }
+            out.className = 'result err'; out.textContent = t('The button was not pressed in time. Try again.');
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            out.className = 'result err'; out.textContent = e.message;
+          }
+        }, 'primary'),
+        st.configured ? btn(t('Disconnect'), async () => { await api('/api/v1/home/dirigera', { method: 'DELETE' }); await refreshHome(); renderHero(); renderPage(); }, 'danger') : null,
+        out));
+  }
+
+  /** MQTT broker for zigbee2mqtt and Z-Wave JS UI. */
+  function mqttCard() {
+    const st = (store.home && store.home.mqtt) || {};
+    const broker = input(st.broker || '', null, { placeholder: 'mqtt://192.168.1.10:1883' });
+    const user = input('', null, { placeholder: t('Optional') });
+    const pass = secretInput(st.configured);
+    const prefix = input('', null, { placeholder: 'homeassistant' });
+    const out = h('span', { class: 'result' });
+    return card({ title: t('Zigbee and Z-Wave'), sub: 'MQTT · zigbee2mqtt · Z-Wave JS UI', head: st.connected ? pill(tn(st.devices, '{n} device', '{n} devices'), 'ok') : st.configured ? pill(t('Not connected'), 'err') : pill(t('Not set up')) },
+      empty(t('Connect the MQTT broker that zigbee2mqtt or Z-Wave JS UI uses, with Home Assistant discovery turned on there. AuraCore then sees all their devices.')),
+      h('div', { class: 'fields' }, field(t('Broker'), broker), field(t('User name'), user), field(t('Password'), pass), field(t('Discovery prefix'), prefix)),
+      st.error ? h('span', { class: 'result err' }, st.error) : null,
+      h('div', { class: 'actions' },
+        btn(t('Connect'), async () => {
+          out.className = 'result'; out.textContent = t('Connecting …');
+          try {
+            await api('/api/v1/home/mqtt', { method: 'PUT', body: { broker: broker.value.trim(), user: user.value.trim(), password: pass.value, prefix: prefix.value.trim() } });
+            out.className = 'result ok'; out.textContent = t('Connected');
+            setTimeout(async () => { await refreshHome(); renderHero(); renderPage(); }, 3000);
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            out.className = 'result err'; out.textContent = e.message;
+          }
+        }, 'primary'),
+        st.configured ? btn(t('Disconnect'), async () => { await api('/api/v1/home/mqtt', { method: 'DELETE' }); await refreshHome(); renderHero(); renderPage(); }, 'danger') : null,
+        out));
+  }
+
   /** Tuya (Smart Life): a free Tuya cloud project with the Smart Life account linked; AuraCore uses its keys. */
   function tuyaCard(cls = '') {
     const tu = (store.home && store.home.tuya) || {};
@@ -839,43 +1094,467 @@
   function renderPage() {
     $('#page-title').textContent = t(TABS.find(([id]) => id === store.tab)[1]);
     $('#page').replaceChildren(...PAGES[store.tab]().filter(Boolean));
+    layoutGrid();
+  }
+
+  // Masonry: every card spans as many 4 px grid rows as it is tall (plus the 16 px gap below it). Cards are
+  // watched, so the layout follows when their content changes (images loading, rows added, a list folding out).
+  const GRID_ROW = 4, GRID_GAP = 16;
+  const gridWatch = new ResizeObserver((entries) => entries.forEach((e) => spanFor(e.target)));
+  function spanFor(el) {
+    if (el.parentElement !== $('#page')) return;
+    const height = el.getBoundingClientRect().height;
+    el.style.gridRowEnd = 'span ' + Math.max(1, Math.ceil((height + GRID_GAP) / GRID_ROW));
+  }
+  function layoutGrid() {
+    gridWatch.disconnect();
+    for (const el of $('#page').children) { spanFor(el); gridWatch.observe(el); }
+  }
+
+  // ---- Home screen modules ----------------------------------------------------
+  // The Overview page is a set of modules the admin can reorder (drag, or the arrows), add and remove,
+  // plus shortcut buttons. The layout is saved in AuraCore (/api/v1/dashboard).
+
+  const DEFAULT_MODULES = ['core', 'shortcuts', 'weather', 'power', 'departures', 'home', 'climate', 'media', 'music', 'remote', 'sync'];
+  const dash = () => store.dashboard || {};
+  const homeModules = () => {
+    const saved = (dash().modules || []).filter((id) => MODULES[id]);
+    return saved.length ? saved : DEFAULT_MODULES.filter((id) => MODULES[id]);
+  };
+  async function saveDashboard(next) {
+    try {
+      store.dashboard = await api('/api/v1/dashboard', { method: 'PUT', body: { modules: next.modules ?? null, shortcuts: next.shortcuts || [] } });
+      setSave(t('Saved'), 'ok');
+    } catch (e) { handleError(e, t('Could not save')); }
+    renderPage();
+  }
+  const homeClimate = () => (store.home ? store.home.devices.filter((d) => d.kind === 'climate') : []);
+
+  const MODULES = {
+    core: {
+      name: () => 'AuraCore', about: () => t('Server, address and paired devices'), available: () => true,
+      render() {
+        const st = store.state || {};
+        return card({ title: 'AuraCore', sub: t('Hub for the whole home'), head: pill(t('Running'), 'ok') },
+          big(num(st.devices_count), st.devices_count === 1 ? t('device paired') : t('devices paired'), true),
+          h('div', { class: 'rows' },
+            row(t('Name'), st.server_name || '–'), row(t('Address'), location.host),
+            row(t('Version'), st.version || '–'), row(t('Remote access'), st.tailscale_active ? 'Tailscale' : t('Local network only'))),
+          h('div', { class: 'actions' }, btn(t('Connect device'), newCode, 'primary'), btn(t('See devices'), () => go('enheter'))));
+      },
+    },
+    shortcuts: {
+      name: () => t('Shortcuts'), about: () => t('Your own buttons for pages, scenes, devices and actions'), available: () => true,
+      render: () => shortcutsCard(),
+    },
+    home: {
+      name: () => t('Smart home'), about: () => t('Lights on and the way into Home'), available: () => true,
+      render() {
+        const hm = store.home;
+        const lightsOn = homeLights().filter((d) => d.on).length;
+        return card({ title: t('Smart home'), sub: homeReady() ? tn(hm.devices.length, '{n} device', '{n} devices') + ' · ' + tn(hm.rooms.length, '{n} room', '{n} rooms') : t('Rooms, lights and scenes'),
+          head: homeReady() ? pill(t('Connected'), 'ok') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? pill(t('Error'), 'err') : pill(t('Not set up')) },
+          homeReady() ? big(num(lightsOn), lightsOn === 1 ? t('light on') : t('lights on')) : empty(hm && (hm.error || (hm.hue && hm.hue.error)) || t('Connect Home Assistant to see rooms, lights and scenes here.')),
+          h('div', { class: 'actions' }, btn(homeReady() ? t('Open Home') : t('Set up'), () => go('hjem'), homeReady() ? '' : 'primary')));
+      },
+    },
+    climate: {
+      name: () => t('Heating and cooling'), about: () => t('Heat pumps and thermostats at a glance'), available: () => true,
+      render() {
+        const list = homeClimate();
+        if (!list.length) return null;
+        return card({ title: t('Heating and cooling'), sub: tn(list.length, '{n} device', '{n} devices') },
+          h('div', { class: 'rows' }, list.map((d) => h('div', { class: 'row' },
+            h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.room, homeState(d)].filter(Boolean).join(' · '))),
+            h('div', { class: 'inline' },
+              d.value != null ? h('span', { class: 'val' }, homeValue(d)) : null,
+              d.available && d.modes ? switchBtn(d.name, d.on, () => homeDo(d, 'toggle')) : null)))));
+      },
+    },
+    lights: {
+      name: () => t('Lights'), about: () => t('The lights that are on, and all off'), available: () => true,
+      render() {
+        const on = homeLights().filter((d) => d.on && d.available);
+        if (!homeReady()) return null;
+        return card({ title: t('Lights'), sub: on.length ? tn(on.length, '{n} light on', '{n} lights on') : t('All lights are off.') },
+          on.length ? h('div', { class: 'rows' }, on.slice(0, 12).map((d) => h('div', { class: 'row' },
+            h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, d.room || '')),
+            switchBtn(d.name, true, () => homeDo(d, 'off'))))) : null,
+          on.length ? h('div', { class: 'actions' }, btn(t('All off'), async () => { for (const d of on) await homeDo(d, 'off'); })) : null);
+      },
+    },
+    scenes: {
+      name: () => t('Scenes'), about: () => t('Start a scene with one click'), available: () => true,
+      render() {
+        const scenes = (store.home && store.home.scenes) || [];
+        if (!scenes.length) return null;
+        return card({ title: t('Scenes'), sub: tn(scenes.length, '{n} scene', '{n} scenes') },
+          h('div', { class: 'room-pills' }, scenes.slice(0, 24).map((d) => h('button', { type: 'button', class: 'scene-pill', onClick: () => homeDo(d, 'activate') }, svg(ICON.scene), d.name))));
+      },
+    },
+    events: {
+      name: () => t('Recent events'), about: () => t('Doorbell and camera events'), available: () => true,
+      render: () => eventsCard(),
+    },
+    music: {
+      name: () => t('Music (AMC)'), about: () => t('The music library'), available: () => true,
+      render() {
+        const lib = store.lib;
+        return card({ title: t('Music (AMC)'), sub: lib ? t('{albums} albums · {artists} artists', { albums: num(lib.albums), artists: num(lib.artists) }) : t('The music library'),
+          head: lib ? pill(lib.scanning ? t('Scanning') : t('Running'), lib.scanning ? 'warn' : 'ok') : pill(t('Off')) },
+          lib ? big(num(lib.tracks), t('tracks')) : empty(t('AMC is turned off. Turn it on under Media.')),
+          lib ? row(t('Last scanned'), fmtDate(lib.scanned_at)) : null,
+          h('div', { class: 'actions' }, lib ? btn(t('Scan now'), scanLibrary) : btn(t('Go to Media'), () => go('media')), lib ? linkBtn(t('Open'), '/library') : null));
+      },
+    },
+    remote: {
+      name: () => t('Remote access'), about: () => 'Tailscale', available: () => true,
+      render() {
+        const ts = store.ts || {};
+        return card({ title: t('Remote access'), sub: 'Tailscale', head: pill(onOff(ts.running), ts.running ? 'ok' : '') },
+          big(onOff(ts.running)),
+          ts.running ? h('div', { class: 'rows' }, row(t('Name'), ts.magic_dns || ts.hostname || '–'), ts.ip ? row('IP', ts.ip) : null)
+            : empty(ts.error || t('Only reachable on the home network.')),
+          h('div', { class: 'actions' }, btn(t('Settings'), () => go('integrasjoner'))));
+      },
+    },
+    sync: {
+      name: () => 'AuraSync', about: () => t('Profiles, continue watching and likes'), available: () => true,
+      render() {
+        const st = store.state || {};
+        return card({ title: 'AuraSync', sub: t('Profiles, continue watching and likes'), head: pill(onOff(st.aurasync_active), st.aurasync_active ? 'ok' : '') },
+          big(store.profiles ? num(store.profiles.length) : '–', t('profiles')),
+          h('div', { class: 'actions' }, btn(t('See profiles'), () => go('synk'))));
+      },
+    },
+    power: {
+      name: () => t('Power price'), about: () => t('Price now, the day in bars, and charging'), available: () => true,
+      render() {
+        const e = store.energy;
+        if (!e || !e.zone) return card({ title: t('Power price'), sub: t('Spot price per hour') }, empty(t('Pick your price zone to see the price per hour.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('strom'), 'primary')));
+        const charging = (e.chargers || []).filter((c) => c.state === 'charging');
+        return card({ title: t('Power price'), sub: (ZONES().find(([z]) => z === e.zone) || [, e.zone])[1] },
+          big(e.now ? kr(e.now.nok_per_kwh) : '–', 'kr/kWh'),
+          priceBars(e.today, true),
+          e.tibber && e.tibber.live_w != null ? row(t('Using now'), Math.round(e.tibber.live_w).toLocaleString(lang) + ' W') : null,
+          charging.length ? row(t('Charging'), charging.map((c) => c.name + ' ' + kr(c.power_kw) + ' kW').join(', ')) : null,
+          h('div', { class: 'actions' }, btn(t('Open Power'), () => go('strom'))));
+      },
+    },
+    weather: {
+      name: () => t('Weather'), about: () => t('Yr forecast for your place'), available: () => true,
+      render: () => weatherCard(),
+    },
+    departures: {
+      name: () => t('Departures'), about: () => t('Next buses, trams and trains from Entur'), available: () => true,
+      render: () => departuresCard(),
+    },
+    media: {
+      name: () => t('Speakers and TVs'), about: () => t('What plays on Sonos and Chromecast'), available: () => true,
+      render() {
+        const list = ((store.home && store.home.devices) || []).filter((d) => d.kind === 'media' && d.media);
+        if (!list.length) return null;
+        const playing = list.filter((d) => d.on);
+        return card({ title: t('Speakers and TVs'), sub: playing.length ? tn(playing.length, '{n} playing', '{n} playing') : t('Nothing is playing.') },
+          h('div', { class: 'rows' }, list.slice(0, 8).map((d) => h('div', { class: 'row' },
+            h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.media.title, d.media.artist].filter(Boolean).join(' · ') || homeState(d))),
+            d.available ? btn(d.on ? t('Pause') : t('Play'), () => homeDo(d, d.on ? 'off' : 'on'), 'small') : null))));
+      },
+    },
+    devices: {
+      name: () => t('Paired devices'), about: () => t('AuraBox, AuraAmp and other paired devices'), available: () => true,
+      render() {
+        const list = devices();
+        return card({ title: t('Paired devices'), sub: tn(list.length, '{n} device', '{n} devices') },
+          list.length ? h('div', { class: 'rows' }, list.slice(0, 10).map((d) => h('div', { class: 'row' },
+            h('div', {}, h('div', { class: 'row-title' }, d.name || d.id), h('div', { class: 'row-sub' }, deviceType(d.type)))))) : empty(t('No devices are connected yet.')),
+          h('div', { class: 'actions' }, btn(t('See devices'), () => go('enheter'))));
+      },
+    },
+  };
+
+  // ---- Weather (Yr) and departures (Entur) -----------------------------------------------
+
+  const WX = [['thunder', '⛈'], ['snow', '🌨'], ['sleet', '🌨'], ['rain', '🌧'], ['fog', '🌫'], ['partlycloudy', '⛅'], ['fair', '🌤'], ['clearsky', '☀️'], ['cloudy', '☁️']];
+  const wxIcon = (sym) => { if (!sym) return ''; const night = sym.endsWith('_night'); if (night && sym.startsWith('clearsky')) return '🌙'; return (WX.find(([k]) => sym.includes(k)) || [, '🌡'])[1]; };
+  const deg = (v) => (v == null ? '–' : Math.round(v) + '°');
+  const hhmm = (s) => new Date(s).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
+
+  function weatherCard() {
+    const info = store.info;
+    const wx = info && info.weather;
+    if (!info || !info.place) return card({ title: t('Weather'), sub: 'Yr' }, empty(info ? t('Pick a place to see the forecast.') : t('Loading …')), info ? h('div', { class: 'actions' }, btn(t('Set up'), () => go('integrasjoner'), 'primary')) : null);
+    if (!wx || !wx.now) return card({ title: t('Weather'), sub: info.place }, empty(info.weather_error || t('No answer')));
+    const days = (wx.days || []).slice(0, 5);
+    return card({ title: t('Weather'), sub: info.place },
+      h('div', { class: 'wx-now' }, h('span', { class: 'wx-icon', 'aria-hidden': 'true' }, wxIcon(wx.now.symbol)), big(deg(wx.now.temp)),
+        h('div', { class: 'row-sub' }, t('Wind {n} m/s', { n: num(wx.now.wind_ms, 1) }), wx.now.rain_mm ? ' · ' + num(wx.now.rain_mm, 1) + ' mm' : '')),
+      h('div', { class: 'wx-hours' }, (wx.hours || []).filter((_, i) => i % 3 === 0).slice(0, 8).map((x) =>
+        h('div', {}, h('span', { class: 'row-sub' }, hhmm(x.time)), h('span', { 'aria-hidden': 'true' }, wxIcon(x.symbol)), h('b', {}, deg(x.temp))))),
+      days.length ? h('div', { class: 'rows' }, days.map((d) => h('div', { class: 'row' },
+        h('span', {}, new Date(d.date + 'T12:00').toLocaleDateString(locale(), { weekday: 'long' })),
+        h('span', { class: 'val' }, wxIcon(d.symbol) + ' ' + deg(d.min) + ' / ' + deg(d.max) + (d.rain_mm ? ' · ' + num(d.rain_mm, 1) + ' mm' : ''))))) : null,
+      h('div', { class: 'muted', style: 'font-size:11px' }, wx.credit || 'Yr / MET Norway'));
+  }
+
+  function departuresCard() {
+    const info = store.info;
+    const boards = (info && info.departures) || [];
+    if (!boards.length) return card({ title: t('Departures'), sub: 'Entur' }, empty(info ? t('Pick the stops you use.') : t('Loading …')), info ? h('div', { class: 'actions' }, btn(t('Set up'), () => go('integrasjoner'), 'primary')) : null);
+    const mins = (s) => { const m = Math.round((new Date(s) - Date.now()) / 60000); return m <= 0 ? t('Now') : m < 15 ? t('{n} min', { n: m }) : hhmm(s); };
+    return card({ title: t('Departures'), sub: 'Entur' },
+      ...boards.map((b) => h('div', {},
+        subhead(b.name),
+        b.error ? h('span', { class: 'result err' }, b.error) : !b.departures.length ? empty(t('No departures soon.')) :
+          h('div', { class: 'rows' }, b.departures.slice(0, 6).map((d) => h('div', { class: 'row' },
+            h('div', { class: 'inline' }, h('span', { class: 'line-badge ' + (d.mode || '') }, d.line), h('span', {}, d.to)),
+            h('span', { class: 'val' + (d.realtime ? ' live' : '') }, mins(d.time) + (d.platform ? ' · ' + d.platform : ''))))))));
+  }
+
+  /** Where the weather is for, and which stops the departure board shows. */
+  function infoCard() {
+    const info = store.info || {};
+    const placeQ = input(info.place || '', null, { placeholder: t('Town or address') });
+    const placeOut = h('div', { class: 'rows' });
+    const stopQ = input('', null, { placeholder: t('Stop name') });
+    const stopOut = h('div', { class: 'rows' });
+    const stops = info.stops || [];
+    const saveStops = async (list) => { store.info = await api('/api/v1/info/stops', { method: 'PUT', body: { stops: list } }); setSave(t('Saved'), 'ok'); renderPage(); };
+    const search = async (q, path, outEl, pick) => {
+      outEl.replaceChildren(h('span', { class: 'result' }, t('Searching …')));
+      try {
+        const d = await api(path + '?q=' + encodeURIComponent(q));
+        const list = d.places || d.stops || [];
+        outEl.replaceChildren(...(list.length ? list.map((x) => h('div', { class: 'row' }, h('span', {}, x.name), btn(t('Choose'), () => pick(x), 'small'))) : [empty(t('Nothing found.'))]));
+      } catch (e) { outEl.replaceChildren(h('span', { class: 'result err' }, e.message)); }
+    };
+    return card({ title: t('Weather and departures'), sub: 'Yr · Entur', head: info.place ? pill(info.place, 'ok') : pill(t('Not set up')) },
+      field(t('Place for the weather'), placeQ),
+      h('div', { class: 'actions' }, btn(t('Search'), () => search(placeQ.value.trim(), '/api/v1/info/places/search', placeOut, async (p) => {
+        store.info = await api('/api/v1/info/place', { method: 'PUT', body: { place: p.name, lat: p.lat, lon: p.lon } });
+        setSave(t('Saved'), 'ok'); renderPage();
+      }), 'primary')),
+      placeOut,
+      subhead(t('Stops on the departure board')),
+      stops.length ? h('div', { class: 'rows' }, stops.map((x) => h('div', { class: 'row' }, h('span', {}, x.name),
+        btn(t('Remove'), () => saveStops(stops.filter((y) => y.id !== x.id)), 'small danger')))) : empty(t('No stops yet.')),
+      field(t('Add a stop'), stopQ),
+      h('div', { class: 'actions' }, btn(t('Search'), () => search(stopQ.value.trim(), '/api/v1/info/stops/search', stopOut, (x) => saveStops([...stops.filter((y) => y.id !== x.id), x])), 'primary')),
+      stopOut,
+      h('div', { class: 'muted', style: 'font-size:11px' }, t('Weather from Yr (MET Norway), public transport from Entur.')));
+  }
+
+  /** In edit mode a module gets a drag handle, move buttons and remove; dropping one on another moves it there. */
+  function editableModule(id, el, ids) {
+    const move = (to) => {
+      const list = ids.filter((x) => x !== id);
+      list.splice(Math.max(0, Math.min(list.length, to)), 0, id);
+      saveDashboard({ ...dash(), modules: list });
+    };
+    const at = ids.indexOf(id);
+    el.classList.add('editing');
+    el.draggable = true;
+    el.dataset.module = id;
+    el.addEventListener('dragstart', (e) => { e.dataTransfer.setData('text/plain', id); e.dataTransfer.effectAllowed = 'move'; el.classList.add('dragging'); });
+    el.addEventListener('dragend', () => el.classList.remove('dragging'));
+    el.addEventListener('dragover', (e) => { e.preventDefault(); el.classList.add('drop-target'); });
+    el.addEventListener('dragleave', () => el.classList.remove('drop-target'));
+    el.addEventListener('drop', (e) => {
+      e.preventDefault();
+      el.classList.remove('drop-target');
+      const from = e.dataTransfer.getData('text/plain');
+      if (!from || from === id) return;
+      const list = ids.filter((x) => x !== from);
+      list.splice(list.indexOf(id) + (ids.indexOf(from) < at ? 1 : 0), 0, from);
+      saveDashboard({ ...dash(), modules: list });
+    });
+    const tools = h('div', { class: 'module-tools' },
+      h('span', { class: 'drag-handle', title: t('Drag to move'), 'aria-hidden': 'true' }, '⠿'),
+      btn('←', () => move(at - 1), 'small'),
+      btn('→', () => move(at + 1), 'small'),
+      btn(t('Remove'), () => saveDashboard({ ...dash(), modules: ids.filter((x) => x !== id) }), 'small danger'));
+    el.prepend(tools);
+    return el;
+  }
+
+  // Shortcuts: what a button can open or do.
+  const SHORTCUT_ACTIONS = () => [
+    ['pair', t('Make pairing code')], ['scan', t('Scan music')], ['lights-off', t('Turn off all lights')], ['logs', t('Show logs')],
+  ];
+  async function runShortcut(sc) {
+    if (sc.kind === 'page') return go(sc.target);
+    const hm = store.home;
+    if (sc.kind === 'scene' || sc.kind === 'device') {
+      const d = hm && [...hm.scenes, ...hm.devices].find((x) => x.id === sc.target);
+      if (!d) return setSave(t('{name} is not available right now.', { name: sc.label }), 'warn');
+      return homeDo(d, sc.kind === 'scene' ? 'activate' : 'toggle');
+    }
+    switch (sc.target) {
+      case 'pair': return newCode();
+      case 'scan': return scanLibrary();
+      case 'logs': return go('system');
+      case 'lights-off': for (const d of homeLights().filter((x) => x.on && x.available)) await homeDo(d, 'off'); return;
+    }
+  }
+
+  function shortcutsCard() {
+    const list = dash().shortcuts || [];
+    const editing = !!store.editHome;
+    const buttons = list.map((sc) => h('span', { class: 'shortcut' },
+      h('button', { type: 'button', class: 'scene-pill', onClick: () => !editing && runShortcut(sc) }, sc.label),
+      editing ? btn('×', () => saveDashboard({ ...dash(), modules: dash().modules, shortcuts: list.filter((x) => x.id !== sc.id) }), 'small danger') : null));
+    const body = [list.length ? h('div', { class: 'room-pills' }, buttons) : empty(editing ? t('Add your first shortcut below.') : t('No shortcuts yet. Use Edit home screen to add some.'))];
+    if (editing) {
+      const hm = store.home || { scenes: [], devices: [] };
+      const options = {
+        page: TABS.map(([id, label]) => [id, t(label)]),
+        scene: hm.scenes.map((d) => [d.id, d.name]),
+        device: hm.devices.filter((d) => ['light', 'switch', 'fan', 'cover', 'media', 'climate'].includes(d.kind)).map((d) => [d.id, d.name + (d.room ? ' · ' + d.room : '')]),
+        action: SHORTCUT_ACTIONS(),
+      };
+      const kinds = [['page', t('Page')], ['scene', t('Scene')], ['device', t('Device')], ['action', t('Action')]].filter(([k]) => options[k].length);
+      let kind = kinds[0][0];
+      const label = input('', null, { placeholder: t('Label') });
+      const target = h('select');
+      const fillTargets = () => {
+        target.replaceChildren(...options[kind].map(([v, l]) => h('option', { value: v }, l)));
+        label.value = options[kind][0] ? options[kind][0][1].split(' · ')[0] : '';
+      };
+      const kindSel = select(kinds, kind, (v) => { kind = v; fillTargets(); });
+      target.addEventListener('change', () => { const o = options[kind].find(([v]) => v === target.value); if (o) label.value = o[1].split(' · ')[0]; });
+      fillTargets();
+      body.push(h('div', { class: 'fields' }, field(t('Type'), kindSel), field(t('Opens or runs'), target), field(t('Label'), label)),
+        h('div', { class: 'actions' }, btn(t('Add shortcut'), () => {
+          const text = label.value.trim();
+          if (!text || !target.value) return;
+          const id = 's' + Date.now().toString(36);
+          saveDashboard({ ...dash(), modules: dash().modules, shortcuts: [...list, { id, label: text.slice(0, 40), kind, target: target.value }] });
+        }, 'primary')));
+    }
+    return card({ title: t('Shortcuts'), sub: editing ? t('Add and remove buttons') : null }, ...body);
+  }
+
+  // ---- Power (price, Tibber, chargers) -------------------------------------------
+
+  const ZONES = () => [['NO1', t('NO1 East')], ['NO2', t('NO2 South')], ['NO3', t('NO3 Central')], ['NO4', t('NO4 North')], ['NO5', t('NO5 West')]];
+  const kr = (v) => (v == null ? '–' : v.toLocaleString(lang, { minimumFractionDigits: 2, maximumFractionDigits: 2 }));
+  async function refreshEnergy() { store.energy = await tryApi('/api/v1/energy'); }
+  async function energyPut(path, body, done) {
+    try {
+      store.energy = await api(path, { method: 'PUT', body });
+      if (done) setSave(done, 'ok');
+    } catch (e) { handleError(e, t('Could not save')); }
+    renderPage();
+  }
+
+  /** Hourly price bars: today and tomorrow, the current hour marked, the cheapest third in green. */
+  function priceBars(points, compact) {
+    const hours = [];
+    for (const p of points) {
+      const start = new Date(p.start);
+      const key = start.toISOString().slice(0, 13);
+      const last = hours[hours.length - 1];
+      if (last && last.key === key) { last.sum += p.nok_per_kwh; last.n++; } else hours.push({ key, start, sum: p.nok_per_kwh, n: 1 });
+    }
+    if (!hours.length) return null;
+    const vals = hours.map((x) => x.sum / x.n);
+    const max = Math.max(...vals, 0.01);
+    const cheap = [...vals].sort((a, b) => a - b)[Math.floor(vals.length / 3)];
+    const now = Date.now();
+    return h('div', { class: 'price-bars' + (compact ? ' compact' : ''), role: 'img', 'aria-label': t('Price per hour') },
+      hours.map((x, i) => {
+        const v = vals[i];
+        const isNow = now >= x.start.getTime() && now < x.start.getTime() + 3600e3;
+        return h('div', { class: 'bar' + (isNow ? ' now' : v <= cheap ? ' cheap' : ''), style: 'height:' + Math.max(4, Math.round(v / max * 100)) + '%',
+          title: x.start.toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' }) + ' · ' + kr(v) + ' kr' });
+      }));
+  }
+
+  function chargerCard(ch) {
+    const sm = ch.smart || {};
+    const state = { disconnected: t('No car'), waiting: t('Car connected'), charging: t('Charging'), paused: t('Paused'), completed: t('Done'), error: t('Error') }[ch.state] || t('Unknown');
+    const hours = select([...Array(12)].map((_, i) => [String(i + 1), tn(i + 1, '{n} hour', '{n} hours')]), String(sm.hours || 4));
+    const ready = select([...Array(24)].map((_, i) => [String(i), String(i).padStart(2, '0') + ':00']), String(sm.ready_by ?? 7));
+    const saveSmart = (enabled) => api('/api/v1/energy/chargers/' + encodeURIComponent(ch.id) + '/smart', { method: 'PUT',
+      body: { enabled, hours: Number(hours.value), ready_by: Number(ready.value) } }).then(async () => { setSave(t('Saved'), 'ok'); await refreshEnergy(); renderPage(); }, (e) => handleError(e, t('Could not save')));
+    hours.addEventListener('change', () => sm.enabled && saveSmart(true));
+    ready.addEventListener('change', () => sm.enabled && saveSmart(true));
+    const chosen = (sm.hours_chosen || []).map((x) => new Date(x).toLocaleTimeString(lang, { hour: '2-digit', minute: '2-digit' })).join(', ');
+    return card({ title: ch.name, sub: ch.provider + ' · ' + state, head: pill(ch.online ? (ch.state === 'charging' ? kr(ch.power_kw) + ' kW' : t('Online')) : t('Offline'), ch.state === 'charging' ? 'ok' : '') },
+      h('div', { class: 'actions' },
+        btn(t('Start charging'), () => api('/api/v1/energy/chargers/' + encodeURIComponent(ch.id) + '/action', { method: 'POST', body: { action: 'start' } }).then(async () => { await refreshEnergy(); renderPage(); }), 'small primary'),
+        btn(t('Stop charging'), () => api('/api/v1/energy/chargers/' + encodeURIComponent(ch.id) + '/action', { method: 'POST', body: { action: 'stop' } }).then(async () => { await refreshEnergy(); renderPage(); }), 'small')),
+      subhead(t('Smart charging')),
+      sw(t('Charge in the cheapest hours'), !!sm.enabled, (on) => saveSmart(on), t('AuraCore pauses and resumes the charger itself while a car is plugged in.')),
+      h('div', { class: 'fields' }, field(t('Hours needed'), hours), field(t('Ready by'), ready)),
+      sm.enabled && chosen ? h('div', { class: 'muted', style: 'font-size:13px' }, t('Charges at {hours}.', { hours: chosen }) + (sm.charge_now ? ' ' + t('Charging now.') : '')) : null);
   }
 
   // ---- Pages -----------------------------------------------------------------
 
   const PAGES = {
     oversikt() {
-      const st = store.state || {}, lib = store.lib, ts = store.ts || {}, hm = store.home;
-      const lightsOn = homeLights().filter((d) => d.on).length;
-      return [
-        card({ title: 'AuraCore', sub: t('Hub for the whole home'), cls: 'tall', head: pill(t('Running'), 'ok') },
-          big(num(st.devices_count), st.devices_count === 1 ? t('device paired') : t('devices paired'), true),
-          h('div', { class: 'rows' },
-            row(t('Name'), st.server_name || '–'), row(t('Address'), location.host),
-            row(t('Version'), st.version || '–'), row(t('Remote access'), st.tailscale_active ? 'Tailscale' : t('Local network only'))),
-          h('div', { class: 'actions', style: 'margin-top:auto' }, btn(t('Connect device'), newCode, 'primary'), btn(t('See devices'), () => go('enheter')))),
+      const editing = !!store.editHome;
+      const ids = homeModules();
+      const cards = ids.map((id) => {
+        const el = MODULES[id] && MODULES[id].render();
+        return el ? (editing ? editableModule(id, el, ids) : el) : (editing ? editableModule(id, card({ title: MODULES[id].name() }, empty(t('Nothing to show yet.'))), ids) : null);
+      });
+      const bar = h('div', { class: 'wide-row home-bar' },
+        h('div', { class: 'actions' }, editing
+          ? [btn(t('Done'), () => { store.editHome = false; renderPage(); }, 'primary'),
+            btn(t('Reset to default'), async () => {
+              if (!confirm(t('Put the home screen back to the default modules and remove all shortcuts?'))) return;
+              await saveDashboard({ modules: null, shortcuts: [] });
+            })]
+          : btn(t('Edit home screen'), () => { store.editHome = true; renderPage(); }, 'small')));
+      const hidden = Object.keys(MODULES).filter((id) => !ids.includes(id) && MODULES[id].available());
+      const add = editing && hidden.length ? card({ title: t('Add a module'), sub: t('Pick what the home screen shows') },
+        h('div', { class: 'rows' }, hidden.map((id) => h('div', { class: 'row' },
+          h('div', {}, h('div', { class: 'row-title' }, MODULES[id].name()), h('div', { class: 'row-sub' }, MODULES[id].about())),
+          btn(t('Add'), () => saveDashboard({ ...dash(), modules: [...ids, id] }), 'small primary'))))) : null;
+      return [bar, ...cards, add];
+    },
 
-        card({ title: t('Smart home'), sub: homeReady() ? tn(hm.devices.length, '{n} device', '{n} devices') + ' · ' + tn(hm.rooms.length, '{n} room', '{n} rooms') : t('Rooms, lights and scenes'),
-          head: homeReady() ? pill(t('Connected'), 'ok') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? pill(t('Error'), 'err') : pill(t('Not set up')) },
-          homeReady() ? big(num(lightsOn), lightsOn === 1 ? t('light on') : t('lights on')) : empty(hm && (hm.error || (hm.hue && hm.hue.error)) || t('Connect Home Assistant to see rooms, lights and scenes here.')),
-          h('div', { class: 'actions' }, btn(homeReady() ? t('Open Home') : t('Set up'), () => go('hjem'), homeReady() ? '' : 'primary'))),
+    strom() {
+      const e = store.energy || { today: [], tomorrow: [], chargers: [], tibber: {}, easee: {}, zaptec: {} };
+      const tb = e.tibber || {};
+      const zone = select([['', t('Not set')], ...ZONES()], e.zone || '', (v) => energyPut('/api/v1/energy/price', { zone: v, include_vat: e.include_vat }, t('Saved')));
+      const priceCard = card({ title: t('Power price'), sub: e.zone ? (ZONES().find(([z]) => z === e.zone) || [, e.zone])[1] : t('Spot price per hour'), cls: 'wide',
+        head: e.now ? pill(kr(e.now.nok_per_kwh) + ' kr/kWh', 'ok') : null },
+        h('div', { class: 'fields' }, field(t('Price zone'), zone),
+          sw(t('Include VAT (25 %)'), !!e.include_vat, (on) => energyPut('/api/v1/energy/price', { zone: e.zone || '', include_vat: on }, t('Saved')), t('Northern Norway (NO4) has no VAT on power.'))),
+        e.price_error ? h('span', { class: 'result err' }, e.price_error) : null,
+        e.zone ? big(e.now ? kr(e.now.nok_per_kwh) : '–', 'kr/kWh ' + t('right now')) : empty(t('Pick your price zone to see the price per hour.')),
+        e.today.length ? h('div', {}, subhead(t('Today')), priceBars(e.today)) : null,
+        e.tomorrow.length ? h('div', {}, subhead(t('Tomorrow')), priceBars(e.tomorrow)) : e.zone ? h('div', { class: 'muted', style: 'font-size:13px' }, t('Tomorrow\'s prices come around 13:00.')) : null,
+        h('div', { class: 'muted', style: 'font-size:12px' }, t('Spot price without grid rent. Prices from hvakosterstrommen.no.')));
 
-        card({ title: t('Music (AMC)'), sub: lib ? t('{albums} albums · {artists} artists', { albums: num(lib.albums), artists: num(lib.artists) }) : t('The music library'),
-          head: lib ? pill(lib.scanning ? t('Scanning') : t('Running'), lib.scanning ? 'warn' : 'ok') : pill(t('Off')) },
-          lib ? big(num(lib.tracks), t('tracks')) : empty(t('AMC is turned off. Turn it on under Media.')),
-          lib ? row(t('Last scanned'), fmtDate(lib.scanned_at)) : null,
-          h('div', { class: 'actions' }, lib ? btn(t('Scan now'), scanLibrary) : btn(t('Go to Media'), () => go('media')), lib ? linkBtn(t('Open'), '/library') : null)),
+      const tibberToken = secretInput(tb.configured);
+      const tibberCard = card({ title: 'Tibber', sub: tb.home || t('Price incl. taxes, consumption and Pulse'), head: tb.connected ? pill(t('Connected'), 'ok') : tb.configured ? pill(t('Error'), 'err') : pill(t('Not set up')) },
+        tb.connected ? h('div', { class: 'rows' },
+          tb.live_w != null ? row(t('Using now'), Math.round(tb.live_w).toLocaleString(lang) + ' W') : null,
+          tb.price_now != null ? row(t('Your price now'), kr(tb.price_now) + ' kr/kWh') : null,
+          tb.consumption && tb.consumption.length ? row(t('Last 24 hours'), kr(tb.consumption.reduce((a, x) => a + x.kwh, 0)) + ' kWh · ' + kr(tb.consumption.reduce((a, x) => a + x.cost, 0)) + ' kr') : null) : null,
+        tb.error ? h('span', { class: 'result err' }, tb.error) : null,
+        empty(t('Make a personal access token on developer.tibber.com and paste it here.')),
+        field(t('Access token'), tibberToken),
+        h('div', { class: 'actions' },
+          btn(t('Connect'), () => tibberToken.value.trim() && energyPut('/api/v1/energy/tibber', { token: tibberToken.value.trim() }, t('Connected')), 'primary'),
+          tb.configured ? btn(t('Disconnect'), async () => { await api('/api/v1/energy/tibber', { method: 'DELETE' }); await refreshEnergy(); renderPage(); }, 'danger') : null));
 
-        card({ title: t('Remote access'), sub: 'Tailscale', head: pill(onOff(ts.running), ts.running ? 'ok' : '') },
-          big(onOff(ts.running)),
-          ts.running ? h('div', { class: 'rows' }, row(t('Name'), ts.magic_dns || ts.hostname || '–'), ts.ip ? row('IP', ts.ip) : null)
-            : empty(ts.error || t('Only reachable on the home network.')),
-          h('div', { class: 'actions' }, btn(t('Settings'), () => go('integrasjoner')))),
-
-        card({ title: 'AuraSync', sub: t('Profiles, continue watching and likes'), head: pill(onOff(st.aurasync_active), st.aurasync_active ? 'ok' : '') },
-          big(store.profiles ? num(store.profiles.length) : '–', t('profiles')),
-          h('div', { class: 'actions' }, btn(t('See profiles'), () => go('synk')))),
-      ];
+      const account = (name, path, a) => {
+        const user = input(a.user || '', null, { placeholder: t('E-mail') });
+        const pass = h('input', { class: 'input', type: 'password', placeholder: t('Password') });
+        return card({ title: name, sub: t('EV charger'), head: a.configured ? (a.error ? pill(t('Error'), 'err') : pill(t('Connected'), 'ok')) : pill(t('Not set up')) },
+          a.error ? h('span', { class: 'result err' }, a.error) : null,
+          h('div', { class: 'fields' }, field(t('E-mail'), user), field(t('Password'), pass)),
+          h('div', { class: 'actions' },
+            btn(t('Connect'), () => user.value.trim() && pass.value && energyPut(path, { user: user.value.trim(), password: pass.value }, t('Connected')), 'primary'),
+            a.configured ? btn(t('Disconnect'), async () => { await api(path, { method: 'DELETE' }); await refreshEnergy(); renderPage(); }, 'danger') : null));
+      };
+      return [priceCard, ...e.chargers.map(chargerCard), tibberCard,
+        account('Easee', '/api/v1/energy/easee', e.easee || {}), account('Zaptec', '/api/v1/energy/zaptec', e.zaptec || {})];
     },
 
     hjem() {
@@ -892,7 +1571,14 @@
           matterCard(),
           nestCard(),
           greeCard(),
+          ...heaterCards(),
+          shellyCard(),
+          dirigeraCard(),
+          mqttCard(),
           tuyaCard(),
+          ...indoorCards(),
+          mediaCard(),
+          bridgeCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
             h('div', { class: 'rows' },
               row(t('Rooms and devices'), 'Home Assistant · Philips Hue · Matter · Google Nest'),
@@ -1139,7 +1825,6 @@
           oauthOut.className = 'result err'; oauthOut.textContent = e.message;
         }
       }
-      const soon = (name, text) => h('div', { class: 'row' }, h('div', {}, h('div', { class: 'row-title' }, name), h('div', { class: 'row-sub' }, text)), pill(t('Coming')));
 
       return [
         homeSetupCard(),
@@ -1147,7 +1832,15 @@
         matterCard(),
         nestCard(),
         greeCard(),
+        ...heaterCards(),
+        shellyCard(),
+        dirigeraCard(),
+        mqttCard(),
         tuyaCard(),
+        ...indoorCards(),
+        mediaCard(),
+        bridgeCard(),
+        infoCard(),
 
         card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
@@ -1162,10 +1855,6 @@
           h('div', { class: 'inline' }, btn(t('Test'), testOAuth), oauthOut),
           ts.running ? h('div', { class: 'rows' }, ts.magic_dns ? row(t('Address'), ts.magic_dns) : null, ts.ip ? row('IP', ts.ip) : null) : null,
           ts.error ? h('span', { class: 'result err' }, ts.error) : null),
-
-        card({ title: t('More smart home'), sub: t('Coming later') },
-          h('div', { class: 'rows' },
-            soon('Zigbee (MQTT)', t('Through zigbee2mqtt')))),
       ];
     },
 

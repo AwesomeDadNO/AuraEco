@@ -3,6 +3,7 @@ package web
 import (
 	"context"
 	"errors"
+	"net"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -32,6 +33,317 @@ func (s *Server) registerHomeRoutes(mux *http.ServeMux) {
 	mux.Handle("DELETE /api/v1/home/gree/{mac}", s.requireAdmin(s.removeGree))
 	mux.Handle("PUT /api/v1/home/tuya", s.requireAdmin(s.connectTuya))
 	mux.Handle("DELETE /api/v1/home/tuya", s.requireAdmin(s.forgetTuya))
+	mux.Handle("PUT /api/v1/home/heating/{which}", s.requireAdmin(s.connectHeating))
+	mux.Handle("DELETE /api/v1/home/heating/{which}", s.requireAdmin(s.forgetHeating))
+	mux.Handle("POST /api/v1/home/shelly/scan", s.requireAdmin(s.scanShelly))
+	mux.Handle("POST /api/v1/home/shelly", s.requireAdmin(s.addShelly))
+	mux.Handle("PUT /api/v1/home/shelly/{mac}", s.requireAdmin(s.updateShelly))
+	mux.Handle("DELETE /api/v1/home/shelly/{mac}", s.requireAdmin(s.removeShelly))
+	mux.Handle("POST /api/v1/home/dirigera/start", s.requireAdmin(s.startDirigera))
+	mux.Handle("POST /api/v1/home/dirigera/finish", s.requireAdmin(s.finishDirigera))
+	mux.Handle("DELETE /api/v1/home/dirigera", s.requireAdmin(s.forgetDirigera))
+	mux.Handle("PUT /api/v1/home/mqtt", s.requireAdmin(s.connectMQTT))
+	mux.Handle("DELETE /api/v1/home/mqtt", s.requireAdmin(s.forgetMQTT))
+	mux.Handle("PUT /api/v1/home/indoor/{which}", s.requireAdmin(s.connectIndoor))
+	mux.Handle("DELETE /api/v1/home/indoor/{which}", s.requireAdmin(s.forgetIndoor))
+	mux.Handle("POST /api/v1/home/media/{which}/scan", s.requireAdmin(s.scanMedia))
+	mux.Handle("POST /api/v1/home/media/sonos", s.requireAdmin(s.addSonos))
+	mux.Handle("DELETE /api/v1/home/media/{which}", s.requireAdmin(s.forgetMedia))
+}
+
+// Sonos and Chromecast on the home network.
+func (s *Server) scanMedia(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	var n int
+	var err error
+	switch r.PathValue("which") {
+	case "sonos":
+		n, err = s.home.DiscoverSonos(ctx)
+	case "cast":
+		n, err = s.home.DiscoverCast(ctx)
+	default:
+		writeErr(w, http.StatusNotFound, "Unknown system.")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": n})
+}
+
+func (s *Server) addSonos(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IP string `json:"ip"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	n, err := s.home.AddSonos(ctx, strings.TrimSpace(in.IP))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": n})
+}
+
+func (s *Server) forgetMedia(w http.ResponseWriter, r *http.Request) {
+	var err error
+	switch r.PathValue("which") {
+	case "sonos":
+		err = s.home.ForgetSonos()
+	case "cast":
+		err = s.home.ForgetCast()
+	default:
+		writeErr(w, http.StatusNotFound, "Unknown system.")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// Airthings and Netatmo: keys checked by reading the devices.
+func (s *Server) connectIndoor(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ClientID string `json:"client_id"`
+		Secret   string `json:"secret"`
+		Refresh  string `json:"refresh"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.ClientID, in.Secret, in.Refresh = strings.TrimSpace(in.ClientID), strings.TrimSpace(in.Secret), strings.TrimSpace(in.Refresh)
+	if in.ClientID == "" || in.Secret == "" || len(in.ClientID) > 200 || len(in.Secret) > 200 || len(in.Refresh) > 400 {
+		writeErr(w, http.StatusBadRequest, "Enter the client ID and secret.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	var n int
+	var err error
+	switch r.PathValue("which") {
+	case "airthings":
+		n, err = s.home.ConnectAirthings(ctx, config.AirthingsAccount{ClientID: in.ClientID, Secret: in.Secret})
+	case "netatmo":
+		if in.Refresh == "" {
+			writeErr(w, http.StatusBadRequest, "Enter the refresh token from Netatmo's token generator.")
+			return
+		}
+		n, err = s.home.ConnectNetatmo(ctx, config.NetatmoAccount{ClientID: in.ClientID, Secret: in.Secret, Refresh: in.Refresh})
+	default:
+		writeErr(w, http.StatusNotFound, "Unknown system.")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": n})
+}
+
+func (s *Server) forgetIndoor(w http.ResponseWriter, r *http.Request) {
+	if err := s.home.ForgetIndoor(r.PathValue("which")); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// MQTT broker for zigbee2mqtt and Z-Wave JS UI: checked by connecting, then kept open in the background.
+func (s *Server) connectMQTT(w http.ResponseWriter, r *http.Request) {
+	var in config.MQTTConfig
+	if !readJSON(w, r, &in) {
+		return
+	}
+	in.Broker, in.User, in.Prefix = strings.TrimSpace(in.Broker), strings.TrimSpace(in.User), strings.Trim(strings.TrimSpace(in.Prefix), "/")
+	if in.Password == "" {
+		in.Password = s.store.Get().SmartHome.MQTT.Password
+	}
+	if in.Broker == "" || len(in.Broker) > 200 || len(in.User) > 100 || len(in.Password) > 200 || len(in.Prefix) > 60 {
+		writeErr(w, http.StatusBadRequest, "Enter the broker, like mqtt://192.168.1.10:1883.")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.home.ConnectMQTT(ctx, in); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) forgetMQTT(w http.ResponseWriter, r *http.Request) {
+	if err := s.home.ForgetMQTT(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// IKEA Dirigera: start pairing, then finish once the action button on the hub was pressed.
+func (s *Server) startDirigera(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IP string `json:"ip"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	if err := s.home.StartDirigera(ctx, strings.TrimSpace(in.IP)); err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) finishDirigera(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
+	defer cancel()
+	done, n, err := s.home.FinishDirigera(ctx)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"done": done, "devices": n})
+}
+
+func (s *Server) forgetDirigera(w http.ResponseWriter, r *http.Request) {
+	if err := s.home.ForgetDirigera(); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// Shelly on the home network: scan, add by IP, name and room, remove.
+func (s *Server) scanShelly(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	found, err := s.home.ScanShelly(ctx)
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"devices": found})
+}
+
+func (s *Server) addShelly(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IP string `json:"ip"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	defer cancel()
+	d, err := s.home.AddShelly(ctx, strings.TrimSpace(in.IP))
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, d)
+}
+
+func (s *Server) updateShelly(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name string `json:"name"`
+		Room string `json:"room"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if len(in.Name) > 60 || len(in.Room) > 60 {
+		writeErr(w, http.StatusBadRequest, "Name and room can be at most 60 characters.")
+		return
+	}
+	if err := s.home.UpdateShelly(r.PathValue("mac"), in.Name, in.Room); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) removeShelly(w http.ResponseWriter, r *http.Request) {
+	if err := s.home.RemoveShelly(r.PathValue("mac")); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+// Norwegian panel heaters: Nobø (local hub), Adax and Mill (cloud). The accounts are checked before saving.
+func (s *Server) connectHeating(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Serial    string `json:"serial"`
+		IP        string `json:"ip"`
+		AccountID string `json:"account_id"`
+		Secret    string `json:"secret"`
+		User      string `json:"user"`
+		Password  string `json:"password"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	for _, v := range []string{in.Serial, in.IP, in.AccountID, in.Secret, in.User, in.Password} {
+		if len(v) > 200 {
+			writeErr(w, http.StatusBadRequest, "Too long.")
+			return
+		}
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
+	defer cancel()
+	var n int
+	var err error
+	switch r.PathValue("which") {
+	case "nobo":
+		ip := strings.TrimSpace(in.IP)
+		if ip != "" && net.ParseIP(ip) == nil {
+			writeErr(w, http.StatusBadRequest, "Enter the hub's IP address, like 192.168.1.20, or leave it empty.")
+			return
+		}
+		n, err = s.home.ConnectNobo(ctx, in.Serial, ip)
+	case "adax":
+		n, err = s.home.ConnectAdax(ctx, config.AdaxAccount{AccountID: strings.TrimSpace(in.AccountID), Secret: strings.TrimSpace(in.Secret)})
+	case "mill":
+		if strings.TrimSpace(in.User) == "" || in.Password == "" {
+			writeErr(w, http.StatusBadRequest, "Enter the Mill e-mail and password.")
+			return
+		}
+		n, err = s.home.ConnectMill(ctx, strings.TrimSpace(in.User), in.Password)
+	default:
+		writeErr(w, http.StatusNotFound, "Unknown heater system.")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "devices": n})
+}
+
+func (s *Server) forgetHeating(w http.ResponseWriter, r *http.Request) {
+	var err error
+	switch which := r.PathValue("which"); which {
+	case "nobo":
+		err = s.home.ForgetNoboHub()
+	case "adax", "mill":
+		err = s.home.ForgetHeat(which)
+	default:
+		writeErr(w, http.StatusNotFound, "Unknown heater system.")
+		return
+	}
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 
 // Tuya (Smart Life) through a Tuya cloud project: the keys are checked by listing the devices before saving.

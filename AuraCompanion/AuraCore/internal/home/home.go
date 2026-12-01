@@ -44,6 +44,7 @@ type Device struct {
 	DeviceClass string     `json:"device_class,omitempty"`
 	Live        bool       `json:"live,omitempty"`       // camera with a WebRTC live view
 	LastEvent   *HomeEvent `json:"last_event,omitempty"` // newest doorbell/camera event
+	Media       *MediaInfo `json:"media,omitempty"`      // speakers and TVs: what plays, volume
 	// Heat pumps: the running mode and fan speed, and the choices for each (sent with action "mode"/"fan").
 	Mode  string   `json:"mode,omitempty"`
 	Modes []string `json:"modes,omitempty"`
@@ -68,6 +69,16 @@ type Snapshot struct {
 	Nest       NestStatus        `json:"nest"`
 	Gree       GreeStatus        `json:"gree"`
 	Tuya       TuyaStatus        `json:"tuya"`
+	Nobo       NoboStatus        `json:"nobo"`
+	Adax       CloudHeatStatus   `json:"adax"`
+	Mill       CloudHeatStatus   `json:"mill"`
+	Shelly     ShellyStatus      `json:"shelly"`
+	Dirigera   DirigeraStatus    `json:"dirigera"`
+	MQTT       MQTTStatus        `json:"mqtt"`
+	Airthings  CloudHeatStatus   `json:"airthings"`
+	Netatmo    CloudHeatStatus   `json:"netatmo"`
+	Sonos      SonosStatus       `json:"sonos"`
+	Cast       CastStatus        `json:"cast"`
 	Events     []HomeEvent       `json:"events"`
 	UpdatedAt  time.Time         `json:"updated_at"`
 }
@@ -77,14 +88,22 @@ type Service struct {
 	store  *config.Store
 	client *http.Client
 
-	mu       sync.Mutex
-	areas    map[string]string // entity id -> area name
-	areasAt  time.Time
-	areasFor string
-	version  string
-	playback map[string]string // device id -> "play", "pause" or "stop"
-	matter   MatterBackend
-	tuya     tuyaState
+	mu           sync.Mutex
+	areas        map[string]string // entity id -> area name
+	areasAt      time.Time
+	areasFor     string
+	version      string
+	playback     map[string]string // device id -> "play", "pause" or "stop"
+	matter       MatterBackend
+	tuya         tuyaState
+	nobo         *noboHub
+	adaxTok      cloudToken
+	millTok      cloudToken
+	dirigeraPair *dirigeraPairing
+	mqtt         *mqttState
+	indoor       indoorCache
+	airthingsTok cloudToken
+	netatmoTok   cloudToken
 
 	// Google Nest
 	nestAccess      string
@@ -203,6 +222,15 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	s.nestPart(ctx, sh.Nest, &snap)
 	s.greePart(ctx, sh.Gree, &snap)
 	s.tuyaPart(ctx, sh.Tuya, &snap)
+	s.noboPart(ctx, sh.Nobo, &snap)
+	s.adaxPart(ctx, sh.Adax, &snap)
+	s.millPart(ctx, sh.Mill, &snap)
+	s.shellyPart(ctx, sh.Shelly, &snap)
+	s.dirigeraPart(ctx, sh.Dirigera, &snap)
+	s.mqttPart(sh.MQTT, &snap)
+	s.indoorPart(ctx, sh, &snap)
+	s.sonosPart(ctx, sh.Sonos, &snap)
+	s.castPart(ctx, sh.Cast, &snap)
 
 	rooms := map[string]bool{}
 	for _, d := range snap.Devices {
@@ -411,6 +439,28 @@ func (s *Service) Do(ctx context.Context, a Action) error {
 	}
 	if strings.HasPrefix(a.EntityID, tuyaPrefix) {
 		return s.tuyaDo(ctx, a)
+	}
+	switch {
+	case strings.HasPrefix(a.EntityID, noboPrefix):
+		return s.noboDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, adaxPrefix):
+		return s.adaxDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, millPrefix):
+		return s.millDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, shellyPrefix):
+		return s.shellyDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, dirigeraPrefix):
+		return s.dirigeraDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, mqttPrefix):
+		return s.mqttDo(a)
+	case strings.HasPrefix(a.EntityID, netatmoPrefix):
+		return s.netatmoDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, airthingsPrefix):
+		return ErrBadArgs // sensors only
+	case strings.HasPrefix(a.EntityID, sonosPrefix):
+		return s.sonosDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, castPrefix):
+		return s.castDo(ctx, a)
 	}
 	if !entityID.MatchString(a.EntityID) {
 		return ErrBadArgs
