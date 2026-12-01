@@ -14,7 +14,7 @@ import (
 var (
 	dashboardModules = map[string]bool{"core": true, "home": true, "music": true, "remote": true, "sync": true,
 		"shortcuts": true, "scenes": true, "climate": true, "lights": true, "events": true, "devices": true, "power": true,
-		"weather": true, "departures": true, "media": true}
+		"weather": true, "departures": true, "media": true, "films": true}
 	shortcutKinds  = map[string]bool{"page": true, "scene": true, "device": true, "action": true}
 	shortcutTarget = regexp.MustCompile(`^[A-Za-z0-9_.:|-]{1,120}$`)
 	shortcutID     = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)

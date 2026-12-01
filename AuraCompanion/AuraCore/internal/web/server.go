@@ -24,6 +24,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/energy"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/info"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/remote"
 )
@@ -51,6 +52,7 @@ type Server struct {
 	tailnet       tailnetState
 	energy        *energy.Service
 	info          *info.Service
+	media         *media.Service
 	TailscaleNode *network.TailscaleNode
 	AMC           *amc.Service
 	AuraSync      *aurasync.Service
@@ -72,7 +74,9 @@ func New(store *config.Store, db *database.DB) *Server {
 		home:      home.New(store),
 		energy:    energy.New(store),
 		info:      info.New(store),
+		media:     media.New(store, filepath.Dir(store.Path())),
 	}
+	go s.media.Run(context.Background())
 	// Cinema mode: Aura playback devices publish their state here; the home module reacts to it.
 	s.startNestEvents()
 	s.startEnergy()
@@ -159,6 +163,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerEnergyRoutes(mux)
 	s.registerInfoRoutes(mux)
 	s.registerBridgeRoutes(mux)
+	s.registerMediaRoutes(mux)
 
 	// AuraRemote (ARC) Stream
 	mux.Handle("GET /api/v1/remote/stream", s.requireDevice(s.remoteStream))

@@ -75,6 +75,7 @@
     ['hjem', 'Home', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
     ['strom', 'Power', 'M13 2L4 14h7l-1 8 9-12h-7z'],
     ['media', 'Media', 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
+    ['bibliotek', 'Media library', 'M4 4h16v16H4zM4 8h16M4 16h16M8 4v4M8 16v4M16 4v4M16 16v4'],
     ['enheter', 'Devices', 'M4 5h16v10H4zM8 19h8M12 15v4'],
     ['synk', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
     ['integrasjoner', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
@@ -132,6 +133,8 @@
       tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/sync/manage/profiles'),
       tryApi('/api/v1/home'), tryApi('/api/v1/dashboard'), tryApi('/api/v1/energy'),
     ]);
+    api('/api/v1/media').then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
+      .then(() => { if (store.tab === 'oversikt' && !document.activeElement.matches('input, select')) renderPage(); });
     if (state && !state.setup_complete) { location.href = '/setup'; return; }
     Object.assign(store, { state, settings, lib, ts, home, energy, dashboard: dashboard || {}, profiles: profiles ? profiles.profiles || [] : null });
     if (store.needLogin) { showLogin(); return; }
@@ -1087,6 +1090,7 @@
     renderPage();
     window.scrollTo({ top: 0 });
     if (tab === 'hjem') refreshHome().then(() => { if (store.tab === 'hjem') renderPage(); });
+    if (tab === 'bibliotek') refreshMM(true);
   }
 
   function render() { renderHero(); renderTabs(); renderPage(); tick(); }
@@ -1115,7 +1119,7 @@
   // The Overview page is a set of modules the admin can reorder (drag, or the arrows), add and remove,
   // plus shortcut buttons. The layout is saved in AuraCore (/api/v1/dashboard).
 
-  const DEFAULT_MODULES = ['core', 'shortcuts', 'weather', 'power', 'departures', 'home', 'climate', 'media', 'music', 'remote', 'sync'];
+  const DEFAULT_MODULES = ['core', 'shortcuts', 'weather', 'power', 'departures', 'home', 'climate', 'media', 'films', 'music', 'remote', 'sync'];
   const dash = () => store.dashboard || {};
   const homeModules = () => {
     const saved = (dash().modules || []).filter((id) => MODULES[id]);
@@ -1259,6 +1263,24 @@
           h('div', { class: 'rows' }, list.slice(0, 8).map((d) => h('div', { class: 'row' },
             h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.media.title, d.media.artist].filter(Boolean).join(' · ') || homeState(d))),
             d.available ? btn(d.on ? t('Pause') : t('Play'), () => homeDo(d, d.on ? 'off' : 'on'), 'small') : null))));
+      },
+    },
+    films: {
+      name: () => t('Films and series'), about: () => 'AuraMediaManager', available: () => true,
+      render() {
+        const d = store.mediaHome;
+        if (!d) {
+          return card({ title: t('Films and series'), sub: 'AuraMediaManager', head: pill(t('Off')) },
+            empty(t('AuraMediaManager is turned off.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('bibliotek'))));
+        }
+        const st = d.stats || {};
+        const recent = [...(d.recent_movies || []), ...(d.recent_shows || [])]
+          .sort((a, b) => String(b.added_at).localeCompare(String(a.added_at))).slice(0, 6);
+        return card({ title: t('Films and series'), sub: t('{movies} films · {shows} series', { movies: num(st.movies), shows: num(st.shows) }) },
+          recent.length ? h('div', { class: 'poster-strip' }, recent.map((m) => posterFig(m, () => { store.mmLib.view = m.episode_count != null ? 'shows' : 'movies'; store.mmLib.open = m.id; go('bibliotek'); }))) : empty(t('Nothing found yet.')),
+          h('div', { class: 'rows' },
+            row(t('Home videos'), num(st.home_videos)), row(t('Music videos'), num(st.music_videos))),
+          h('div', { class: 'actions' }, btn(t('Open library'), () => go('bibliotek'))));
       },
     },
     devices: {
@@ -1492,7 +1514,240 @@
 
   // ---- Pages -----------------------------------------------------------------
 
+  // ---- AuraMediaManager ------------------------------------------------------
+
+  store.mmLib = { view: 'movies', q: '', items: null, total: 0, open: null, detail: null, plan: null, chosen: null };
+  const MM_KINDS = () => [['auto', t('Work it out')], ['movies', t('Films')], ['series', t('Series')], ['home', t('Home videos')], ['music_videos', t('Music videos')]];
+  const MM_LANGS = [['nb-NO', 'Norsk bokmål'], ['nn-NO', 'Norsk nynorsk'], ['en-US', 'English'], ['sv-SE', 'Svenska'], ['da-DK', 'Dansk'], ['de-DE', 'Deutsch'],
+    ['fr-FR', 'Français'], ['es-ES', 'Español'], ['pt-PT', 'Português'], ['nl-NL', 'Nederlands'], ['pl-PL', 'Polski'], ['uk-UA', 'Українська'], ['ja-JP', '日本語']];
+  const fmtSize = (b) => { const u = 'B KB MB GB TB'.split(' '); let i = 0; b = Number(b || 0); while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return num(b, i > 2 ? 1 : 0) + ' ' + u[i]; };
+  const fmtDur = (ms) => { if (!ms) return ''; const m = Math.round(ms / 60000); return m >= 60 ? t('{h} h {m} min', { h: Math.floor(m / 60), m: m % 60 }) : t('{m} min', { m }); };
+
+  async function refreshMM(lib) {
+    const d = await tryApi('/api/v1/media/admin');
+    if (store.needLogin) return showLogin();
+    store.mm = d;
+    if (lib && d && d.status.enabled) await loadMMLib();
+    if (store.tab === 'bibliotek' && !document.activeElement.matches('input, select, textarea')) renderPage();
+  }
+  async function mmConfig(body) {
+    setSave(t('Saving …'));
+    try {
+      store.mm = await api('/api/v1/media/config', { method: 'PUT', body });
+      setSave(t('Saved'), 'ok');
+      if (store.mm.status.enabled) loadMMLib().then(() => renderPage());
+    } catch (e) { handleError(e, t('Could not save')); }
+    renderPage();
+  }
+  async function loadMMLib() {
+    const L = store.mmLib;
+    const path = L.q.length >= 2 ? '/api/v1/media/search?q=' + encodeURIComponent(L.q)
+      : { movies: '/api/v1/media/movies?limit=500', shows: '/api/v1/media/shows?limit=500', home: '/api/v1/media/home-videos?limit=500',
+        music: '/api/v1/media/music-videos?limit=500', unsorted: '/api/v1/media/unsorted?limit=500' }[L.view];
+    try {
+      const d = await api(path);
+      if (L.q.length >= 2) { L.items = [...(d.movies || []), ...(d.shows || []), ...(d.clips || [])]; L.total = L.items.length; } else { L.items = d.items || []; L.total = d.total || 0; }
+      if (L.open) await openMM(L.open, true);
+    } catch (e) { if (e instanceof LoginNeeded) showLogin(); else { L.items = []; L.error = e.message; } }
+  }
+  async function openMM(id, quiet) {
+    const L = store.mmLib;
+    L.open = id;
+    const item = (L.items || []).find((x) => x.id === id);
+    try {
+      if (item && item.episode_count != null) L.detail = { type: 'show', ...(await api('/api/v1/media/shows/' + id)) };
+      else if (item && item.versions != null) L.detail = { type: 'movie', ...(await api('/api/v1/media/movies/' + id)) };
+      else if (item) L.detail = { type: 'clip', ...item };
+      else { L.open = null; L.detail = null; }
+    } catch (e) { L.open = null; L.detail = null; if (!quiet) handleError(e, t('Error')); }
+    if (!quiet) {
+      renderPage();
+      const el = document.querySelector('.mm-detail');
+      if (el) el.scrollIntoView({ block: 'start', behavior: 'smooth' });
+    }
+  }
+  function posterFig(m, onClick) {
+    const sub = [m.year, m.episode_count != null ? tn(m.episode_count, '{n} episode', '{n} episodes') : m.quality].filter(Boolean).join(' · ');
+    return h('button', { type: 'button', class: 'poster', onClick },
+      m.poster_url ? h('img', { src: m.poster_url, alt: '', loading: 'lazy' }) : h('div', { class: 'noposter' }, (m.title || '?').slice(0, 1)),
+      h('span', { class: 'poster-title' }, m.title || '–'), sub ? h('span', { class: 'poster-sub' }, sub) : null);
+  }
+  function fixForm(f) {
+    const g = f.guess || {};
+    const kind = select([['movie', t('Film')], ['episode', t('Episode')], ['home', t('Home video')], ['music_video', t('Music video')], ['extra', t('Extra material')], ['other', t('Unsorted')]], g.kind);
+    const title = input(g.title), year = input(g.year || '', null, { type: 'number', min: 1880, max: 2100 }), tmdb = input(g.tmdb_id || '', null, { type: 'number', placeholder: t('Optional') });
+    const show = input(g.show), season = input(g.season ?? 1, null, { type: 'number', min: 0, max: 99 }), episode = input(g.episode || 1, null, { type: 'number', min: 1, max: 999 });
+    const artist = input(g.artist);
+    const wrap = h('div', { class: 'fix' });
+    const draw = () => {
+      const k = kind.value;
+      wrap.replaceChildren(
+        h('div', { class: 'fields' }, field(t('What is it?'), kind),
+          k === 'episode' ? field(t('Series'), show) : null,
+          k === 'episode' ? field(t('Season'), season) : null,
+          k === 'episode' ? field(t('Episode'), episode) : null,
+          k === 'music_video' ? field(t('Artist'), artist) : null,
+          field(k === 'episode' ? t('Episode name') : t('Title'), title),
+          k === 'movie' ? field(t('Year'), year) : null,
+          k === 'movie' ? field(t('TMDB id'), tmdb, t('The number in the film\'s address on themoviedb.org.')) : null),
+        h('div', { class: 'actions' },
+          btn(t('Save'), async () => {
+            await api('/api/v1/media/files/' + f.id, { method: 'PUT', body: { kind: k, title: title.value.trim(), year: Number(year.value) || 0, tmdb_id: Number(tmdb.value) || 0,
+              show: show.value.trim(), season: Number(season.value) || 0, episode: Number(episode.value) || 0, artist: artist.value.trim() } });
+            setSave(t('Saved'), 'ok');
+            store.mmLib.open = null; store.mmLib.detail = null;
+            setTimeout(() => refreshMM(true), 800);
+          }, 'primary'),
+          f.corrected ? btn(t('Use the file name again'), async () => { await api('/api/v1/media/files/' + f.id + '/correction', { method: 'DELETE' }); setTimeout(() => refreshMM(true), 800); }) : null));
+    };
+    kind.addEventListener('change', draw);
+    draw();
+    return wrap;
+  }
+  function fileBlock(f, label) {
+    const tech = [f.quality, f.width ? f.width + '×' + f.height : '', fmtDur(f.duration_ms), (f.container || '').toUpperCase(), fmtSize(f.size)].filter(Boolean).join(' · ');
+    const subs = (f.subtitles || []).map((s) => [s.lang ? s.lang.toUpperCase() : '?', s.forced ? t('forced') : '', s.sdh ? 'SDH' : ''].filter(Boolean).join(' '));
+    const emb = (f.embedded_subtitles || []).map((s) => (s.lang || '?').toUpperCase());
+    const fixBox = h('div', {});
+    return h('div', { class: 'mm-file' },
+      h('div', { class: 'row-title' }, label || f.title || '–'),
+      h('div', { class: 'row-sub' }, tech),
+      f.rel ? h('div', { class: 'row-sub mono' }, f.rel) : null,
+      subs.length || emb.length ? h('div', { class: 'row-sub' }, t('Subtitles') + ': ' + [...subs, ...emb.map((x) => x + ' (' + t('built in') + ')')].join(', ')) : null,
+      h('div', { class: 'actions' },
+        h('a', { class: 'btn small', href: f.stream_url, target: '_blank', rel: 'noopener' }, t('Play')),
+        f.guess ? btn(t('Fix'), () => { fixBox.replaceChildren(fixBox.childElementCount ? '' : fixForm(f)); }, 'small') : null,
+        f.corrected ? pill(t('Corrected'), 'ok') : null),
+      fixBox);
+  }
+  function mmDetail() {
+    const d = store.mmLib.detail;
+    if (!d) return null;
+    const close = btn(t('Close'), () => { store.mmLib.open = null; store.mmLib.detail = null; renderPage(); }, 'small');
+    const facts = [d.year, d.runtime ? fmtDur(d.runtime * 60000) : '', (d.genres || []).join(', '), d.rating ? '★ ' + num(d.rating, 1) : ''].filter(Boolean).join(' · ');
+    const head = h('div', { class: 'mm-head' },
+      d.poster_url ? h('img', { class: 'mm-poster', src: d.poster_url, alt: '' }) : null,
+      h('div', { class: 'mm-text' },
+        h('h3', {}, d.title || '–'),
+        facts ? h('div', { class: 'sub' }, facts) : null,
+        d.tagline ? h('p', { class: 'muted' }, d.tagline) : null,
+        d.overview ? h('p', {}, d.overview) : null,
+        d.cast && d.cast.length ? h('div', { class: 'row-sub' }, t('Cast') + ': ' + d.cast.join(', ')) : null,
+        !d.tmdb_id && (d.type === 'movie' || d.type === 'show') && store.mm && store.mm.status.tmdb.key_set ? h('div', { class: 'row-sub' }, t('Not matched on TMDB.')) : null));
+    let body = [];
+    if (d.type === 'movie') body = [...(d.files || []).map((f, i) => fileBlock(f, (d.files.length > 1 ? t('Version {n}', { n: i + 1 }) + ' · ' : '') + (f.edition || f.quality || f.title))),
+      ...(d.extras && d.extras.length ? [subhead(t('Extra material')), ...d.extras.map((f) => fileBlock(f))] : [])];
+    if (d.type === 'show') body = (d.seasons || []).map((s) => h('details', { class: 'mm-season', open: d.seasons.length === 1 ? '' : null },
+      h('summary', {}, (s.number === 0 ? t('Specials') : t('Season {n}', { n: s.number })) + ' · ' + tn(s.episodes.length, '{n} episode', '{n} episodes')),
+      ...s.episodes.map((e) => fileBlock(e, 'E' + String(e.episode).padStart(2, '0') + (e.episode_end ? '–E' + String(e.episode_end).padStart(2, '0') : '') + ' · ' + (e.title || '')))));
+    if (d.type === 'clip') body = [fileBlock(d, [d.artist, d.title].filter(Boolean).join(' – '))];
+    return card({ title: d.type === 'show' ? t('Series') : d.type === 'movie' ? t('Film') : t('Video'), cls: 'wide mm-detail', head: close }, head, ...body);
+  }
+  function tidyCard(st) {
+    const L = store.mmLib, plan = L.plan;
+    const rel = (p) => (st.organize.root && p.startsWith(st.organize.root + '/') ? p.slice(st.organize.root.length + 1) : p);
+    const hist = (store.mm.history || []).slice(0, 5);
+    const preview = async () => {
+      const d = await api('/api/v1/media/tidy');
+      L.plan = d.moves; L.chosen = new Set(d.moves.filter((m) => !m.problem).map((m) => m.id));
+      renderPage();
+    };
+    const doMove = async () => {
+      const ids = [...L.chosen];
+      if (!ids.length) return;
+      if (!confirm(tn(ids.length, 'Move {n} file now? You can undo it afterwards.', 'Move {n} files now? You can undo it afterwards.'))) return;
+      const b = await api('/api/v1/media/tidy', { method: 'POST', body: { ids } });
+      setSave(tn(b.moves.length, '{n} file moved', '{n} files moved') + (b.failed && b.failed.length ? ' · ' + tn(b.failed.length, '{n} failed', '{n} failed') : ''), b.failed && b.failed.length ? 'warn' : 'ok');
+      L.plan = null;
+      setTimeout(() => refreshMM(true), 800);
+    };
+    const kindName = { movie: t('Film'), episode: t('Episode'), home: t('Home video'), music_video: t('Music video'), extra: t('Extra material') };
+    return card({ title: t('Tidy my files'), sub: t('Sort the files into folders by what they are'), cls: plan ? 'wide' : '', head: pill(onOff(st.organize.enabled), st.organize.enabled ? 'ok' : '') },
+      sw(t('Let AuraCore tidy the files'), st.organize.enabled, (on) => mmConfig({ organize: { enabled: on, root: st.organize.custom || '' } }),
+        t('Nothing is moved until you have seen the list and said yes. Every tidy-up can be undone.')),
+      st.organize.enabled ? field(t('Tidy into this folder'), input(st.organize.root, (v) => mmConfig({ organize: { enabled: true, root: v } }), { placeholder: '/Volumes/Media' }),
+        t('Gets the folders Movies, Series, Home Videos and Music Videos. It must be on the same disk as the files.')) : null,
+      st.organize.enabled && !plan ? h('div', { class: 'actions' }, btn(t('Show what would be moved'), preview, 'primary')) : null,
+      plan ? (plan.length ? h('div', { class: 'tidy-list' }, plan.map((m) => {
+        const cb = h('input', { type: 'checkbox', disabled: m.problem ? '' : null, checked: L.chosen.has(m.id) ? '' : null });
+        cb.addEventListener('change', () => { cb.checked ? L.chosen.add(m.id) : L.chosen.delete(m.id); });
+        return h('label', { class: 'tidy-row' + (m.problem ? ' bad' : '') }, cb,
+          h('div', {}, h('div', { class: 'row-sub mono' }, rel(m.from)), h('div', { class: 'mono' }, '→ ' + rel(m.to)),
+            h('div', { class: 'row-sub' }, [kindName[m.kind], m.sidecars && m.sidecars.length ? tn(m.sidecars.length, '+ {n} file with it', '+ {n} files with it') : '', m.problem ? t(m.problem) : ''].filter(Boolean).join(' · '))));
+      })) : empty(t('Everything is already in place.'))) : null,
+      plan ? h('div', { class: 'actions' }, plan.length ? btn(t('Move the chosen files'), doMove, 'primary') : null, btn(t('Cancel'), () => { L.plan = null; renderPage(); })) : null,
+      hist.length ? subhead(t('Earlier tidy-ups')) : null,
+      hist.length ? h('div', { class: 'rows' }, hist.map((b) => h('div', { class: 'row' },
+        h('span', {}, fmtDate(b.at) + ' · ' + tn(b.moves.length, '{n} file', '{n} files') + (b.undone ? ' · ' + t('undone') : '')),
+        b.undone ? null : btn(t('Undo'), async () => {
+          if (!confirm(t('Move these files back where they were?'))) return;
+          await api('/api/v1/media/tidy/undo', { method: 'POST', body: { id: b.id } });
+          setSave(t('Moved back'), 'ok');
+          setTimeout(() => refreshMM(true), 800);
+        }, 'small')))) : null);
+  }
+
   const PAGES = {
+    bibliotek() {
+      const mm = store.mm;
+      if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaManager' }, empty(t('Loading …')))]; }
+      const st = mm.status, L = store.mmLib, s = st.stats || {};
+      const folders = st.folders || [];
+      const setFolders = (list) => mmConfig({ folders: list.map((f) => ({ path: f.path, kind: f.kind })) });
+      const newPath = input('', null, { placeholder: '/Volumes/Media/Filmer' }), newKind = select(MM_KINDS(), 'auto');
+      const out = [
+        card({ title: 'AuraMediaManager', sub: t('Films, series, home videos and music videos from your own folders'), head: pill(onOff(st.enabled), st.enabled ? 'ok' : '') },
+          sw(t('AuraMediaManager on'), st.enabled, (on) => mmConfig({ enabled: on })),
+          st.enabled ? h('div', { class: 'rows' },
+            row(t('Films'), num(s.movies)), row(t('Series'), t('{shows} · {episodes} episodes', { shows: num(s.shows), episodes: num(s.episodes) })),
+            row(t('Home videos'), num(s.home_videos)), row(t('Music videos'), num(s.music_videos)), row(t('Unsorted'), num(s.unsorted)),
+            row(t('Size'), fmtSize(s.bytes)), row(t('Last scanned'), st.scanning ? t('Scanning') : fmtDate(st.scanned_at))) : empty(t('Point AuraCore at the folders with your videos. It works out what each file is and sorts it by itself.')),
+          st.enabled ? h('div', { class: 'actions' }, btn(t('Scan now'), async () => { store.mm = await api('/api/v1/media/scan', { method: 'POST' }); setSave(t('Scanning'), 'ok'); setTimeout(() => refreshMM(true), 3000); })) : null),
+
+        card({ title: t('Media folders'), sub: t('AuraCore reads every folder below these') },
+          folders.length ? h('div', { class: 'rows' }, folders.map((f, i) => h('div', { class: 'folder-row' },
+            h('div', { class: 'folder-path' }, h('div', { class: 'mono' }, f.path), f.error ? h('div', { class: 'row-sub err' }, f.error) : null),
+            select(MM_KINDS(), f.kind, (k) => setFolders(folders.map((x, j) => (j === i ? { ...x, kind: k } : x)))),
+            btn(t('Remove'), () => setFolders(folders.filter((_, j) => j !== i)), 'small')))) : empty(t('No folders yet.')),
+          h('div', { class: 'inline' }, field(t('Folder'), newPath), field(t('Contains'), newKind),
+            btn(t('Add'), () => { if (newPath.value.trim()) setFolders([...folders, { path: newPath.value.trim(), kind: newKind.value }]); }, 'primary')),
+          h('p', { class: 'help' }, t('"Work it out" sorts each file by its name and folder. Pick a kind when a folder only holds one kind of video.'))),
+
+        card({ title: 'TMDB', sub: t('Posters, descriptions and episode names'), head: pill(st.tmdb.key_set ? (st.tmdb.working ? t('Fetching') : t('On')) : t('Off'), st.tmdb.key_set ? 'ok' : '') },
+          secret(t('TMDB API key'), st.tmdb.key_set, (v) => mmConfig({ tmdb_key: v })),
+          field(t('Language'), select(MM_LANGS, st.tmdb.language, (v) => mmConfig({ language: v }))),
+          st.tmdb.key_set ? h('div', { class: 'rows' }, row(t('Matched'), num(st.tmdb.matched)), row(t('Not found'), num(st.tmdb.missing))) : null,
+          st.tmdb.error ? h('p', { class: 'error' }, st.tmdb.error) : null,
+          h('ol', { class: 'steps' },
+            h('li', {}, t('Make a free account on themoviedb.org.')),
+            h('li', {}, t('Under Settings → API, ask for a key (personal use).')),
+            h('li', {}, t('Paste the API key or the read access token here.'))),
+          h('p', { class: 'help' }, t('Only titles and years are sent to TMDB. Without a key, AuraCore uses the file names and any poster.jpg and .nfo files.')),
+          h('p', { class: 'help' }, 'This product uses the TMDB API but is not endorsed or certified by TMDB.'),
+          st.tmdb.key_set ? h('div', { class: 'actions' }, btn(t('Remove key'), () => mmConfig({ tmdb_key: '' }), 'small')) : null),
+
+        tidyCard(st),
+      ];
+      if (!st.enabled) return out;
+
+      const views = [['movies', t('Films'), s.movies], ['shows', t('Series'), s.shows], ['home', t('Home videos'), s.home_videos], ['music', t('Music videos'), s.music_videos], ['unsorted', t('Unsorted'), s.unsorted]];
+      const q = input(L.q, null, { type: 'search', placeholder: t('Search') });
+      let timer;
+      q.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(async () => { L.q = q.value.trim(); await loadMMLib(); renderPage(); const el = document.querySelector('.mm-search input'); if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } }, 300); });
+      const items = L.items;
+      const grid = L.view === 'home' || L.view === 'music' || L.view === 'unsorted'
+        ? h('div', { class: 'rows' }, (items || []).map((f) => h('button', { type: 'button', class: 'row clip-row', onClick: () => openMM(f.id) },
+          h('div', {}, h('div', { class: 'row-title' }, [f.artist, f.title].filter(Boolean).join(' – ') || '–'),
+            h('div', { class: 'row-sub' }, [f.date ? fmtDate(f.date) : '', fmtDur(f.duration_ms), f.quality, f.rel].filter(Boolean).join(' · '))),
+          h('span', { class: 'val' }, fmtSize(f.size)))))
+        : h('div', { class: 'poster-grid' }, (items || []).map((m) => posterFig(m, () => openMM(m.id))));
+      out.push(mmDetail());
+      out.push(card({ title: t('Library'), cls: 'wide', head: h('div', { class: 'mm-search' }, q) },
+        L.q.length >= 2 ? null : h('div', { class: 'room-pills' }, views.map(([id, label, n]) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(L.view === id),
+          onClick: async () => { L.view = id; L.open = null; L.detail = null; L.items = null; renderPage(); await loadMMLib(); renderPage(); } }, label + ' · ' + num(n || 0)))),
+        items == null ? empty(t('Loading …')) : items.length ? grid : empty(L.q ? t('No results.') : t('Nothing here yet.'))));
+      return out;
+    },
     oversikt() {
       const editing = !!store.editHome;
       const ids = homeModules();
@@ -1651,9 +1906,10 @@
             cfg.music_quality, (v) => saveSettings((c) => { c.music_quality = v; }))),
           h('div', { class: 'actions' }, lib ? btn(t('Scan now'), scanLibrary) : null, linkBtn(t('Open library'), '/library'))),
 
-        card({ title: t('Movies and series'), sub: t('Folders AuraCore uses') },
-          field(t('Movies and series'), input(cfg.media_dir, (v) => saveSettings((c) => { c.media_dir = v; }), { placeholder: '/path/to/movies' })),
-          sw(t('Subtitles'), cfg.subtitles_enabled !== false, (on) => saveSettings((c) => { c.subtitles_enabled = on; }))),
+        card({ title: t('Films and series'), sub: 'AuraMediaManager', head: pill(onOff(cfg.media_manager && cfg.media_manager.enabled), cfg.media_manager && cfg.media_manager.enabled ? 'ok' : '') },
+          empty(t('Films, series, home videos and music videos are set up under Media library.')),
+          sw(t('Subtitles'), cfg.subtitles_enabled !== false, (on) => saveSettings((c) => { c.subtitles_enabled = on; })),
+          h('div', { class: 'actions' }, btn(t('Go to Media library'), () => go('bibliotek')))),
 
         card({ title: 'Metadata', sub: 'MusicBrainz · Cover Art Archive' },
           sw('MusicBrainz', meta.musicbrainz !== false, (on) => setMeta((m) => { m.musicbrainz = on; })),

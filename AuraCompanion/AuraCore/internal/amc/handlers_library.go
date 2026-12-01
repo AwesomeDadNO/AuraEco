@@ -1,15 +1,9 @@
 package amc
 
 import (
-	"crypto/hmac"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
-	"hash"
 	"net/http"
-	"net/url"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -18,53 +12,12 @@ import (
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc/library"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/signurl"
 )
 
-const signedTTL = 24 * time.Hour
-
-type signer struct {
-	mac  hash.Hash
-	dev  string
-	exp  int64
-	tail string
-}
-
-func newSigner(secret, deviceID string, exp int64) *signer {
-	e := strconv.FormatInt(exp, 10)
-	return &signer{
-		mac:  hmac.New(sha256.New, []byte(secret)),
-		dev:  deviceID,
-		exp:  exp,
-		tail: "?d=" + url.QueryEscape(deviceID) + "&e=" + e + "&s=",
-	}
-}
-
-func (g *signer) sum(path string) string {
-	g.mac.Reset()
-	fmt.Fprintf(g.mac, "%s\n%s\n%d", path, g.dev, g.exp)
-	var b [32]byte
-	return base64.RawURLEncoding.EncodeToString(g.mac.Sum(b[:0])[:18])
-}
-
-func (g *signer) url(path string) string { return path + g.tail + g.sum(path) }
-
-func signedExpiry() int64 {
-	return time.Now().Add(signedTTL).Truncate(time.Hour).Add(time.Hour).Unix()
-}
-
+// verifySigned checks a signed stream or cover link (see package signurl).
 func (s *Service) verifySigned(r *http.Request) (config.Device, bool) {
-	q := r.URL.Query()
-	d, sig := q.Get("d"), q.Get("s")
-	exp, err := strconv.ParseInt(q.Get("e"), 10, 64)
-	if d == "" || sig == "" || err != nil || time.Now().Unix() > exp {
-		return config.Device{}, false
-	}
-	cfg := s.store.Get()
-	if cfg.URLSecret == "" || !hmac.Equal([]byte(sig), []byte(newSigner(cfg.URLSecret, d, exp).sum(r.URL.Path))) {
-		return config.Device{}, false
-	}
-	dev, ok := cfg.Devices[d]
-	return dev, ok
+	return signurl.Verify(s.store, r)
 }
 
 type trackJSON struct {
@@ -85,23 +38,23 @@ type artistJSON struct {
 
 type views struct {
 	ix   *library.Index
-	sign *signer
+	sign *signurl.Signer
 }
 
 func (s *Service) views(r *http.Request, ix *library.Index) views {
 	dev := s.deviceFrom(r)
-	return views{ix: ix, sign: newSigner(s.store.Get().URLSecret, dev.ID, signedExpiry())}
+	return views{ix: ix, sign: signurl.For(s.store, dev.ID)}
 }
 
 func (v views) coverURL(al *library.Album) string {
 	if al == nil || !al.HasCover {
 		return ""
 	}
-	return v.sign.url("/api/library/cover/" + al.ID)
+	return v.sign.URL("/api/library/cover/" + al.ID)
 }
 
 func (v views) track(t *library.Track) trackJSON {
-	return trackJSON{Track: t, StreamURL: v.sign.url("/api/library/stream/" + t.ID), CoverURL: v.coverURL(v.ix.Album(t.AlbumID))}
+	return trackJSON{Track: t, StreamURL: v.sign.URL("/api/library/stream/" + t.ID), CoverURL: v.coverURL(v.ix.Album(t.AlbumID))}
 }
 
 func (v views) tracks(ts []*library.Track) []trackJSON {

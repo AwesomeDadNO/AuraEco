@@ -1,0 +1,786 @@
+package web
+
+// AuraMediaManager's API: the library for Aura apps (films, series, home videos, music videos), streaming
+// with seeking, subtitles and posters, and the admin's folders, TMDB key and tidying.
+
+import (
+	"context"
+	"net/http"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/signurl"
+)
+
+func (s *Server) registerMediaRoutes(mux *http.ServeMux) {
+	read := func(h http.HandlerFunc) http.Handler { return s.mediaReader(h, false) }
+	file := func(h http.HandlerFunc) http.Handler { return s.mediaReader(h, true) }
+
+	mux.Handle("GET /api/v1/media", read(s.mediaHome))
+	mux.Handle("GET /api/v1/media/movies", read(s.mediaMovies))
+	mux.Handle("GET /api/v1/media/movies/{id}", read(s.mediaMovie))
+	mux.Handle("GET /api/v1/media/shows", read(s.mediaShows))
+	mux.Handle("GET /api/v1/media/shows/{id}", read(s.mediaShow))
+	mux.Handle("GET /api/v1/media/home-videos", read(s.mediaHomeVideos))
+	mux.Handle("GET /api/v1/media/music-videos", read(s.mediaMusicVideos))
+	mux.Handle("GET /api/v1/media/search", read(s.mediaSearch))
+	mux.Handle("GET /api/v1/media/files/{id}", read(s.mediaFile))
+	mux.Handle("GET /api/v1/media/stream/{id}", file(s.mediaStream))
+	mux.Handle("GET /api/v1/media/subtitles/{id}", file(s.mediaSubtitle))
+	mux.Handle("GET /api/v1/media/image/{kind}/{id}", file(s.mediaImage))
+
+	mux.Handle("GET /api/v1/media/admin", s.requireAdmin(s.mediaAdmin))
+	mux.Handle("PUT /api/v1/media/config", s.requireAdmin(s.mediaConfig))
+	mux.Handle("POST /api/v1/media/scan", s.requireAdmin(s.mediaScan))
+	mux.Handle("GET /api/v1/media/unsorted", s.requireAdmin(s.mediaUnsorted))
+	mux.Handle("PUT /api/v1/media/files/{id}", s.requireAdmin(s.mediaCorrect))
+	mux.Handle("DELETE /api/v1/media/files/{id}/correction", s.requireAdmin(s.mediaUncorrect))
+	mux.Handle("GET /api/v1/media/tidy", s.requireAdmin(s.mediaPlan))
+	mux.Handle("POST /api/v1/media/tidy", s.requireAdmin(s.mediaApply))
+	mux.Handle("GET /api/v1/media/tidy/history", s.requireAdmin(s.mediaHistory))
+	mux.Handle("POST /api/v1/media/tidy/undo", s.requireAdmin(s.mediaUndo))
+}
+
+type mediaWho struct {
+	dev   config.Device
+	admin bool
+}
+
+type mediaWhoKey struct{}
+
+// mediaReader lets in the admin page, paired Aura devices and (for files and pictures) signed links.
+// Playing needs the device's stream permission.
+func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var who mediaWho
+		if dev, ok := s.devices.AuthenticateToken(auth.BearerToken(r)); ok && auth.BearerToken(r) != "" {
+			who.dev = dev
+		} else if _, ok := s.loggedIn(r); ok && r.Header.Get("Authorization") == "" {
+			who.admin = true
+		} else if dev, ok := signurl.Verify(s.store, r); ok && files {
+			who.dev, who.admin = dev, dev.ID == "admin"
+		} else {
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unpaired", "detail": "Du må koble til enheten via AuraCore."})
+			return
+		}
+		if !s.store.Get().MediaManager.Enabled {
+			writeErr(w, http.StatusServiceUnavailable, "AuraMediaManager is turned off.")
+			return
+		}
+		if r.PathValue("kind") == "" && strings.Contains(r.URL.Path, "/stream/") && !who.admin && !who.dev.CanStream {
+			writeErr(w, http.StatusForbidden, "This device may not stream.")
+			return
+		}
+		h(w, r.WithContext(context.WithValue(r.Context(), mediaWhoKey{}, who)))
+	})
+}
+
+func whoFrom(r *http.Request) mediaWho { w, _ := r.Context().Value(mediaWhoKey{}).(mediaWho); return w }
+
+// ---- Views -------------------------------------------------------------------
+
+type mediaView struct {
+	s    *Server
+	ix   *media.Index
+	sign *signurl.Signer
+	who  mediaWho
+}
+
+func (s *Server) mediaView(r *http.Request) mediaView {
+	who := whoFrom(r)
+	id := who.dev.ID
+	if who.admin {
+		id = "admin"
+	}
+	return mediaView{s: s, ix: s.media.Index(), sign: signurl.For(s.store, id), who: who}
+}
+
+func (v mediaView) url(p string) string {
+	if v.who.admin && v.who.dev.ID == "" {
+		return p // the admin page has its cookie
+	}
+	return v.sign.URL(p)
+}
+
+type subView struct {
+	ID     string `json:"id"`
+	Lang   string `json:"lang,omitempty"`
+	Forced bool   `json:"forced,omitempty"`
+	SDH    bool   `json:"sdh,omitempty"`
+	Format string `json:"format"`
+	URL    string `json:"url"`     // WebVTT for .srt/.vtt, the file itself otherwise
+	RawURL string `json:"raw_url"` // the file as it is (UTF-8)
+}
+
+type fileView struct {
+	ID         string            `json:"id"`
+	Kind       media.Kind        `json:"kind"`
+	Title      string            `json:"title"`
+	Quality    string            `json:"quality,omitempty"`
+	Edition    string            `json:"edition,omitempty"`
+	Size       int64             `json:"size"`
+	DurationMs int64             `json:"duration_ms,omitempty"`
+	Width      int               `json:"width,omitempty"`
+	Height     int               `json:"height,omitempty"`
+	Container  string            `json:"container"`
+	Mime       string            `json:"mime"`
+	StreamURL  string            `json:"stream_url"`
+	Subtitles  []subView         `json:"subtitles"`
+	Embedded   []media.TrackInfo `json:"embedded_subtitles,omitempty"`
+	Audio      []media.TrackInfo `json:"audio,omitempty"`
+	Added      time.Time         `json:"added_at"`
+	// Admin only.
+	Rel       string       `json:"rel,omitempty"`
+	Guess     *media.Guess `json:"guess,omitempty"`
+	Corrected bool         `json:"corrected,omitempty"`
+}
+
+func (v mediaView) file(f *media.File) fileView {
+	out := fileView{ID: f.ID, Kind: f.Kind, Title: f.Title, Quality: f.Quality, Edition: f.Edition, Size: f.Size, DurationMs: f.Probe.DurationMs,
+		Width: f.Probe.Width, Height: f.Probe.Height, Container: strings.TrimPrefix(strings.ToLower(filepath.Ext(f.Path)), "."),
+		Mime: media.MimeType(f.Path), StreamURL: v.url("/api/v1/media/stream/" + f.ID), Subtitles: []subView{},
+		Embedded: f.Probe.Subtitles, Audio: f.Probe.Audio, Added: f.ModTime}
+	for _, sb := range f.Subs {
+		out.Subtitles = append(out.Subtitles, subView{ID: sb.ID, Lang: sb.Lang, Forced: sb.Forced, SDH: sb.SDH, Format: sb.Format,
+			URL: v.url("/api/v1/media/subtitles/" + sb.ID), RawURL: v.url("/api/v1/media/subtitles/"+sb.ID) + rawSuffix(v)})
+	}
+	if v.who.admin {
+		g := f.Guess
+		out.Rel, out.Guess, out.Corrected = f.Rel, &g, f.Corrected
+	}
+	return out
+}
+
+func rawSuffix(v mediaView) string {
+	if v.who.admin && v.who.dev.ID == "" {
+		return "?raw=1"
+	}
+	return "&raw=1"
+}
+
+type movieView struct {
+	ID          string     `json:"id"`
+	Title       string     `json:"title"`
+	Year        int        `json:"year,omitempty"`
+	Original    string     `json:"original_title,omitempty"`
+	Overview    string     `json:"overview,omitempty"`
+	Tagline     string     `json:"tagline,omitempty"`
+	Genres      []string   `json:"genres,omitempty"`
+	Rating      float64    `json:"rating,omitempty"`
+	Runtime     int        `json:"runtime,omitempty"`
+	Cast        []string   `json:"cast,omitempty"`
+	TMDBID      int        `json:"tmdb_id,omitempty"`
+	PosterURL   string     `json:"poster_url,omitempty"`
+	BackdropURL string     `json:"backdrop_url,omitempty"`
+	Quality     string     `json:"quality,omitempty"`
+	DurationMs  int64      `json:"duration_ms,omitempty"`
+	Added       time.Time  `json:"added_at"`
+	Versions    int        `json:"versions"`
+	Files       []fileView `json:"files,omitempty"`
+	Extras      []fileView `json:"extras,omitempty"`
+}
+
+func (v mediaView) movie(m *media.MovieGroup, full bool) movieView {
+	out := movieView{ID: m.ID, Title: m.Title, Year: m.Year, Added: m.AddedAt, Versions: len(m.Files)}
+	if len(m.Files) > 0 {
+		out.Quality, out.DurationMs = m.Files[0].Quality, m.Files[0].Probe.DurationMs
+		if m.Files[0].LocalPoster() != "" {
+			out.PosterURL = v.url("/api/v1/media/image/poster/" + m.ID)
+		}
+	}
+	if meta := v.s.media.MovieMeta(m); meta != nil {
+		out.Title, out.Year, out.Original, out.Overview, out.Tagline = meta.Title, meta.Year, meta.Original, meta.Overview, meta.Tagline
+		out.Genres, out.Rating, out.Runtime, out.Cast, out.TMDBID = meta.Genres, meta.Rating, meta.Runtime, meta.Cast, meta.TMDBID
+		if meta.Poster != "" {
+			out.PosterURL = v.url("/api/v1/media/image/poster/" + m.ID)
+		}
+		if meta.Backdrop != "" {
+			out.BackdropURL = v.url("/api/v1/media/image/backdrop/" + m.ID)
+		}
+		if !full {
+			out.Cast, out.Tagline = nil, ""
+		}
+	}
+	if full {
+		for _, f := range m.Files {
+			out.Files = append(out.Files, v.file(f))
+		}
+		for _, f := range m.Extras {
+			out.Extras = append(out.Extras, v.file(f))
+		}
+	}
+	return out
+}
+
+type episodeView struct {
+	fileView
+	Show       string `json:"show"`
+	Season     int    `json:"season"`
+	Episode    int    `json:"episode"`
+	EpisodeEnd int    `json:"episode_end,omitempty"`
+	Overview   string `json:"overview,omitempty"`
+	AirDate    string `json:"air_date,omitempty"`
+	StillURL   string `json:"still_url,omitempty"`
+}
+
+type seasonView struct {
+	Number   int           `json:"number"`
+	Name     string        `json:"name"`
+	Episodes []episodeView `json:"episodes"`
+}
+
+type showView struct {
+	ID          string       `json:"id"`
+	Title       string       `json:"title"`
+	Year        int          `json:"year,omitempty"`
+	Overview    string       `json:"overview,omitempty"`
+	Genres      []string     `json:"genres,omitempty"`
+	Rating      float64      `json:"rating,omitempty"`
+	Cast        []string     `json:"cast,omitempty"`
+	TMDBID      int          `json:"tmdb_id,omitempty"`
+	PosterURL   string       `json:"poster_url,omitempty"`
+	BackdropURL string       `json:"backdrop_url,omitempty"`
+	Seasons     int          `json:"season_count"`
+	Episodes    int          `json:"episode_count"`
+	Added       time.Time    `json:"added_at"`
+	SeasonList  []seasonView `json:"seasons,omitempty"`
+}
+
+func (v mediaView) show(sh *media.ShowGroup, full bool) showView {
+	out := showView{ID: sh.ID, Title: sh.Title, Year: sh.Year, Episodes: len(sh.Episodes), Added: sh.AddedAt}
+	seen := map[int]bool{}
+	for _, e := range sh.Episodes {
+		seen[e.Season] = true
+	}
+	out.Seasons = len(seen)
+	if showPoster(sh) != "" {
+		out.PosterURL = v.url("/api/v1/media/image/poster/" + sh.ID)
+	}
+	meta := v.s.media.ShowMeta(sh)
+	if meta != nil {
+		out.Title, out.Year, out.Overview, out.Genres, out.Rating, out.TMDBID = meta.Title, meta.Year, meta.Overview, meta.Genres, meta.Rating, meta.TMDBID
+		if full {
+			out.Cast = meta.Cast
+		}
+		if meta.Poster != "" {
+			out.PosterURL = v.url("/api/v1/media/image/poster/" + sh.ID)
+		}
+		if meta.Backdrop != "" {
+			out.BackdropURL = v.url("/api/v1/media/image/backdrop/" + sh.ID)
+		}
+	}
+	if !full {
+		return out
+	}
+	for _, e := range sh.Episodes {
+		ev := episodeView{fileView: v.file(e), Show: out.Title, Season: e.Season, Episode: e.Episode, EpisodeEnd: e.EpisodeEnd}
+		if em := v.s.media.EpisodeMeta(sh, e); em != nil {
+			if em.Name != "" {
+				ev.Title = em.Name
+			}
+			ev.Overview, ev.AirDate = em.Overview, em.AirDate
+			if em.Still != "" {
+				ev.StillURL = v.url("/api/v1/media/image/still/" + e.ID)
+			}
+			if ev.DurationMs == 0 && em.Runtime > 0 {
+				ev.DurationMs = int64(em.Runtime) * 60000
+			}
+		}
+		if n := len(out.SeasonList); n == 0 || out.SeasonList[n-1].Number != e.Season {
+			name := "Season " + strconv.Itoa(e.Season)
+			if e.Season == 0 {
+				name = "Specials"
+			}
+			out.SeasonList = append(out.SeasonList, seasonView{Number: e.Season, Name: name})
+		}
+		sv := &out.SeasonList[len(out.SeasonList)-1]
+		sv.Episodes = append(sv.Episodes, ev)
+	}
+	return out
+}
+
+// showPoster finds poster.jpg / folder.jpg in the series folder (above the season folders).
+func showPoster(sh *media.ShowGroup) string {
+	if len(sh.Episodes) == 0 {
+		return ""
+	}
+	f := sh.Episodes[0]
+	dir := filepath.Dir(f.Path)
+	for i := 0; i < 2 && dir != f.Root && len(dir) > len(f.Root); i++ {
+		for _, n := range []string{"poster.jpg", "folder.jpg", "show.jpg", "poster.png", "cover.jpg"} {
+			if _, err := os.Stat(filepath.Join(dir, n)); err == nil {
+				return filepath.Join(dir, n)
+			}
+		}
+		dir = filepath.Dir(dir)
+	}
+	return ""
+}
+
+type clipView struct {
+	fileView
+	Artist    string    `json:"artist,omitempty"`
+	Date      time.Time `json:"date,omitzero"`
+	PosterURL string    `json:"poster_url,omitempty"`
+}
+
+func (v mediaView) clip(f *media.File) clipView {
+	c := clipView{fileView: v.file(f), Artist: f.Artist}
+	if f.Kind == media.HomeVideo {
+		c.Date = f.When()
+	}
+	if f.LocalPoster() != "" {
+		c.PosterURL = v.url("/api/v1/media/image/poster/" + f.ID)
+	}
+	return c
+}
+
+// movies leaves out unsure films TMDB did not know (they are listed as unsorted).
+func (v mediaView) movies() []*media.MovieGroup {
+	var out []*media.MovieGroup
+	for _, m := range v.ix.Movies {
+		if !v.s.media.Unmatched(m) {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+func paged[T any](r *http.Request, all []T) ([]T, int) {
+	off, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+	lim, _ := strconv.Atoi(r.URL.Query().Get("limit"))
+	if lim <= 0 || lim > 500 {
+		lim = 100
+	}
+	off = max(0, min(off, len(all)))
+	return all[off:min(off+lim, len(all))], len(all)
+}
+
+func pageJSON(w http.ResponseWriter, items any, total int, version string) {
+	writeJSON(w, http.StatusOK, map[string]any{"items": items, "total": total, "version": version})
+}
+
+// ---- Reader handlers ---------------------------------------------------------
+
+func (s *Server) mediaHome(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	st := v.ix.Stats()
+	st.Movies = len(v.movies())
+	movies := v.movies()
+	slices.SortFunc(movies, func(a, b *media.MovieGroup) int { return b.AddedAt.Compare(a.AddedAt) })
+	shows := slices.Clone(v.ix.Shows)
+	slices.SortFunc(shows, func(a, b *media.ShowGroup) int { return b.AddedAt.Compare(a.AddedAt) })
+	var rm []movieView
+	for _, m := range movies[:min(20, len(movies))] {
+		rm = append(rm, v.movie(m, false))
+	}
+	var rs []showView
+	for _, sh := range shows[:min(20, len(shows))] {
+		rs = append(rs, v.show(sh, false))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "recent_movies": rm, "recent_shows": rs, "version": v.ix.Version})
+}
+
+func (s *Server) mediaMovies(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	all := v.movies()
+	switch r.URL.Query().Get("sort") {
+	case "added":
+		slices.SortStableFunc(all, func(a, b *media.MovieGroup) int { return b.AddedAt.Compare(a.AddedAt) })
+	case "year":
+		slices.SortStableFunc(all, func(a, b *media.MovieGroup) int { return b.Year - a.Year })
+	}
+	page, total := paged(r, all)
+	out := make([]movieView, 0, len(page))
+	for _, m := range page {
+		out = append(out, v.movie(m, false))
+	}
+	pageJSON(w, out, total, v.ix.Version)
+}
+
+func (s *Server) mediaMovie(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	m := v.ix.Movie(r.PathValue("id"))
+	if m == nil {
+		writeErr(w, http.StatusNotFound, "No such film.")
+		return
+	}
+	writeJSON(w, http.StatusOK, v.movie(m, true))
+}
+
+func (s *Server) mediaShows(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	all := slices.Clone(v.ix.Shows)
+	if r.URL.Query().Get("sort") == "added" {
+		slices.SortStableFunc(all, func(a, b *media.ShowGroup) int { return b.AddedAt.Compare(a.AddedAt) })
+	}
+	page, total := paged(r, all)
+	out := make([]showView, 0, len(page))
+	for _, sh := range page {
+		out = append(out, v.show(sh, false))
+	}
+	pageJSON(w, out, total, v.ix.Version)
+}
+
+func (s *Server) mediaShow(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	sh := v.ix.Show(r.PathValue("id"))
+	if sh == nil {
+		writeErr(w, http.StatusNotFound, "No such series.")
+		return
+	}
+	writeJSON(w, http.StatusOK, v.show(sh, true))
+}
+
+func (s *Server) mediaHomeVideos(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	page, total := paged(r, v.ix.Home)
+	out := make([]clipView, 0, len(page))
+	for _, f := range page {
+		out = append(out, v.clip(f))
+	}
+	pageJSON(w, out, total, v.ix.Version)
+}
+
+func (s *Server) mediaMusicVideos(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	page, total := paged(r, v.ix.Music)
+	out := make([]clipView, 0, len(page))
+	for _, f := range page {
+		out = append(out, v.clip(f))
+	}
+	pageJSON(w, out, total, v.ix.Version)
+}
+
+func (s *Server) mediaUnsorted(w http.ResponseWriter, r *http.Request) {
+	if !s.store.Get().MediaManager.Enabled {
+		writeErr(w, http.StatusServiceUnavailable, "AuraMediaManager is turned off.")
+		return
+	}
+	v := mediaView{s: s, ix: s.media.Index(), who: mediaWho{admin: true}}
+	all := slices.Clone(v.ix.Unsorted)
+	for _, m := range v.ix.Movies {
+		if s.media.Unmatched(m) {
+			all = append(all, m.Files...)
+		}
+	}
+	page, total := paged(r, all)
+	out := make([]clipView, 0, len(page))
+	for _, f := range page {
+		out = append(out, v.clip(f))
+	}
+	pageJSON(w, out, total, v.ix.Version)
+}
+
+func (s *Server) mediaSearch(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	q := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("q")))
+	if len(q) < 2 {
+		writeJSON(w, http.StatusOK, map[string]any{"movies": []any{}, "shows": []any{}, "clips": []any{}})
+		return
+	}
+	match := func(s ...string) bool {
+		for _, x := range s {
+			if strings.Contains(strings.ToLower(x), q) {
+				return true
+			}
+		}
+		return false
+	}
+	movies, shows, clips := []movieView{}, []showView{}, []clipView{}
+	for _, m := range v.movies() {
+		mv := v.movie(m, false)
+		if match(mv.Title, mv.Original, m.Title) && len(movies) < 50 {
+			movies = append(movies, mv)
+		}
+	}
+	for _, sh := range v.ix.Shows {
+		sv := v.show(sh, false)
+		if match(sv.Title, sh.Title) && len(shows) < 50 {
+			shows = append(shows, sv)
+		}
+	}
+	for _, f := range append(slices.Clone(v.ix.Home), v.ix.Music...) {
+		if match(f.Title, f.Artist) && len(clips) < 50 {
+			clips = append(clips, v.clip(f))
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"movies": movies, "shows": shows, "clips": clips})
+}
+
+func (s *Server) mediaFile(w http.ResponseWriter, r *http.Request) {
+	v := s.mediaView(r)
+	f := v.ix.Files[r.PathValue("id")]
+	if f == nil {
+		writeErr(w, http.StatusNotFound, "No such file.")
+		return
+	}
+	writeJSON(w, http.StatusOK, v.clip(f))
+}
+
+func (s *Server) mediaStream(w http.ResponseWriter, r *http.Request) {
+	f := s.media.Index().Files[r.PathValue("id")]
+	if f == nil {
+		writeErr(w, http.StatusNotFound, "No such file.")
+		return
+	}
+	fh, err := os.Open(f.Path)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "The file is gone; scan again.")
+		return
+	}
+	defer fh.Close()
+	w.Header().Set("Content-Type", media.MimeType(f.Path))
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	w.Header().Set("Accept-Ranges", "bytes")
+	http.ServeContent(w, r, filepath.Base(f.Path), f.ModTime, fh)
+}
+
+func (s *Server) mediaSubtitle(w http.ResponseWriter, r *http.Request) {
+	sub := s.media.Index().Subs[r.PathValue("id")]
+	if sub == nil {
+		writeErr(w, http.StatusNotFound, "No such subtitle.")
+		return
+	}
+	b, err := os.ReadFile(sub.Path)
+	if err != nil || len(b) > 16<<20 {
+		writeErr(w, http.StatusNotFound, "The subtitle file is gone; scan again.")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=3600")
+	if r.URL.Query().Get("raw") == "" {
+		if vtt, ok := media.ToVTT(b, sub.Format); ok {
+			w.Header().Set("Content-Type", "text/vtt; charset=utf-8")
+			_, _ = w.Write(vtt)
+			return
+		}
+	}
+	ct := map[string]string{"srt": "application/x-subrip", "vtt": "text/vtt", "ass": "text/x-ssa", "ssa": "text/x-ssa"}[sub.Format]
+	if ct == "" {
+		w.Header().Set("Content-Type", "application/octet-stream")
+		_, _ = w.Write(b)
+		return
+	}
+	w.Header().Set("Content-Type", ct+"; charset=utf-8")
+	_, _ = w.Write(media.Text(b))
+}
+
+// mediaImage serves a poster, backdrop or episode still: a picture next to the files first, else TMDB's
+// (fetched once and kept).
+func (s *Server) mediaImage(w http.ResponseWriter, r *http.Request) {
+	ix := s.media.Index()
+	kind, id := r.PathValue("kind"), r.PathValue("id")
+	var local, tmdbPath, size string
+	switch kind {
+	case "poster", "backdrop":
+		size = map[string]string{"poster": "w342", "backdrop": "w780"}[kind]
+		if m := ix.Movie(id); m != nil {
+			if kind == "poster" && len(m.Files) > 0 {
+				local = m.Files[0].LocalPoster()
+			}
+			if meta := s.media.MovieMeta(m); meta != nil {
+				tmdbPath = map[string]string{"poster": meta.Poster, "backdrop": meta.Backdrop}[kind]
+			}
+		} else if sh := ix.Show(id); sh != nil {
+			if kind == "poster" {
+				local = showPoster(sh)
+			}
+			if meta := s.media.ShowMeta(sh); meta != nil {
+				tmdbPath = map[string]string{"poster": meta.Poster, "backdrop": meta.Backdrop}[kind]
+			}
+		} else if f := ix.Files[id]; f != nil && kind == "poster" {
+			local = f.LocalPoster()
+		}
+	case "still":
+		size = "w300"
+		if f := ix.Files[id]; f != nil && f.Kind == media.Episode {
+			for _, sh := range ix.Shows {
+				if slices.Contains(sh.Episodes, f) {
+					if em := s.media.EpisodeMeta(sh, f); em != nil {
+						tmdbPath = em.Still
+					}
+					break
+				}
+			}
+		}
+	}
+	if local == "" && tmdbPath != "" {
+		p, err := s.media.Image(r.Context(), size, tmdbPath)
+		if err != nil {
+			writeErr(w, http.StatusBadGateway, "Could not fetch the picture.")
+			return
+		}
+		local = p
+	}
+	if local == "" {
+		writeErr(w, http.StatusNotFound, "No picture.")
+		return
+	}
+	w.Header().Set("Cache-Control", "private, max-age=604800")
+	http.ServeFile(w, r, local)
+}
+
+// ---- Admin -------------------------------------------------------------------
+
+func (s *Server) mediaAdmin(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]any{"status": s.media.Status(), "history": s.media.History(), "kinds": media.FolderKinds})
+}
+
+func (s *Server) mediaConfig(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Enabled  *bool                 `json:"enabled"`
+		Folders  *[]config.MediaFolder `json:"folders"`
+		TMDBKey  *string               `json:"tmdb_key"` // "" removes it; left out keeps it
+		Language *string               `json:"language"`
+		Organize *config.MediaOrganize `json:"organize"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.Folders != nil {
+		if len(*in.Folders) > 20 {
+			writeErr(w, http.StatusBadRequest, "At most 20 folders.")
+			return
+		}
+		for i, f := range *in.Folders {
+			p := strings.TrimSpace(f.Path)
+			if !filepath.IsAbs(p) {
+				writeErr(w, http.StatusBadRequest, "Use a full folder path, like /Volumes/Media/Films.")
+				return
+			}
+			if st, err := os.Stat(p); err != nil || !st.IsDir() {
+				writeErr(w, http.StatusBadRequest, "AuraCore cannot find the folder "+p+".")
+				return
+			}
+			if f.Kind == "" {
+				f.Kind = "auto"
+			}
+			if !slices.Contains(media.FolderKinds, f.Kind) {
+				writeErr(w, http.StatusBadRequest, "Unknown folder kind.")
+				return
+			}
+			(*in.Folders)[i] = config.MediaFolder{Path: filepath.Clean(p), Kind: f.Kind}
+		}
+	}
+	if in.Organize != nil && strings.TrimSpace(in.Organize.Root) != "" {
+		p := strings.TrimSpace(in.Organize.Root)
+		if st, err := os.Stat(p); err != nil || !st.IsDir() || !filepath.IsAbs(p) {
+			writeErr(w, http.StatusBadRequest, "AuraCore cannot find the tidy folder "+p+".")
+			return
+		}
+		in.Organize.Root = filepath.Clean(p)
+	}
+	if in.Language != nil && len(*in.Language) > 10 {
+		writeErr(w, http.StatusBadRequest, "Bad language.")
+		return
+	}
+	before := s.store.Get().MediaManager
+	_, err := s.store.Update(func(c *config.Config) error {
+		mm := &c.MediaManager
+		if in.Enabled != nil {
+			mm.Enabled = *in.Enabled
+		}
+		if in.Folders != nil {
+			mm.Folders = *in.Folders
+			c.MediaDir = "" // the old single folder now lives in the list
+		}
+		if in.TMDBKey != nil {
+			mm.TMDBKey = strings.TrimSpace(*in.TMDBKey)
+		}
+		if in.Language != nil {
+			mm.Language = *in.Language
+		}
+		if in.Organize != nil {
+			mm.Organize = *in.Organize
+		}
+		return nil
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	after := s.store.Get().MediaManager
+	if before.Enabled != after.Enabled || in.Folders != nil {
+		s.media.RequestScan()
+	}
+	if after.TMDBKey != before.TMDBKey || after.Language != before.Language || (!before.Enabled && after.Enabled) {
+		s.media.RequestEnrich()
+	}
+	s.mediaAdmin(w, r)
+}
+
+func (s *Server) mediaScan(w http.ResponseWriter, r *http.Request) {
+	s.media.RequestScan()
+	s.media.RequestEnrich()
+	s.mediaAdmin(w, r)
+}
+
+func (s *Server) mediaCorrect(w http.ResponseWriter, r *http.Request) {
+	var g media.Guess
+	if !readJSON(w, r, &g) {
+		return
+	}
+	if err := s.media.Correct(r.PathValue("id"), g); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) mediaUncorrect(w http.ResponseWriter, r *http.Request) {
+	s.media.ForgetCorrection(r.PathValue("id"))
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+
+func (s *Server) mediaPlan(w http.ResponseWriter, r *http.Request) {
+	moves, err := s.media.Plan()
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	if moves == nil {
+		moves = []media.Move{}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"moves": moves, "root": s.media.Status().Organize.Root})
+}
+
+func (s *Server) mediaApply(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IDs []string `json:"ids"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	b, err := s.media.Apply(in.IDs)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}
+
+func (s *Server) mediaHistory(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, s.media.History())
+}
+
+func (s *Server) mediaUndo(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		ID string `json:"id"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	b, err := s.media.Undo(in.ID)
+	if err != nil {
+		writeErr(w, http.StatusConflict, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, b)
+}

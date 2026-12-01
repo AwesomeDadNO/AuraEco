@@ -31,6 +31,7 @@ type Config struct {
 	DownloadDir   string            `json:"download_dir"`
 	AMC           AMCConfig         `json:"amc"`
 	AuraSync      AuraSyncConfig    `json:"aurasync"`
+	MediaManager  MediaManager      `json:"media_manager"`
 
 	// Core & Engine settings (matches settings dashboard)
 	MusicQuality     string          `json:"music_quality,omitempty"`
@@ -62,6 +63,30 @@ type MetadataConfig struct {
 	MusicBrainz bool   `json:"musicbrainz"`
 	CoverArt    bool   `json:"cover_art"`
 	Contact     string `json:"contact,omitempty"`
+}
+
+// MediaManager is AuraMediaManager: folders it reads films, series, home videos and music videos from,
+// TMDB for posters and descriptions, and whether it may tidy the files into a folder structure.
+type MediaManager struct {
+	Enabled  bool          `json:"enabled"`
+	Folders  []MediaFolder `json:"folders,omitempty"`
+	TMDBKey  string        `json:"tmdb_key,omitempty"`
+	Language string        `json:"language,omitempty"` // TMDB language, e.g. "nb-NO"; empty is "en-US"
+	Organize MediaOrganize `json:"organize"`
+}
+
+// MediaFolder is one folder AuraMediaManager reads. Kind is "auto" (work it out per file) or what every
+// file in it is: "movies", "series", "home", "music_videos".
+type MediaFolder struct {
+	Path string `json:"path"`
+	Kind string `json:"kind,omitempty"`
+}
+
+// MediaOrganize controls tidying: when on, AuraCore proposes moving files into
+// Root/Movies/Title (Year)/, Root/Series/Name/Season 01/ and so on. Nothing moves until the admin approves.
+type MediaOrganize struct {
+	Enabled bool   `json:"enabled"`
+	Root    string `json:"root,omitempty"` // empty: the first folder
 }
 
 // AuraSyncConfig controls the embedded AuraSync state event journal module.
