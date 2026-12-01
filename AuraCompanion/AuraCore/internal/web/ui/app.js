@@ -70,15 +70,16 @@
 
   // ---- State & API ---------------------------------------------------------
 
+  const OLD_TABS = { oversikt: 'overview', hjem: 'home', strom: 'power', bibliotek: 'library', enheter: 'devices', synk: 'sync', integrasjoner: 'integrations' };
   const TABS = [
-    ['oversikt', 'Overview', 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
-    ['hjem', 'Home', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
-    ['strom', 'Power', 'M13 2L4 14h7l-1 8 9-12h-7z'],
+    ['overview', 'Overview', 'M3 3h7v9H3zM14 3h7v5h-7zM14 12h7v9h-7zM3 16h7v5H3z'],
+    ['home', 'Home', 'M3 11l9-8 9 8M5 10v10h14V10M10 20v-6h4v6'],
+    ['power', 'Power', 'M13 2L4 14h7l-1 8 9-12h-7z'],
     ['media', 'Media', 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z'],
-    ['bibliotek', 'Media library', 'M4 4h16v16H4zM4 8h16M4 16h16M8 4v4M8 16v4M16 4v4M16 16v4'],
-    ['enheter', 'Devices', 'M4 5h16v10H4zM8 19h8M12 15v4'],
-    ['synk', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
-    ['integrasjoner', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
+    ['library', 'Media library', 'M4 4h16v16H4zM4 8h16M4 16h16M8 4v4M8 16v4M16 4v4M16 16v4'],
+    ['devices', 'Devices', 'M4 5h16v10H4zM8 19h8M12 15v4'],
+    ['sync', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
+    ['integrations', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
   const ICON = {
@@ -97,7 +98,7 @@
     doorbell: 'M7 2h10v20H7zM12 15a2.5 2.5 0 1 0 0-.01M10 6h4',
     camera: 'M3 7h13v10H3zM16 10l5-3v10l-5-3',
   };
-  const store = { tab: 'oversikt', needLogin: false, code: null, syncProfile: null, logs: null, home: null, room: '', homeBusy: {} };
+  const store = { tab: 'overview', needLogin: false, code: null, syncProfile: null, logs: null, home: null, room: '', homeBusy: {} };
 
   class LoginNeeded extends Error {}
 
@@ -135,13 +136,13 @@
     ]);
     (settings && settings.media_manager && settings.media_manager.enabled ? api('/api/v1/media') : Promise.reject(new Error('off')))
       .then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
-      .then(() => { if (store.tab === 'oversikt' && !document.activeElement.matches('input, select')) renderPage(); });
+      .then(() => { if (store.tab === 'overview' && !document.activeElement.matches('input, select')) renderPage(); });
     if (state && !state.setup_complete) { location.href = '/setup'; return; }
     Object.assign(store, { state, settings, lib, ts, home, energy, dashboard: dashboard || {}, profiles: profiles ? profiles.profiles || [] : null });
     if (store.needLogin) { showLogin(); return; }
     $('#login').hidden = true;
     render();
-    refreshInfo().then(() => { if (store.tab === 'oversikt' && !document.activeElement.matches('input, select')) renderPage(); });
+    refreshInfo().then(() => { if (store.tab === 'overview' && !document.activeElement.matches('input, select')) renderPage(); });
   }
   async function refreshInfo() { const d = await tryApi('/api/v1/info'); if (d) store.info = d; }
 
@@ -274,7 +275,7 @@
   async function newCode() {
     store.code = await api('/api/v1/devices/code', { method: 'POST' });
     renderHero();
-    if (store.tab === 'enheter') renderPage();
+    if (store.tab === 'devices') renderPage();
   }
   function codeView() {
     const c = store.code;
@@ -344,7 +345,7 @@
       await refreshHome();
     } catch (e) { handleError(e, t('Error')); }
     delete store.homeBusy[d.id];
-    if (store.tab === 'hjem') renderPage();
+    if (store.tab === 'home') renderPage();
   }
 
   /** Sets several lights at once (dimmable ones to pct, the others on or off), then refreshes once. */
@@ -437,7 +438,7 @@
     const br = store.bridge;
     if (br === undefined) {
       store.bridge = null;
-      refreshBridge().then(() => { if (['hjem', 'integrasjoner'].includes(store.tab)) renderPage(); });
+      refreshBridge().then(() => { if (['home', 'integrations'].includes(store.tab)) renderPage(); });
     }
     const b = br || {};
     const st = b.status || {};
@@ -671,7 +672,7 @@
         store.home = await api('/api/v1/home/matter', { method: 'PUT', body: { enabled: on } });
         setSave(t('Saved'), 'ok');
         // The controller needs a few seconds to start; look again afterwards.
-        if (on) setTimeout(async () => { await refreshHome(); renderHero(); if (['hjem', 'integrasjoner'].includes(store.tab)) renderPage(); }, 5000);
+        if (on) setTimeout(async () => { await refreshHome(); renderHero(); if (['home', 'integrations'].includes(store.tab)) renderPage(); }, 5000);
       } catch (e) { handleError(e, t('Could not save')); }
       renderHero(); renderPage();
     });
@@ -988,17 +989,17 @@
     const status = (label, value, ok, tab) => h('button', { type: 'button', class: 'status-item', onClick: () => go(tab) },
       h('span', { class: 'dot' + (ok ? ' ok' : '') }), h('span', { class: 'label' }, label), h('span', { class: 'val' }, value));
     $('#status-list').replaceChildren(
-      status(t('Devices'), num(st.devices_count), st.devices_count > 0, 'enheter'),
-      status(t('Smart home'), homeReady() ? t('On') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? t('Error') : t('Off'), homeReady(), 'hjem'),
-      status('Tailscale', onOff(st.tailscale_active), st.tailscale_active, 'integrasjoner'),
+      status(t('Devices'), num(st.devices_count), st.devices_count > 0, 'devices'),
+      status(t('Smart home'), homeReady() ? t('On') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? t('Error') : t('Off'), homeReady(), 'home'),
+      status('Tailscale', onOff(st.tailscale_active), st.tailscale_active, 'integrations'),
       status(t('Music (AMC)'), onOff(st.amc_active), st.amc_active, 'media'),
-      status('AuraSync', onOff(st.aurasync_active), st.aurasync_active, 'synk'));
+      status('AuraSync', onOff(st.aurasync_active), st.aurasync_active, 'sync'));
     $('#side-foot').replaceChildren(h('strong', {}, name), h('span', {}, 'AuraCore ' + (st.version || '') + ' · ' + location.host));
     $('#server-chip').replaceChildren(h('span', { class: 'dot ok' }), h('span', {}, t('{name} online', { name })));
     // Amber chips for what needs attention: a smart home that does not answer, devices that went offline.
     const alerts = [];
-    if (hm && hm.configured && hm.enabled && !hm.connected) alerts.push(['Home Assistant ' + t('offline'), 'hjem']);
-    for (const d of (hm && hm.devices) || []) if (d.kind === 'climate' && !d.available) alerts.push([t('{name} offline', { name: d.name }), 'hjem']);
+    if (hm && hm.configured && hm.enabled && !hm.connected) alerts.push(['Home Assistant ' + t('offline'), 'home']);
+    for (const d of (hm && hm.devices) || []) if (d.kind === 'climate' && !d.available) alerts.push([t('{name} offline', { name: d.name }), 'home']);
     if (store.backup && store.backup.last_error) alerts.push([t('Backup failed'), 'system']);
     $('#alerts').replaceChildren(...alerts.slice(0, 2).map(([label, tab]) => h('button', { type: 'button', class: 'alert-chip', onClick: () => go(tab) }, label)));
     $('#server-chip').title = t('AuraCore {version} is running', { version: st.version || '' });
@@ -1120,24 +1121,32 @@
   }
 
   function go(tab) {
-    if (!TABS.some(([id]) => id === tab)) tab = 'oversikt';
+    tab = OLD_TABS[tab] || tab; // addresses from before the pages had English names (#hjem → #home)
+    if (!TABS.some(([id]) => id === tab)) tab = 'overview';
     store.tab = tab;
     if (location.hash.slice(1) !== tab) history.replaceState(null, '', '#' + tab);
     renderTabs();
     renderPage();
     window.scrollTo({ top: 0 });
-    if (tab === 'hjem') refreshHome().then(() => { if (store.tab === 'hjem') renderPage(); });
-    if (tab === 'bibliotek') refreshMM(true);
+    if (tab === 'home') refreshHome().then(() => { if (store.tab === 'home') renderPage(); });
+    if (tab === 'library') refreshMM(true);
   }
 
   function render() { renderHero(); renderTabs(); renderPage(); tick(); }
 
+  // The page is drawn again after changes; it keeps its scroll position, so the view does not jump.
   function renderPage() {
+    const y = window.scrollY, same = $('#page').dataset.tab === store.tab;
     $('#page-title').textContent = t(TABS.find(([id]) => id === store.tab)[1]);
     $('#page').dataset.tab = store.tab;
     $('#page').replaceChildren(...PAGES[store.tab]().filter(Boolean));
     layoutGrid();
+    if (same && y) window.scrollTo(0, y);
   }
+  // Background refreshes wait while someone is typing, choosing in a list or pressing a button.
+  let lastPointer = 0;
+  document.addEventListener('pointerdown', () => { lastPointer = Date.now(); }, true);
+  const busyUI = () => document.activeElement.matches('input, select, textarea') || Date.now() - lastPointer < 800;
 
   // Masonry: every card spans as many 4 px grid rows as it is tall (plus the 16 px gap below it). Cards are
   // watched, so the layout follows when their content changes (images loading, rows added, a list folding out).
@@ -1178,12 +1187,12 @@
 
   const MODULES = {
     homeclimate: {
-      name: () => t('Home & climate'), about: () => t('Rooms, a light dimmer, the thermostat and locks'), available: () => true, page: 'hjem',
+      name: () => t('Home & climate'), about: () => t('Rooms, a light dimmer, the thermostat and locks'), available: () => true, page: 'home',
       render() {
         const hm = store.home;
         if (!homeReady()) {
           return card({ title: t('Home & climate'), cls: 'wide' }, empty(t('Connect your smart home to control lights, heating and locks from here.')),
-            h('div', { class: 'actions' }, btn(t('Set up'), () => go('hjem'), 'primary')));
+            h('div', { class: 'actions' }, btn(t('Set up'), () => go('home'), 'primary')));
         }
         const room = hm.rooms.includes(store.dashRoom) ? store.dashRoom : '';
         const inRoom = (d) => !room || d.room === room;
@@ -1205,11 +1214,11 @@
                 h('button', { type: 'button', class: 'bulb' + (lit.length ? ' on' : ''), 'aria-label': lit.length ? t('Turn off the lights') : t('Turn on the lights'),
                   disabled: lights.length ? null : '', onClick: () => setLights(lights, lit.length ? 0 : 100) }, svg(ICON.light))),
               h('div', { class: 'row-sub' }, lights.length ? tn(lit.length, '{n} light on', '{n} lights on') + ' · ' + tn(lights.length, '{n} light', '{n} lights') : t('No lights in this room.'))),
-            climate ? h('button', { type: 'button', class: 'hc-side', onClick: () => go('hjem') },
+            climate ? h('button', { type: 'button', class: 'hc-side', onClick: () => go('home') },
               h('span', { class: 'hc-label' }, climate.name),
               h('b', { class: 'hc-temp' }, climate.value != null ? num(climate.value, 1) : climate.target != null ? num(climate.target, 1) : '–', h('sup', {}, '°C')),
               h('span', { class: 'hc-label' }, climate.target != null ? t('Target {n}°', { n: num(climate.target, 1) }) : homeState(climate))) : null,
-            locks.length ? h('button', { type: 'button', class: 'hc-side', onClick: () => go('hjem') },
+            locks.length ? h('button', { type: 'button', class: 'hc-side', onClick: () => go('home') },
               h('span', { class: 'lock-ring' + (open.length ? ' open' : '') }, svg(open.length ? ICON.unlock : ICON.lock)),
               h('span', { class: 'hc-label' }, open.length ? tn(open.length, '{n} unlocked', '{n} unlocked') : t('All locked'))) : null));
       },
@@ -1239,11 +1248,11 @@
                   if (mh) await api('/api/v1/media/scan', { method: 'POST' });
                   setSave(t('Scanning'), 'ok');
                 }, 'small'),
-                btn(t('Open library'), () => go(mh ? 'bibliotek' : 'media'), 'small')))));
+                btn(t('Open library'), () => go(mh ? 'library' : 'media'), 'small')))));
       },
     },
     network: {
-      name: () => t('AuraSync & network'), about: () => t('Profiles, remote access and devices'), available: () => true, page: 'synk',
+      name: () => t('AuraSync & network'), about: () => t('Profiles, remote access and devices'), available: () => true, page: 'sync',
       render() {
         const st = store.state || {}, ts = store.ts || {}, profiles = store.profiles || [];
         const colors = ['#ff7a1a', '#3b82f6', '#22c55e', '#a855f7', '#ef4444', '#14b8a6'];
@@ -1263,7 +1272,7 @@
       },
     },
     quickscenes: {
-      name: () => t('Quick scenes'), about: () => t('Scenes and your shortcuts as big buttons'), available: () => true, page: 'hjem',
+      name: () => t('Quick scenes'), about: () => t('Scenes and your shortcuts as big buttons'), available: () => true, page: 'home',
       render() {
         const scenes = ((store.home && store.home.scenes) || []).slice(0, 6);
         const shortcuts = (dash().shortcuts || []).slice(0, 6);
@@ -1287,7 +1296,7 @@
           h('div', { class: 'rows' },
             row(t('Name'), st.server_name || '–'), row(t('Address'), location.host),
             row(t('Version'), st.version || '–'), row(t('Remote access'), st.tailscale_active ? 'Tailscale' : t('Local network only'))),
-          h('div', { class: 'actions' }, btn(t('Connect device'), newCode, 'primary'), btn(t('See devices'), () => go('enheter'))));
+          h('div', { class: 'actions' }, btn(t('Connect device'), newCode, 'primary'), btn(t('See devices'), () => go('devices'))));
       },
     },
     shortcuts: {
@@ -1302,7 +1311,7 @@
         return card({ title: t('Smart home'), sub: homeReady() ? tn(hm.devices.length, '{n} device', '{n} devices') + ' · ' + tn(hm.rooms.length, '{n} room', '{n} rooms') : t('Rooms, lights and scenes'),
           head: homeReady() ? pill(t('Connected'), 'ok') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? pill(t('Error'), 'err') : pill(t('Not set up')) },
           homeReady() ? big(num(lightsOn), lightsOn === 1 ? t('light on') : t('lights on')) : empty(hm && (hm.error || (hm.hue && hm.hue.error)) || t('Connect Home Assistant to see rooms, lights and scenes here.')),
-          h('div', { class: 'actions' }, btn(homeReady() ? t('Open Home') : t('Set up'), () => go('hjem'), homeReady() ? '' : 'primary')));
+          h('div', { class: 'actions' }, btn(homeReady() ? t('Open Home') : t('Set up'), () => go('home'), homeReady() ? '' : 'primary')));
       },
     },
     climate: {
@@ -1362,7 +1371,7 @@
           big(onOff(ts.running)),
           ts.running ? h('div', { class: 'rows' }, row(t('Name'), ts.magic_dns || ts.hostname || '–'), ts.ip ? row('IP', ts.ip) : null)
             : empty(ts.error || t('Only reachable on the home network.')),
-          h('div', { class: 'actions' }, btn(t('Settings'), () => go('integrasjoner'))));
+          h('div', { class: 'actions' }, btn(t('Settings'), () => go('integrations'))));
       },
     },
     sync: {
@@ -1371,21 +1380,21 @@
         const st = store.state || {};
         return card({ title: 'AuraSync', sub: t('Profiles, continue watching and likes'), head: pill(onOff(st.aurasync_active), st.aurasync_active ? 'ok' : '') },
           big(store.profiles ? num(store.profiles.length) : '–', t('profiles')),
-          h('div', { class: 'actions' }, btn(t('See profiles'), () => go('synk'))));
+          h('div', { class: 'actions' }, btn(t('See profiles'), () => go('sync'))));
       },
     },
     power: {
       name: () => t('Power price'), about: () => t('Price now, the day in bars, and charging'), available: () => true,
       render() {
         const e = store.energy;
-        if (!e || !e.zone) return card({ title: t('Power price'), sub: t('Spot price per hour') }, empty(t('Pick your price zone to see the price per hour.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('strom'), 'primary')));
+        if (!e || !e.zone) return card({ title: t('Power price'), sub: t('Spot price per hour') }, empty(t('Pick your price zone to see the price per hour.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('power'), 'primary')));
         const charging = (e.chargers || []).filter((c) => c.state === 'charging');
         return card({ title: t('Power price'), sub: (ZONES().find(([z]) => z === e.zone) || [, e.zone])[1] },
           big(e.now ? kr(e.now.nok_per_kwh) : '–', 'kr/kWh'),
           priceBars(e.today, true),
           e.tibber && e.tibber.live_w != null ? row(t('Using now'), Math.round(e.tibber.live_w).toLocaleString(lang) + ' W') : null,
           charging.length ? row(t('Charging'), charging.map((c) => c.name + ' ' + kr(c.power_kw) + ' kW').join(', ')) : null,
-          h('div', { class: 'actions' }, btn(t('Open Power'), () => go('strom'))));
+          h('div', { class: 'actions' }, btn(t('Open Power'), () => go('power'))));
       },
     },
     weather: {
@@ -1414,16 +1423,16 @@
         const d = store.mediaHome;
         if (!d) {
           return card({ title: t('Films and series'), sub: 'AuraMediaManager', head: pill(t('Off')) },
-            empty(t('AuraMediaManager is turned off.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('bibliotek'))));
+            empty(t('AuraMediaManager is turned off.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('library'))));
         }
         const st = d.stats || {};
         const recent = [...(d.recent_movies || []), ...(d.recent_shows || [])]
           .sort((a, b) => String(b.added_at).localeCompare(String(a.added_at))).slice(0, 6);
         return card({ title: t('Films and series'), sub: t('{movies} films · {shows} series', { movies: num(st.movies), shows: num(st.shows) }) },
-          recent.length ? h('div', { class: 'poster-strip' }, recent.map((m) => posterFig(m, () => { store.mmLib.view = m.episode_count != null ? 'shows' : 'movies'; store.mmLib.open = m.id; go('bibliotek'); }))) : empty(t('Nothing found yet.')),
+          recent.length ? h('div', { class: 'poster-strip' }, recent.map((m) => posterFig(m, () => { store.mmLib.view = m.episode_count != null ? 'shows' : 'movies'; store.mmLib.open = m.id; go('library'); }))) : empty(t('Nothing found yet.')),
           h('div', { class: 'rows' },
             row(t('Home videos'), num(st.home_videos)), row(t('Music videos'), num(st.music_videos))),
-          h('div', { class: 'actions' }, btn(t('Open library'), () => go('bibliotek'))));
+          h('div', { class: 'actions' }, btn(t('Open library'), () => go('library'))));
       },
     },
     devices: {
@@ -1433,7 +1442,7 @@
         return card({ title: t('Paired devices'), sub: tn(list.length, '{n} device', '{n} devices') },
           list.length ? h('div', { class: 'rows' }, list.slice(0, 10).map((d) => h('div', { class: 'row' },
             h('div', {}, h('div', { class: 'row-title' }, d.name || d.id), h('div', { class: 'row-sub' }, deviceType(d.type)))))) : empty(t('No devices are connected yet.')),
-          h('div', { class: 'actions' }, btn(t('See devices'), () => go('enheter'))));
+          h('div', { class: 'actions' }, btn(t('See devices'), () => go('devices'))));
       },
     },
   };
@@ -1448,7 +1457,7 @@
   function weatherCard() {
     const info = store.info;
     const wx = info && info.weather;
-    if (!info || !info.place) return card({ title: t('Weather'), sub: 'Yr' }, empty(info ? t('Pick a place to see the forecast.') : t('Loading …')), info ? h('div', { class: 'actions' }, btn(t('Set up'), () => go('integrasjoner'), 'primary')) : null);
+    if (!info || !info.place) return card({ title: t('Weather'), sub: 'Yr' }, empty(info ? t('Pick a place to see the forecast.') : t('Loading …')), info ? h('div', { class: 'actions' }, btn(t('Set up'), () => go('integrations'), 'primary')) : null);
     if (!wx || !wx.now) return card({ title: t('Weather'), sub: info.place }, empty(info.weather_error || t('No answer')));
     const days = (wx.days || []).slice(0, 5);
     return card({ title: t('Weather'), sub: info.place },
@@ -1465,7 +1474,7 @@
   function departuresCard() {
     const info = store.info;
     const boards = (info && info.departures) || [];
-    if (!boards.length) return card({ title: t('Departures'), sub: 'Entur' }, empty(info ? t('Pick the stops you use.') : t('Loading …')), info ? h('div', { class: 'actions' }, btn(t('Set up'), () => go('integrasjoner'), 'primary')) : null);
+    if (!boards.length) return card({ title: t('Departures'), sub: 'Entur' }, empty(info ? t('Pick the stops you use.') : t('Loading …')), info ? h('div', { class: 'actions' }, btn(t('Set up'), () => go('integrations'), 'primary')) : null);
     const mins = (s) => { const m = Math.round((new Date(s) - Date.now()) / 60000); return m <= 0 ? t('Now') : m < 15 ? t('{n} min', { n: m }) : hhmm(s); };
     return card({ title: t('Departures'), sub: 'Entur' },
       ...boards.map((b) => h('div', {},
@@ -1666,6 +1675,8 @@
   const fmtSize = (b) => { const u = 'B KB MB GB TB'.split(' '); let i = 0; b = Number(b || 0); while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return num(b, i > 2 ? 1 : 0) + ' ' + u[i]; };
   const fmtDur = (ms) => { if (!ms) return ''; const m = Math.round(ms / 60000); return m >= 60 ? t('{h} h {m} min', { h: Math.floor(m / 60), m: m % 60 }) : t('{m} min', { m }); };
 
+  // What the page shows from the status: the page is drawn again only when this changes.
+  const mmSig = (st) => st ? JSON.stringify([st.enabled, st.scanning, st.scanned_at, st.error, st.stats, st.tmdb.working, st.tmdb.error, st.tmdb.active, st.folders]) : '';
   async function refreshMM(lib) {
     const d = await tryApi('/api/v1/media/admin');
     if (store.needLogin) return showLogin();
@@ -1675,20 +1686,24 @@
     // A finished scan or TMDB lookup brings new films: load the library again.
     const changed = was && st && (was.scanned_at !== st.scanned_at || (was.tmdb.working && !st.tmdb.working));
     if ((lib || changed) && st && st.enabled) await loadMMLib();
-    if ((store.tab === 'bibliotek' || store.tab === 'media') && !document.activeElement.matches('input, select, textarea')) renderPage();
+    const differs = lib || !was || mmSig(was) !== mmSig(st);
+    if (differs && (store.tab === 'library' || store.tab === 'media') && !busyUI()) renderPage();
     // While AuraCore scans or fetches posters, follow along every two seconds.
     clearTimeout(store.mmPoll);
-    if ((store.tab === 'bibliotek' || store.tab === 'media') && st && st.enabled && (st.scanning || st.tmdb.working || !st.scanned_at)) store.mmPoll = setTimeout(() => refreshMM(false), 2000);
+    if ((store.tab === 'library' || store.tab === 'media') && st && st.enabled && (st.scanning || st.tmdb.working || !st.scanned_at)) store.mmPoll = setTimeout(() => refreshMM(false), 2000);
   }
+  /** Saves media settings and draws the page once. Turning the module on or changing folders starts a scan,
+   *  which refreshMM follows; other settings need nothing more. */
   async function mmConfig(body) {
     setSave(t('Saving …'));
+    const rescan = 'enabled' in body || 'folders' in body;
     try {
       store.mm = await api('/api/v1/media/config', { method: 'PUT', body });
       setSave(t('Saved'), 'ok');
-      if (store.mm.status.enabled) loadMMLib().then(() => renderPage());
+      if (rescan && store.mm.status.enabled) await loadMMLib();
     } catch (e) { handleError(e, t('Could not save')); }
     renderPage();
-    refreshMM(false); // follow the scan that a change starts
+    if (rescan) setTimeout(() => refreshMM(false), 1500);
   }
   async function loadMMLib() {
     const L = store.mmLib;
@@ -2241,7 +2256,7 @@
         sw(t('Home videos only for adults'), ac.home_videos === 'adults', (on) => setAc({ home_videos: on ? 'adults' : 'all' })),
         field(t('Age ratings from'), select([['', t('Same as the TMDB language ({country})', { country: mm.default_country || 'US' })], ['NO', 'Norge'], ['SE', 'Sverige'], ['DK', 'Danmark'], ['FI', 'Suomi'], ['DE', 'Deutschland'], ['GB', 'United Kingdom'], ['US', 'United States']], ac.country || '', (v) => setAc({ country: v })),
           t('Ratings come from TMDB. Profiles and their age group are set under Sync.')),
-        h('div', { class: 'actions' }, btn(t('Go to profiles'), () => go('synk'), 'small'))),
+        h('div', { class: 'actions' }, btn(t('Go to profiles'), () => go('sync'), 'small'))),
       card({ title: t('Library on Aura devices'), sub: t('How films and series show on AuraBox and the apps') },
         subhead(t('Sections')),
         [['movies', t('Films')], ['shows', t('Series')], ['home', t('Home videos')], ['music', t('Music videos')]].map(([id, label]) => sw(label, sections.includes(id), (on) => toggleSection(id, on))),
@@ -2251,7 +2266,7 @@
   }
 
   const PAGES = {
-    bibliotek() {
+    library() {
       const mm = store.mm;
       if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaManager' }, empty(t('Loading …')))]; }
       const st = mm.status, L = store.mmLib, s = st.stats || {};
@@ -2284,7 +2299,7 @@
           onClick: async () => { L.view = id; L.items = null; renderPage(); await loadMMLib(); renderPage(); } }, label, h('span', { class: 'count' }, num(n || 0))))),
         items == null ? empty(t('Loading …')) : items.length ? list : empty(L.q ? t('No results.') : t('Nothing here yet.')))];
     },
-    oversikt() {
+    overview() {
       const editing = !!store.editHome;
       const ids = homeModules();
       const cards = ids.map((id) => {
@@ -2316,7 +2331,7 @@
       return [bar, ...cards, add];
     },
 
-    strom() {
+    power() {
       const e = store.energy || { today: [], tomorrow: [], chargers: [], tibber: {}, easee: {}, zaptec: {} };
       const tb = e.tibber || {};
       const zone = select([['', t('Not set')], ...ZONES()], e.zone || '', (v) => energyPut('/api/v1/energy/price', { zone: v, include_vat: e.include_vat }, t('Saved')));
@@ -2357,7 +2372,7 @@
         account('Easee', '/api/v1/energy/easee', e.easee || {}), account('Zaptec', '/api/v1/energy/zaptec', e.zaptec || {})];
     },
 
-    hjem() {
+    home() {
       const hm = store.home;
       if (!homeReady()) {
         // Nothing connected yet: the two ways in (Home Assistant or a Hue bridge) side by side.
@@ -2407,7 +2422,7 @@
       return [
         h('div', { class: 'wide-row page-bar' },
           h('div', { class: 'room-pills', role: 'group', 'aria-label': t('Rooms') }, roomPill(t('All rooms'), ''), hm.rooms.map((r) => roomPill(r, r))),
-          h('button', { type: 'button', class: 'btn primary', onClick: () => go('integrasjoner') }, svg('M12 5v14M5 12h14'), t('Add device'))),
+          h('button', { type: 'button', class: 'btn primary', onClick: () => go('integrations') }, svg('M12 5v14M5 12h14'), t('Add device'))),
         ...(cards.length ? cards : [card({ title: t('No devices'), cls: 'wide' }, empty(t('Home Assistant has no lights, switches or sensors in this room.')))]),
       ];
     },
@@ -2453,7 +2468,7 @@
         card({ title: t('Films and series'), sub: t('More settings') },
           sw(t('Subtitles'), cfg.subtitles_enabled !== false, (on) => saveSettings((c) => { c.subtitles_enabled = on; })),
           h('p', { class: 'help' }, t('Playback, age limits, TMDB and tidying are under Media library → Settings.')),
-          h('div', { class: 'actions' }, btn(t('Go to Media library'), () => { store.mmLib.section = 'settings'; go('bibliotek'); }))),
+          h('div', { class: 'actions' }, btn(t('Go to Media library'), () => { store.mmLib.section = 'settings'; go('library'); }))),
 
         card({ title: 'Metadata', sub: 'MusicBrainz · Cover Art Archive' },
           sw('MusicBrainz', meta.musicbrainz !== false, (on) => setMeta((m) => { m.musicbrainz = on; })),
@@ -2467,7 +2482,7 @@
       ];
     },
 
-    enheter() {
+    devices() {
       const list = devices();
       const box = (store.settings && store.settings.aurabox) || {};
       const byId = Object.fromEntries(list.map((d) => [d.id, d.name]));
@@ -2545,7 +2560,7 @@
       ];
     },
 
-    synk() {
+    sync() {
       const cfg = store.settings || {};
       const profiles = store.profiles;
       const statsBox = h('div', { class: 'fields' });
@@ -2610,7 +2625,7 @@
       ];
     },
 
-    integrasjoner() {
+    integrations() {
       const cfg = store.settings || {}, tsCfg = cfg.tailscale || {}, ts = store.ts || {};
       const setTs = (fn) => saveSettings((c) => { c.tailscale = c.tailscale || {}; fn(c.tailscale); }).then(async () => { store.ts = await tryApi('/api/v1/tailscale/status'); });
       const oauthOut = h('span', { class: 'result' });
@@ -2722,7 +2737,7 @@
   });
   $('#quick').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { toggleQuick(false); $('#fab').focus(); } });
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
-  store.tab = TABS.some(([id]) => id === location.hash.slice(1)) ? location.hash.slice(1) : 'oversikt';
+  { const h0 = OLD_TABS[location.hash.slice(1)] || location.hash.slice(1); store.tab = TABS.some(([id]) => id === h0) ? h0 : 'overview'; if (h0 !== location.hash.slice(1)) history.replaceState(null, '', '#' + store.tab); }
   applyStatic();
   {
     const nest = new URLSearchParams(location.search).get('nest');
@@ -2737,13 +2752,13 @@
   setInterval(async () => {
     ticks++;
     if (document.hidden || !$('#quick').hidden) return;
-    if (store.tab === 'oversikt') { if (ticks % 6 === 0) load(); }
+    if (store.tab === 'overview') { if (ticks % 6 === 0) load(); }
     // Live-ish smart home: refresh every 10 s while the Home page is open, unless a slider is being dragged.
-    else if (store.tab === 'hjem' && homeReady() && !document.activeElement.matches('input, select')) {
+    else if (store.tab === 'home' && homeReady() && !document.activeElement.matches('input, select')) {
       const before = JSON.stringify({ ...store.home, updated_at: 0 });
       await refreshHome();
       // Redraw only when something changed, so a click is never lost to a redraw.
-      if (store.tab === 'hjem' && JSON.stringify({ ...store.home, updated_at: 0 }) !== before) renderPage();
+      if (store.tab === 'home' && JSON.stringify({ ...store.home, updated_at: 0 }) !== before) renderPage();
     }
   }, 10_000);
   load();

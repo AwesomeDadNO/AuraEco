@@ -118,7 +118,7 @@ func (s *Server) nestLink(w http.ResponseWriter, r *http.Request) {
 // nestCallback is where Google sends the owner back with a code, which is traded for a refresh token.
 func (s *Server) nestCallback(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	back := func(result string) { http.Redirect(w, r, "/?nest="+result+"#integrasjoner", http.StatusFound) }
+	back := func(result string) { http.Redirect(w, r, "/?nest="+result+"#integrations", http.StatusFound) }
 	if !s.nest.take(q.Get("state")) {
 		back("expired")
 		return
@@ -131,7 +131,7 @@ func (s *Server) nestCallback(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	refresh, err := s.home.NestExchange(ctx, s.store.Get().SmartHome.Nest, q.Get("code"), nestRedirectURI(r))
 	if err != nil {
-		s.home.Logf("Nest: kobling feilet: %v", err)
+		s.home.Logf("Nest: linking failed: %v", err)
 		back("failed")
 		return
 	}
@@ -176,7 +176,7 @@ func (s *Server) nestStream(w http.ResponseWriter, r *http.Request) {
 		err = s.home.NestStopStream(ctx, in.ID, in.Session)
 		out = map[string]any{"ok": true}
 	default:
-		writeErr(w, http.StatusBadRequest, "Ugyldig handling.")
+		writeErr(w, http.StatusBadRequest, "Unknown action.")
 		return
 	}
 	if err != nil {

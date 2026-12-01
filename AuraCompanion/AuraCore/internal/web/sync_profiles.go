@@ -17,7 +17,7 @@ func (s *Server) requireProfileManager(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.loggedIn(r); ok {
 			if r.Method != http.MethodGet && (r.Header.Get("X-Aura-Profile-Management") != "1" || r.Header.Get("Sec-Fetch-Site") == "cross-site") {
-				writeErr(w, http.StatusForbidden, "Profilhandling må startes fra AuraCore.")
+				writeErr(w, http.StatusForbidden, "Profile changes must be started from AuraCore.")
 				return
 			}
 			h(w, r)
@@ -29,22 +29,22 @@ func (s *Server) requireProfileManager(h http.HandlerFunc) http.Handler {
 
 func (s *Server) listManagedProfiles(w http.ResponseWriter, r *http.Request) {
 	if s.AuraSync == nil {
-		writeErr(w, http.StatusServiceUnavailable, "AuraSync er slått av.")
+		writeErr(w, http.StatusServiceUnavailable, "AuraSync is turned off.")
 		return
 	}
 	rows, err := s.db.GetUserProfiles(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profiler.")
+		writeErr(w, 500, "Could not read the profiles.")
 		return
 	}
 	aliases, err := s.AuraSync.ProfileAliases(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profilkoblinger.")
+		writeErr(w, 500, "Could not read the profile links.")
 		return
 	}
 	archives, err := s.AuraSync.ProfileArchives(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profilbackuper.")
+		writeErr(w, 500, "Could not read the profile backups.")
 		return
 	}
 	type managedProfile struct {
@@ -69,14 +69,14 @@ func (s *Server) listManagedProfiles(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) manageSyncProfile(w http.ResponseWriter, r *http.Request) {
 	if s.AuraSync == nil {
-		writeErr(w, 503, "AuraSync er slått av.")
+		writeErr(w, 503, "AuraSync is turned off.")
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	id := r.PathValue("id")
 	if !syncProfileID.MatchString(id) {
-		writeErr(w, 400, "Ugyldig profil-ID.")
+		writeErr(w, 400, "Invalid profile ID.")
 		return
 	}
 	if operation := r.PathValue("operation"); operation != "" && operation != "backup" {
@@ -85,30 +85,30 @@ func (s *Server) manageSyncProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if r.PathValue("operation") == "backup" {
 		if err := s.AuraSync.DeleteProfileArchive(r.Context(), id); err != nil {
-			writeErr(w, 500, "Kunne ikke slette backup.")
+			writeErr(w, 500, "Could not delete the backup.")
 			return
 		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 		return
 	}
 	if id == "p_admin" || id == "main" || id == "default" {
-		writeErr(w, 409, "Hovedprofilen kan ikke slettes.")
+		writeErr(w, 409, "The main profile cannot be deleted.")
 		return
 	}
 	aliases, err := s.AuraSync.ProfileAliases(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profilkoblinger.")
+		writeErr(w, 500, "Could not read the profile links.")
 		return
 	}
 	if target, retired := aliases[id]; retired {
 		if target != "" {
-			writeErr(w, 409, "Profilen er allerede slått sammen.")
+			writeErr(w, 409, "The profile is already merged.")
 			return
 		}
 	} else {
 		rows, err := s.db.GetUserProfiles(r.Context())
 		if err != nil {
-			writeErr(w, 500, "Kunne ikke lese profiler.")
+			writeErr(w, 500, "Could not read the profiles.")
 			return
 		}
 		known := false
@@ -119,16 +119,16 @@ func (s *Server) manageSyncProfile(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		if !known {
-			writeErr(w, 404, "Fant ikke profilen.")
+			writeErr(w, 404, "Profile not found.")
 			return
 		}
 		if err := s.AuraSync.RetireProfile(r.Context(), "", id, ""); err != nil {
-			writeErr(w, 500, "Kunne ikke slette profilen.")
+			writeErr(w, 500, "Could not delete the profile.")
 			return
 		}
 	}
 	if err := s.db.DeleteUserProfile(r.Context(), id); err != nil {
-		writeErr(w, 500, "Synkdata er slettet, men profilen kunne ikke fjernes.")
+		writeErr(w, 500, "The sync data was deleted, but the profile could not be removed.")
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -136,7 +136,7 @@ func (s *Server) manageSyncProfile(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mergeSyncProfiles(w http.ResponseWriter, r *http.Request) {
 	if s.AuraSync == nil {
-		writeErr(w, 503, "AuraSync er slått av.")
+		writeErr(w, 503, "AuraSync is turned off.")
 		return
 	}
 	var input struct {
@@ -154,7 +154,7 @@ func (s *Server) mergeSyncProfiles(w http.ResponseWriter, r *http.Request) {
 	defer s.mu.Unlock()
 	rows, err := s.db.GetUserProfiles(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profiler.")
+		writeErr(w, 500, "Could not read the profiles.")
 		return
 	}
 	profiles := make(map[string]database.UserProfile)
@@ -164,7 +164,7 @@ func (s *Server) mergeSyncProfiles(w http.ResponseWriter, r *http.Request) {
 	primary, ok := profiles[input.Keep]
 	secondary, exists := profiles[input.Remove]
 	if !ok || !exists || primary.AgeGroup != secondary.AgeGroup || !strings.EqualFold(strings.TrimSpace(primary.Name), strings.TrimSpace(secondary.Name)) {
-		writeErr(w, 409, "Bare profiler med samme navn og profiltype kan slås sammen.")
+		writeErr(w, 409, "Only profiles with the same name and profile type can be merged.")
 		return
 	}
 	canonical := input.Keep
@@ -173,17 +173,17 @@ func (s *Server) mergeSyncProfiles(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := s.AuraSync.RetireProfile(r.Context(), input.Keep, input.Remove, canonical); err != nil {
 		if errors.Is(err, aurasync.ErrProfileConflict) {
-			writeErr(w, 409, "En av profilene er allerede slått sammen eller slettet.")
+			writeErr(w, 409, "One of the profiles is already merged or deleted.")
 			return
 		}
-		writeErr(w, 500, "Kunne ikke slå sammen profilene.")
+		writeErr(w, 500, "Could not merge the profiles.")
 		return
 	}
 	if canonical != primary.ProfileID {
 		primary.ProfileID = canonical
 		primary.UpdatedAt = 0
 		if err := s.db.SaveUserProfile(r.Context(), primary); err != nil {
-			writeErr(w, 500, "Synkdata er slått sammen, men profildetaljene kunne ikke oppdateres.")
+			writeErr(w, 500, "The sync data was merged, but the profile details could not be updated.")
 			return
 		}
 	}
@@ -192,12 +192,12 @@ func (s *Server) mergeSyncProfiles(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) restoreDeletedSyncProfile(w http.ResponseWriter, r *http.Request) {
 	if s.AuraSync == nil {
-		writeErr(w, 503, "AuraSync er slått av.")
+		writeErr(w, 503, "AuraSync is turned off.")
 		return
 	}
 	id := r.PathValue("id")
 	if !syncProfileID.MatchString(id) || id == "p_admin" || id == "main" || id == "default" {
-		writeErr(w, 400, "Ugyldig profil-ID.")
+		writeErr(w, 400, "Invalid profile ID.")
 		return
 	}
 	var profile database.UserProfile
@@ -215,19 +215,19 @@ func (s *Server) restoreDeletedSyncProfile(w http.ResponseWriter, r *http.Reques
 	defer s.mu.Unlock()
 	aliases, err := s.AuraSync.ProfileAliases(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profilkoblinger.")
+		writeErr(w, 500, "Could not read the profile links.")
 		return
 	}
 	if target, deleted := aliases[id]; !deleted || target != "" {
-		writeErr(w, 409, "AuraCore kan bare gjenopprette en slettet profil.")
+		writeErr(w, 409, "AuraCore can only restore a deleted profile.")
 		return
 	}
 	if err := s.db.SaveUserProfile(r.Context(), profile); err != nil {
-		writeErr(w, 500, "Kunne ikke opprette profilen på nytt.")
+		writeErr(w, 500, "Could not create the profile again.")
 		return
 	}
 	if err := s.AuraSync.RestoreDeletedProfile(r.Context(), id); err != nil {
-		writeErr(w, 500, "Kunne ikke gjenåpne profilen for synkronisering.")
+		writeErr(w, 500, "Could not reopen the profile for sync.")
 		return
 	}
 	writeJSON(w, 200, map[string]bool{"ok": true})
@@ -239,7 +239,7 @@ func (s *Server) activeSyncProfile(w http.ResponseWriter, r *http.Request, id st
 	}
 	aliases, err := s.AuraSync.ProfileAliases(r.Context())
 	if err != nil {
-		writeErr(w, 500, "Kunne ikke lese profilkoblinger.")
+		writeErr(w, 500, "Could not read the profile links.")
 		return false
 	}
 	if canonical, retired := aliases[id]; retired {

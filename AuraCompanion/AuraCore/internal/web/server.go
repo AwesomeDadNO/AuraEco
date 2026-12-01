@@ -10,6 +10,7 @@ import (
 	"io/fs"
 	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"strings"
@@ -212,7 +213,18 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
-	w.Write(page)
+	w.Write(s.versioned(page))
+}
+
+// versioned adds AuraCore's version to the page's script and style addresses, so a browser never keeps
+// running the old ones after an update.
+func (s *Server) versioned(page []byte) []byte {
+	v := "?v=" + url.QueryEscape(s.Version)
+	out := string(page)
+	for _, f := range []string{"/ui/app.css", "/ui/app.js", "/ui/i18n.js", "/ui/setup.js"} {
+		out = strings.ReplaceAll(out, `"`+f+`"`, `"`+f+v+`"`)
+	}
+	return []byte(out)
 }
 
 func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
@@ -221,7 +233,8 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Write(setupHTML)
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(s.versioned(setupHTML))
 }
 
 // ---- API Handlers --------------------------------------------------------
@@ -266,7 +279,7 @@ type setupRequest struct {
 
 func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 	if s.store.Get().SetupComplete {
-		writeErr(w, http.StatusBadRequest, "Oppsett er allerede fullført.")
+		writeErr(w, http.StatusBadRequest, "Setup is already done.")
 		return
 	}
 	var in setupRequest
@@ -274,7 +287,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.Username == "" || in.Password == "" {
-		writeErr(w, http.StatusBadRequest, "Oppgi brukernavn og passord.")
+		writeErr(w, http.StatusBadRequest, "Enter a user name and a password.")
 		return
 	}
 
@@ -320,7 +333,7 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	}
 	admin := s.store.Get().Admin
 	if admin == nil || !auth.VerifyPassword(in.Password, admin.PasswordHash, admin.Salt, admin.Iterations) {
-		writeErr(w, http.StatusUnauthorized, "Feil brukernavn eller passord.")
+		writeErr(w, http.StatusUnauthorized, "Wrong user name or password.")
 		return
 	}
 
@@ -378,7 +391,7 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, auth.ErrBadCode) {
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error":  "wrong_code",
-				"detail": "Ugyldig eller utløpt paringskode.",
+				"detail": "The pairing code is wrong or has expired.",
 			})
 			return
 		}
@@ -421,12 +434,12 @@ func (s *Server) linkMe(w http.ResponseWriter, r *http.Request) {
 func (s *Server) deviceNewCode(w http.ResponseWriter, r *http.Request) {
 	dev := deviceFrom(r)
 	if !dev.CanInvite {
-		writeErr(w, http.StatusForbidden, "Enheten har ikke tilgang til å invitere.")
+		writeErr(w, http.StatusForbidden, "This device may not invite others.")
 		return
 	}
 	code, err := s.devices.NewCode(dev.ID)
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Kunne ikke generere enhetskode.")
+		writeErr(w, http.StatusInternalServerError, "Could not make a pairing code.")
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
@@ -496,7 +509,7 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 	logPath := filepath.Join(filepath.Dir(s.store.Path()), "auracore.log")
 	b, err := os.ReadFile(logPath)
 	if err != nil {
-		writeJSON(w, http.StatusOK, map[string]any{"logs": "Ingen loggfil funnet enda."})
+		writeJSON(w, http.StatusOK, map[string]any{"logs": "No log file yet."})
 		return
 	}
 	lines := strings.Split(string(b), "\n")
@@ -508,7 +521,7 @@ func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) tailscaleStatus(w http.ResponseWriter, r *http.Request) {
 	if s.TailscaleNode == nil {
-		writeJSON(w, http.StatusOK, map[string]any{"running": false, "error": "Tailscale modul ikke initialisert."})
+		writeJSON(w, http.StatusOK, map[string]any{"running": false, "error": "The Tailscale module is not started."})
 		return
 	}
 	writeJSON(w, http.StatusOK, s.TailscaleNode.Status())
@@ -568,7 +581,7 @@ func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 	if s.AuraSync != nil {
 		aliases, err := s.AuraSync.ProfileAliases(r.Context())
 		if err != nil {
-			writeErr(w, 500, "Kunne ikke lese profilkoblinger.")
+			writeErr(w, 500, "Could not read the profile links.")
 			return
 		}
 		active := profiles[:0]
@@ -588,7 +601,7 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if in.ProfileID == "" {
-		writeErr(w, http.StatusBadRequest, "Mangler profile_id")
+		writeErr(w, http.StatusBadRequest, "profile_id is missing")
 		return
 	}
 	if !s.activeSyncProfile(w, r, in.ProfileID) {
@@ -740,7 +753,7 @@ func (s *Server) loggedIn(r *http.Request) (string, bool) {
 func (s *Server) requireAdmin(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if _, ok := s.loggedIn(r); !ok {
-			writeErr(w, http.StatusUnauthorized, "Du må logge inn.")
+			writeErr(w, http.StatusUnauthorized, "Log in first.")
 			return
 		}
 		h(w, r)
@@ -754,7 +767,7 @@ func (s *Server) requireDevice(h http.HandlerFunc) http.Handler {
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error":  "unpaired",
-				"detail": "Du må koble til enheten via AuraCore.",
+				"detail": "Pair this device with AuraCore first.",
 			})
 			return
 		}
@@ -770,7 +783,7 @@ func deviceFrom(r *http.Request) config.Device {
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(v); err != nil {
-		writeErr(w, http.StatusBadRequest, "Ugyldig JSON.")
+		writeErr(w, http.StatusBadRequest, "Invalid JSON.")
 		return false
 	}
 	return true

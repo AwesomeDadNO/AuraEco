@@ -67,7 +67,7 @@ func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 		} else if dev, ok := signurl.Verify(s.store, r); ok && files {
 			who.dev, who.admin = dev, dev.ID == "admin"
 		} else {
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unpaired", "detail": "Du må koble til enheten via AuraCore."})
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unpaired", "detail": "Pair this device with AuraCore first."})
 			return
 		}
 		if !s.store.Get().MediaManager.Enabled {

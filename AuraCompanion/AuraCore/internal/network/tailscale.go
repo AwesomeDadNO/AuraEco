@@ -110,7 +110,7 @@ func (n *TailscaleNode) Start(ctx context.Context, handler http.Handler) error {
 				n.ip = st.Self.TailscaleIPs[0].String()
 				n.magic = strings.TrimRight(st.Self.DNSName, ".")
 				n.mu.Unlock()
-				log.Printf("Tailscale fjernadgang aktiv på %s (MagicDNS: %s)", n.ip, n.magic)
+				log.Printf("Tailscale remote access on %s (MagicDNS: %s)", n.ip, n.magic)
 				break
 			}
 		}

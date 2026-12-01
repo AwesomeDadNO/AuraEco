@@ -77,24 +77,24 @@ func run() string {
 
 	store, err := config.Open(*cfgPath)
 	if err != nil {
-		fatal("Kunne ikke lese innstillingene: %v", err)
+		fatal("Could not read the settings: %v", err)
 	}
 
 	dbPath := filepath.Join(filepath.Dir(store.Path()), "auracore.db")
 	db, err := database.Open(dbPath)
 	if err != nil {
-		fatal("Kunne ikke åpne databasen: %v", err)
+		fatal("Could not open the database: %v", err)
 	}
 	defer db.Close()
 
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {
 		if url, ok := runningCore(*addr); ok {
-			log.Printf("AuraCore kjører allerede: %s", url)
+			log.Printf("AuraCore is already running: %s", url)
 			openBrowser(url, *openFlag)
 			return ""
 		}
-		fatal("Kan ikke bruke %s: %v", *addr, err)
+		fatal("Cannot use %s: %v", *addr, err)
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 
@@ -145,11 +145,11 @@ func run() string {
 			return "", false
 		})
 		if err != nil {
-			log.Printf("AuraSync kunne ikke startes: %v", err)
+			log.Printf("AuraSync could not start: %v", err)
 		} else {
 			srv.AuraSync = syncSvc
 			defer syncSvc.Close()
-			log.Printf("AuraSync modul aktiv")
+			log.Printf("AuraSync module on")
 		}
 	}
 
@@ -158,11 +158,11 @@ func run() string {
 		amcSvc := amc.New(store, filepath.Dir(store.Path()), version)
 		amcSvc.Port = port
 		if err := amcSvc.Start(ctx); err != nil {
-			log.Printf("AMC kunne ikke startes: %v", err)
+			log.Printf("AMC could not start: %v", err)
 		} else {
 			srv.AMC = amcSvc
 			defer amcSvc.Close()
-			log.Printf("AMC modul aktiv (Musikk: %s)", store.Get().EffectiveMusicDir())
+			log.Printf("AMC module on (music: %s)", store.Get().EffectiveMusicDir())
 		}
 	}
 
@@ -182,7 +182,7 @@ func run() string {
 			log.Printf("discovery off: %v", err)
 		} else {
 			go d.Serve()
-			log.Printf("AuraConnect discovery aktiv på UDP %d", *discoveryPort)
+			log.Printf("AuraConnect discovery on UDP %d", *discoveryPort)
 		}
 	}
 
@@ -214,7 +214,7 @@ func run() string {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(shutdownCtx)
-	log.Printf("AuraCore er stoppet.")
+	log.Printf("AuraCore has stopped.")
 	return action
 }
 
@@ -255,8 +255,8 @@ func ensureIdentity(store *config.Store) {
 }
 
 func banner(local, cfg string, port int) {
-	log.Printf("AuraCore kjører. Admin GUI: %s", local)
-	log.Printf("Innstillinger: %s", cfg)
+	log.Printf("AuraCore is running. Admin page: %s", local)
+	log.Printf("Settings: %s", cfg)
 }
 
 func setupLog(dir string) func() {

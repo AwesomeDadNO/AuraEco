@@ -176,7 +176,7 @@ func (s *Service) authorize(next http.Handler) http.Handler {
 		}
 
 		if profile == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "detail": "Du må koble til via AuraCore."})
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "detail": "Pair this device with AuraCore first."})
 			return
 		}
 

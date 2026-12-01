@@ -152,7 +152,7 @@ func (s *Service) index(w http.ResponseWriter) *library.Index {
 
 func (s *Service) noLibrary(w http.ResponseWriter) bool {
 	if s.Library == nil {
-		writeErr(w, http.StatusServiceUnavailable, "Musikkbiblioteket er ikke tilgjengelig.")
+		writeErr(w, http.StatusServiceUnavailable, "The music library is not available.")
 		return true
 	}
 	return false
@@ -245,7 +245,7 @@ func (s *Service) libArtist(w http.ResponseWriter, r *http.Request) {
 	}
 	a := ix.Artist(r.PathValue("id"))
 	if a == nil {
-		writeErr(w, http.StatusNotFound, "Ingen slik artist.")
+		writeErr(w, http.StatusNotFound, "No such artist.")
 		return
 	}
 	v := s.views(r, ix)
@@ -259,7 +259,7 @@ func (s *Service) libAlbums(w http.ResponseWriter, r *http.Request) {
 	}
 	sortBy := r.URL.Query().Get("sort")
 	if sortBy != "" && sortBy != "name" && sortBy != "recent" && sortBy != "year" {
-		writeErr(w, http.StatusBadRequest, "sort må være name, recent eller year.")
+		writeErr(w, http.StatusBadRequest, "sort must be name, recent or year.")
 		return
 	}
 	writeLib(w, r, ix, page(ix, r, ix.Albums(sortBy), s.views(r, ix).albums))
@@ -272,7 +272,7 @@ func (s *Service) libAlbum(w http.ResponseWriter, r *http.Request) {
 	}
 	a := ix.Album(r.PathValue("id"))
 	if a == nil {
-		writeErr(w, http.StatusNotFound, "Ingen slikt album.")
+		writeErr(w, http.StatusNotFound, "No such album.")
 		return
 	}
 	v := s.views(r, ix)
@@ -292,7 +292,7 @@ func (s *Service) libTrack(w http.ResponseWriter, r *http.Request) {
 	}
 	t := ix.Track(r.PathValue("id"))
 	if t == nil {
-		writeErr(w, http.StatusNotFound, "Ingen slikt spor.")
+		writeErr(w, http.StatusNotFound, "No such track.")
 		return
 	}
 	writeLib(w, r, ix, s.views(r, ix).track(t))
@@ -305,7 +305,7 @@ func (s *Service) libSearch(w http.ResponseWriter, r *http.Request) {
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" || len(q) > 200 {
-		writeErr(w, http.StatusBadRequest, "q er påkrevd (maks 200 tegn).")
+		writeErr(w, http.StatusBadRequest, "q is required (at most 200 characters).")
 		return
 	}
 	limit, err := strconv.Atoi(r.URL.Query().Get("limit"))
@@ -328,25 +328,25 @@ func (s *Service) libCover(w http.ResponseWriter, r *http.Request) {
 	}
 	a := ix.Album(r.PathValue("id"))
 	if a == nil {
-		writeErr(w, http.StatusNotFound, "Ingen slikt album.")
+		writeErr(w, http.StatusNotFound, "No such album.")
 		return
 	}
 	size := 512
 	if v := r.URL.Query().Get("size"); v != "" {
 		n, err := strconv.Atoi(v)
 		if err != nil || !library.CoverSizes[n] {
-			writeErr(w, http.StatusBadRequest, "size må være 0, 128, 256, 512 eller 1024.")
+			writeErr(w, http.StatusBadRequest, "size must be 0, 128, 256, 512 or 1024.")
 			return
 		}
 		size = n
 	}
 	img, mime, err := s.Library.Cover(a, size)
 	if errors.Is(err, library.ErrNoCover) {
-		writeErr(w, http.StatusNotFound, "Dette albumet har ikke omslag.")
+		writeErr(w, http.StatusNotFound, "This album has no cover.")
 		return
 	}
 	if err != nil {
-		writeErr(w, http.StatusInternalServerError, "Kunne ikke lese omslaget.")
+		writeErr(w, http.StatusInternalServerError, "Could not read the cover.")
 		return
 	}
 	w.Header().Set("Content-Type", mime)
@@ -362,15 +362,15 @@ func (s *Service) libStream(w http.ResponseWriter, r *http.Request) {
 	f, t, err := ix.Open(r.PathValue("id"))
 	if err != nil {
 		if os.IsNotExist(err) {
-			writeErr(w, http.StatusNotFound, "Ingen slikt spor.")
+			writeErr(w, http.StatusNotFound, "No such track.")
 		} else {
-			writeErr(w, http.StatusInternalServerError, "Kunne ikke åpne filen.")
+			writeErr(w, http.StatusInternalServerError, "Could not open the file.")
 		}
 		return
 	}
 	defer f.Close()
 	if !s.Library.Contains(t.Path) {
-		writeErr(w, http.StatusNotFound, "Ingen slikt spor.")
+		writeErr(w, http.StatusNotFound, "No such track.")
 		return
 	}
 	w.Header().Set("Content-Type", library.MimeTypes[t.Format])

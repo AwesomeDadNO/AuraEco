@@ -132,12 +132,12 @@ func (s *Service) musicStatus(w http.ResponseWriter, r *http.Request) {
 func (s *Service) musicDiscover(w http.ResponseWriter, r *http.Request) {
 	m := s.store.Get().AMC.Metadata
 	if !m.MusicBrainz {
-		writeJSON(w, http.StatusConflict, map[string]any{"status": "unavailable", "error": "MusicBrainz er slått av."})
+		writeJSON(w, http.StatusConflict, map[string]any{"status": "unavailable", "error": "MusicBrainz is turned off."})
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" || len(q) > 200 {
-		writeErr(w, http.StatusBadRequest, "Skriv inn et søk.")
+		writeErr(w, http.StatusBadRequest, "Type something to search for.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -157,7 +157,7 @@ func (s *Service) musicDiscover(w http.ResponseWriter, r *http.Request) {
 func (s *Service) musicSearch(w http.ResponseWriter, r *http.Request) {
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" || len(q) > 200 {
-		writeErr(w, http.StatusBadRequest, "Skriv inn et søk.")
+		writeErr(w, http.StatusBadRequest, "Type something to search for.")
 		return
 	}
 	types := r.URL.Query().Get("types")
@@ -178,7 +178,7 @@ func (s *Service) musicSearch(w http.ResponseWriter, r *http.Request) {
 
 	m := s.store.Get().AMC.Metadata
 	if !m.MusicBrainz {
-		out["error"] = "MusicBrainz er slått av; bare biblioteket er søkt i."
+		out["error"] = "MusicBrainz is turned off; only the library was searched."
 		writeJSON(w, http.StatusOK, out)
 		return
 	}
@@ -241,12 +241,12 @@ func (s *Service) musicSearch(w http.ResponseWriter, r *http.Request) {
 func (s *Service) metadataSearch(w http.ResponseWriter, r *http.Request) {
 	m := s.store.Get().AMC.Metadata
 	if !m.MusicBrainz {
-		writeErr(w, http.StatusConflict, "MusicBrainz er slått av.")
+		writeErr(w, http.StatusConflict, "MusicBrainz is turned off.")
 		return
 	}
 	q := strings.TrimSpace(r.URL.Query().Get("q"))
 	if q == "" || len(q) > 200 {
-		writeErr(w, http.StatusBadRequest, "Skriv inn et søk.")
+		writeErr(w, http.StatusBadRequest, "Type something to search for.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
@@ -261,7 +261,7 @@ func (s *Service) metadataSearch(w http.ResponseWriter, r *http.Request) {
 
 func readJSON(w http.ResponseWriter, r *http.Request, v any) bool {
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<16)).Decode(v); err != nil {
-		writeErr(w, http.StatusBadRequest, "Ugyldig JSON.")
+		writeErr(w, http.StatusBadRequest, "Invalid JSON.")
 		return false
 	}
 	return true

@@ -16,18 +16,18 @@
   self.statusItem = [[NSStatusBar systemStatusBar]
       statusItemWithLength:NSVariableStatusItemLength];
   NSMenu *menu = [[NSMenu alloc] init];
-  NSMenuItem *state = [[NSMenuItem alloc] initWithTitle:@"AuraCore kobler til …"
+  NSMenuItem *state = [[NSMenuItem alloc] initWithTitle:@"AuraCore is connecting …"
                                                 action:nil
                                          keyEquivalent:@""];
   state.tag = 100;
   [menu addItem:state];
   [menu addItem:[NSMenuItem separatorItem]];
-  [menu addItem:[self item:@"Åpne AuraCore" action:@selector(openDashboard:)]];
+  [menu addItem:[self item:@"Open AuraCore" action:@selector(openDashboard:)]];
   [menu addItem:[self item:@"Start server" action:@selector(startServer:)]];
-  [menu addItem:[self item:@"Start server på nytt" action:@selector(restartServer:)]];
-  [menu addItem:[self item:@"Stopp server" action:@selector(stopServer:)]];
+  [menu addItem:[self item:@"Restart server" action:@selector(restartServer:)]];
+  [menu addItem:[self item:@"Stop server" action:@selector(stopServer:)]];
   [menu addItem:[NSMenuItem separatorItem]];
-  [menu addItem:[self item:@"Avslutt AuraCore" action:@selector(quitAuraCore:)]];
+  [menu addItem:[self item:@"Quit AuraCore" action:@selector(quitAuraCore:)]];
   self.statusItem.menu = menu;
   [self refreshStatus];
   self.timer = [NSTimer scheduledTimerWithTimeInterval:2.0
@@ -53,9 +53,9 @@
     dispatch_async(dispatch_get_main_queue(), ^{
       self.active = code >= 200 && code < 300;
       NSMenuItem *state = [self.statusItem.menu itemWithTag:100];
-      state.title = self.active ? @"AuraCore aktiv" : @"AuraCore stoppet";
+      state.title = self.active ? @"AuraCore running" : @"AuraCore stopped";
       self.statusItem.button.image = [self statusImage:self.active];
-      self.statusItem.button.toolTip = self.active ? @"AuraCore kjører" : @"AuraCore er stoppet";
+      self.statusItem.button.toolTip = self.active ? @"AuraCore is running" : @"AuraCore has stopped";
       if (self.restarting && !self.active) {
         self.restarting = NO;
         [self startServer:nil];

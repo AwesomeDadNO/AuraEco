@@ -88,7 +88,7 @@ func (s *Service) LibraryChanged(ix *library.Index) {
 func (s *Service) appEvents(w http.ResponseWriter, r *http.Request) {
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeErr(w, http.StatusInternalServerError, "Streaming støttes ikke.")
+		writeErr(w, http.StatusInternalServerError, "Streaming is not supported.")
 		return
 	}
 	dev := s.deviceFrom(r)

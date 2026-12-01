@@ -452,7 +452,7 @@ func (s *Server) putMatter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.matter == nil {
-		writeErr(w, http.StatusServiceUnavailable, "Matter er ikke med i denne AuraCore.")
+		writeErr(w, http.StatusServiceUnavailable, "Matter is not included in this AuraCore.")
 		return
 	}
 	if _, err := s.store.Update(func(c *config.Config) error { c.SmartHome.Matter = in.Enabled; return nil }); err != nil {
@@ -479,7 +479,7 @@ func (s *Server) commissionMatter(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if s.matter == nil {
-		writeErr(w, http.StatusServiceUnavailable, "Matter er ikke med i denne AuraCore.")
+		writeErr(w, http.StatusServiceUnavailable, "Matter is not included in this AuraCore.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 2*time.Minute)
@@ -498,7 +498,7 @@ func (s *Server) commissionMatter(w http.ResponseWriter, r *http.Request) {
 func (s *Server) removeMatter(w http.ResponseWriter, r *http.Request) {
 	node := r.PathValue("node")
 	if s.matter == nil || strings.Trim(node, "0123456789") != "" || node == "" {
-		writeErr(w, http.StatusBadRequest, "Ugyldig enhet.")
+		writeErr(w, http.StatusBadRequest, "Unknown device.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 30*time.Second)
@@ -531,7 +531,7 @@ func (s *Server) pairHue(w http.ResponseWriter, r *http.Request) {
 	}
 	addr, err := home.NormalizeHueAddress(in.Address)
 	if err != nil || addr == "" {
-		writeErr(w, http.StatusBadRequest, "Skriv inn IP-adressen til Hue-broen.")
+		writeErr(w, http.StatusBadRequest, "Enter the IP address of the Hue bridge.")
 		return
 	}
 	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
@@ -569,7 +569,7 @@ func (s *Server) requireAdminOrRemote(h http.HandlerFunc) http.Handler {
 		}
 		dev, ok := s.devices.AuthenticateToken(auth.BearerToken(r))
 		if !ok || !dev.CanRemote {
-			writeErr(w, http.StatusUnauthorized, "Du må logge inn.")
+			writeErr(w, http.StatusUnauthorized, "Log in first.")
 			return
 		}
 		h(w, r)
@@ -637,7 +637,7 @@ func (s *Server) putHomeConfig(w http.ResponseWriter, r *http.Request) {
 		c := *in.Cinema
 		for _, id := range []string{c.OnPlay, c.OnPause, c.OnStop} {
 			if id != "" && !strings.HasPrefix(id, "scene.") && !strings.HasPrefix(id, "script.") && !strings.HasPrefix(id, "hue:scene:") {
-				writeErr(w, http.StatusBadRequest, "Kinomodus kan bare kjøre scener og skript.")
+				writeErr(w, http.StatusBadRequest, "Cinema mode can only run scenes and scripts.")
 				return
 			}
 		}

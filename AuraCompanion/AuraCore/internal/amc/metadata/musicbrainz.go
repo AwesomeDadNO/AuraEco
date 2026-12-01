@@ -235,7 +235,7 @@ func (m *MusicBrainz) fetchLive(ctx context.Context, u string) ([]byte, error) {
 		case status != http.StatusServiceUnavailable:
 			return nil, fmt.Errorf("MusicBrainz: HTTP %d", status)
 		case attempt >= 2:
-			return nil, fmt.Errorf("MusicBrainz er travelt akkurat nå (HTTP 503). Prøv igjen om litt.")
+			return nil, fmt.Errorf("MusicBrainz is busy right now (HTTP 503). Try again in a moment.")
 		}
 		select {
 		case <-ctx.Done():
