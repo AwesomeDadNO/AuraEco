@@ -91,6 +91,13 @@ type mediaView struct {
 	ix   *media.Index
 	sign *signurl.Signer
 	who  mediaWho
+	cfg  config.MediaManager
+	// The viewer: an app asks with ?profile=<id>; kids and teens get the age limits.
+	maxAge      int // -1: no limit
+	hideUnrated bool
+	noHome      bool
+	country     string
+	subLang     string
 }
 
 func (s *Server) mediaView(r *http.Request) mediaView {
@@ -99,7 +106,72 @@ func (s *Server) mediaView(r *http.Request) mediaView {
 	if who.admin {
 		id = "admin"
 	}
-	return mediaView{s: s, ix: s.media.Index(), sign: signurl.For(s.store, id), who: who}
+	cfg := s.store.Get().MediaManager
+	v := mediaView{s: s, ix: s.media.Index(), sign: signurl.For(s.store, id), who: who, cfg: cfg, maxAge: -1}
+	v.country = strings.ToUpper(strings.TrimSpace(cfg.Access.Country))
+	if v.country == "" {
+		v.country = media.CountryFromLocale(cfg.Language)
+	}
+	v.subLang = cfg.Playback.SubtitleLang
+	if v.subLang == "" {
+		v.subLang = media.LangFromLocale(cfg.Language)
+	}
+	if pid := r.URL.Query().Get("profile"); pid != "" && s.db != nil {
+		if profiles, err := s.db.GetUserProfiles(r.Context()); err == nil {
+			for _, p := range profiles {
+				if p.ProfileID != pid {
+					continue
+				}
+				switch {
+				case p.AgeGroup == "child" || p.AgeGroup == "kids" || (p.IsKids && p.AgeGroup != "teen"):
+					v.maxAge, v.hideUnrated = ageOr(cfg.Access.KidsMaxAge, 6), !cfg.Access.ShowUnratedToKids
+				case p.AgeGroup == "teen":
+					v.maxAge = ageOr(cfg.Access.TeenMaxAge, 15)
+				}
+				v.noHome = v.maxAge >= 0 && cfg.Access.HomeVideos == "adults"
+			}
+		}
+	}
+	return v
+}
+
+func ageOr(v, def int) int {
+	switch {
+	case v == 0:
+		return def
+	case v >= 99:
+		return -1
+	}
+	return v
+}
+
+// allowed applies the viewer's age limit to a film or series.
+func (v mediaView) allowed(meta *media.Meta) bool {
+	if v.maxAge < 0 {
+		return true
+	}
+	age, ok := meta.AgeLimit(v.country)
+	if !ok {
+		return !v.hideUnrated
+	}
+	return age <= v.maxAge
+}
+
+func (v mediaView) shows() []*media.ShowGroup {
+	var out []*media.ShowGroup
+	for _, sh := range v.ix.Shows {
+		if v.allowed(v.s.media.ShowMeta(sh)) {
+			out = append(out, sh)
+		}
+	}
+	return out
+}
+
+func (v mediaView) homeVideos() []*media.File {
+	if v.noHome {
+		return nil
+	}
+	return v.ix.Home
 }
 
 func (v mediaView) url(p string) string {
@@ -134,6 +206,7 @@ type fileView struct {
 	StreamURL  string            `json:"stream_url"`
 	Subtitles  []subView         `json:"subtitles"`
 	Embedded   []media.TrackInfo `json:"embedded_subtitles,omitempty"`
+	Choice     *media.Choice     `json:"choice,omitempty"` // audio and subtitles to start with (films and episodes)
 	Audio      []media.TrackInfo `json:"audio,omitempty"`
 	Added      time.Time         `json:"added_at"`
 	// Admin only.
@@ -150,6 +223,10 @@ func (v mediaView) file(f *media.File) fileView {
 	for _, sb := range f.Subs {
 		out.Subtitles = append(out.Subtitles, subView{ID: sb.ID, Lang: sb.Lang, Forced: sb.Forced, SDH: sb.SDH, Format: sb.Format,
 			URL: v.url("/api/v1/media/subtitles/" + sb.ID), RawURL: v.url("/api/v1/media/subtitles/"+sb.ID) + rawSuffix(v)})
+	}
+	if f.Kind == media.Movie || f.Kind == media.Episode {
+		c := media.Choose(f, v.cfg.Playback, v.subLang)
+		out.Choice = &c
 	}
 	if v.who.admin {
 		g := f.Guess
@@ -183,21 +260,27 @@ type movieView struct {
 	DurationMs  int64      `json:"duration_ms,omitempty"`
 	Added       time.Time  `json:"added_at"`
 	Versions    int        `json:"versions"`
+	Age         *int       `json:"age_limit,omitempty"`
+	AgeRating   string     `json:"age_rating,omitempty"`
 	Files       []fileView `json:"files,omitempty"`
 	Extras      []fileView `json:"extras,omitempty"`
 }
 
 func (v mediaView) movie(m *media.MovieGroup, full bool) movieView {
 	out := movieView{ID: m.ID, Title: m.Title, Year: m.Year, Added: m.AddedAt, Versions: len(m.Files)}
-	if len(m.Files) > 0 {
-		out.Quality, out.DurationMs = m.Files[0].Quality, m.Files[0].Probe.DurationMs
-		if m.Files[0].LocalPoster() != "" {
+	files := media.OrderVersions(m.Files, v.cfg.Playback.Quality)
+	if len(files) > 0 {
+		out.Quality, out.DurationMs = files[0].Quality, files[0].Probe.DurationMs
+		if files[0].LocalPoster() != "" {
 			out.PosterURL = v.url("/api/v1/media/image/poster/" + m.ID)
 		}
 	}
 	if meta := v.s.media.MovieMeta(m); meta != nil {
 		out.Title, out.Year, out.Original, out.Overview, out.Tagline = meta.Title, meta.Year, meta.Original, meta.Overview, meta.Tagline
 		out.Genres, out.Rating, out.Runtime, out.Cast, out.TMDBID = meta.Genres, meta.Rating, meta.Runtime, meta.Cast, meta.TMDBID
+		if age, ok := meta.AgeLimit(v.country); ok {
+			out.Age, out.AgeRating = &age, meta.Ratings[v.country]
+		}
 		if meta.Poster != "" {
 			out.PosterURL = v.url("/api/v1/media/image/poster/" + m.ID)
 		}
@@ -209,7 +292,7 @@ func (v mediaView) movie(m *media.MovieGroup, full bool) movieView {
 		}
 	}
 	if full {
-		for _, f := range m.Files {
+		for _, f := range files {
 			out.Files = append(out.Files, v.file(f))
 		}
 		for _, f := range m.Extras {
@@ -248,6 +331,7 @@ type showView struct {
 	PosterURL   string       `json:"poster_url,omitempty"`
 	BackdropURL string       `json:"backdrop_url,omitempty"`
 	Seasons     int          `json:"season_count"`
+	Age         *int         `json:"age_limit,omitempty"`
 	Episodes    int          `json:"episode_count"`
 	Added       time.Time    `json:"added_at"`
 	SeasonList  []seasonView `json:"seasons,omitempty"`
@@ -266,6 +350,9 @@ func (v mediaView) show(sh *media.ShowGroup, full bool) showView {
 	meta := v.s.media.ShowMeta(sh)
 	if meta != nil {
 		out.Title, out.Year, out.Overview, out.Genres, out.Rating, out.TMDBID = meta.Title, meta.Year, meta.Overview, meta.Genres, meta.Rating, meta.TMDBID
+		if age, ok := meta.AgeLimit(v.country); ok {
+			out.Age = &age
+		}
 		if full {
 			out.Cast = meta.Cast
 		}
@@ -346,7 +433,7 @@ func (v mediaView) clip(f *media.File) clipView {
 func (v mediaView) movies() []*media.MovieGroup {
 	var out []*media.MovieGroup
 	for _, m := range v.ix.Movies {
-		if !v.s.media.Unmatched(m) {
+		if !v.s.media.Unmatched(m) && v.allowed(v.s.media.MovieMeta(m)) {
 			out = append(out, m)
 		}
 	}
@@ -372,10 +459,10 @@ func pageJSON(w http.ResponseWriter, items any, total int, version string) {
 func (s *Server) mediaHome(w http.ResponseWriter, r *http.Request) {
 	v := s.mediaView(r)
 	st := v.ix.Stats()
-	st.Movies = len(v.movies())
 	movies := v.movies()
+	shows := v.shows()
+	st.Movies, st.Shows, st.Home = len(movies), len(shows), len(v.homeVideos())
 	slices.SortFunc(movies, func(a, b *media.MovieGroup) int { return b.AddedAt.Compare(a.AddedAt) })
-	shows := slices.Clone(v.ix.Shows)
 	slices.SortFunc(shows, func(a, b *media.ShowGroup) int { return b.AddedAt.Compare(a.AddedAt) })
 	var rm []movieView
 	for _, m := range movies[:min(20, len(movies))] {
@@ -385,13 +472,41 @@ func (s *Server) mediaHome(w http.ResponseWriter, r *http.Request) {
 	for _, sh := range shows[:min(20, len(shows))] {
 		rs = append(rs, v.show(sh, false))
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "recent_movies": rm, "recent_shows": rs, "version": v.ix.Version})
+	d := v.cfg.Display
+	sections := d.Sections
+	if len(sections) == 0 {
+		sections = []string{"movies", "shows", "home", "music"}
+	}
+	if v.noHome {
+		sections = slices.DeleteFunc(slices.Clone(sections), func(x string) bool { return x == "home" })
+	}
+	sortBy := d.Sort
+	if sortBy == "" {
+		sortBy = "title"
+	}
+	pb := v.cfg.Playback
+	if pb.SubtitleMode == "" {
+		pb.SubtitleMode = "auto"
+	}
+	if pb.Quality == "" {
+		pb.Quality = "best"
+	}
+	pb.SubtitleLang = v.subLang
+	if d.HideRecent {
+		rm, rs = nil, nil
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"stats": st, "recent_movies": rm, "recent_shows": rs, "version": v.ix.Version,
+		"sections": sections, "sort": sortBy, "show_recent": !d.HideRecent, "playback": pb, "age_limit": v.maxAge})
 }
 
 func (s *Server) mediaMovies(w http.ResponseWriter, r *http.Request) {
 	v := s.mediaView(r)
 	all := v.movies()
-	switch r.URL.Query().Get("sort") {
+	sortBy := r.URL.Query().Get("sort")
+	if sortBy == "" {
+		sortBy = v.cfg.Display.Sort
+	}
+	switch sortBy {
 	case "added":
 		slices.SortStableFunc(all, func(a, b *media.MovieGroup) int { return b.AddedAt.Compare(a.AddedAt) })
 	case "year":
@@ -408,7 +523,7 @@ func (s *Server) mediaMovies(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mediaMovie(w http.ResponseWriter, r *http.Request) {
 	v := s.mediaView(r)
 	m := v.ix.Movie(r.PathValue("id"))
-	if m == nil {
+	if m == nil || !v.allowed(s.media.MovieMeta(m)) {
 		writeErr(w, http.StatusNotFound, "No such film.")
 		return
 	}
@@ -417,8 +532,8 @@ func (s *Server) mediaMovie(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mediaShows(w http.ResponseWriter, r *http.Request) {
 	v := s.mediaView(r)
-	all := slices.Clone(v.ix.Shows)
-	if r.URL.Query().Get("sort") == "added" {
+	all := v.shows()
+	if sortBy := r.URL.Query().Get("sort"); sortBy == "added" || (sortBy == "" && v.cfg.Display.Sort == "added") {
 		slices.SortStableFunc(all, func(a, b *media.ShowGroup) int { return b.AddedAt.Compare(a.AddedAt) })
 	}
 	page, total := paged(r, all)
@@ -432,7 +547,7 @@ func (s *Server) mediaShows(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mediaShow(w http.ResponseWriter, r *http.Request) {
 	v := s.mediaView(r)
 	sh := v.ix.Show(r.PathValue("id"))
-	if sh == nil {
+	if sh == nil || !v.allowed(s.media.ShowMeta(sh)) {
 		writeErr(w, http.StatusNotFound, "No such series.")
 		return
 	}
@@ -441,7 +556,7 @@ func (s *Server) mediaShow(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mediaHomeVideos(w http.ResponseWriter, r *http.Request) {
 	v := s.mediaView(r)
-	page, total := paged(r, v.ix.Home)
+	page, total := paged(r, v.homeVideos())
 	out := make([]clipView, 0, len(page))
 	for _, f := range page {
 		out = append(out, v.clip(f))
@@ -501,13 +616,13 @@ func (s *Server) mediaSearch(w http.ResponseWriter, r *http.Request) {
 			movies = append(movies, mv)
 		}
 	}
-	for _, sh := range v.ix.Shows {
+	for _, sh := range v.shows() {
 		sv := v.show(sh, false)
 		if match(sv.Title, sh.Title) && len(shows) < 50 {
 			shows = append(shows, sv)
 		}
 	}
-	for _, f := range append(slices.Clone(v.ix.Home), v.ix.Music...) {
+	for _, f := range append(slices.Clone(v.homeVideos()), v.ix.Music...) {
 		if match(f.Title, f.Artist) && len(clips) < 50 {
 			clips = append(clips, v.clip(f))
 		}
@@ -630,7 +745,10 @@ func (s *Server) mediaImage(w http.ResponseWriter, r *http.Request) {
 // ---- Admin -------------------------------------------------------------------
 
 func (s *Server) mediaAdmin(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, map[string]any{"status": s.media.Status(), "history": s.media.History(), "kinds": media.FolderKinds})
+	mm := s.store.Get().MediaManager
+	writeJSON(w, http.StatusOK, map[string]any{"status": s.media.Status(), "history": s.media.History(), "kinds": media.FolderKinds,
+		"playback": mm.Playback, "access": mm.Access, "display": mm.Display,
+		"default_lang": media.LangFromLocale(mm.Language), "default_country": media.CountryFromLocale(mm.Language)})
 }
 
 func (s *Server) mediaConfig(w http.ResponseWriter, r *http.Request) {
@@ -640,6 +758,9 @@ func (s *Server) mediaConfig(w http.ResponseWriter, r *http.Request) {
 		TMDBKey  *string               `json:"tmdb_key"` // "" removes it; left out keeps it
 		Language *string               `json:"language"`
 		Organize *config.MediaOrganize `json:"organize"`
+		Playback *config.MediaPlayback `json:"playback"`
+		Access   *config.MediaAccess   `json:"access"`
+		Display  *config.MediaDisplay  `json:"display"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -696,6 +817,15 @@ func (s *Server) mediaConfig(w http.ResponseWriter, r *http.Request) {
 		}
 		if in.Language != nil {
 			mm.Language = *in.Language
+		}
+		if in.Playback != nil {
+			mm.Playback = *in.Playback
+		}
+		if in.Access != nil {
+			mm.Access = *in.Access
+		}
+		if in.Display != nil {
+			mm.Display = *in.Display
 		}
 		if in.Organize != nil {
 			mm.Organize = *in.Organize

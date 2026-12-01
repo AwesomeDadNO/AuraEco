@@ -74,6 +74,35 @@ type MediaManager struct {
 	TMDBKey  string        `json:"tmdb_key,omitempty"`
 	Language string        `json:"language,omitempty"` // TMDB language, e.g. "nb-NO"; empty is "en-US"
 	Organize MediaOrganize `json:"organize"`
+	Playback MediaPlayback `json:"playback"`
+	Access   MediaAccess   `json:"access"`
+	Display  MediaDisplay  `json:"display"`
+}
+
+// MediaPlayback is what Aura apps pick when a film starts: audio and subtitle language, when subtitles show,
+// and which version of a film when there are several. Languages are ISO 639-1 codes ("no", "en").
+type MediaPlayback struct {
+	AudioLang    string `json:"audio_lang,omitempty"`
+	SubtitleLang string `json:"subtitle_lang,omitempty"`
+	SubtitleMode string `json:"subtitle_mode,omitempty"` // auto (when the audio is another language), always, forced, off
+	Quality      string `json:"quality,omitempty"`       // best, 2160p, 1080p, 720p
+}
+
+// MediaAccess is who sees what. Age limits use the official ratings TMDB knows (Norwegian when the
+// country is NO). 0 means the default: 6 for kids, 15 for teens; 99 means no limit.
+type MediaAccess struct {
+	KidsMaxAge        int    `json:"kids_max_age,omitempty"`
+	TeenMaxAge        int    `json:"teen_max_age,omitempty"`
+	ShowUnratedToKids bool   `json:"show_unrated_to_kids,omitempty"`
+	HomeVideos        string `json:"home_videos,omitempty"` // all (default) or adults
+	Country           string `json:"country,omitempty"`     // rating country; empty: from the TMDB language (nb-NO → NO)
+}
+
+// MediaDisplay is how the library shows on Aura devices.
+type MediaDisplay struct {
+	Sections   []string `json:"sections,omitempty"` // movies, shows, home, music; empty: all
+	Sort       string   `json:"sort,omitempty"`     // title (default), added, year
+	HideRecent bool     `json:"hide_recent,omitempty"`
 }
 
 // MediaFolder is one folder AuraMediaManager reads. Kind is "auto" (work it out per file) or what every
@@ -151,12 +180,13 @@ type Tailscale struct {
 // SmartHome controls smart home integration. Address and APIKey are a Home Assistant
 // base URL and long-lived access token.
 type SmartHome struct {
-	Enabled bool       `json:"enabled"`
-	Address string     `json:"address,omitempty"`
-	APIKey  string     `json:"api_key,omitempty"`
-	Cinema  CinemaMode `json:"cinema"`
-	Hue     HueBridge  `json:"hue"`
-	Matter  bool       `json:"matter"` // run AuraCore's Matter controller
+	Scenes  []AuraScene `json:"scenes,omitempty"` // AuraCore's own scenes, across every system
+	Enabled bool        `json:"enabled"`
+	Address string      `json:"address,omitempty"`
+	APIKey  string      `json:"api_key,omitempty"`
+	Cinema  CinemaMode  `json:"cinema"`
+	Hue     HueBridge   `json:"hue"`
+	Matter  bool        `json:"matter"` // run AuraCore's Matter controller
 	// Bridge makes AuraCore's devices available in Google Home, Apple Home and other Matter apps.
 	Bridge MatterBridge `json:"bridge"`
 	Nest   NestConfig   `json:"nest"`
@@ -331,6 +361,23 @@ type HueBridge struct {
 	Address  string `json:"address,omitempty"` // IP or host name, no scheme
 	Username string `json:"username,omitempty"`
 	Name     string `json:"name,omitempty"`
+}
+
+// AuraScene is a scene made in AuraCore: steps on any device it knows (Hue, Tuya, Shelly, heat pumps,
+// speakers, Home Assistant …), run together.
+type AuraScene struct {
+	ID    string      `json:"id"`
+	Name  string      `json:"name"`
+	Room  string      `json:"room,omitempty"`
+	Steps []SceneStep `json:"steps"`
+}
+
+// SceneStep is one thing a scene does: an action on a device, as the home API takes it.
+type SceneStep struct {
+	EntityID string   `json:"entity_id"`
+	Action   string   `json:"action"` // on, off, brightness, temperature, mode, volume, activate
+	Value    *float64 `json:"value,omitempty"`
+	Option   string   `json:"option,omitempty"`
 }
 
 // CinemaMode runs a Home Assistant scene or script when video playback on an

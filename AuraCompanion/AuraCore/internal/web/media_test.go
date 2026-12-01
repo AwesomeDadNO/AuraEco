@@ -3,6 +3,8 @@ package web
 import (
 	"context"
 	"encoding/json"
+	"fmt"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -107,5 +109,71 @@ func TestMediaAPI(t *testing.T) {
 	})
 	if w := do("GET", "/api/v1/media/stream/"+mv.Files[0].ID, token, ""); w.Code != http.StatusForbidden {
 		t.Fatalf("no stream permission: %d", w.Code)
+	}
+}
+
+func TestMediaAgeLimits(t *testing.T) {
+	lib, data := t.TempDir(), t.TempDir()
+	for _, p := range []string{"Heat (1995)/Heat (1995).mkv", "Toy Story (1995)/Toy Story (1995).mkv", "Hjemme/VID_20230617_141502.mp4"} {
+		_ = os.MkdirAll(filepath.Join(lib, filepath.Dir(p)), 0o755)
+		_ = os.WriteFile(filepath.Join(lib, p), []byte("x"), 0o644)
+	}
+	// TMDB answers from the cache: Heat is 15 in Norway, Toy Story is for all.
+	_ = os.MkdirAll(filepath.Join(data, "media"), 0o700)
+	_ = os.WriteFile(filepath.Join(data, "media", "tmdb-cache.json"), []byte(`{
+		"movie:heat:1995": {"meta": {"tmdb_id": 949, "title": "Heat", "year": 1995, "ratings": {"NO": "15"}, "rated": true}, "at": "2026-12-01T00:00:00Z"},
+		"movie:toystory:1995": {"meta": {"tmdb_id": 862, "title": "Toy Story", "year": 1995, "ratings": {"NO": "A"}, "rated": true}, "at": "2026-12-01T00:00:00Z"}}`), 0o600)
+	store, _ := config.Open(filepath.Join(data, "config.json"))
+	_, _ = store.Update(func(c *config.Config) error {
+		c.MediaManager = config.MediaManager{Enabled: true, Language: "nb-NO", Folders: []config.MediaFolder{{Path: lib}},
+			Access: config.MediaAccess{HomeVideos: "adults"}}
+		return nil
+	})
+	db, err := database.Open(filepath.Join(data, "auracore.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	_ = db.SaveUserProfile(context.Background(), database.UserProfile{ProfileID: "p_kid", Name: "Emma", AgeGroup: "child"})
+	s := &Server{store: store, db: db, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), media: media.New(store, data)}
+	if err := s.media.Scan(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	s.registerMediaRoutes(mux)
+	code, _ := s.devices.NewCode("admin")
+	token, _, _ := s.devices.ClaimCode(code.Code, "tv-1", "Stue", "TV")
+	get := func(path string) map[string]any {
+		r := httptest.NewRequest("GET", path, nil)
+		r.RemoteAddr = "192.168.1.20:5000"
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		var out map[string]any
+		_ = json.Unmarshal(w.Body.Bytes(), &out)
+		return out
+	}
+	titles := func(m map[string]any) string {
+		var t []string
+		for _, it := range m["items"].([]any) {
+			t = append(t, it.(map[string]any)["title"].(string))
+		}
+		return strings.Join(t, ",")
+	}
+	if got := titles(get("/api/v1/media/movies")); got != "Heat,Toy Story" {
+		t.Fatalf("adult: %s", got)
+	}
+	if got := titles(get("/api/v1/media/movies?profile=p_kid")); got != "Toy Story" {
+		t.Fatalf("kid: %s", got)
+	}
+	if got := get("/api/v1/media/home-videos?profile=p_kid")["total"]; got != 0.0 {
+		t.Fatalf("home videos for a kid: %v", got)
+	}
+	if got := get("/api/v1/media/home-videos")["total"]; got != 1.0 {
+		t.Fatalf("home videos for an adult: %v", got)
+	}
+	home := get("/api/v1/media?profile=p_kid")
+	if home["age_limit"] != 6.0 || strings.Contains(fmt.Sprint(home["sections"]), "home") {
+		t.Fatalf("home for a kid: %v %v", home["age_limit"], home["sections"])
 	}
 }

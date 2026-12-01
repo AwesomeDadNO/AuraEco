@@ -29,12 +29,13 @@ import (
 
 // Device is one controllable or readable Home Assistant entity, simplified for Aura apps.
 type Device struct {
-	ID          string     `json:"id"`    // entity id, e.g. light.living_room
-	Name        string     `json:"name"`  // friendly name
-	Kind        string     `json:"kind"`  // light, switch, fan, cover, climate, lock, media, sensor, scene, script
-	Room        string     `json:"room"`  // Home Assistant area name, empty if none
-	State       string     `json:"state"` // raw Home Assistant state
-	On          bool       `json:"on"`    // lit, running, open, unlocked, playing
+	ID          string     `json:"id"`               // entity id, e.g. light.living_room
+	Name        string     `json:"name"`             // friendly name
+	Kind        string     `json:"kind"`             // light, switch, fan, cover, climate, lock, media, sensor, scene, script
+	Custom      bool       `json:"custom,omitempty"` // an AuraCore scene (editable on the admin page)
+	Room        string     `json:"room"`             // Home Assistant area name, empty if none
+	State       string     `json:"state"`            // raw Home Assistant state
+	On          bool       `json:"on"`               // lit, running, open, unlocked, playing
 	Available   bool       `json:"available"`
 	Brightness  *int       `json:"brightness,omitempty"` // 0–100 for dimmable lights that are on
 	Dimmable    bool       `json:"dimmable,omitempty"`
@@ -54,33 +55,34 @@ type Device struct {
 
 // Snapshot is what the dashboard and apps get from GET /api/v1/home.
 type Snapshot struct {
-	Configured bool              `json:"configured"`
-	Enabled    bool              `json:"enabled"`
-	Connected  bool              `json:"connected"`
-	Address    string            `json:"address,omitempty"`
-	Version    string            `json:"version,omitempty"`
-	Error      string            `json:"error,omitempty"`
-	Rooms      []string          `json:"rooms"`
-	Devices    []Device          `json:"devices"`
-	Scenes     []Device          `json:"scenes"`
-	Cinema     config.CinemaMode `json:"cinema"`
-	Hue        HueStatus         `json:"hue"`
-	Matter     MatterStatus      `json:"matter"`
-	Nest       NestStatus        `json:"nest"`
-	Gree       GreeStatus        `json:"gree"`
-	Tuya       TuyaStatus        `json:"tuya"`
-	Nobo       NoboStatus        `json:"nobo"`
-	Adax       CloudHeatStatus   `json:"adax"`
-	Mill       CloudHeatStatus   `json:"mill"`
-	Shelly     ShellyStatus      `json:"shelly"`
-	Dirigera   DirigeraStatus    `json:"dirigera"`
-	MQTT       MQTTStatus        `json:"mqtt"`
-	Airthings  CloudHeatStatus   `json:"airthings"`
-	Netatmo    CloudHeatStatus   `json:"netatmo"`
-	Sonos      SonosStatus       `json:"sonos"`
-	Cast       CastStatus        `json:"cast"`
-	Events     []HomeEvent       `json:"events"`
-	UpdatedAt  time.Time         `json:"updated_at"`
+	Configured bool               `json:"configured"`
+	Enabled    bool               `json:"enabled"`
+	Connected  bool               `json:"connected"`
+	Address    string             `json:"address,omitempty"`
+	Version    string             `json:"version,omitempty"`
+	Error      string             `json:"error,omitempty"`
+	Rooms      []string           `json:"rooms"`
+	Devices    []Device           `json:"devices"`
+	Scenes     []Device           `json:"scenes"`
+	AuraScenes []config.AuraScene `json:"aura_scenes"`
+	Cinema     config.CinemaMode  `json:"cinema"`
+	Hue        HueStatus          `json:"hue"`
+	Matter     MatterStatus       `json:"matter"`
+	Nest       NestStatus         `json:"nest"`
+	Gree       GreeStatus         `json:"gree"`
+	Tuya       TuyaStatus         `json:"tuya"`
+	Nobo       NoboStatus         `json:"nobo"`
+	Adax       CloudHeatStatus    `json:"adax"`
+	Mill       CloudHeatStatus    `json:"mill"`
+	Shelly     ShellyStatus       `json:"shelly"`
+	Dirigera   DirigeraStatus     `json:"dirigera"`
+	MQTT       MQTTStatus         `json:"mqtt"`
+	Airthings  CloudHeatStatus    `json:"airthings"`
+	Netatmo    CloudHeatStatus    `json:"netatmo"`
+	Sonos      SonosStatus        `json:"sonos"`
+	Cast       CastStatus         `json:"cast"`
+	Events     []HomeEvent        `json:"events"`
+	UpdatedAt  time.Time          `json:"updated_at"`
 }
 
 // Service talks to Home Assistant on behalf of AuraCore.
@@ -231,6 +233,7 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	s.indoorPart(ctx, sh, &snap)
 	s.sonosPart(ctx, sh.Sonos, &snap)
 	s.castPart(ctx, sh.Cast, &snap)
+	scenePart(sh.Scenes, &snap)
 
 	rooms := map[string]bool{}
 	for _, d := range snap.Devices {
@@ -441,6 +444,8 @@ func (s *Service) Do(ctx context.Context, a Action) error {
 		return s.tuyaDo(ctx, a)
 	}
 	switch {
+	case strings.HasPrefix(a.EntityID, ScenePrefix):
+		return s.sceneDo(ctx, a)
 	case strings.HasPrefix(a.EntityID, noboPrefix):
 		return s.noboDo(ctx, a)
 	case strings.HasPrefix(a.EntityID, adaxPrefix):

@@ -530,3 +530,25 @@ input.dim:disabled { opacity: .4; }
 /* Overview and smart home: two wide columns, like the mockups */
 #page[data-tab="oversikt"], #page[data-tab="hjem"] { grid-template-columns: repeat(auto-fill, minmax(420px, 1fr)); }
 @media (max-width: 700px) { #page[data-tab="oversikt"], #page[data-tab="hjem"] { grid-template-columns: 1fr; } }
+
+/* Scenes */
+.ctl-row.three { grid-template-columns: auto 1fr auto auto; }
+.scene-panel { width: min(760px, 100%); display: flex; flex-direction: column; max-height: calc(100vh - 96px); }
+.scene-head { display: flex; justify-content: space-between; align-items: center; padding: 22px 26px 8px; }
+.scene-head h2 { margin: 0; font-size: 24px; font-weight: 600; }
+.scene-body { padding: 8px 26px 12px; display: flex; flex-direction: column; gap: 14px; overflow-y: auto; }
+.scene-foot { display: flex; align-items: center; gap: 10px; padding: 16px 26px 22px; border-top: 1px solid rgba(255,255,255,.07); }
+.scene-foot > span { margin-right: auto; }
+.scene-devices { display: flex; flex-direction: column; gap: 14px; }
+.scene-room { display: flex; flex-direction: column; gap: 6px; }
+.scene-dev { display: grid; grid-template-columns: 1fr auto; gap: 12px; align-items: center; padding: 10px 14px; border-radius: 14px; background: var(--nav); border: 1px solid transparent; }
+.scene-dev.on { border-color: rgba(255,122,26,.5); }
+.scene-dev-name { display: flex; align-items: center; gap: 12px; cursor: pointer; min-width: 0; }
+.scene-dev-name input { width: 20px; height: 20px; accent-color: var(--accent); flex-shrink: 0; }
+.scene-dev-name span { display: flex; flex-direction: column; font-size: 15px; min-width: 0; }
+.scene-dev-name small { font-size: 12px; color: var(--text-2); }
+.step-ctl { display: flex; gap: 8px; align-items: center; }
+.step-ctl select { height: 40px; border-radius: 999px; border: 0; background: var(--pill); padding: 0 14px; }
+.step-val { display: inline-flex; align-items: center; gap: 6px; }
+.step-num { width: 78px; height: 40px; border-radius: 12px; border: 0; background: var(--pill); padding: 0 10px; color: var(--text); }
+@media (max-width: 640px) { .scene-dev { grid-template-columns: 1fr; } }

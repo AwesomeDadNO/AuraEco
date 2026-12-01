@@ -1675,10 +1675,10 @@
     // A finished scan or TMDB lookup brings new films: load the library again.
     const changed = was && st && (was.scanned_at !== st.scanned_at || (was.tmdb.working && !st.tmdb.working));
     if ((lib || changed) && st && st.enabled) await loadMMLib();
-    if (store.tab === 'bibliotek' && !document.activeElement.matches('input, select, textarea')) renderPage();
+    if ((store.tab === 'bibliotek' || store.tab === 'media') && !document.activeElement.matches('input, select, textarea')) renderPage();
     // While AuraCore scans or fetches posters, follow along every two seconds.
     clearTimeout(store.mmPoll);
-    if (store.tab === 'bibliotek' && st && st.enabled && (st.scanning || st.tmdb.working || !st.scanned_at)) store.mmPoll = setTimeout(() => refreshMM(false), 2000);
+    if ((store.tab === 'bibliotek' || store.tab === 'media') && st && st.enabled && (st.scanning || st.tmdb.working || !st.scanned_at)) store.mmPoll = setTimeout(() => refreshMM(false), 2000);
   }
   async function mmConfig(body) {
     setSave(t('Saving …'));
@@ -2068,10 +2068,13 @@
     const sceneOpts = [['', t('Do nothing')], ...hm.scenes.map((d) => [d.id, d.name])];
     const playback = devices().filter((d) => ['TV', 'DESKTOP', 'TABLET'].includes(d.type));
     const setCinema = (patch) => saveHome({ cinema: { ...cin, ...patch } });
-    return card({ title: t('Scenes & automations') },
-      scenes.length ? h('div', { class: 'ctl-list' }, scenes.map((d) => h('div', { class: 'ctl-row two' },
-        h('span', { class: 'ctl-icon' }, svg(ICON.scene)), h('div', { class: 'ctl-name' }, h('span', {}, d.name), roomOf(d) ? h('small', {}, roomOf(d)) : null),
-        btn(t('Run'), () => homeDo(d, 'activate'), 'small')))) : empty(t('Create scenes in Home Assistant or the Hue app first, for example "Movie" and "Normal".')),
+    const own = (d) => d.custom && (hm.aura_scenes || []).find((x) => 'aurascene:' + x.id === d.id);
+    return card({ title: t('Scenes & automations'), head: h('button', { type: 'button', class: 'btn small primary', onClick: () => sceneEditor(null) }, svg('M12 5v14M5 12h14'), t('New scene')) },
+      scenes.length ? h('div', { class: 'ctl-list' }, scenes.map((d) => h('div', { class: 'ctl-row three' },
+        h('span', { class: 'ctl-icon' }, svg(ICON.scene)),
+        h('div', { class: 'ctl-name' }, h('span', {}, d.name), h('small', {}, [roomOf(d), d.custom ? 'AuraCore' : d.id.startsWith('hue:') ? 'Hue' : 'Home Assistant'].filter(Boolean).join(' · '))),
+        own(d) ? btn(t('Edit'), () => sceneEditor(own(d)), 'small') : h('span'),
+        btn(t('Run'), async () => { await homeDo(d, 'activate'); setSave(t('{name} started', { name: d.name }), 'ok'); }, 'small')))) : empty(t('Make your own scene from any device AuraCore knows: lights, heat pumps, plugs and speakers.')),
       h('div', { class: 'ctl-row two' },
         h('span', { class: 'ctl-icon' }, svg('M3 5h18v12H3zM8 21h8')),
         h('div', { class: 'ctl-name' }, h('span', {}, t('Cinema mode')), h('small', {}, t('Runs a scene when a movie starts, pauses or stops'))),
@@ -2109,6 +2112,144 @@
         d.available ? switchBtn(d.name, d.on, () => homeDo(d, 'toggle')) : h('span')))));
   }
 
+  // ---- AuraCore scenes: the editor ------------------------------------------------
+
+  const SCENE_KINDS = ['light', 'switch', 'fan', 'cover', 'climate', 'media', 'lock', 'scene'];
+  /** What a step can do with a device of this kind: [action, label]. */
+  function stepActions(d) {
+    switch (d.kind) {
+      case 'light': return [['on', t('On')], ['off', t('Off')], ...(d.dimmable ? [['brightness', t('Brightness')]] : [])];
+      case 'climate': return [...(d.target != null ? [['temperature', t('Temperature')]] : []), ...(d.modes ? [['mode', t('Mode')]] : []), ['off', t('Off')], ['on', t('On')]];
+      case 'media': return [['on', t('Play')], ['off', t('Pause')], ['volume', t('Volume')]];
+      case 'cover': return [['on', t('Open')], ['off', t('Close')]];
+      case 'lock': return [['off', t('Lock')]];
+      case 'scene': return [['activate', t('Run')]];
+      default: return [['on', t('On')], ['off', t('Off')]];
+    }
+  }
+  const stepDefault = (d) => ({ action: stepActions(d)[0][0], value: d.kind === 'light' ? (d.brightness || 60) : d.kind === 'climate' ? (d.target || 21) : d.kind === 'media' ? 30 : null, option: d.modes ? d.mode || d.modes[0] : '' });
+
+  function sceneEditor(scene) {
+    const hm = store.home;
+    const devices = hm.devices.filter((d) => SCENE_KINDS.includes(d.kind)).concat(hm.scenes.filter((d) => !d.custom));
+    const steps = new Map((scene ? scene.steps : []).map((st) => [st.entity_id, { action: st.action, value: st.value, option: st.option || '' }]));
+    const ed = { name: scene ? scene.name : '', room: scene ? scene.room || '' : store.room || '', q: '' };
+    const close = () => { document.getElementById('scene-overlay')?.remove(); };
+    const err = h('p', { class: 'error', role: 'alert' });
+
+    function control(d) {
+      const st = steps.get(d.id);
+      const acts = stepActions(d);
+      const act = select(acts, st.action, (v) => { st.action = v; draw(); });
+      if (acts.length === 1) act.disabled = true;
+      let extra = null;
+      if (st.action === 'brightness' || st.action === 'volume' || st.action === 'temperature') {
+        const [min, max, step] = st.action === 'temperature' ? [5, 35, d.modes ? 1 : 0.5] : [1, 100, 1];
+        if (st.value == null) st.value = stepDefault(d).value;
+        const inp = h('input', { type: 'number', class: 'input step-num', min, max, step, value: st.value, 'aria-label': t('Value') });
+        inp.addEventListener('change', () => { st.value = Number(inp.value); });
+        extra = h('span', { class: 'step-val' }, inp, h('span', { class: 'muted' }, st.action === 'temperature' ? '°C' : '%'));
+      }
+      if (st.action === 'mode') extra = select(d.modes.map((m) => [m, modeName(m)]), st.option || d.modes[0], (v) => { st.option = v; });
+      return h('div', { class: 'step-ctl' }, act, extra);
+    }
+    function draw() {
+      const q = ed.q.toLowerCase();
+      const shown = devices.filter((d) => !q || d.name.toLowerCase().includes(q) || (d.room || '').toLowerCase().includes(q));
+      const rooms = [...new Set(shown.map((d) => d.room || ''))].sort((a, b) => (a === '') - (b === '') || a.localeCompare(b));
+      const list = h('div', { class: 'scene-devices' }, rooms.map((room) => h('div', { class: 'scene-room' },
+        h('div', { class: 'subhead' }, room || t('No room')),
+        shown.filter((d) => (d.room || '') === room).map((d) => {
+          const on = steps.has(d.id);
+          const cb = h('input', { type: 'checkbox', checked: on ? '' : null, 'aria-label': d.name });
+          cb.addEventListener('change', () => { if (cb.checked) steps.set(d.id, stepDefault(d)); else steps.delete(d.id); draw(); });
+          return h('div', { class: 'scene-dev' + (on ? ' on' : '') },
+            h('label', { class: 'scene-dev-name' }, cb, h('span', {}, d.name, h('small', {}, d.kind === 'scene' ? t('Scene') : homeState(d)))),
+            on ? control(d) : null);
+        }))));
+      const name = input(ed.name, null, { placeholder: t('For example "Evening"') });
+      name.addEventListener('input', () => { ed.name = name.value; });
+      const room = select([['', t('No room')], ...hm.rooms.map((r) => [r, r])], ed.room, (v) => { ed.room = v; });
+      const search = input(ed.q, null, { type: 'search', placeholder: t('Search devices') });
+      search.addEventListener('input', () => { ed.q = search.value; const pos = search.selectionStart; draw(); const el = document.querySelector('#scene-overlay input[type=search]'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } });
+      const panel = h('div', { class: 'mm-panel scene-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': scene ? t('Edit scene') : t('New scene'), tabindex: '-1' },
+        h('div', { class: 'scene-head' }, h('h2', {}, scene ? t('Edit scene') : t('New scene')),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('Close'), onClick: close }, svg('M6 6l12 12M18 6L6 18'))),
+        h('div', { class: 'scene-body' },
+          h('div', { class: 'fields' }, field(t('Name'), name), field(t('Room'), room)),
+          h('p', { class: 'help' }, t('Tick the devices the scene should change and pick what each one does. Devices that are not ticked are left alone.')),
+          h('div', { class: 'inline' }, field(t('Devices'), search),
+            btn(t('Use how they are now'), async () => {
+              if (!steps.size) { err.textContent = t('Tick some devices first.'); return; }
+              const d = await api('/api/v1/home/scenes/capture', { method: 'POST', body: { devices: [...steps.keys()] } });
+              for (const st of d.steps) steps.set(st.entity_id, { action: st.action, value: st.value, option: st.option || '' });
+              draw();
+            })),
+          list,
+          err),
+        h('div', { class: 'scene-foot' },
+          h('span', { class: 'muted small' }, tn(steps.size, '{n} device', '{n} devices')),
+          scene ? btn(t('Delete'), async () => {
+            if (!confirm(t('Delete the scene {name}?', { name: scene.name }))) return;
+            await api('/api/v1/home/scenes/' + encodeURIComponent(scene.id), { method: 'DELETE' });
+            close(); await refreshHome(); renderPage();
+          }, 'danger') : null,
+          btn(t('Cancel'), close),
+          btn(t('Save scene'), async () => {
+            err.textContent = '';
+            const body = { id: scene ? scene.id : '', name: ed.name.trim(), room: ed.room,
+              steps: [...steps].map(([id, st]) => ({ entity_id: id, action: st.action, ...(['brightness', 'volume', 'temperature'].includes(st.action) ? { value: Number(st.value) } : {}), ...(st.action === 'mode' ? { option: st.option } : {}) })) };
+            try {
+              await api('/api/v1/home/scenes', { method: 'PUT', body });
+              close(); setSave(t('Saved'), 'ok'); await refreshHome(); renderPage();
+            } catch (e) { if (e instanceof LoginNeeded) showLogin(); else err.textContent = e.message; }
+          }, 'primary')));
+      const overlay = h('div', { class: 'mm-overlay', id: 'scene-overlay' }, panel);
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(); });
+      overlay.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+      const old = document.getElementById('scene-overlay');
+      if (old) old.replaceWith(overlay); else { document.body.append(overlay); panel.focus(); }
+    }
+    draw();
+  }
+
+  // ---- Films and TV: playback, who sees what, display ----------------------------
+
+  const AGE_OPTS = () => [[6, t('Up to {n} years', { n: 6 })], [9, t('Up to {n} years', { n: 9 })], [12, t('Up to {n} years', { n: 12 })], [15, t('Up to {n} years', { n: 15 })], [18, t('Up to {n} years', { n: 18 })], [99, t('No limit')]];
+  const SUB_LANGS = [['no', 'Norsk'], ['en', 'English'], ['sv', 'Svenska'], ['da', 'Dansk'], ['de', 'Deutsch'], ['fr', 'Français'], ['es', 'Español'], ['pt', 'Português'], ['nl', 'Nederlands'], ['pl', 'Polski'], ['uk', 'Українська'], ['ru', 'Русский'], ['ja', '日本語']];
+  function filmsTvCards() {
+    const mm = store.mm;
+    const pb = mm.playback || {}, ac = mm.access || {}, ds = mm.display || {};
+    const setPb = (patch) => mmConfig({ playback: { ...pb, ...patch } });
+    const setAc = (patch) => mmConfig({ access: { ...ac, ...patch } });
+    const setDs = (patch) => mmConfig({ display: { ...ds, ...patch } });
+    const sections = ds.sections && ds.sections.length ? ds.sections : ['movies', 'shows', 'home', 'music'];
+    const toggleSection = (id, on) => setDs({ sections: on ? [...new Set([...sections, id])] : sections.filter((x) => x !== id) });
+    return [
+      card({ title: t('Playback'), sub: t('What Aura apps pick when a film starts') },
+        h('div', { class: 'fields' },
+          field(t('Audio language'), select([['', t('Original language')], ...SUB_LANGS], pb.audio_lang || '', (v) => setPb({ audio_lang: v })), t('Used when the film has that language as a track.')),
+          field(t('Subtitle language'), select([['', t('Same as the TMDB language')], ...SUB_LANGS], pb.subtitle_lang || '', (v) => setPb({ subtitle_lang: v })))),
+        field(t('Show subtitles'), select([['auto', t('When the audio is in another language')], ['always', t('Always')], ['forced', t('Only forced (signs and foreign lines)')], ['off', t('Never')]], pb.subtitle_mode || 'auto', (v) => setPb({ subtitle_mode: v }))),
+        field(t('When a film has several versions'), select([['best', t('Best quality')], ['2160p', '4K (2160p)'], ['1080p', 'Full HD (1080p)'], ['720p', 'HD (720p)']], pb.quality || 'best', (v) => setPb({ quality: v })), t('Pick 1080p for TVs that are not 4K, or to save bandwidth outside the home.')),
+        h('p', { class: 'help' }, t('The viewer can still change audio and subtitles while watching.'))),
+      card({ title: t('Who sees what'), sub: t('Age limits for kids and teen profiles') },
+        h('div', { class: 'fields' },
+          field(t('Kids profiles'), select(AGE_OPTS().map(([v, l]) => [String(v), l]), String(ac.kids_max_age || 6), (v) => setAc({ kids_max_age: Number(v) }))),
+          field(t('Teen profiles'), select(AGE_OPTS().map(([v, l]) => [String(v), l]), String(ac.teen_max_age || 15), (v) => setAc({ teen_max_age: Number(v) })))),
+        sw(t('Show films without an age rating to kids'), !!ac.show_unrated_to_kids, (on) => setAc({ show_unrated_to_kids: on }), t('Home-made and unknown films have no rating.')),
+        sw(t('Home videos only for adults'), ac.home_videos === 'adults', (on) => setAc({ home_videos: on ? 'adults' : 'all' })),
+        field(t('Age ratings from'), select([['', t('Same as the TMDB language ({country})', { country: mm.default_country || 'US' })], ['NO', 'Norge'], ['SE', 'Sverige'], ['DK', 'Danmark'], ['FI', 'Suomi'], ['DE', 'Deutschland'], ['GB', 'United Kingdom'], ['US', 'United States']], ac.country || '', (v) => setAc({ country: v })),
+          t('Ratings come from TMDB. Profiles and their age group are set under Sync.')),
+        h('div', { class: 'actions' }, btn(t('Go to profiles'), () => go('synk'), 'small'))),
+      card({ title: t('Library on Aura devices'), sub: t('How films and series show on AuraBox and the apps') },
+        subhead(t('Sections')),
+        [['movies', t('Films')], ['shows', t('Series')], ['home', t('Home videos')], ['music', t('Music videos')]].map(([id, label]) => sw(label, sections.includes(id), (on) => toggleSection(id, on))),
+        field(t('Sort by'), select([['title', t('Title')], ['added', t('Recently added')], ['year', t('Year')]], ds.sort || 'title', (v) => setDs({ sort: v }))),
+        sw(t('Show "Recently added"'), !ds.hide_recent, (on) => setDs({ hide_recent: !on }))),
+    ];
+  }
+
   const PAGES = {
     bibliotek() {
       const mm = store.mm;
@@ -2122,7 +2263,7 @@
           h('button', { type: 'button', role: 'tab', class: 'room-pill', 'aria-pressed': String(section === id), 'aria-selected': String(section === id), disabled: !ready && id !== 'settings' ? '' : null,
             onClick: () => { L.section = id; renderPage(); } }, label))));
       if (section === 'tidy') return [tabs, tidyCard(st)];
-      if (section === 'settings') return [tabs, ...mmSettings(st, s)];
+      if (section === 'settings') return [tabs, ...mmSettings(st, s), ...(st.enabled ? filmsTvCards() : [])];
 
       const views = [['movies', t('Films'), s.movies], ['shows', t('Series'), s.shows], ['home', t('Home videos'), s.home_videos], ['music', t('Music videos'), s.music_videos], ['unsorted', t('Unsorted'), s.unsorted]];
       const q = input(L.q, null, { type: 'search', placeholder: t('Search') });
@@ -2308,10 +2449,11 @@
             cfg.music_quality, (v) => saveSettings((c) => { c.music_quality = v; }))),
           h('div', { class: 'actions' }, lib ? btn(t('Scan now'), scanLibrary) : null, linkBtn(t('Open library'), '/library'))),
 
-        card({ title: t('Films and series'), sub: 'AuraMediaManager', head: pill(onOff(cfg.media_manager && cfg.media_manager.enabled), cfg.media_manager && cfg.media_manager.enabled ? 'ok' : '') },
-          empty(t('Films, series, home videos and music videos are set up under Media library.')),
+        ...(store.mm ? mmSettings(store.mm.status, store.mm.status.stats || {}).slice(0, 2) : (refreshMM(false), [card({ title: t('Films and series') }, empty(t('Loading …')))])),
+        card({ title: t('Films and series'), sub: t('More settings') },
           sw(t('Subtitles'), cfg.subtitles_enabled !== false, (on) => saveSettings((c) => { c.subtitles_enabled = on; })),
-          h('div', { class: 'actions' }, btn(t('Go to Media library'), () => go('bibliotek')))),
+          h('p', { class: 'help' }, t('Playback, age limits, TMDB and tidying are under Media library → Settings.')),
+          h('div', { class: 'actions' }, btn(t('Go to Media library'), () => { store.mmLib.section = 'settings'; go('bibliotek'); }))),
 
         card({ title: 'Metadata', sub: 'MusicBrainz · Cover Art Archive' },
           sw('MusicBrainz', meta.musicbrainz !== false, (on) => setMeta((m) => { m.musicbrainz = on; })),

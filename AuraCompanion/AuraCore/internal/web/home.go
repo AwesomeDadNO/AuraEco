@@ -20,6 +20,9 @@ import (
 func (s *Server) registerHomeRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/home", s.requireAdminOrRemote(s.getHome))
 	mux.Handle("POST /api/v1/home/action", s.requireAdminOrRemote(s.homeAction))
+	mux.Handle("PUT /api/v1/home/scenes", s.requireAdmin(s.putScene))
+	mux.Handle("DELETE /api/v1/home/scenes/{id}", s.requireAdmin(s.deleteScene))
+	mux.Handle("POST /api/v1/home/scenes/capture", s.requireAdmin(s.captureScene))
 	mux.Handle("PUT /api/v1/home/config", s.requireAdmin(s.putHomeConfig))
 	mux.Handle("POST /api/v1/home/hue/discover", s.requireAdmin(s.discoverHue))
 	mux.Handle("POST /api/v1/home/hue/pair", s.requireAdmin(s.pairHue))
@@ -584,7 +587,11 @@ func (s *Server) homeAction(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	limit := 10 * time.Second
+	if strings.HasPrefix(in.EntityID, home.ScenePrefix) {
+		limit = 35 * time.Second // a scene runs many steps
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), limit)
 	defer cancel()
 	if err := s.home.Do(ctx, in); err != nil {
 		status := http.StatusBadGateway

@@ -38,6 +38,9 @@ type Meta struct {
 	Backdrop string   `json:"-"`
 	Cast     []string `json:"cast,omitempty"`
 	Seasons  int      `json:"seasons,omitempty"`
+	// Age ratings by country ("NO": "12", "US": "PG-13"); Rated is false for entries cached before ratings.
+	Ratings map[string]string `json:"ratings,omitempty"`
+	Rated   bool              `json:"rated,omitempty"`
 }
 
 // EpisodeMeta is one episode's name and description.
@@ -227,7 +230,7 @@ func (t *tmdb) movie(ctx context.Context, key, lang, title string, year, id int)
 	if id > 0 {
 		ck = "movie#" + strconv.Itoa(id)
 	}
-	if e := t.get(ck); fresh(e) {
+	if e := t.get(ck); fresh(e) && (e.Meta == nil || e.Meta.Rated) {
 		return e.Meta, nil
 	}
 	if id == 0 {
@@ -266,8 +269,16 @@ func (t *tmdb) movie(ctx context.Context, key, lang, title string, year, id int)
 				Name string `json:"name"`
 			} `json:"cast"`
 		} `json:"credits"`
+		ReleaseDates struct {
+			Results []struct {
+				Country string `json:"iso_3166_1"`
+				Dates   []struct {
+					Certification string `json:"certification"`
+				} `json:"release_dates"`
+			} `json:"results"`
+		} `json:"release_dates"`
 	}
-	if err := t.call(ctx, key, lang, "/movie/"+strconv.Itoa(id), url.Values{"append_to_response": {"credits"}}, &d); err != nil {
+	if err := t.call(ctx, key, lang, "/movie/"+strconv.Itoa(id), url.Values{"append_to_response": {"credits,release_dates"}}, &d); err != nil {
 		if errors.Is(err, errNotFound) {
 			t.put(ck, &metaEntry{NotFound: true})
 			return nil, nil
@@ -275,7 +286,15 @@ func (t *tmdb) movie(ctx context.Context, key, lang, title string, year, id int)
 		return nil, err
 	}
 	m := &Meta{TMDBID: d.ID, Title: d.Title, Original: d.OriginalTitle, Year: yearOf(d.ReleaseDate), Overview: d.Overview, Tagline: d.Tagline,
-		Runtime: d.Runtime, Rating: d.VoteAverage, Poster: d.PosterPath, Backdrop: d.BackdropPath}
+		Runtime: d.Runtime, Rating: d.VoteAverage, Poster: d.PosterPath, Backdrop: d.BackdropPath, Ratings: map[string]string{}, Rated: true}
+	for _, r := range d.ReleaseDates.Results {
+		for _, rd := range r.Dates {
+			if c := strings.TrimSpace(rd.Certification); c != "" && keepRating(r.Country) {
+				m.Ratings[r.Country] = c
+				break
+			}
+		}
+	}
 	for _, g := range d.Genres {
 		m.Genres = append(m.Genres, g.Name)
 	}
@@ -304,7 +323,7 @@ func (t *tmdb) show(ctx context.Context, key, lang, title string, year, id int) 
 	if id > 0 {
 		ck = "tv#" + strconv.Itoa(id)
 	}
-	if e := t.get(ck); fresh(e) {
+	if e := t.get(ck); fresh(e) && (e.Meta == nil || e.Meta.Rated) {
 		return e.Meta, nil
 	}
 	if id == 0 {
@@ -336,8 +355,14 @@ func (t *tmdb) show(ctx context.Context, key, lang, title string, year, id int) 
 				Name string `json:"name"`
 			} `json:"cast"`
 		} `json:"aggregate_credits"`
+		ContentRatings struct {
+			Results []struct {
+				Country string `json:"iso_3166_1"`
+				Rating  string `json:"rating"`
+			} `json:"results"`
+		} `json:"content_ratings"`
 	}
-	if err := t.call(ctx, key, lang, "/tv/"+strconv.Itoa(id), url.Values{"append_to_response": {"aggregate_credits"}}, &d); err != nil {
+	if err := t.call(ctx, key, lang, "/tv/"+strconv.Itoa(id), url.Values{"append_to_response": {"aggregate_credits,content_ratings"}}, &d); err != nil {
 		if errors.Is(err, errNotFound) {
 			t.put(ck, &metaEntry{NotFound: true})
 			return nil, nil
@@ -345,7 +370,12 @@ func (t *tmdb) show(ctx context.Context, key, lang, title string, year, id int) 
 		return nil, err
 	}
 	m := &Meta{TMDBID: d.ID, Title: d.Name, Original: d.OriginalName, Year: yearOf(d.FirstAirDate), Overview: d.Overview,
-		Rating: d.VoteAverage, Poster: d.PosterPath, Backdrop: d.BackdropPath, Seasons: d.Seasons}
+		Rating: d.VoteAverage, Poster: d.PosterPath, Backdrop: d.BackdropPath, Seasons: d.Seasons, Ratings: map[string]string{}, Rated: true}
+	for _, r := range d.ContentRatings.Results {
+		if c := strings.TrimSpace(r.Rating); c != "" && keepRating(r.Country) {
+			m.Ratings[r.Country] = c
+		}
+	}
 	for _, g := range d.Genres {
 		m.Genres = append(m.Genres, g.Name)
 	}
@@ -397,8 +427,8 @@ func (t *tmdb) cachedMovie(m *MovieGroup) (*Meta, bool) {
 		ck = "movie#" + strconv.Itoa(m.TMDBID)
 	}
 	e := t.get(ck)
-	if e == nil {
-		return nil, false
+	if e == nil || (e.Meta != nil && !e.Meta.Rated) {
+		return e.metaOrNil(), e != nil && e.Meta == nil
 	}
 	return e.Meta, true
 }
@@ -409,8 +439,8 @@ func (t *tmdb) cachedShow(s *ShowGroup) (*Meta, bool) {
 		ck = "tv#" + strconv.Itoa(s.TMDBID)
 	}
 	e := t.get(ck)
-	if e == nil {
-		return nil, false
+	if e == nil || (e.Meta != nil && !e.Meta.Rated) {
+		return e.metaOrNil(), e != nil && e.Meta == nil
 	}
 	return e.Meta, true
 }
@@ -458,4 +488,74 @@ func (t *tmdb) image(ctx context.Context, dir, size, path string) (string, error
 		return "", err
 	}
 	return local, os.Rename(tmp.Name(), local)
+}
+
+// metaOrNil lets views keep showing an entry cached before ratings while it is fetched again.
+func (e *metaEntry) metaOrNil() *Meta {
+	if e == nil {
+		return nil
+	}
+	return e.Meta
+}
+
+// keepRating keeps the ratings AuraCore uses: the Nordic countries, the big European ones and the US
+// (the fallback), so the cache stays small.
+func keepRating(country string) bool {
+	switch country {
+	case "NO", "SE", "DK", "FI", "DE", "GB", "FR", "NL", "ES", "PT", "PL", "US":
+		return true
+	}
+	return false
+}
+
+// AgeLimit is the age a rating allows (0 for all ages), in the given country with the US as fallback.
+// ok is false when the film or series has no rating AuraCore understands.
+func (m *Meta) AgeLimit(country string) (int, bool) {
+	if m == nil {
+		return 0, false
+	}
+	for _, c := range []string{strings.ToUpper(country), "US"} {
+		if age, ok := parseRating(m.Ratings[c]); ok {
+			return age, true
+		}
+	}
+	return 0, false
+}
+
+func parseRating(r string) (int, bool) {
+	r = strings.ToUpper(strings.TrimSpace(r))
+	switch r {
+	case "":
+		return 0, false
+	case "A", "U", "G", "L", "TV-Y", "TV-G", "AL", "T", "ALLE", "BTL", "TP", "0", "NR":
+		if r == "NR" {
+			return 0, false
+		}
+		return 0, true
+	case "PG", "TV-Y7", "TV-Y7-FV":
+		return 7, true
+	case "TV-PG":
+		return 10, true
+	case "PG-13":
+		return 13, true
+	case "TV-14":
+		return 14, true
+	case "R", "TV-MA":
+		return 17, true
+	case "NC-17", "X", "R18":
+		return 18, true
+	}
+	n := 0
+	for i, c := range r {
+		if c >= '0' && c <= '9' {
+			for _, d := range r[i:] {
+				if d < '0' || d > '9' {
+					break
+				}
+				n = n*10 + int(d-'0')
+			}
+			return n, n <= 21
+		}
+	}
+	return 0, false
 }
