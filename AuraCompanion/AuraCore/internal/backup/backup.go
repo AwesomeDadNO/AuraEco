@@ -273,7 +273,7 @@ func (b *Backup) Stage(dir string, cfg []byte) error {
 func PendingDir(dataDir string) string { return filepath.Join(dataDir, "restore-pending") }
 
 // Replaced lists what a restore replaces in the data folder (with the database side files).
-var Replaced = []string{"config.json", "auracore.db", "auracore.db-wal", "auracore.db-shm", "aurasync.db", "aurasync.db-wal",
+var Replaced = []string{"config.json", "guard.key", "auracore.db", "auracore.db-wal", "auracore.db-shm", "aurasync.db", "aurasync.db-wal",
 	"aurasync.db-shm", "matter", "matter-bridge", "media/media-overrides.json", "media/media-moves.json", "media/tmdb-cache.json"}
 
 // ApplyPending moves a staged restore into place. It runs at start, before anything opens the files. What it

@@ -22,6 +22,7 @@ import (
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/backup"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 )
 
 var (
@@ -70,6 +71,11 @@ func (s *Server) backupItems() []backup.Item {
 	dd := s.dataDir()
 	cfg, _ := json.MarshalIndent(s.store.Get(), "", "  ")
 	items := []backup.Item{{Name: "config.json", Data: cfg}}
+	if v := s.guardVault(); v != nil {
+		// The key goes along (inside the password-protected file), so a restored server can read the encrypted
+		// event log. The settings in the backup are already decrypted.
+		items = append(items, backup.Item{Name: guard.KeyFile, Data: v.KeyFileForBackup()})
+	}
 	if s.db != nil {
 		items = append(items, backup.Item{Name: "auracore.db", Make: s.db.BackupTo})
 	}

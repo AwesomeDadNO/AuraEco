@@ -44,6 +44,55 @@ type Log struct {
 	mu      sync.Mutex
 	subs    map[chan Event]struct{}
 	emitted int
+	sealer  Sealer
+}
+
+// Sealer encrypts what an event holds before it is stored (AuraGuard's vault). The kind, time, subject, room
+// and profile stay readable, so the log can still be searched; the details are what is encrypted.
+type Sealer interface {
+	Seal(plain []byte, purpose string) string
+	Open(sealed, purpose string) ([]byte, error)
+}
+
+const sealedData = "aura1:" // the vault's mark; older rows without it are plain JSON
+
+// Encrypt makes the log encrypt the details of every event from now on, and of the ones already stored.
+func (l *Log) Encrypt(s Sealer) error {
+	l.mu.Lock()
+	l.sealer = s
+	l.mu.Unlock()
+	rows, err := l.db.Query(`SELECT id, data FROM events WHERE data != '' AND data NOT LIKE 'aura1:%'`)
+	if err != nil {
+		return err
+	}
+	type plain struct {
+		id   int64
+		data string
+	}
+	var todo []plain
+	for rows.Next() {
+		var p plain
+		if err := rows.Scan(&p.id, &p.data); err != nil {
+			rows.Close()
+			return err
+		}
+		todo = append(todo, p)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	tx, err := l.db.Begin()
+	if err != nil {
+		return err
+	}
+	for _, p := range todo {
+		if _, err := tx.Exec(`UPDATE events SET data = ? WHERE id = ?`, s.Seal([]byte(p.data), "event"), p.id); err != nil {
+			_ = tx.Rollback()
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // NewLog creates the events table if needed. keep is how long events are kept (0: a year).
@@ -95,6 +144,11 @@ func (l *Log) Emit(e Event) (Event, error) {
 			return e, errors.New("event data is too large")
 		}
 		data = string(b)
+		l.mu.Lock()
+		if l.sealer != nil {
+			data = l.sealer.Seal(b, "event")
+		}
+		l.mu.Unlock()
 	}
 	res, err := l.db.Exec(`INSERT INTO events (at, source, kind, subject, room, profile, data) VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		e.At.UnixMilli(), e.Source, e.Kind, e.Subject, e.Room, e.Profile, data)
@@ -193,6 +247,9 @@ func (l *Log) Query(ctx context.Context, f Filter) ([]Event, error) {
 		return nil, err
 	}
 	defer rows.Close()
+	l.mu.Lock()
+	sealer := l.sealer
+	l.mu.Unlock()
 	out := []Event{}
 	for rows.Next() {
 		var e Event
@@ -202,8 +259,16 @@ func (l *Log) Query(ctx context.Context, f Filter) ([]Event, error) {
 			return nil, err
 		}
 		e.At = time.UnixMilli(at).UTC()
-		if data != "" {
-			_ = json.Unmarshal([]byte(data), &e.Data)
+		raw := []byte(data)
+		if strings.HasPrefix(data, sealedData) {
+			if sealer == nil {
+				raw = nil
+			} else if raw, err = sealer.Open(data, "event"); err != nil {
+				raw = nil // another key (a restore without it): the event is kept, its details are not readable
+			}
+		}
+		if len(raw) > 0 {
+			_ = json.Unmarshal(raw, &e.Data)
 		}
 		out = append(out, e)
 	}

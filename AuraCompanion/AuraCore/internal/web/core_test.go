@@ -54,7 +54,7 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 	s.reportPlayback(remote.SessionState{DeviceID: "tv-1", DeviceName: "Stue-TV", Title: "Film", MediaID: "tmdb:movie:1", IsPlaying: true})
 	s.reportPlayback(remote.SessionState{DeviceID: "tv-1", Title: "Film", MediaID: "tmdb:movie:1", IsPlaying: true, PositionMS: 5000})
 	s.reportPlayback(remote.SessionState{DeviceID: "tv-1"})
-	s.guard.record("login_failed", "192.168.1.66", "wrong password")
+	s.guard.Record("login_failed", "192.168.1.66", "wrong password")
 
 	w := send(h, "GET", "/api/v1/events?kinds=home.,media.,guard.", "127.0.0.1:1", "localhost:8989", "")
 	var got struct {

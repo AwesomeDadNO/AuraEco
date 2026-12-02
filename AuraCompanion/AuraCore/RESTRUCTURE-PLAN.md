@@ -52,9 +52,20 @@ Home Assistant or any single integration.
      System → Modules.
    - The core gained `AdminOrRemote` access (a paired device with remote rights), a module's own address
      (`/api/v1/<id>`) and modules that start off (`Defaulter`).
-3. **AuraGuard.** Gather `auth`, the security code in `web`, `tlscert`, `signurl` and `backup` into one part of the
-   core with one interface. Then: encryption of stored data, Time Machine / SMB shares, the DNS filter (from
-   NEXT-BUILD.md).
+3. **AuraGuard.** Part of the core, never switched off (`internal/guard`).
+   *First part done 2026-12-02:*
+   - One place for lock-outs and security events (moved out of the web server).
+   - AuraCore's own key (`guard.key` in the data folder): on Windows protected with DPAPI for the account
+     AuraCore runs as, so a copy of the folder elsewhere cannot use it; on Mac and Linux protected by file
+     permissions only.
+   - Encrypted with it (AES-256-GCM, each value bound to its place): every token, key and password in the
+     settings (old plain ones are encrypted on the first start), and the details of every event in the event
+     log (kind, time, device and room stay searchable).
+   - Backups carry the key inside the password-protected file, so a restored server reads the encrypted log.
+   - `GET /api/v1/security` says what is encrypted and how the key is protected, for the new security page.
+   Still to do here: the AuraSync profile tokens (map keys today), the HTTPS private key and the photo store
+   with the same key; then Time Machine / SMB shares (needs a decision for Windows, see NEXT-BUILD.md) and the
+   DNS filter. `auth`, `tlscert`, `signurl` and `backup` keep their packages under AuraGuard's rules.
 4. **AuraMediaEngine.** `media` and `amc` become one module; music stops being a separate "companion". Remove
    the media controllers that are not needed any more. Photo backup is built here later.
 5. **Admin page per module.** The core owns the frame (menu, login, security, system); each module brings its own

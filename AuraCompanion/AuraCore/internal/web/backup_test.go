@@ -15,13 +15,19 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/backup"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 )
 
 func backupServer(t *testing.T, setup bool) (*Server, *http.ServeMux, string) {
 	t.Helper()
 	dir := t.TempDir()
-	store, err := config.Open(filepath.Join(dir, "config.json"))
+	g, err := guard.Open(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := config.OpenSealed(filepath.Join(dir, "config.json"), g.Vault())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -36,7 +42,7 @@ func backupServer(t *testing.T, setup bool) (*Server, *http.ServeMux, string) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { db.Close() })
-	s := &Server{store: store, db: db, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour)}
+	s := &Server{store: store, db: db, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), guard: g}
 	mux := http.NewServeMux()
 	s.registerBackupRoutes(mux)
 	return s, mux, dir
@@ -64,8 +70,12 @@ func TestBackupMoveToNewServer(t *testing.T) {
 	_, _ = old.store.Update(func(c *config.Config) error {
 		c.Devices = map[string]config.Device{"tv-1": {ID: "tv-1", Name: "Stue", TokenHash: "abc"}}
 		c.MediaManager.Folders = []config.MediaFolder{{Path: media, Kind: "movies"}}
+		c.Energy.TibberToken = "tibber-secret" // encrypted on disk by AuraGuard
 		return nil
 	})
+	oldLog, _ := core.NewLog(old.db.SQL(), 0)
+	_ = oldLog.Encrypt(old.guard.Vault())
+	_, _ = oldLog.Emit(core.Event{Source: "media", Kind: "media.play", Data: map[string]any{"title": "Kept"}})
 
 	if w := call(oldMux, "POST", "/api/v1/backup/download", []byte(`{"password":"hemmelig passord"}`)); w.Code != http.StatusUnauthorized {
 		t.Fatalf("download without login: %d", w.Code)
@@ -101,11 +111,19 @@ func TestBackupMoveToNewServer(t *testing.T) {
 	if ok, err := backup.ApplyPending(newDir); !ok || err != nil {
 		t.Fatalf("pending: %v %v", ok, err)
 	}
-	store, err := config.Open(filepath.Join(newDir, "config.json"))
+	// The new machine starts with AuraGuard's key from the backup, so what the old one encrypted opens.
+	g, err := guard.Open(newDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store, err := config.OpenSealed(filepath.Join(newDir, "config.json"), g.Vault())
 	if err != nil {
 		t.Fatal(err)
 	}
 	c := store.Get()
+	if c.Energy.TibberToken != "tibber-secret" {
+		t.Fatalf("restored secret: %q", c.Energy.TibberToken)
+	}
 	if c.ServerID != old.store.Get().ServerID || !c.SetupComplete || c.Devices["tv-1"].Name != "Stue" || c.MediaManager.Folders[0].Path != newMedia {
 		t.Fatalf("restored settings: %+v", c)
 	}
@@ -116,6 +134,11 @@ func TestBackupMoveToNewServer(t *testing.T) {
 	defer db.Close()
 	if p, _ := db.GetUserProfiles(context.Background()); len(p) != 1 || p[0].Name != "Emma" {
 		t.Fatalf("profiles: %+v", p)
+	}
+	newLog, _ := core.NewLog(db.SQL(), 0)
+	_ = newLog.Encrypt(g.Vault())
+	if ev, _ := newLog.Query(context.Background(), core.Filter{}); len(ev) != 1 || ev[0].Data["title"] != "Kept" {
+		t.Fatalf("restored event log: %+v", ev)
 	}
 	if b, _ := os.ReadFile(filepath.Join(newDir, "matter", "fabric.json")); string(b) != "paired" {
 		t.Fatal("Matter pairings were not restored")

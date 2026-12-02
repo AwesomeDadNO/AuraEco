@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 
@@ -81,5 +82,32 @@ func TestEventLogForgetsOldEvents(t *testing.T) {
 	}
 	if n, _ := l.Count(); n != 1 {
 		t.Fatalf("events after pruning: %d, want 1", n)
+	}
+}
+
+type upper struct{}
+
+func (upper) Seal(plain []byte, purpose string) string {
+	return "aura1:" + purpose + ":" + string(plain)
+}
+func (upper) Open(sealed, purpose string) ([]byte, error) {
+	return []byte(strings.TrimPrefix(sealed, "aura1:"+purpose+":")), nil
+}
+
+func TestEventLogEncryptsDetails(t *testing.T) {
+	l := testLog(t)
+	ctx := context.Background()
+	_, _ = l.Emit(Event{Source: "hue", Kind: "home.changed", Subject: "old", Data: map[string]any{"on": true}})
+	if err := l.Encrypt(upper{}); err != nil {
+		t.Fatal(err)
+	}
+	_, _ = l.Emit(Event{Source: "hue", Kind: "home.changed", Subject: "new", Data: map[string]any{"on": false}})
+	var plain int
+	if err := l.db.QueryRow(`SELECT COUNT(*) FROM events WHERE data NOT LIKE 'aura1:event:%'`).Scan(&plain); err != nil || plain != 0 {
+		t.Fatalf("details stored in the clear: %d %v", plain, err)
+	}
+	list, _ := l.Query(ctx, Filter{Kinds: []string{"home."}})
+	if len(list) != 2 || list[0].Data["on"] != false || list[1].Data["on"] != true {
+		t.Fatalf("read back: %+v", list)
 	}
 }

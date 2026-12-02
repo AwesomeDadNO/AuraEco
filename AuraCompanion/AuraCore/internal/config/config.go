@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log"
 	"maps"
 	"os"
 	"path/filepath"
@@ -17,7 +18,7 @@ import (
 type Config struct {
 	ServerID      string            `json:"server_id,omitempty"`
 	ServerName    string            `json:"server_name,omitempty"`
-	URLSecret     string            `json:"url_secret,omitempty"`
+	URLSecret     string            `json:"url_secret,omitempty" secret:"true"`
 	SetupComplete bool              `json:"setup_complete"`
 	Admin         *Admin            `json:"admin,omitempty"`
 	Devices       map[string]Device `json:"devices,omitempty"`
@@ -74,7 +75,7 @@ type MetadataConfig struct {
 type MediaManager struct {
 	Enabled  bool          `json:"enabled"`
 	Folders  []MediaFolder `json:"folders,omitempty"`
-	TMDBKey  string        `json:"tmdb_key,omitempty"`
+	TMDBKey  string        `json:"tmdb_key,omitempty" secret:"true"`
 	Language string        `json:"language,omitempty"` // TMDB language, e.g. "nb-NO"; empty is "en-US"
 	Organize MediaOrganize `json:"organize"`
 	Playback MediaPlayback `json:"playback"`
@@ -160,7 +161,7 @@ type BackupConfig struct {
 	Dir     string `json:"dir,omitempty"` // empty: "backups" in AuraCore's data folder
 	Keep    int    `json:"keep,omitempty"`
 	Salt    string `json:"salt,omitempty"`
-	Key     string `json:"key,omitempty"`
+	Key     string `json:"key,omitempty" secret:"true"`
 	LastAt  string `json:"last_at,omitempty"`
 	LastErr string `json:"last_error,omitempty"`
 }
@@ -202,13 +203,13 @@ type Admin struct {
 // Tailscale controls embedded tsnet mesh VPN settings.
 type Tailscale struct {
 	Enabled  bool   `json:"enabled"`
-	Hostname string `json:"hostname,omitempty"` // default "auracore"
-	AuthKey  string `json:"auth_key,omitempty"` // tskey-auth-...
+	Hostname string `json:"hostname,omitempty"`               // default "auracore"
+	AuthKey  string `json:"auth_key,omitempty" secret:"true"` // tskey-auth-...
 	HTTPS    bool   `json:"https,omitempty"`
 	// OAuth client (scope auth_keys) AuraCore uses to give each paired Aura device its own
 	// single-use key, so the device's built-in Tailscale joins without the user handling keys.
 	OAuthClientID     string `json:"oauth_client_id,omitempty"`
-	OAuthClientSecret string `json:"oauth_client_secret,omitempty"`
+	OAuthClientSecret string `json:"oauth_client_secret,omitempty" secret:"true"`
 	DeviceTag         string `json:"device_tag,omitempty"` // default "tag:aurabox"
 }
 
@@ -218,7 +219,7 @@ type SmartHome struct {
 	Scenes  []AuraScene `json:"scenes,omitempty"` // AuraCore's own scenes, across every system
 	Enabled bool        `json:"enabled"`
 	Address string      `json:"address,omitempty"`
-	APIKey  string      `json:"api_key,omitempty"`
+	APIKey  string      `json:"api_key,omitempty" secret:"true"`
 	Cinema  CinemaMode  `json:"cinema"`
 	Hue     HueBridge   `json:"hue"`
 	Matter  bool        `json:"matter"` // run AuraCore's Matter controller
@@ -246,14 +247,14 @@ type CastDevice struct {
 type MQTTConfig struct {
 	Broker   string `json:"broker,omitempty"` // mqtt://host:1883 or mqtts://host:8883
 	User     string `json:"user,omitempty"`
-	Password string `json:"password,omitempty"`
+	Password string `json:"password,omitempty" secret:"true"`
 	Prefix   string `json:"prefix,omitempty"`
 }
 
 // DirigeraHub is a paired IKEA Dirigera hub: its address, access token and the pinned certificate fingerprint.
 type DirigeraHub struct {
 	IP          string `json:"ip,omitempty"`
-	Token       string `json:"token,omitempty"`
+	Token       string `json:"token,omitempty" secret:"true"`
 	Fingerprint string `json:"fingerprint,omitempty"`
 }
 
@@ -275,13 +276,13 @@ type TransitStop struct {
 type EnergyConfig struct {
 	Zone        string `json:"zone,omitempty"` // NO1–NO5 (Nord Pool price zone)
 	IncludeVAT  bool   `json:"include_vat"`
-	TibberToken string `json:"tibber_token,omitempty"`
+	TibberToken string `json:"tibber_token,omitempty" secret:"true"`
 	// Easee: the password is used once to log in; only the refresh token is kept.
 	EaseeUser    string `json:"easee_user,omitempty"`
-	EaseeRefresh string `json:"easee_refresh,omitempty"`
+	EaseeRefresh string `json:"easee_refresh,omitempty" secret:"true"`
 	// Zaptec has no refresh token, so its password is kept to log in again (like the other keys here).
 	ZaptecUser     string                 `json:"zaptec_user,omitempty"`
-	ZaptecPassword string                 `json:"zaptec_password,omitempty"`
+	ZaptecPassword string                 `json:"zaptec_password,omitempty" secret:"true"`
 	Smart          map[string]SmartCharge `json:"smart,omitempty"` // charger id -> plan
 }
 
@@ -313,8 +314,8 @@ type Shortcut struct {
 type NestConfig struct {
 	ProjectID    string `json:"project_id,omitempty"`
 	ClientID     string `json:"client_id,omitempty"`
-	ClientSecret string `json:"client_secret,omitempty"`
-	RefreshToken string `json:"refresh_token,omitempty"`
+	ClientSecret string `json:"client_secret,omitempty" secret:"true"`
+	RefreshToken string `json:"refresh_token,omitempty" secret:"true"`
 	Subscription string `json:"subscription,omitempty"`
 }
 
@@ -322,7 +323,7 @@ type NestConfig struct {
 // Username is the key the bridge hands out after its link button is pressed.
 type HueBridge struct {
 	Address  string `json:"address,omitempty"` // IP or host name, no scheme
-	Username string `json:"username,omitempty"`
+	Username string `json:"username,omitempty" secret:"true"`
 	Name     string `json:"name,omitempty"`
 }
 
@@ -383,9 +384,10 @@ func (c Config) EffectiveDownloadDir() string {
 
 // Store thread-safely manages Config file I/O.
 type Store struct {
-	path string
-	mu   sync.RWMutex
-	cfg  Config
+	path   string
+	sealer Sealer
+	mu     sync.RWMutex
+	cfg    Config
 }
 
 // DefaultPath returns the OS-specific default path for AuraCore config.
@@ -398,9 +400,14 @@ func DefaultPath() (string, error) {
 }
 
 // Open loads config from path or creates defaults if missing.
-func Open(path string) (*Store, error) {
+func Open(path string) (*Store, error) { return OpenSealed(path, nil) }
+
+// OpenSealed is Open with secrets encrypted on disk by sealer (AuraGuard's vault). Secrets saved before
+// encryption are read as they are and encrypted the next time the settings are saved.
+func OpenSealed(path string, sealer Sealer) (*Store, error) {
 	s := &Store{
-		path: path,
+		path:   path,
+		sealer: sealer,
 		cfg: Config{
 			Tailscale: Tailscale{Hostname: "auracore"},
 			AMC: AMCConfig{
@@ -450,7 +457,17 @@ func Open(path string) (*Store, error) {
 	if cfg.SyncFrequency == 0 {
 		cfg.SyncFrequency = 30
 	}
+	plain := false
+	if sealer != nil {
+		plain = hasPlainSecrets(&cfg)
+		openSecrets(&cfg, sealer)
+	}
 	s.cfg = cfg
+	if plain { // secrets from before encryption: encrypt them on disk now, not at the next change
+		if err := s.write(cfg); err != nil {
+			log.Printf("Settings: could not encrypt the stored secrets: %v", err)
+		}
+	}
 	return s, nil
 }
 
@@ -477,6 +494,12 @@ func (s *Store) Update(fn func(*Config) error) (Config, error) {
 }
 
 func (s *Store) write(cfg Config) error {
+	if s.sealer != nil {
+		var err error
+		if cfg, err = sealedCopy(cfg, s.sealer); err != nil {
+			return err
+		}
+	}
 	b, err := json.MarshalIndent(cfg, "", "  ")
 	if err != nil {
 		return err

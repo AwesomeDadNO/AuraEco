@@ -25,6 +25,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/energy"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/info"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media"
@@ -52,7 +53,7 @@ type Server struct {
 	matter        MatterControl
 	bridge        BridgeControl
 	bridgeState   bridgeState
-	guard         *guard
+	guard         *guard.Guard
 	seen          *deviceSeen
 	nest          nestStates
 	tailnet       tailnetState
@@ -73,14 +74,19 @@ type Server struct {
 	mu                      sync.Mutex
 }
 
-func New(store *config.Store, db *database.DB) *Server {
+// New makes the web server. g is AuraGuard, opened before the settings (it decrypts them); nil makes one
+// without encryption (tests).
+func New(store *config.Store, db *database.DB, g *guard.Guard) *Server {
+	if g == nil {
+		g = guard.New()
+	}
 	s := &Server{
 		store:     store,
 		db:        db,
 		devices:   auth.NewDeviceManager(store),
 		sessions:  auth.NewSessions(7 * 24 * time.Hour),
 		remoteHub: remote.NewHub(),
-		guard:     newGuard(),
+		guard:     g,
 		seen:      newDeviceSeen(),
 		home:      home.New(store),
 		energy:    energy.New(store),
@@ -354,22 +360,22 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	if wait := s.guard.lockedFor("login:" + ip); wait > 0 {
+	if wait := s.guard.LockedFor("login:" + ip); wait > 0 {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_attempts",
 			"detail": "Too many wrong passwords. Try again in " + wait.String() + "."})
 		return
 	}
 	admin := s.store.Get().Admin
 	if admin == nil || !strings.EqualFold(strings.TrimSpace(in.Username), admin.Username) || !auth.VerifyPassword(in.Password, admin.PasswordHash, admin.Salt, admin.Iterations) {
-		s.guard.record("login_failed", ip, "user "+strconv.Quote(truncate(in.Username, 40)))
-		if s.guard.fail("login:"+ip, 5, time.Minute) {
-			s.guard.record("login_locked", ip, "after 5 wrong passwords")
+		s.guard.Record("login_failed", ip, "user "+strconv.Quote(truncate(in.Username, 40)))
+		if s.guard.Fail("login:"+ip, 5, time.Minute) {
+			s.guard.Record("login_locked", ip, "after 5 wrong passwords")
 		}
 		writeErr(w, http.StatusUnauthorized, "Wrong user name or password.")
 		return
 	}
 
-	s.guard.succeed("login:" + clientIP(r))
+	s.guard.Succeed("login:" + clientIP(r))
 	sessID := s.sessions.Create()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "auracore_session",
@@ -422,7 +428,7 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ip := clientIP(r)
-	if wait := s.guard.lockedFor("claim:" + ip); wait > 0 {
+	if wait := s.guard.LockedFor("claim:" + ip); wait > 0 {
 		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_attempts",
 			"detail": "Too many wrong pairing codes. Try again in " + wait.String() + "."})
 		return
@@ -432,13 +438,13 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 		if errors.Is(err, auth.ErrBadCode) {
 			// A six-digit code can be guessed with enough tries: lock the address out, and cancel every open
 			// code when wrong codes come from many addresses at once.
-			s.guard.record("pairing_failed", ip, "wrong code")
-			if s.guard.fail("claim:"+ip, 8, 5*time.Minute) {
-				s.guard.record("pairing_locked", ip, "after 8 wrong codes")
+			s.guard.Record("pairing_failed", ip, "wrong code")
+			if s.guard.Fail("claim:"+ip, 8, 5*time.Minute) {
+				s.guard.Record("pairing_locked", ip, "after 8 wrong codes")
 			}
-			if s.guard.tooManyClaims() {
+			if s.guard.TooManyClaims() {
 				s.devices.CancelCodes()
-				s.guard.record("codes_cancelled", ip, "30 wrong codes in 10 minutes; make a new code")
+				s.guard.Record("codes_cancelled", ip, "30 wrong codes in 10 minutes; make a new code")
 			}
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error":  "wrong_code",
@@ -795,7 +801,7 @@ func (s *Server) loggedIn(r *http.Request) (string, bool) {
 	cross := crossSite(r)
 	if cross && !safeMethod(r.Method) {
 		if s.guard != nil {
-			s.guard.record("cross_site", clientIP(r), r.Method+" "+r.URL.Path+" from "+r.Header.Get("Origin"))
+			s.guard.Record("cross_site", clientIP(r), r.Method+" "+r.URL.Path+" from "+r.Header.Get("Origin"))
 		}
 		return "", false
 	}

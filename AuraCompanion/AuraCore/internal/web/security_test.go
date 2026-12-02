@@ -10,6 +10,7 @@ import (
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 )
 
 func securityServer(t *testing.T) (*Server, http.Handler) {
@@ -24,7 +25,7 @@ func securityServer(t *testing.T) (*Server, http.Handler) {
 		c.Admin = &config.Admin{Username: "admin", PasswordHash: hash, Salt: salt, Iterations: iter}
 		return nil
 	})
-	s := &Server{store: store, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), guard: newGuard(), seen: newDeviceSeen()}
+	s := &Server{store: store, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), guard: guard.New(), seen: newDeviceSeen()}
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/settings", s.requireAdmin(s.getSettings))
 	mux.Handle("PUT /api/v1/settings", s.requireAdmin(s.putSettings))
@@ -102,7 +103,7 @@ func TestLoginAndPairingLockOut(t *testing.T) {
 		t.Fatalf("code should be cancelled: %d", w.Code)
 	}
 	kinds := map[string]bool{}
-	for _, e := range s.guard.recent() {
+	for _, e := range s.guard.Recent() {
 		kinds[e.Kind] = true
 	}
 	for _, k := range []string{"login_failed", "login_locked", "pairing_failed", "pairing_locked", "codes_cancelled"} {

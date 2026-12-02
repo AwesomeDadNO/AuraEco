@@ -42,9 +42,14 @@ func (s *Server) startCore() {
 			log.Printf("Module %s: %v", m.Name(), err)
 		}
 	}
-	s.guard.onEvent = func(kind, from, detail string) {
-		s.emit(core.Event{Source: "guard", Kind: "guard." + kind, Data: map[string]any{"from": from, "detail": detail}})
+	if v := s.guardVault(); v != nil {
+		if err := events.Encrypt(v); err != nil {
+			log.Printf("Event log: could not encrypt the stored events: %v", err)
+		}
 	}
+	s.guard.OnEvent(func(kind, from, detail string) {
+		s.emit(core.Event{Source: "guard", Kind: "guard." + kind, Data: map[string]any{"from": from, "detail": detail}})
+	})
 	go s.watchHome(context.Background())
 	s.kernel.Start(context.Background())
 }

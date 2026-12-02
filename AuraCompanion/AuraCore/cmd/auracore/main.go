@@ -29,6 +29,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/backup"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/matter"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/web"
@@ -79,7 +80,12 @@ func run() string {
 		log.Printf("Restore: the backup is in place (the old files are in before-restore-…)")
 	}
 
-	store, err := config.Open(*cfgPath)
+	// AuraGuard first: its key decrypts the secrets in the settings.
+	g, err := guard.Open(filepath.Dir(*cfgPath))
+	if err != nil {
+		fatal("AuraGuard could not start: %v", err)
+	}
+	store, err := config.OpenSealed(*cfgPath, g.Vault())
 	if err != nil {
 		fatal("Could not read the settings: %v", err)
 	}
@@ -105,7 +111,7 @@ func run() string {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	srv := web.New(store, db)
+	srv := web.New(store, db, g)
 	// Matter controller helper (matter.js on the bundled Node); runs only while Matter is turned on.
 	matterHelper := matter.New(log.Printf)
 	srv.SetMatter(matterHelper)

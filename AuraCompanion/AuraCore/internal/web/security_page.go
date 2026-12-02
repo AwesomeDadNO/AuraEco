@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 	"net/http"
 	"strconv"
 )
@@ -97,13 +98,15 @@ func (s *Server) securityChecks(r *http.Request) []securityCheck {
 }
 
 func (s *Server) getSecurity(w http.ResponseWriter, r *http.Request) {
-	events := s.guard.recent()
+	events := s.guard.Recent()
 	if len(events) > 100 {
 		events = events[:100]
 	}
 	c := s.store.Get()
 	writeJSON(w, http.StatusOK, map[string]any{"checks": s.securityChecks(r), "events": events,
-		"require_tls": c.Security.RequireTLS, "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil})
+		"require_tls": c.Security.RequireTLS, "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil,
+		"guard": map[string]any{"encrypted": s.guardVault() != nil, "key_protection": guard.KeyProtection(),
+			"covers": []string{"settings_secrets", "event_log", "backups"}}})
 }
 
 func (s *Server) putSecurity(w http.ResponseWriter, r *http.Request) {
