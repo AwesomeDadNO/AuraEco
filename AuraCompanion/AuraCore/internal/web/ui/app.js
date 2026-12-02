@@ -2346,8 +2346,9 @@
   const SEC_TEXT = () => ({
     'login:': [t('Login protection'), t('Five wrong passwords lock the sender out, longer each time. Wrong pairing codes do the same, and many of them cancel every open code.')],
     'browser:': [t('Protection against other websites'), t('Web pages on other sites cannot act as the admin, and a device that only claims to be this machine is refused.')],
-    'lan:https': [t('Encrypted connection'), t('This page is reached over HTTPS.')],
-    'lan:plain': [t('Traffic on the home network is not encrypted'), t('Aura devices and this page talk to AuraCore without encryption on the home network, so someone on the same network could read it. Encryption is being added.')],
+    'lan:off': [t('Traffic on the home network is not encrypted'), t('HTTPS is off, so Aura devices talk to AuraCore without encryption on the home network.')],
+    'lan:required': [t('Only encrypted connections'), t('AuraCore refuses Aura devices that do not use HTTPS or Tailscale.')],
+    'lan:on': [t('Encrypted on the home network'), t('Aura devices talk to AuraCore over HTTPS, checked against AuraCore\'s own key.')],
     'remote:off': [t('Not reachable from outside'), t('AuraCore is only reachable on the home network.')],
     'remote:https': [t('Remote access through Tailscale with HTTPS'), t('From outside, AuraCore is only reachable through Tailscale, encrypted end to end.')],
     'remote:on': [t('Remote access through Tailscale'), t('From outside, AuraCore is only reachable through Tailscale, which encrypts everything.')],
@@ -2361,6 +2362,9 @@
     codes_cancelled: t('All pairing codes cancelled'), cross_site: t('Refused a request from another website'),
   });
   function securityText(c) {
+    if (c.id === 'lan' && c.variant === 'partial') {
+      return [t('Some devices are not encrypted yet'), t('Update the Aura app on these devices so they use HTTPS: {names}.', { names: (c.names || []).join(', ') })];
+    }
     if (c.id === 'devices') {
       const n = c.numbers || {};
       return [tn(n.devices || 0, '{n} paired device', '{n} paired devices'),
@@ -2390,6 +2394,17 @@
               h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-sub' }, detail)),
               c.status !== 'ok' && c.tab ? btn(t('Fix'), () => go(c.tab), 'small') : c.tab ? btn(t('Open'), () => go(c.tab), 'small') : h('span'));
           }))),
+        card({ title: t('Encryption on the home network'), sub: d.tls ? t('HTTPS on port {port}', { port: d.tls.port }) : t('HTTPS is off') },
+          d.tls ? h('div', { class: 'rows' },
+            row(t('AuraCore\'s key'), h('span', { class: 'mono' }, d.tls.pin.slice(0, 4) + ' ' + d.tls.pin.slice(4, 8) + ' ' + d.tls.pin.slice(8, 12) + ' ' + d.tls.pin.slice(12, 16))),
+            row(t('This page'), d.page_encrypted ? t('Encrypted') : t('Not encrypted'))) : null,
+          d.tls ? h('p', { class: 'help' }, t('Aura apps remember this key when they pair and refuse anything else, so nobody on the network can pretend to be AuraCore. Browsers do not know the key and show a warning on the encrypted address; that is expected.')) : null,
+          d.tls && !d.page_encrypted ? h('div', { class: 'actions' }, h('a', { class: 'btn small', href: 'https://' + location.hostname + ':' + d.tls.port + '/#security' }, t('Open the encrypted address'))) : null,
+          d.tls ? sw(t('Only encrypted connections'), !!d.require_tls, async (on) => {
+            if (on && !confirm(t('Aura devices with an old app lose their connection until the app is updated. Turn on?'))) { renderPage(); return; }
+            store.security = await api('/api/v1/security', { method: 'PUT', body: { require_tls: on } });
+            setSave(t('Saved'), 'ok'); renderPage();
+          }, t('Turn on when every Aura device has the new app (the list above shows which do not).')) : null),
         card({ title: t('Recent security events'), sub: t('Refused logins, lock-outs and refused requests'), cls: 'wide' },
           events.length ? h('div', { class: 'rows' }, events.slice(0, 50).map((e) => h('div', { class: 'row' },
             h('div', {}, h('div', { class: 'row-title' }, evText[e.kind] || e.kind), h('div', { class: 'row-sub mono' }, e.from + (e.detail ? ' · ' + e.detail : ''))),

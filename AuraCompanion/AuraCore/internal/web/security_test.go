@@ -24,7 +24,7 @@ func securityServer(t *testing.T) (*Server, http.Handler) {
 		c.Admin = &config.Admin{Username: "admin", PasswordHash: hash, Salt: salt, Iterations: iter}
 		return nil
 	})
-	s := &Server{store: store, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), guard: newGuard()}
+	s := &Server{store: store, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), guard: newGuard(), seen: newDeviceSeen()}
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/v1/settings", s.requireAdmin(s.getSettings))
 	mux.Handle("PUT /api/v1/settings", s.requireAdmin(s.putSettings))
@@ -122,5 +122,38 @@ func TestSecurityHeaders(t *testing.T) {
 	}
 	if csp := w.Header().Get("Content-Security-Policy"); !strings.Contains(csp, "frame-ancestors 'none'") || !strings.Contains(csp, "script-src 'self'") {
 		t.Errorf("admin page policy: %q", csp)
+	}
+}
+
+func TestOnlyEncryptedConnections(t *testing.T) {
+	s, _ := securityServer(t)
+	s.TLSPort, s.TLSPin = 8990, "pin"
+	code, _ := s.devices.NewCode("admin")
+	token, _, err := s.devices.ClaimCode(code.Code, "tv-1", "Stue", "TV")
+	if err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/v1/link/me", s.requireDevice(s.linkMe))
+	get := func(remote string) int {
+		r := httptest.NewRequest("GET", "/api/v1/link/me", nil)
+		r.RemoteAddr = remote
+		r.Header.Set("Authorization", "Bearer "+token)
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, r)
+		return w.Code
+	}
+	if c := get("192.168.1.20:4000"); c != 200 {
+		t.Fatalf("plain HTTP while allowed: %d", c)
+	}
+	if enc, plain, _ := s.seen.counts(); enc != 0 || plain != 1 {
+		t.Fatalf("seen: %d encrypted, %d plain", enc, plain)
+	}
+	_, _ = s.store.Update(func(c *config.Config) error { c.Security.RequireTLS = true; return nil })
+	if c := get("192.168.1.20:4000"); c != http.StatusUpgradeRequired {
+		t.Fatalf("plain HTTP when only encrypted is allowed: %d", c)
+	}
+	if c := get("100.101.102.103:4000"); c != 200 { // Tailscale is encrypted
+		t.Fatalf("over Tailscale: %d", c)
 	}
 }

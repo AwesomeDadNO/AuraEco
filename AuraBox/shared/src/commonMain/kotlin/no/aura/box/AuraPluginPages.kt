@@ -201,7 +201,7 @@ internal fun PluginDocumentPage(
     policy: ProfileOptions? = null,
 ) {
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
     }
     var retry by remember(page.key) { mutableIntStateOf(0) }
     var document by remember(page.key) { mutableStateOf<Map<String, Any?>?>(null) }

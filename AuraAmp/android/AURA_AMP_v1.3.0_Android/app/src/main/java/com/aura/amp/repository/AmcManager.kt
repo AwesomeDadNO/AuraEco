@@ -26,7 +26,10 @@ data class AmcPairResult(
     val token: String,
     val serverId: String,
     val serverName: String,
-    val baseUrl: String
+    val baseUrl: String,
+    /** Set when paired over AuraCore's encrypted port: the plain address and AuraCore's key. */
+    val plainUrl: String? = null,
+    val pin: String? = null,
 )
 
 data class AmcLibrarySummary(
@@ -147,9 +150,13 @@ object AmcManager {
         deviceName: String = "AuraAmp Phone"
     ): Result<AmcPairResult> = withContext(Dispatchers.IO) {
         try {
-            val cleanUrl = baseUrl.trim().trimEnd('/')
+            val plainUrl = baseUrl.trim().trimEnd('/')
             val cleanCode = code.trim().replace(Regex("[^0-9]"), "")
             if (cleanCode.length != 6) return@withContext Result.failure(Exception("Paringskode må være 6 siffer."))
+            // AuraCore with its own HTTPS port: remember its key now and send the code and the token encrypted.
+            val twin = AuraCoreTls.encryptedTwin(plainUrl)
+            twin?.let { AuraCoreTls.trust(it.pin) }
+            val cleanUrl = twin?.url ?: plainUrl
 
             val body = JSONObject().apply {
                 put("code", cleanCode)
@@ -193,7 +200,7 @@ object AmcManager {
 
             if (token.isBlank()) return@withContext Result.failure(Exception("Ingen enhetstoken mottatt fra AuraCore."))
 
-            Result.success(AmcPairResult(token, serverId, serverName, cleanUrl))
+            Result.success(AmcPairResult(token, serverId, serverName, cleanUrl, twin?.let { plainUrl }, twin?.pin))
         } catch (e: Exception) {
             Result.failure(Exception("Kunne ikke koble til AuraCore server: ${e.message}"))
         }
@@ -269,7 +276,7 @@ object AmcManager {
             val list = mutableListOf<Track>()
             for (i in 0 until items.length()) {
                 val obj = items.optJSONObject(i) ?: continue
-                parseAmcTrack(baseUrl, obj)?.let(list::add)
+                parseAmcTrack(AuraCoreTls.mediaBase(context, baseUrl), obj)?.let(list::add)
             }
             list
         } catch (e: Exception) {
@@ -349,7 +356,7 @@ object AmcManager {
             val tracksArr = libObj?.optJSONArray("tracks") ?: JSONArray()
             for (i in 0 until tracksArr.length()) {
                 val obj = tracksArr.optJSONObject(i) ?: continue
-                parseAmcTrack(baseUrl, obj)?.let(libTracks::add)
+                parseAmcTrack(AuraCoreTls.mediaBase(context, baseUrl), obj)?.let(libTracks::add)
             }
 
             // 2. Discoverable albums and songs from MusicBrainz

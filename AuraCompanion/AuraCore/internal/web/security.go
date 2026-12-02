@@ -11,6 +11,7 @@ package web
 //   - Security events (refused logins, lock-outs, refused requests) are kept for the security page.
 
 import (
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"log"
 	"net"
 	"net/http"
@@ -196,3 +197,77 @@ func securityHeaders(next http.Handler) http.Handler {
 // framing, no forms or connections to other sites.
 const adminPagePolicy = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; " +
 	"media-src 'self' blob:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+
+// encrypted reports whether the request reached AuraCore encrypted: over HTTPS, over Tailscale (WireGuard
+// encrypts everything on the tailnet), or from this machine itself.
+func encrypted(r *http.Request) bool {
+	if r.TLS != nil {
+		return true
+	}
+	ip := net.ParseIP(clientIP(r))
+	if ip == nil {
+		return false
+	}
+	return ip.IsLoopback() || tailnet4.Contains(ip) || tailnet6.Contains(ip)
+}
+
+var (
+	_, tailnet4, _ = net.ParseCIDR("100.64.0.0/10")
+	_, tailnet6, _ = net.ParseCIDR("fd7a:115c:a1e0::/48")
+)
+
+// deviceSeen remembers, per paired device, when it last talked to AuraCore and whether that was encrypted.
+type deviceSeen struct {
+	mu   sync.Mutex
+	last map[string]seenAt
+}
+
+type seenAt struct {
+	At        time.Time
+	Encrypted bool
+}
+
+func newDeviceSeen() *deviceSeen { return &deviceSeen{last: map[string]seenAt{}} }
+
+func (d *deviceSeen) note(id string, enc bool) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	d.last[id] = seenAt{time.Now(), enc}
+	d.mu.Unlock()
+}
+
+// counts reports, among devices seen in the last week, how many talk encrypted and how many do not.
+func (d *deviceSeen) counts() (enc, plain int, plainIDs []string) {
+	if d == nil {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	for id, s := range d.last {
+		if time.Since(s.At) > 7*24*time.Hour {
+			continue
+		}
+		if s.Encrypted {
+			enc++
+		} else {
+			plain++
+			plainIDs = append(plainIDs, id)
+		}
+	}
+	return
+}
+
+// deviceTransportOK notes how a paired device reached AuraCore and, when only encrypted connections are
+// allowed, refuses plain HTTP (with where HTTPS is, so the app can switch).
+func (s *Server) deviceTransportOK(w http.ResponseWriter, r *http.Request, dev config.Device) bool {
+	enc := encrypted(r)
+	s.seen.note(dev.ID, enc)
+	if !enc && s.store.Get().Security.RequireTLS {
+		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"error": "tls_required",
+			"detail": "AuraCore only accepts encrypted connections. Update the app.", "tls": s.tlsInfo()})
+		return false
+	}
+	return true
+}

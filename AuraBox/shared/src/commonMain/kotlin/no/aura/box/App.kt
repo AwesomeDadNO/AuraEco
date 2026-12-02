@@ -94,7 +94,7 @@ internal fun compactBar(platform: AuraPlatform, ampEnabled: Boolean = true) = li
 @Composable
 fun AuraBoxApp(platform: AuraPlatform, startPage: String? = null, homeRequest: Int = 0) {
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
     }
     CompositionLocalProvider(LocalPlatform provides platform, LocalContentColor provides Color.White) {
         MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Night, surface = SurfaceColor),
@@ -143,7 +143,7 @@ fun SharedAuraAmpSidebar(platform: AuraPlatform) {
 fun SharedAuraAmp(platform: AuraPlatform, modifier: Modifier = Modifier, query: String = "",
     openSettings: () -> Unit) {
     setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory()) }.crossfade(true).build()
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
     }
     CompositionLocalProvider(LocalPlatform provides platform) {
         BoxWithConstraints(modifier.fillMaxSize()) {

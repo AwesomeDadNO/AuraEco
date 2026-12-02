@@ -47,7 +47,9 @@ internal fun createAuraCore(context: Context): AuraCoreClient {
         // Built-in Tailscale (shared with the music runtime): AuraCore calls go through it while it is connected.
         { base -> no.aura.box.jvm.AndroidTailnet.existing?.route(base) },
         // A new IP address for the AuraCore machine: find the same server again instead of losing the pairing.
-        discover = { findAuraCore() })
+        discover = { findAuraCore() },
+        // HTTPS on the home network, checked against the key remembered when pairing (also trusted by Media3).
+        trust = no.aura.compat.AuraTrust::add)
 }
 
 internal suspend fun findAuraCore(): List<CoreDiscovery> = withContext(Dispatchers.IO) {

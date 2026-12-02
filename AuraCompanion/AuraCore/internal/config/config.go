@@ -33,6 +33,7 @@ type Config struct {
 	AuraSync      AuraSyncConfig    `json:"aurasync"`
 	MediaManager  MediaManager      `json:"media_manager"`
 	Backup        BackupConfig      `json:"backup"`
+	Security      SecurityConfig    `json:"security"`
 
 	// Core & Engine settings (matches settings dashboard)
 	MusicQuality     string          `json:"music_quality,omitempty"`
@@ -117,6 +118,13 @@ type MediaFolder struct {
 type MediaOrganize struct {
 	Enabled bool   `json:"enabled"`
 	Root    string `json:"root,omitempty"` // empty: the first folder
+}
+
+// SecurityConfig is AuraSecurity's settings.
+type SecurityConfig struct {
+	// RequireTLS refuses Aura devices that talk to AuraCore over plain HTTP on the home network (HTTPS and
+	// Tailscale, which is encrypted, keep working). Off until every app has been updated.
+	RequireTLS bool `json:"require_tls,omitempty"`
 }
 
 // BackupConfig is automatic nightly backups. Key is derived from the backup password (never stored); the

@@ -534,7 +534,8 @@ fun SettingsScreen() {
                                 isPairingAuraCore = false
                                 if (res.isSuccess) {
                                     val pair = res.getOrThrow()
-                                    UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName)
+                                    UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName,
+                                        plainUrl = pair.plainUrl, pin = pair.pin)
                                     auraCoreConnected = true
                                     auraCoreServerUrl = pair.baseUrl
                                     auraCoreServerName = pair.serverName

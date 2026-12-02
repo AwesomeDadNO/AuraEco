@@ -62,6 +62,9 @@ func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var who mediaWho
 		if dev, ok := s.devices.AuthenticateToken(auth.BearerToken(r)); ok && auth.BearerToken(r) != "" {
+			if !s.deviceTransportOK(w, r, dev) {
+				return
+			}
 			who.dev = dev
 		} else if _, ok := s.loggedIn(r); ok && r.Header.Get("Authorization") == "" {
 			who.admin = true

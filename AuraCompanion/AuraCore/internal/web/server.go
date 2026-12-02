@@ -51,6 +51,7 @@ type Server struct {
 	bridge        BridgeControl
 	bridgeState   bridgeState
 	guard         *guard
+	seen          *deviceSeen
 	nest          nestStates
 	tailnet       tailnetState
 	energy        *energy.Service
@@ -61,6 +62,8 @@ type Server struct {
 	AuraSync      *aurasync.Service
 
 	Port                    int
+	TLSPort                 int    // HTTPS on the home network (0: off)
+	TLSPin                  string // base64 SHA-256 of AuraCore\'s public key, which devices pin
 	Version                 string
 	OnShutdown              func()
 	OnServerAction          func(string)
@@ -76,6 +79,7 @@ func New(store *config.Store, db *database.DB) *Server {
 		sessions:  auth.NewSessions(7 * 24 * time.Hour),
 		remoteHub: remote.NewHub(),
 		guard:     newGuard(),
+		seen:      newDeviceSeen(),
 		home:      home.New(store),
 		energy:    energy.New(store),
 		info:      info.New(store),
@@ -400,6 +404,7 @@ func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 		"type":        serverType,
 		"api":         1,
 		"version":     s.Version,
+		"tls":         s.tlsInfo(),
 	})
 }
 
@@ -816,6 +821,9 @@ func (s *Server) requireDevice(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		token := auth.BearerToken(r)
 		dev, ok := s.devices.AuthenticateToken(token)
+		if ok && !s.deviceTransportOK(w, r, dev) {
+			return
+		}
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{
 				"error":  "unpaired",
@@ -857,4 +865,12 @@ func truncate(s string, n int) string {
 		return s[:n]
 	}
 	return s
+}
+
+// tlsInfo tells devices where HTTPS is and which key to trust, or nil when HTTPS is off.
+func (s *Server) tlsInfo() map[string]any {
+	if s.TLSPort == 0 || s.TLSPin == "" {
+		return nil
+	}
+	return map[string]any{"port": s.TLSPort, "pin": s.TLSPin}
 }

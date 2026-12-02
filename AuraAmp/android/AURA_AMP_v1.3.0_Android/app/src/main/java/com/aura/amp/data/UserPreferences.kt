@@ -165,7 +165,20 @@ object UserPreferences {
     // AuraCore & AuraMusic Companion (AMC) connection state
     private const val KEY_AURACORE_VERSION = "auracore_version"
 
+    private const val KEY_AURACORE_PLAIN_URL = "auracore_plain_url"
+    private const val KEY_AURACORE_PIN = "auracore_tls_pin"
+
+    /** Where calls to AuraCore go: its encrypted address once paired with its key, else the plain one. */
     fun getAuraCoreServerUrl(context: Context) = prefs(context).getString(KEY_AMC_URL, "").orEmpty()
+        .also { com.aura.amp.repository.AuraCoreTls.load(context) }
+    /** AuraCore's plain home-network address (music and cover links); empty when calls also go there. */
+    fun getAuraCorePlainUrl(context: Context) = prefs(context).getString(KEY_AURACORE_PLAIN_URL, "").orEmpty()
+    /** AuraCore's key (base64 SHA-256 of its public key), remembered at pairing. */
+    fun getAuraCorePin(context: Context) = prefs(context).getString(KEY_AURACORE_PIN, "").orEmpty()
+    fun setAuraCoreEncrypted(context: Context, url: String, plainUrl: String, pin: String) {
+        prefs(context).edit().putString(KEY_AMC_URL, url.trim().trimEnd('/'))
+            .putString(KEY_AURACORE_PLAIN_URL, plainUrl.trim().trimEnd('/')).putString(KEY_AURACORE_PIN, pin).apply()
+    }
     fun getAuraCoreAccessToken(context: Context) = prefs(context).getString(KEY_AMC_TOKEN, "").orEmpty()
     fun getAuraCoreServerId(context: Context) = prefs(context).getString(KEY_AMC_SERVER_ID, "").orEmpty()
     fun getAuraCoreServerName(context: Context) = prefs(context).getString(KEY_AMC_SERVER_NAME, "").orEmpty()
@@ -178,10 +191,14 @@ object UserPreferences {
         token: String,
         serverId: String,
         serverName: String,
-        version: String = "1.0.7-alpha"
+        version: String = "1.0.7-alpha",
+        plainUrl: String? = null,
+        pin: String? = null,
     ) {
         prefs(context).edit()
             .putString(KEY_AMC_URL, url.trim().trimEnd('/'))
+            .apply { if (pin != null && plainUrl != null) putString(KEY_AURACORE_PLAIN_URL, plainUrl.trim().trimEnd('/')).putString(KEY_AURACORE_PIN, pin)
+                     else remove(KEY_AURACORE_PLAIN_URL).remove(KEY_AURACORE_PIN) }
             .putString(KEY_AMC_TOKEN, token)
             .putString(KEY_AMC_SERVER_ID, serverId)
             .putString(KEY_AMC_SERVER_NAME, serverName)
@@ -192,6 +209,8 @@ object UserPreferences {
     fun clearAuraCoreConnection(context: Context) {
         prefs(context).edit()
             .remove(KEY_AMC_URL)
+            .remove(KEY_AURACORE_PLAIN_URL)
+            .remove(KEY_AURACORE_PIN)
             .remove(KEY_AMC_TOKEN)
             .remove(KEY_AMC_SERVER_ID)
             .remove(KEY_AMC_SERVER_NAME)

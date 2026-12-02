@@ -79,6 +79,7 @@ object AuraSyncManager {
      * and merges remote likes and playlists with local data in PlaylistManager.
      */
     suspend fun pullAndMerge(context: Context): Result<Boolean> = withContext(Dispatchers.IO) {
+        AuraCoreTls.upgrade(context) // a pairing from before AuraCore had HTTPS moves over to it
         val baseUrl = UserPreferences.getAuraCoreServerUrl(context)
         val token = UserPreferences.getAuraCoreAccessToken(context)
         if (baseUrl.isBlank() || token.isBlank()) {

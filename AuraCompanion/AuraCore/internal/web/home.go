@@ -572,6 +572,9 @@ func (s *Server) requireAdminOrRemote(h http.HandlerFunc) http.Handler {
 			writeErr(w, http.StatusUnauthorized, "Log in first.")
 			return
 		}
+		if !s.deviceTransportOK(w, r, dev) {
+			return
+		}
 		h(w, r)
 	})
 }

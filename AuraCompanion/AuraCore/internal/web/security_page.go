@@ -4,6 +4,9 @@ package web
 // lock-outs, refused requests from other sites).
 
 import (
+	"strings"
+
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"net/http"
 	"strconv"
 )
@@ -17,10 +20,12 @@ type securityCheck struct {
 	Detail  string         `json:"detail"`
 	Tab     string         `json:"tab,omitempty"`
 	Numbers map[string]int `json:"numbers,omitempty"`
+	Names   []string       `json:"names,omitempty"`
 }
 
 func (s *Server) registerSecurityRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/v1/security", s.requireAdmin(s.getSecurity))
+	mux.Handle("PUT /api/v1/security", s.requireAdmin(s.putSecurity))
 }
 
 func (s *Server) securityChecks(r *http.Request) []securityCheck {
@@ -31,12 +36,27 @@ func (s *Server) securityChecks(r *http.Request) []securityCheck {
 		{ID: "browser", Status: "ok", Title: "Protection against other websites",
 			Detail: "Web pages on other sites cannot act as the admin, and a device that only claims to be this machine is refused."},
 	}
-	if r.TLS != nil {
-		checks = append(checks, securityCheck{ID: "lan", Variant: "https", Status: "ok", Title: "Encrypted connection",
-			Detail: "This page is reached over HTTPS."})
-	} else {
-		checks = append(checks, securityCheck{ID: "lan", Variant: "plain", Status: "bad", Title: "Traffic on the home network is not encrypted",
-			Detail: "Aura devices and this page talk to AuraCore without encryption on the home network, so someone on the same network could read it. Encryption is being added."})
+	enc, plain, plainIDs := s.seen.counts()
+	var plainNames []string
+	for _, id := range plainIDs {
+		if d, ok := c.Devices[id]; ok {
+			plainNames = append(plainNames, d.Name)
+		}
+	}
+	switch {
+	case s.TLSPort == 0:
+		checks = append(checks, securityCheck{ID: "lan", Variant: "off", Status: "bad", Title: "Traffic on the home network is not encrypted",
+			Detail: "HTTPS is off, so Aura devices talk to AuraCore without encryption on the home network."})
+	case plain > 0:
+		checks = append(checks, securityCheck{ID: "lan", Variant: "partial", Status: "warn", Title: "Some devices are not encrypted yet",
+			Detail:  "Update the Aura app on these devices so they use HTTPS: " + strings.Join(plainNames, ", ") + ".",
+			Numbers: map[string]int{"encrypted": enc, "plain": plain}, Names: plainNames})
+	case c.Security.RequireTLS:
+		checks = append(checks, securityCheck{ID: "lan", Variant: "required", Status: "ok", Title: "Only encrypted connections",
+			Detail: "AuraCore refuses Aura devices that do not use HTTPS or Tailscale."})
+	default:
+		checks = append(checks, securityCheck{ID: "lan", Variant: "on", Status: "ok", Title: "Encrypted on the home network",
+			Detail: "Aura devices talk to AuraCore over HTTPS, checked against AuraCore's own key.", Numbers: map[string]int{"encrypted": enc}})
 	}
 	ts := c.Tailscale
 	switch {
@@ -81,5 +101,30 @@ func (s *Server) getSecurity(w http.ResponseWriter, r *http.Request) {
 	if len(events) > 100 {
 		events = events[:100]
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"checks": s.securityChecks(r), "events": events})
+	c := s.store.Get()
+	writeJSON(w, http.StatusOK, map[string]any{"checks": s.securityChecks(r), "events": events,
+		"require_tls": c.Security.RequireTLS, "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil})
+}
+
+func (s *Server) putSecurity(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		RequireTLS *bool `json:"require_tls"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	if in.RequireTLS != nil && *in.RequireTLS && s.TLSPort == 0 {
+		writeErr(w, http.StatusConflict, "HTTPS is off, so AuraCore cannot require it.")
+		return
+	}
+	if _, err := s.store.Update(func(c *config.Config) error {
+		if in.RequireTLS != nil {
+			c.Security.RequireTLS = *in.RequireTLS
+		}
+		return nil
+	}); err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	s.getSecurity(w, r)
 }

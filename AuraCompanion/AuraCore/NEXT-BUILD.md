@@ -49,9 +49,10 @@ Written down 2026-12-02 from the owner's list. Nothing here is started yet.
   with per-device and per-profile rules (stricter for kids). For it to cover everyone, the router must hand out
   AuraCore as DNS — needs a simple guide per router, or AuraCore as DHCP server as an option. Add: alerts for
   new/unknown devices on the network, a list of what each device talks to, blocked-today counts.
-- **All communication encrypted and protected.** Today Aura devices talk to AuraCore over plain HTTP on the home
-  network (tokens and pairing included) — only Tailscale traffic is encrypted. Needs HTTPS on the LAN too
-  (AuraCore's own certificate, pinned by each device at pairing), and AuraConnect/AuraPlay traffic checked.
+- **All communication encrypted and protected.** Started 2026-12-02: AuraCore serves HTTPS on the home network
+  (HTTP port + 1, its own key, pinned by AuraBox and AuraAmp at pairing; old pairings move over by themselves) and
+  can refuse unencrypted device calls. Still open: the iPad (needs the Darwin engine's pin check), desktop VLC film
+  links (plain, signed links), AuraAmp music/cover links (plain for Chromecast), and AuraConnect/AuraPlay traffic.
 - **A server that is hard to hack.** No promise of "unhackable", but: admin login with two-factor, rate limits and
   lock-out on failed logins, nothing exposed to the internet unless chosen, automatic updates, signed releases,
   least-privilege service account, a security check page ("what is open, what is exposed"), and an external

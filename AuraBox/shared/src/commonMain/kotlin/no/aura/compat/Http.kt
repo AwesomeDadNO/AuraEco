@@ -26,12 +26,15 @@ class HttpExchange(val code: Int, val body: String?, val headers: Map<String, St
  */
 object Http {
     val client: HttpClient by lazy {
-        HttpClient {
+        auraHttpClient {
             followRedirects = false
             expectSuccess = false
             install(HttpTimeout)
         }
     }
+
+    /** For pictures: follows redirects (CDNs use them), and also trusts the paired AuraCore's key. */
+    val images: HttpClient by lazy { auraHttpClient() }
 
     suspend fun send(
         method: String,

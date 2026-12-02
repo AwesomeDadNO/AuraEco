@@ -4,9 +4,11 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"crypto/tls"
 	"errors"
 	"flag"
 	"fmt"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/tlscert"
 	"io"
 	"log"
 	"net"
@@ -16,6 +18,7 @@ import (
 	"os/signal"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -50,6 +53,7 @@ func main() {
 func run() string {
 	defaultCfg, _ := config.DefaultPath()
 	addr := flag.String("addr", ":8989", "address to listen on (default :8989)")
+	tlsAddr := flag.String("tls-addr", "", "address for HTTPS on the home network (default: the HTTP port + 1, \"off\" to turn it off)")
 	cfgPath := flag.String("config", defaultCfg, "path to config file")
 	discoveryPort := flag.Int("discovery-port", network.DiscoveryPort, "UDP port for AuraConnect discovery (default 47132, 0=off)")
 	openFlag := flag.String("open", "auto", "open admin page in browser: auto, always, or never")
@@ -187,6 +191,32 @@ func run() string {
 	}
 
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+
+	// HTTPS on the home network, with AuraCore's own key (see package tlscert). Aura devices learn the port and the
+	// key's fingerprint from /api/v1/link/info and from then on only talk to this key.
+	var httpsSrv *http.Server
+	if *tlsAddr != "off" {
+		ta := *tlsAddr
+		if ta == "" {
+			host, _, _ := net.SplitHostPort(*addr)
+			ta = net.JoinHostPort(host, strconv.Itoa(port+1))
+		}
+		certs, err := tlscert.Open(filepath.Join(filepath.Dir(store.Path()), "tls"), store.Get().ServerName)
+		if err != nil {
+			log.Printf("HTTPS off: %v", err)
+		} else if tln, err := net.Listen("tcp", ta); err != nil {
+			log.Printf("HTTPS off: cannot use %s: %v", ta, err)
+		} else {
+			srv.TLSPort, srv.TLSPin = tln.Addr().(*net.TCPAddr).Port, certs.Pin()
+			httpsSrv = &http.Server{Handler: httpSrv.Handler, ReadHeaderTimeout: 10 * time.Second, TLSConfig: certs.TLSConfig()}
+			go func() {
+				if err := httpsSrv.Serve(tls.NewListener(tln, httpsSrv.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+					log.Printf("HTTPS stopped: %v", err)
+				}
+			}()
+			log.Printf("HTTPS on port %d (key %s…)", srv.TLSPort, certs.Pin()[:12])
+		}
+	}
 	local := fmt.Sprintf("http://localhost:%d", port)
 	banner(local, store.Path(), port)
 
@@ -214,6 +244,9 @@ func run() string {
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	httpSrv.Shutdown(shutdownCtx)
+	if httpsSrv != nil {
+		httpsSrv.Shutdown(shutdownCtx)
+	}
 	log.Printf("AuraCore has stopped.")
 	return action
 }

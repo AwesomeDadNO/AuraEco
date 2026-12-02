@@ -128,6 +128,97 @@ class AuraCoreLinkTest {
     }
 
     @Test
+    fun pairsOverHttpsWithTheServersKeyAndKeepsIt() = runBlocking {
+        val vault = AuraGuard.InMemoryStorage()
+        val token = "ac_test_token_for_aura_core"
+        val pin = "b4rQETbD7RVGbVCo+UZuRoYkjiorUoWLXJ+pKT10zSM="
+        val otherPin = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
+        val trusted = mutableListOf<String>()
+        val reachable = mutableSetOf("http://192.168.1.20:8989", "https://192.168.1.20:8990")
+        val pinAt = mutableMapOf<String, String>() // the key each address's AuraCore advertises
+        var tunnel = false
+        val requests = mutableListOf<MediaRequest>()
+        fun make() = AuraCoreClient(object : MediaHttp {
+            override suspend fun send(request: MediaRequest): MediaResponse {
+                requests += request
+                val base = request.url.substringBefore("/api/v1")
+                if (base != "http://127.0.0.1:4000/relay" && base !in reachable) return MediaResponse(0, null)
+                val key = pinAt[base] ?: pin
+                return when (request.url.substringAfter("/api/v1")) {
+                    "/link/info" -> MediaResponse(200, """{"server_id":"core-one","server_name":"Home","type":"CORE","api":1,"tls":{"port":8990,"pin":"$key"}}""")
+                    "/link/claim" -> MediaResponse(200, """{"token":"$token","server":{"server_id":"core-one","type":"CORE"}}""")
+                    else -> MediaResponse(200, """{"device":{"id":"tv-one"}}""")
+                }
+            }
+        }, object : CoreEventStream {
+            override suspend fun read(url: String, headers: Map<String, String>, onEvent: suspend (CoreJson) -> Unit) = 200
+        }, vault, { "tv-one" }, "AuraBox TV", "TV",
+            route = { base -> if (tunnel && base == "http://192.168.1.20:8989") "http://127.0.0.1:4000/relay" else null },
+            discover = { listOf(CoreDiscovery("Home", "http://192.168.1.77:8989")) },
+            trust = { trusted += it })
+        val client = make()
+        assertIs<CoreResult.Ok>(client.pair("http://192.168.1.20:8989", "000123"))
+        // Only the first question goes in the clear; the code and the token travel encrypted, to the key it gave.
+        assertEquals(listOf("http://192.168.1.20:8989", "https://192.168.1.20:8990", "https://192.168.1.20:8990", "https://192.168.1.20:8990"),
+            requests.map { it.url.substringBefore("/api/v1") })
+        assertEquals(listOf(pin), trusted)
+        assertEquals("https://192.168.1.20:8990", client.server?.address)
+        assertEquals("https://192.168.1.20:8990/api/v1/media/video/x1?sig=a", client.mediaUrl("/api/v1/media/video/x1?sig=a", "video"))
+        // After a restart the key is trusted again from the saved pairing.
+        trusted.clear(); client.reloadPairing()
+        assertEquals(listOf(pin), trusted)
+        // Away from home, Tailscale still knows the server by its plain address.
+        tunnel = true; requests.clear()
+        assertIs<CoreResult.Ok>(client.identity())
+        assertEquals("http://127.0.0.1:4000/relay", requests.single().url.substringBefore("/api/v1"))
+        tunnel = false
+        // New IP address, but the server there holds another key: not followed.
+        reachable.clear(); reachable += "http://192.168.1.77:8989"; reachable += "https://192.168.1.77:8990"
+        pinAt["http://192.168.1.77:8989"] = otherPin
+        assertIs<CoreResult.Error>(client.identity())
+        assertEquals("https://192.168.1.20:8990", client.server?.address)
+        // The same key at the new address (next start): followed, still encrypted.
+        pinAt.clear()
+        val moved = make()
+        assertIs<CoreResult.Ok>(moved.identity())
+        assertEquals("https://192.168.1.77:8990", moved.server?.address)
+        assertTrue(vault.get("pairing")!!.contains("http://192.168.1.77:8989"))
+        Unit
+    }
+
+    @Test
+    fun movesAnOldPairingToHttps() = runBlocking {
+        val vault = AuraGuard.InMemoryStorage()
+        val token = "ac_test_token_for_aura_core"
+        val pin = "b4rQETbD7RVGbVCo+UZuRoYkjiorUoWLXJ+pKT10zSM="
+        var hasTls = false
+        val trusted = mutableListOf<String>()
+        fun client(trust: ((String) -> Unit)?) = AuraCoreClient(object : MediaHttp {
+            override suspend fun send(request: MediaRequest): MediaResponse = when (request.url.substringAfter("/api/v1")) {
+                "/link/info" -> MediaResponse(200, """{"server_id":"core-one","server_name":"Home","type":"CORE","api":1""" +
+                    (if (hasTls) ""","tls":{"port":8990,"pin":"$pin"}}""" else "}"))
+                "/link/claim" -> MediaResponse(200, """{"token":"$token","server":{"server_id":"core-one","type":"CORE"}}""")
+                else -> MediaResponse(200, """{"device":{"id":"tv-one"}}""")
+            }
+        }, object : CoreEventStream {
+            override suspend fun read(url: String, headers: Map<String, String>, onEvent: suspend (CoreJson) -> Unit) = 200
+        }, vault, { "tv-one" }, "AuraBox TV", "TV", trust = trust)
+        assertIs<CoreResult.Ok>(client { trusted += it }.pair("http://192.168.1.20:8989", "000123"))
+        assertEquals("http://192.168.1.20:8989", vault.get("pairing")?.let(::parseCoreJson)?.get("address"))
+        // AuraCore updated: the next start moves the pairing to the encrypted port.
+        hasTls = true
+        val next = client { trusted += it }
+        assertIs<CoreResult.Ok>(next.identity())
+        assertEquals("https://192.168.1.20:8990", next.server?.address)
+        assertEquals(listOf(pin), trusted)
+        // A platform that cannot check the key stays on plain HTTP.
+        assertTrue(next.forget())
+        assertIs<CoreResult.Ok>(client(null).pair("http://192.168.1.20:8989", "000123"))
+        assertEquals("http://192.168.1.20:8989", vault.get("pairing")?.let(::parseCoreJson)?.get("address"))
+        Unit
+    }
+
+    @Test
     fun discoveryDistinguishesCoreFromAmc() {
         assertNotNull(coreDiscovery("AURA-HERE|1|core|Living room|CORE|8989", "192.168.1.20"))
         assertNull(coreDiscovery("AURA-HERE|1|amc|Living room|SERVER|8484", "192.168.1.20"))
