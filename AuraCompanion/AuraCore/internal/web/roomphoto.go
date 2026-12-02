@@ -13,7 +13,7 @@ import (
 )
 
 // Room photos: the picture behind a room on the overview (and in AuraBox and AuraAmp). They are kept in
-// AuraHome's own folder, one file per room, named by a hash of the room name.
+// AuraHome's own folder, one file per room, named by a hash of the room name, and encrypted by AuraGuard.
 
 const maxRoomPhoto = 12 << 20
 
@@ -46,18 +46,25 @@ func (s *Server) getRoomPhoto(h *core.Host) http.HandlerFunc {
 			writeErr(w, http.StatusInternalServerError, err.Error())
 			return
 		}
-		f, err := os.Open(p)
+		data, err := os.ReadFile(p)
 		if err != nil {
 			http.NotFound(w, r)
 			return
 		}
-		defer f.Close()
-		head := make([]byte, 512)
-		n, _ := f.Read(head)
-		_, _ = f.Seek(0, io.SeekStart)
-		w.Header().Set("Content-Type", http.DetectContentType(head[:n]))
+		if strings.HasPrefix(string(data[:min(len(data), 6)]), "aura1:") { // encrypted by AuraGuard
+			v := s.guardVault()
+			if v == nil {
+				http.NotFound(w, r)
+				return
+			}
+			if data, err = v.Open(string(data), "room-photo:"+filepath.Base(p)); err != nil {
+				http.NotFound(w, r)
+				return
+			}
+		}
+		w.Header().Set("Content-Type", http.DetectContentType(data[:min(len(data), 512)]))
 		w.Header().Set("Cache-Control", "private, max-age=300")
-		_, _ = io.Copy(w, f)
+		_, _ = w.Write(data)
 	}
 }
 
@@ -82,6 +89,9 @@ func (s *Server) putRoomPhoto(h *core.Host) http.HandlerFunc {
 		p, err := roomPhotoPath(h, room)
 		if err == nil {
 			err = os.MkdirAll(filepath.Dir(p), 0o700)
+		}
+		if v := s.guardVault(); err == nil && v != nil { // kept encrypted, like everything else AuraGuard stores
+			data = []byte(v.Seal(data, "room-photo:"+filepath.Base(p)))
 		}
 		if err == nil {
 			err = os.WriteFile(p, data, 0o600)

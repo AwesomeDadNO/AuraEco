@@ -37,7 +37,7 @@ func (s *Server) startCore() {
 		return
 	}
 	s.kernel = core.NewKernel(events, model, filepath.Dir(s.store.Path()), s.moduleGate, s.store)
-	for _, m := range []core.Module{homeModule{s}, energyModule{s}} {
+	for _, m := range []core.Module{homeModule{s}, mediaModule{s}, energyModule{s}} {
 		if err := s.kernel.Add(m); err != nil {
 			log.Printf("Module %s: %v", m.Name(), err)
 		}
@@ -118,7 +118,9 @@ func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
 	mux.Handle("PUT /api/v1/modules/{id}", s.requireAdmin(s.putModule))
 	if s.kernel != nil {
 		s.kernel.Mount(mux)
+		return
 	}
+	s.mountMediaAlone(mux)
 }
 
 var eventKindFilter = regexp.MustCompile(`^[a-z][a-z0-9_]*(\.[a-z0-9_]*)*$`)

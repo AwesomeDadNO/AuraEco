@@ -117,14 +117,15 @@
   // Modules are parts of AuraCore the owner switches on and off (System → Modules). Before the list has loaded,
   // everything shows as before.
   const moduleOn = (id) => { const m = store.modules && store.modules.find((x) => x.id === id); return m ? m.enabled : !store.modules; };
-  const TAB_MODULE = { home: 'home', power: 'energy' };
+  const TAB_MODULE = { home: 'home', power: 'energy', library: 'media' };
   const tabs = () => TABS.filter(([id]) => !TAB_MODULE[id] || moduleOn(TAB_MODULE[id]));
   // Home-screen cards that belong to a module are left out while it is off.
   const CARD_MODULE = { homeclimate: 'home', quickscenes: 'home', home: 'home', climate: 'home', lights: 'home', scenes: 'home',
-    events: 'home', media: 'home', power: 'energy' };
+    events: 'home', media: 'home', power: 'energy', films: 'media', music: 'media' };
   const cardOn = (id) => !CARD_MODULE[id] || moduleOn(CARD_MODULE[id]);
   const MODULE_TEXT = {
     home: () => ['AuraHome', t('Lights, climate, scenes, Nest, Sonos and the Matter bridge')],
+    media: () => ['AuraMediaEngine', t('Films, series and music: the library, streaming to Aura devices and tidying')],
     energy: () => [t('Energy'), t('Power price, Tibber and EV charging. The prices are for Norway only so far.')],
   };
   const ICON = {
@@ -1499,12 +1500,12 @@
       },
     },
     films: {
-      name: () => t('Films and series'), about: () => 'AuraMediaManager', available: () => true,
+      name: () => t('Films and series'), about: () => 'AuraMediaEngine', available: () => true,
       render() {
         const d = store.mediaHome;
         if (!d) {
-          return card({ title: t('Films and series'), sub: 'AuraMediaManager', head: pill(t('Off')) },
-            empty(t('AuraMediaManager is turned off.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('library'))));
+          return card({ title: t('Films and series'), sub: 'AuraMediaEngine', head: pill(t('Off')) },
+            empty(t('AuraMediaEngine is turned off.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('library'))));
         }
         const st = d.stats || {};
         const recent = [...(d.recent_movies || []), ...(d.recent_shows || [])]
@@ -1747,7 +1748,7 @@
 
   // ---- Pages -----------------------------------------------------------------
 
-  // ---- AuraMediaManager ------------------------------------------------------
+  // ---- AuraMediaEngine ------------------------------------------------------
 
   store.mmLib = { view: 'movies', q: '', items: null, total: 0, open: null, detail: null, plan: null, chosen: null };
   const MM_KINDS = () => [['auto', t('Work it out')], ['movies', t('Films')], ['series', t('Series')], ['home', t('Home videos')], ['music_videos', t('Music videos')]];
@@ -1906,8 +1907,8 @@
     const newPath = input('', null, { placeholder: '/Volumes/Media/Filmer' }), newKind = select(MM_KINDS(), 'auto');
     const tm = st.tmdb;
     return [
-      card({ title: 'AuraMediaManager', sub: t('Films, series, home videos and music videos from your own folders'), head: pill(onOff(st.enabled), st.enabled ? 'ok' : '') },
-        sw(t('AuraMediaManager on'), st.enabled, (on) => mmConfig({ enabled: on })),
+      card({ title: 'AuraMediaEngine', sub: t('Films, series, home videos and music videos from your own folders'), head: pill(onOff(st.enabled), st.enabled ? 'ok' : '') },
+        sw(t('AuraMediaEngine on'), st.enabled, (on) => mmConfig({ enabled: on })),
         st.enabled ? h('div', { class: 'rows' },
           row(t('Films'), num(s.movies)), row(t('Series'), t('{shows} · {episodes} episodes', { shows: num(s.shows), episodes: num(s.episodes) })),
           row(t('Home videos'), num(s.home_videos)), row(t('Music videos'), num(s.music_videos)), row(t('Unsorted'), num(s.unsorted)),
@@ -2478,7 +2479,7 @@
     },
     library() {
       const mm = store.mm;
-      if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaManager' }, empty(t('Loading …')))]; }
+      if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaEngine' }, empty(t('Loading …')))]; }
       const st = mm.status, L = store.mmLib, s = st.stats || {};
       const ready = st.enabled && (st.folders || []).length > 0;
       if (!ready) L.section = 'settings'; // stays on Settings while the module is being set up, also after turning it on
@@ -2920,21 +2921,26 @@
     return card({ title: t('Modules'), sub: t('Parts of AuraCore you can switch on and off') },
       ...list.map((m) => {
         const [name, about] = MODULE_TEXT[m.id] ? MODULE_TEXT[m.id]() : [m.name, ''];
-        return sw(name, m.enabled, async (on) => {
+        const page = MODULE_PAGE[m.id];
+        return h('div', { class: 'module-row' }, sw(name, m.enabled, async (on) => {
           try {
             const d = await api('/api/v1/modules/' + encodeURIComponent(m.id), { method: 'PUT', body: { enabled: on } });
             store.modules = d.modules || [];
             if (m.id === 'energy') store.energy = on ? await tryApi('/api/v1/energy') : null;
             if (m.id === 'home') store.home = on ? await tryApi('/api/v1/home') : null;
+            if (m.id === 'media') await load();
             setSave(t('Saved'), 'ok');
           } catch (e) {
             if (e instanceof LoginNeeded) return showLogin();
             setSave(e.message, 'err');
           }
           renderTabs(); renderPage();
-        }, about);
+        }, about),
+        m.enabled && page ? btn(t('Settings') + ' ›', () => go(page), 'small') : null);
       }));
   }
+  // Where each module's own settings are.
+  const MODULE_PAGE = { home: 'integrations', media: 'library', energy: 'power' };
 
   // ---- Login -----------------------------------------------------------------
 

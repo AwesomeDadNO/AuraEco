@@ -1,6 +1,6 @@
 package web
 
-// AuraMediaManager's API: the library for Aura apps (films, series, home videos, music videos), streaming
+// AuraMediaEngine's API: the library for Aura apps (films, series, home videos, music videos), streaming
 // with seeking, subtitles and posters, and the admin's folders, TMDB key and tidying.
 
 import (
@@ -19,35 +19,6 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/signurl"
 )
-
-func (s *Server) registerMediaRoutes(mux *http.ServeMux) {
-	read := func(h http.HandlerFunc) http.Handler { return s.mediaReader(h, false) }
-	file := func(h http.HandlerFunc) http.Handler { return s.mediaReader(h, true) }
-
-	mux.Handle("GET /api/v1/media", read(s.mediaHome))
-	mux.Handle("GET /api/v1/media/movies", read(s.mediaMovies))
-	mux.Handle("GET /api/v1/media/movies/{id}", read(s.mediaMovie))
-	mux.Handle("GET /api/v1/media/shows", read(s.mediaShows))
-	mux.Handle("GET /api/v1/media/shows/{id}", read(s.mediaShow))
-	mux.Handle("GET /api/v1/media/home-videos", read(s.mediaHomeVideos))
-	mux.Handle("GET /api/v1/media/music-videos", read(s.mediaMusicVideos))
-	mux.Handle("GET /api/v1/media/search", read(s.mediaSearch))
-	mux.Handle("GET /api/v1/media/files/{id}", read(s.mediaFile))
-	mux.Handle("GET /api/v1/media/stream/{id}", file(s.mediaStream))
-	mux.Handle("GET /api/v1/media/subtitles/{id}", file(s.mediaSubtitle))
-	mux.Handle("GET /api/v1/media/image/{kind}/{id}", file(s.mediaImage))
-
-	mux.Handle("GET /api/v1/media/admin", s.requireAdmin(s.mediaAdmin))
-	mux.Handle("PUT /api/v1/media/config", s.requireAdmin(s.mediaConfig))
-	mux.Handle("POST /api/v1/media/scan", s.requireAdmin(s.mediaScan))
-	mux.Handle("GET /api/v1/media/unsorted", s.requireAdmin(s.mediaUnsorted))
-	mux.Handle("PUT /api/v1/media/files/{id}", s.requireAdmin(s.mediaCorrect))
-	mux.Handle("DELETE /api/v1/media/files/{id}/correction", s.requireAdmin(s.mediaUncorrect))
-	mux.Handle("GET /api/v1/media/tidy", s.requireAdmin(s.mediaPlan))
-	mux.Handle("POST /api/v1/media/tidy", s.requireAdmin(s.mediaApply))
-	mux.Handle("GET /api/v1/media/tidy/history", s.requireAdmin(s.mediaHistory))
-	mux.Handle("POST /api/v1/media/tidy/undo", s.requireAdmin(s.mediaUndo))
-}
 
 type mediaWho struct {
 	dev   config.Device
@@ -79,7 +50,7 @@ func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 			return
 		}
 		if !s.store.Get().MediaManager.Enabled {
-			writeErr(w, http.StatusServiceUnavailable, "AuraMediaManager is turned off.")
+			writeErr(w, http.StatusServiceUnavailable, "AuraMediaEngine is turned off.")
 			return
 		}
 		if r.PathValue("kind") == "" && strings.Contains(r.URL.Path, "/stream/") && !who.admin && !who.dev.CanStream {
@@ -584,7 +555,7 @@ func (s *Server) mediaMusicVideos(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) mediaUnsorted(w http.ResponseWriter, r *http.Request) {
 	if !s.store.Get().MediaManager.Enabled {
-		writeErr(w, http.StatusServiceUnavailable, "AuraMediaManager is turned off.")
+		writeErr(w, http.StatusServiceUnavailable, "AuraMediaEngine is turned off.")
 		return
 	}
 	v := mediaView{s: s, ix: s.media.Index(), who: mediaWho{admin: true}}

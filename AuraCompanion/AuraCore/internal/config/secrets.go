@@ -1,6 +1,8 @@
 package config
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"log"
 	"reflect"
@@ -105,4 +107,28 @@ func hasPlainSecrets(cfg *Config) bool {
 		}
 	})
 	return found
+}
+
+// TokenHashPrefix marks an AuraSync token stored as its SHA-256 hash. The token is only ever compared, so
+// AuraGuard keeps the hash, not the token: a copy of config.json gives nobody access.
+const TokenHashPrefix = "sha256:"
+
+// HashToken is how an AuraSync token is stored.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return TokenHashPrefix + hex.EncodeToString(sum[:])
+}
+
+// hashSyncTokens replaces plain AuraSync tokens with their hashes, and reports whether there were any.
+func hashSyncTokens(cfg *Config) bool {
+	changed := false
+	for tok, profile := range cfg.AuraSync.Tokens {
+		if strings.HasPrefix(tok, TokenHashPrefix) {
+			continue
+		}
+		delete(cfg.AuraSync.Tokens, tok)
+		cfg.AuraSync.Tokens[HashToken(tok)] = profile
+		changed = true
+	}
+	return changed
 }

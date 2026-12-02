@@ -86,7 +86,7 @@ func (s *Service) newestSearch(r *http.Request) (ctx context.Context, superseded
 }
 
 func (s *Service) registerMusicRoutes(
-	mux *http.ServeMux,
+	mux Router,
 	requireDevice func(http.HandlerFunc) http.Handler,
 	requireAdmin func(http.HandlerFunc) http.Handler,
 ) {

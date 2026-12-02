@@ -159,7 +159,7 @@ func (s *Service) noLibrary(w http.ResponseWriter) bool {
 }
 
 func (s *Service) registerLibraryRoutes(
-	mux *http.ServeMux,
+	mux Router,
 	requireDevice func(http.HandlerFunc) http.Handler,
 	requireAdmin func(http.HandlerFunc) http.Handler,
 ) {

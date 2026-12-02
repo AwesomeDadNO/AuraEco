@@ -68,8 +68,14 @@ func (s *Service) serverName() string {
 	return s.store.Get().ServerName
 }
 
+// Router is where AMC's routes go: a ServeMux, or AuraCore's wrapper that switches them off with the module.
+type Router interface {
+	Handle(pattern string, h http.Handler)
+	HandleFunc(pattern string, fn func(http.ResponseWriter, *http.Request))
+}
+
 func (s *Service) RegisterRoutes(
-	mux *http.ServeMux,
+	mux Router,
 	requireDevice func(http.HandlerFunc) http.Handler,
 	requireAdmin func(http.HandlerFunc) http.Handler,
 	deviceFrom func(*http.Request) config.Device,

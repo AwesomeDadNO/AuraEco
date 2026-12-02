@@ -1,6 +1,6 @@
 package media
 
-// Tidying: AuraMediaManager proposes moving each file to where it belongs, the admin approves, and the
+// Tidying: AuraMediaEngine proposes moving each file to where it belongs, the admin approves, and the
 // files are moved (renamed) together with their subtitles, posters and .nfo files. Every move is logged
 // and can be undone. Nothing is ever deleted, except folders the moves left empty (with any .DS_Store or
 // Thumbs.db left in them).

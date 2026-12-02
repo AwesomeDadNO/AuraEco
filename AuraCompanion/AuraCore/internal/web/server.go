@@ -93,9 +93,11 @@ func New(store *config.Store, db *database.DB, g *guard.Guard) *Server {
 		info:      info.New(store),
 		media:     media.New(store, filepath.Dir(store.Path())),
 	}
-	go s.media.Run(context.Background())
 	go s.runBackups(context.Background())
 	s.startCore()
+	if s.kernel == nil { // no database: films and TV still work, without the module switch
+		go s.media.Run(context.Background())
+	}
 	// Cinema mode: Aura playback devices publish their state here; AuraHome reacts to it when it is on.
 	s.remoteHub.OnState(func(st remote.SessionState) {
 		if s.kernel == nil || s.kernel.Enabled("home") {
@@ -180,7 +182,6 @@ func (s *Server) Handler() http.Handler {
 
 	// Smart home (Home Assistant) and cinema mode
 	s.registerInfoRoutes(mux)
-	s.registerMediaRoutes(mux)
 	s.registerFolderRoutes(mux)
 	s.registerSecurityRoutes(mux)
 	s.registerCoreRoutes(mux)
@@ -194,7 +195,7 @@ func (s *Server) Handler() http.Handler {
 
 	// Embedded AMC Module
 	if s.AMC != nil {
-		s.AMC.RegisterRoutes(mux, s.requireDevice, s.requireAdmin, func(r *http.Request) config.Device {
+		s.AMC.RegisterRoutes(gatedMux{mux, s.mediaOn}, s.requireDevice, s.requireAdmin, func(r *http.Request) config.Device {
 			dev := deviceFrom(r)
 			if dev.ID == "" {
 				if _, ok := s.loggedIn(r); ok {

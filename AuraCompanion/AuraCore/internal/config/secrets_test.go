@@ -53,3 +53,21 @@ func TestSecretsAreEncryptedOnDisk(t *testing.T) {
 		t.Fatalf("read back: %+v", c.Tailscale)
 	}
 }
+
+func TestSyncTokensAreStoredAsHashes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.json")
+	if err := os.WriteFile(path, []byte(`{"aurasync":{"enabled":true,"tokens":{"secret-token":"p_anna"}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	s, err := OpenSealed(path, rot{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Get().AuraSync.Tokens[HashToken("secret-token")]; got != "p_anna" {
+		t.Fatalf("in memory: %v", s.Get().AuraSync.Tokens)
+	}
+	disk, _ := os.ReadFile(path)
+	if strings.Contains(string(disk), "secret-token") || !strings.Contains(string(disk), TokenHashPrefix) {
+		t.Fatalf("on disk:\n%s", disk)
+	}
+}

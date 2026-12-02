@@ -26,7 +26,7 @@ func tmdbKey(mm config.MediaManager) string {
 	return strings.TrimSpace(BuiltinTMDBKey)
 }
 
-// Service is AuraMediaManager. It is always there; while the module is turned off it does nothing.
+// Service is AuraMediaEngine. It is always there; while the module is turned off it does nothing.
 type Service struct {
 	store   *config.Store
 	dataDir string

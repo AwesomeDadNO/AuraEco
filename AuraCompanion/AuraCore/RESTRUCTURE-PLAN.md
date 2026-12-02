@@ -63,15 +63,26 @@ Home Assistant or any single integration.
      log (kind, time, device and room stay searchable).
    - Backups carry the key inside the password-protected file, so a restored server reads the encrypted log.
    - `GET /api/v1/security` says what is encrypted and how the key is protected, for the new security page.
-   Still to do here: the AuraSync profile tokens (map keys today), the HTTPS private key and the photo store
-   with the same key; then Time Machine / SMB shares (needs a decision for Windows, see NEXT-BUILD.md) and the
-   DNS filter. `auth`, `tlscert`, `signurl` and `backup` keep their packages under AuraGuard's rules.
+   *Second part done 2026-12-02:* AuraSync tokens set in config.json are stored as SHA-256 hashes (they are
+   only ever compared; plain ones are hashed on the first start); the HTTPS private key (`tls/key.pem`) is
+   encrypted with AuraGuard's key, keeping its pin, and room photos are stored encrypted.
+   Still to do here: Time Machine / SMB shares (needs a decision for Windows, see NEXT-BUILD.md) and the DNS
+   filter. `auth`, `tlscert`, `signurl` and `backup` keep their packages under AuraGuard's rules.
 4. **AuraMediaEngine.** `media` and `amc` become one module; music stops being a separate "companion". Remove
    the media controllers that are not needed any more. Photo backup is built here later.
+   *Done 2026-12-02* (`internal/web/mediamodule.go`): one switch for films, series and music. Films and TV are
+   module routes under `/api/v1/media`; music keeps the addresses the apps use (`/api/library…`,
+   `/api/v1/music…`, `/library`) behind the same switch. Off: all of it answers 404 and library scanning stops.
+   It starts on wherever films or music were in use. The name AuraMediaManager is gone. Not done: the music
+   service itself still starts with AuraCore when AMC is set up (its routes are closed while the module is
+   off), and removing media controllers that are no longer needed is still to do (which ones is the owner's call).
 5. **Admin page per module.** The core owns the frame (menu, login, security, system); each module brings its own
    page. Done together with the new design, so `app.js` is replaced rather than patched.
-6. **Switch modules on and off** from the admin page. *Started:* System → Modules has the switches; each module
-   still needs its own settings there.
+6. **Switch modules on and off** from the admin page. *Done 2026-12-02:* System → Modules has a switch per
+   module and a way to its own settings (AuraHome → Integrations, AuraMediaEngine → Media library,
+   Energy → Power); pages and home-screen cards of a switched-off module are hidden.
+   Step 5 came with the new design (2026-12-02): the frame (menu, search, notifications, account) is the
+   core's, and each module's pages show only while it is on.
 
 Each step is its own commit and build. Order can change, but 1 comes first: everything else stands on it.
 

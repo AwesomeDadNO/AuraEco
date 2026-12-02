@@ -207,7 +207,7 @@ func run() string {
 			host, _, _ := net.SplitHostPort(*addr)
 			ta = net.JoinHostPort(host, strconv.Itoa(port+1))
 		}
-		certs, err := tlscert.Open(filepath.Join(filepath.Dir(store.Path()), "tls"), store.Get().ServerName)
+		certs, err := tlscert.OpenSealed(filepath.Join(filepath.Dir(store.Path()), "tls"), store.Get().ServerName, g.Vault())
 		if err != nil {
 			log.Printf("HTTPS off: %v", err)
 		} else if tln, err := net.Listen("tcp", ta); err != nil {

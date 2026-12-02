@@ -3,6 +3,7 @@ package aurasync
 import (
 	"context"
 	crand "crypto/rand"
+	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
 	"encoding/json"
@@ -20,7 +21,7 @@ const ProtocolVersion = 2
 
 type Config struct {
 	Enabled bool              `json:"enabled"`
-	Tokens  map[string]string `json:"tokens,omitempty"` // bearer token -> profile_id
+	Tokens  map[string]string `json:"tokens,omitempty"` // bearer token, or "sha256:" + its hash -> profile_id
 }
 
 type Service struct {
@@ -155,8 +156,14 @@ func (s *Service) authorize(next http.Handler) http.Handler {
 
 		if token != "" {
 			cfg := s.cfgProvider()
+			sum := sha256.Sum256([]byte(token))
+			hashed := "sha256:" + hex.EncodeToString(sum[:])
 			for candidate, id := range cfg.Tokens {
-				if len(candidate) == len(token) && subtle.ConstantTimeCompare([]byte(candidate), []byte(token)) == 1 {
+				want := token
+				if strings.HasPrefix(candidate, "sha256:") { // stored as a hash by AuraGuard
+					want = hashed
+				}
+				if len(candidate) == len(want) && subtle.ConstantTimeCompare([]byte(candidate), []byte(want)) == 1 {
 					profile = id
 					deviceID = "token_device"
 					break

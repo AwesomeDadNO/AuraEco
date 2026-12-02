@@ -70,7 +70,7 @@ type MetadataConfig struct {
 	Contact     string `json:"contact,omitempty"`
 }
 
-// MediaManager is AuraMediaManager: folders it reads films, series, home videos and music videos from,
+// MediaManager is AuraMediaEngine: folders it reads films, series, home videos and music videos from,
 // TMDB for posters and descriptions, and whether it may tidy the files into a folder structure.
 type MediaManager struct {
 	Enabled  bool          `json:"enabled"`
@@ -109,7 +109,7 @@ type MediaDisplay struct {
 	HideRecent bool     `json:"hide_recent,omitempty"`
 }
 
-// MediaFolder is one folder AuraMediaManager reads. Kind is "auto" (work it out per file) or what every
+// MediaFolder is one folder AuraMediaEngine reads. Kind is "auto" (work it out per file) or what every
 // file in it is: "movies", "series", "home", "music_videos".
 type MediaFolder struct {
 	Path string `json:"path"`
@@ -461,6 +461,7 @@ func OpenSealed(path string, sealer Sealer) (*Store, error) {
 	if sealer != nil {
 		plain = hasPlainSecrets(&cfg)
 		openSecrets(&cfg, sealer)
+		plain = hashSyncTokens(&cfg) || plain
 	}
 	s.cfg = cfg
 	if plain { // secrets from before encryption: encrypt them on disk now, not at the next change

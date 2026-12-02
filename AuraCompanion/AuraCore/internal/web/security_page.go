@@ -106,7 +106,7 @@ func (s *Server) getSecurity(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{"checks": s.securityChecks(r), "events": events,
 		"require_tls": c.Security.RequireTLS, "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil,
 		"guard": map[string]any{"encrypted": s.guardVault() != nil, "key_protection": guard.KeyProtection(),
-			"covers": []string{"settings_secrets", "event_log", "backups"}}})
+			"covers": []string{"settings_secrets", "event_log", "https_key", "sync_tokens", "room_photos", "backups"}}})
 }
 
 func (s *Server) putSecurity(w http.ResponseWriter, r *http.Request) {

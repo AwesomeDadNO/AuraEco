@@ -17,6 +17,7 @@ import (
 	"encoding/base64"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"os"
@@ -40,14 +41,34 @@ type Manager struct {
 	checked time.Time
 }
 
+// Sealer keeps the private key encrypted on disk (AuraGuard's vault).
+type Sealer interface {
+	Seal(plain []byte, purpose string) string
+	Open(sealed, purpose string) ([]byte, error)
+}
+
+const sealedMark = "aura1:" // the vault's mark; a key file without it is plain PEM (from before AuraGuard)
+
 // Open loads the key from dir (making it the first time). name is the server's name, used in the certificate.
-func Open(dir, name string) (*Manager, error) {
+func Open(dir, name string) (*Manager, error) { return OpenSealed(dir, name, nil) }
+
+// OpenSealed is Open with the key encrypted by sealer. A plain key from an older version is encrypted in place.
+func OpenSealed(dir, name string, sealer Sealer) (*Manager, error) {
 	if err := os.MkdirAll(dir, 0o700); err != nil {
 		return nil, err
 	}
 	path := filepath.Join(dir, "key.pem")
 	var key *ecdsa.PrivateKey
 	if b, err := os.ReadFile(path); err == nil {
+		sealed := strings.HasPrefix(string(b), sealedMark)
+		if sealed {
+			if sealer == nil {
+				return nil, errors.New("tls key: encrypted, and AuraGuard is not open")
+			}
+			if b, err = sealer.Open(strings.TrimSpace(string(b)), "tls-key"); err != nil {
+				return nil, fmt.Errorf("tls key: %w", err)
+			}
+		}
 		block, _ := pem.Decode(b)
 		if block == nil {
 			return nil, errors.New("tls key: not a PEM file")
@@ -57,6 +78,11 @@ func Open(dir, name string) (*Manager, error) {
 			return nil, err
 		}
 		key = k
+		if !sealed && sealer != nil {
+			if err := writeKey(path, b, sealer); err != nil {
+				return nil, err
+			}
+		}
 	} else {
 		k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
 		if err != nil {
@@ -66,11 +92,7 @@ func Open(dir, name string) (*Manager, error) {
 		if err != nil {
 			return nil, err
 		}
-		tmp := path + ".tmp"
-		if err := os.WriteFile(tmp, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), 0o600); err != nil {
-			return nil, err
-		}
-		if err := os.Rename(tmp, path); err != nil {
+		if err := writeKey(path, pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: der}), sealer); err != nil {
 			return nil, err
 		}
 		key = k
@@ -176,4 +198,17 @@ func (m *Manager) TLSConfig() *tls.Config {
 		MinVersion:     tls.VersionTLS12,
 		GetCertificate: func(*tls.ClientHelloInfo) (*tls.Certificate, error) { return m.current() },
 	}
+}
+
+// writeKey stores the key's PEM, encrypted when there is a sealer, replacing the file in one step.
+func writeKey(path string, pemBytes []byte, sealer Sealer) error {
+	out := pemBytes
+	if sealer != nil {
+		out = []byte(sealer.Seal(pemBytes, "tls-key") + "\n")
+	}
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, out, 0o600); err != nil {
+		return err
+	}
+	return os.Rename(tmp, path)
 }

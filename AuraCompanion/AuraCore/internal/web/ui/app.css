@@ -286,7 +286,7 @@ svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width:
 .bridge-code { font-size: 22px; letter-spacing: 1px; font-variant-numeric: tabular-nums; }
 .bridge-devices { max-height: 320px; overflow: auto; }
 
-/* AuraMediaManager */
+/* AuraMediaEngine */
 .mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; overflow-wrap: anywhere; }
 .row-sub.err { color: var(--red); }
 .poster-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(158px, 1fr)); gap: 22px 18px; }
@@ -820,3 +820,44 @@ svg.fill { fill: currentColor; stroke: none; }
   .status-icon { display: none; }
   .hero-actions .btn.glass { display: none; }
 }
+
+/* Life in the cards (the owner's reference): soft circles and a few specks — diamonds, dots and crosses —
+   drawn as background layers, so they sit under the content and never take clicks. */
+:root {
+  --specks-a: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='34' viewBox='0 0 170 34'%3E%3Crect x='10.0' y='8.0' width='8' height='8' rx='1.5' fill='%23FF8A3D' opacity='0.6' transform='rotate(45 14 12)'/%3E%3Ccircle cx='70' cy='8' r='4' fill='%23E27397' opacity='0.6'/%3E%3Cpath d='M145 15L155 25M155 15L145 25' stroke='%235CC8BA' stroke-width='2.4' stroke-linecap='round' opacity='0.55'/%3E%3Ccircle cx='108' cy='27' r='2.6' fill='%23E9D2B8' opacity='0.45'/%3E%3C/svg%3E");
+  --specks-b: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='170' height='34' viewBox='0 0 170 34'%3E%3Cpath d='M7 17L17 27M17 17L7 27' stroke='%23FF8A3D' stroke-width='2.4' stroke-linecap='round' opacity='0.5'/%3E%3Crect x='58.0' y='6.0' width='8' height='8' rx='1.5' fill='%235CC8BA' opacity='0.55' transform='rotate(45 62 10)'/%3E%3Ccircle cx='112' cy='26' r='3.6' fill='%23E9D2B8' opacity='0.5'/%3E%3Ccircle cx='158' cy='9' r='3' fill='%23E27397' opacity='0.55'/%3E%3C/svg%3E");
+  --circle: rgba(255,255,255,.04);
+}
+.card {
+  background:
+    var(--specks-a) no-repeat right 70px top 14px / 170px 34px,
+    radial-gradient(circle 96px at calc(100% + 18px) 8px, var(--circle) 98%, transparent 100%),
+    radial-gradient(circle 62px at -14px calc(100% - 40px), rgba(255,255,255,.028) 98%, transparent 100%),
+    linear-gradient(165deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 38%),
+    var(--card);
+}
+.card:nth-child(even) {
+  background:
+    var(--specks-b) no-repeat right 64px top 14px / 170px 34px,
+    radial-gradient(circle 80px at -10px 14px, var(--circle) 98%, transparent 100%),
+    radial-gradient(circle 70px at calc(100% + 16px) calc(100% + 6px), rgba(255,255,255,.028) 98%, transparent 100%),
+    linear-gradient(165deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 38%),
+    var(--card);
+}
+/* Small cards get the circle only; specks there would crowd the text. */
+.card.status-tile, .alert-bar, .card.np2 {
+  background:
+    radial-gradient(circle 70px at calc(100% + 14px) -6px, var(--circle) 98%, transparent 100%),
+    radial-gradient(circle 4px at calc(100% - 92px) 22px, rgba(255,138,61,.5) 96%, transparent 100%),
+    radial-gradient(circle 3px at calc(100% - 34px) calc(100% - 18px), rgba(92,200,186,.45) 96%, transparent 100%),
+    linear-gradient(165deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 38%),
+    var(--card);
+}
+/* The room hero: a few specks of light over the photo. */
+.hero::before { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+  background: var(--specks-a) no-repeat right 20% top 30px / 255px 51px, var(--specks-b) no-repeat right 6% bottom 44px / 220px 44px; opacity: .85; }
+@media (prefers-reduced-transparency: reduce) { .hero::before { display: none; } }
+
+/* System → Modules: each module's switch, and a way to its own settings */
+.module-row { display: flex; flex-direction: column; gap: 6px; }
+.module-row > .btn { align-self: flex-start; }

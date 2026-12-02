@@ -1,4 +1,4 @@
-// Package media is AuraMediaManager: it reads the folders it is pointed at, works out what each video is
+// Package media is AuraMediaEngine: it reads the folders it is pointed at, works out what each video is
 // (film, series episode, home video, music video), fetches posters and descriptions from TMDB, serves the
 // files to Aura apps, and can tidy the files into a folder structure.
 package media
