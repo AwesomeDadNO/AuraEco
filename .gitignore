@@ -60,3 +60,8 @@ Thumbs.db
 
 # AuraCore: AuraSystems' TMDB API key, added to builds by scripts/build-macos.sh and release.sh
 tmdb.key
+
+# ---- Flatpak builds (flatpak/, built in GitHub Actions) ----
+flatpak/build-input/
+.flatpak-builder/
+*.flatpak

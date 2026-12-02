@@ -251,7 +251,8 @@ func locate(name string) (nodePath, script string, err error) {
 		roots = append(roots, filepath.Join(dir, "..", "Resources"))
 	}
 	if runtime.GOOS == "linux" {
-		roots = append(roots, "/usr/lib/auracore", "/usr/local/lib/auracore")
+		// <prefix>/bin/auracore with <prefix>/lib/auracore (the Flatpak puts it under /app), or a system install.
+		roots = append(roots, filepath.Join(dir, "..", "lib", "auracore"), "/usr/lib/auracore", "/usr/local/lib/auracore")
 	}
 	nodeName := "node"
 	if runtime.GOOS == "windows" {

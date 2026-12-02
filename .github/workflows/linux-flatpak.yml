@@ -1,0 +1,155 @@
+# Linux installers: AuraCore.flatpak and AuraBox.flatpak (x86_64), for CachyOS and other Linux desktops.
+# Run it from the Actions tab ("Run workflow"), or push a tag like v1.0.38-alpha to also attach the files to a
+# GitHub release. Installing: double-click the .flatpak file (Discover / GNOME Software), no terminal needed.
+#
+# Secrets (Settings → Secrets and variables → Actions), all optional; without them the apps work but lack the
+# built-in keys: AURA_TMDB_KEY (AuraCore), and for AuraBox TMDB_READ_TOKEN, SPORTMONKS_API_KEY, OMDB_API_KEY,
+# SIMKL_CLIENT_ID, SPOTIFY_CLIENT_ID, AURA_SPORTS_URL.
+name: Linux (Flatpak)
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: AuraCore version name (e.g. 1.0.38-alpha)
+        required: false
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+env:
+  VERSION: ${{ inputs.version || (startsWith(github.ref, 'refs/tags/v') && github.ref_name) || format('linux-{0}', github.run_number) }}
+
+jobs:
+  auracore-files:
+    name: AuraCore (server, Node, Matter helper)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: AuraCompanion/AuraCore/go.mod
+          cache-dependency-path: AuraCompanion/AuraCore/go.sum
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Build
+        working-directory: AuraCompanion/AuraCore
+        env:
+          AURA_TMDB_KEY: ${{ secrets.AURA_TMDB_KEY }}
+        run: |
+          set -eu
+          version="${VERSION#v}"
+          out="$GITHUB_WORKSPACE/stage/auracore"
+          mkdir -p "$out/node" "$out/matter"
+          key="$(printf %s "${AURA_TMDB_KEY:-}" | tr -d '[:space:]')"
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath \
+            -ldflags "-s -w -X main.version=$version -X github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media.BuiltinTMDBKey=$key" \
+            -o "$out/auracore" ./cmd/auracore
+          (cd matter && npm ci --ignore-scripts)
+          cp matter/aura-matter.mjs matter/aura-bridge.mjs matter/package.json "$out/matter/"
+          cp -R matter/node_modules "$out/matter/node_modules"
+          find "$out/matter/node_modules" \( -name "*.map" -o -name "*.d.ts" -o -name "*.d.cts" -o -name "*.d.mts" \) -delete
+          find "$out/matter/node_modules" -type d -path "*/dist/cjs" -prune -exec rm -rf {} +
+          cp "$(command -v node)" "$out/node/node"
+          tar -C "$GITHUB_WORKSPACE/stage" -cf "$GITHUB_WORKSPACE/auracore-files.tar" auracore
+      - uses: actions/upload-artifact@v4
+        with:
+          name: auracore-files
+          path: auracore-files.tar
+          retention-days: 3
+
+  aurabox-files:
+    name: AuraBox (jar, Tailscale helper)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: AuraCompanion/AuraCore/go.mod
+          cache-dependency-path: AuraCompanion/AuraCore/go.sum
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Build the AuraBox jar
+        working-directory: AuraBox
+        env:
+          TMDB_READ_TOKEN: ${{ secrets.TMDB_READ_TOKEN }}
+          SPORTMONKS_API_KEY: ${{ secrets.SPORTMONKS_API_KEY }}
+          OMDB_API_KEY: ${{ secrets.OMDB_API_KEY }}
+          SIMKL_CLIENT_ID: ${{ secrets.SIMKL_CLIENT_ID }}
+          SPOTIFY_CLIENT_ID: ${{ secrets.SPOTIFY_CLIENT_ID }}
+          AURA_SPORTS_URL: ${{ secrets.AURA_SPORTS_URL }}
+        run: ./gradlew --no-daemon -Paura.ios=false :desktop:portableJar-linux-x64
+      - name: Collect
+        run: |
+          set -eu
+          out="$GITHUB_WORKSPACE/stage/aurabox"
+          mkdir -p "$out"
+          cp AuraBox/desktop/build/portable/AuraBox-linux-x64.jar "$out/"
+          # Built-in Tailscale, the same helper the Mac app has.
+          (cd AuraCompanion/AuraCore && CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -mod=readonly -trimpath \
+            -ldflags="-s -w" -o "$out/aurabox-tailscale" "$GITHUB_WORKSPACE/AuraBox/desktop/packaging/tailscale/main.go")
+          tar -C "$GITHUB_WORKSPACE/stage" -cf "$GITHUB_WORKSPACE/aurabox-files.tar" aurabox
+      - uses: actions/upload-artifact@v4
+        with:
+          name: aurabox-files
+          path: aurabox-files.tar
+          retention-days: 3
+
+  flatpak:
+    name: ${{ matrix.app }}.flatpak
+    needs: [auracore-files, aurabox-files]
+    runs-on: ubuntu-24.04
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:freedesktop-24.08
+      options: --privileged
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - app: AuraCore
+            files: auracore-files
+            manifest: flatpak/no.aura.AuraCore.yml
+          - app: AuraBox
+            files: aurabox-files
+            manifest: flatpak/no.aura.AuraBox.yml
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: ${{ matrix.files }}
+      - name: Unpack the built files
+        run: |
+          mkdir -p flatpak/build-input
+          tar -C flatpak/build-input -xf ${{ matrix.files }}.tar
+      - uses: flathub-infra/flatpak-github-actions/flatpak-builder@master
+        with:
+          bundle: ${{ matrix.app }}.flatpak
+          manifest-path: ${{ matrix.manifest }}
+          cache-key: flatpak-${{ matrix.app }}-${{ hashFiles(matrix.manifest) }}
+          upload-artifact: false
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.app }}-flatpak
+          path: ${{ matrix.app }}.flatpak
+
+  release:
+    name: Attach to the release
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: flatpak
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '*-flatpak'
+          merge-multiple: true
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            AuraCore.flatpak
+            AuraBox.flatpak
