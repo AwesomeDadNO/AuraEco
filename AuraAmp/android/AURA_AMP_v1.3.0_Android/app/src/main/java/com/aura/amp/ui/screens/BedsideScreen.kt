@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import android.app.Activity
 import com.aura.amp.ui.theme.*
 import android.app.AlarmManager
@@ -196,7 +198,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                 .size(40.dp)
                 .background(Color.Black.copy(alpha = 0.5f), CircleShape)
         ) {
-            Icon(Icons.Default.Close, contentDescription = "Exit Bedside Mode", tint = AuraTextPrimary)
+            Icon(Icons.Default.Close, contentDescription = tr("Exit Bedside Mode"), tint = AuraTextPrimary)
         }
 
         // Main 2-Column Content (Left: Album Art & Track Info, Right: Clock, Alarm & Controls)
@@ -228,7 +230,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                     if (coverUrl.isNotBlank()) {
                         AsyncImage(
                             model = coverUrl,
-                            contentDescription = "Album Art",
+                            contentDescription = tr("Album Art"),
                             contentScale = ContentScale.Crop,
                             modifier = Modifier.fillMaxSize()
                         )
@@ -240,7 +242,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                 Spacer(modifier = Modifier.height(14.dp))
 
                 Text(
-                    text = track?.title ?: "Ingen musikk spilles",
+                    text = track?.title ?: tr("Nothing is playing"),
                     color = AuraTextPrimary,
                     fontSize = 22.sp,
                     fontWeight = FontWeight.Bold,
@@ -249,7 +251,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                 )
 
                 Text(
-                    text = track?.artist ?: "Velg en sang for å starte",
+                    text = track?.artist ?: tr("Pick a song to start"),
                     color = AuraTextPrimary.copy(alpha = 0.7f),
                     fontSize = 15.sp,
                     fontWeight = FontWeight.Medium,
@@ -283,13 +285,13 @@ fun BedsideScreen(onClose: () -> Unit) {
                     ) {
                         Icon(
                             Icons.Default.Alarm,
-                            contentDescription = "Alarm",
+                            contentDescription = tr("Alarm"),
                             tint = AuraOrange,
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Alarm: $alarmString",
+                            text = tr("Alarm: %s", alarmString),
                             color = AuraTextPrimary.copy(alpha = 0.95f),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium
@@ -323,7 +325,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                         }) {
                             Icon(
                                 Icons.Default.Shuffle,
-                                contentDescription = "Shuffle",
+                                contentDescription = tr("Shuffle"),
                                 tint = if (isShuffle) AuraNavActiveBtn else Color.White
                             )
                         }
@@ -333,7 +335,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                             userTouchTick = System.currentTimeMillis()
                             AudioPlayerManager.previous()
                         }) {
-                            Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = AuraTextPrimary)
+                            Icon(Icons.Default.SkipPrevious, contentDescription = tr("Previous"), tint = AuraTextPrimary)
                         }
 
                         // Play / Pause Button (Orange Circle Accent)
@@ -359,7 +361,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                             userTouchTick = System.currentTimeMillis()
                             AudioPlayerManager.next()
                         }) {
-                            Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = AuraTextPrimary)
+                            Icon(Icons.Default.SkipNext, contentDescription = tr("Next"), tint = AuraTextPrimary)
                         }
 
                         // Repeat Toggle
@@ -370,7 +372,7 @@ fun BedsideScreen(onClose: () -> Unit) {
                             val icon = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat
                             Icon(
                                 icon,
-                                contentDescription = "Repeat",
+                                contentDescription = tr("Repeat"),
                                 tint = if (repeatMode == RepeatMode.OFF) Color.White else AuraNavActiveBtn
                             )
                         }

@@ -108,4 +108,5 @@ dependencies {
     implementation 'com.google.guava:guava:33.4.8-android'
     // AuraConnect / AuraGuard / AuraPlay — the same core AuraBox uses (../../../AuraConnect/core, see settings.gradle).
     implementation 'no.aura.connect:auraconnect-core:4.0.0'
+    testImplementation 'junit:junit:4.13.2'
 }

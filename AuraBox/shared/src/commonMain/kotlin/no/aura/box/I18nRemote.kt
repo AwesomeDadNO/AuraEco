@@ -68,4 +68,16 @@ internal val I18nRemote: Map<String, Array<String>> = mapOf(
         "휴대폰의 AuraAmp에서 사진 백업을 켜세요(설정 → AuraCore). 사진이 이 프로필의 여기에 표시됩니다.",
         "在手机上的 AuraAmp 中开启照片备份（设置 → AuraCore）。照片会显示在此处，属于此个人资料。"),
     "Video" to r("Video", "Video", "Vidéo", "Vídeo", "Vídeo", "Video", "Video", "Video", "Wideo", "Видео", "Відео", "動画", "동영상", "视频"),
+    "Play on TV" to r("Spill på TV", "Auf dem Fernseher abspielen", "Lire sur la TV", "Reproducir en la TV", "Reproduzir na TV", "Afspelen op tv", "Afspil på tv", "Spela på tv", "Odtwórz na telewizorze", "Воспроизвести на телевизоре", "Відтворити на телевізорі", "テレビで再生", "TV에서 재생", "在电视上播放"),
+    "Sending to %s …" to r("Sender til %s …", "Wird an %s gesendet …", "Envoi vers %s …", "Enviando a %s …", "A enviar para %s …", "Verzenden naar %s …", "Sender til %s …", "Skickar till %s …", "Wysyłanie do %s …", "Отправка на %s …", "Надсилання на %s …", "%s に送信中 …", "%s(으)로 보내는 중 …", "正在发送到 %s …"),
+    "Playing on %s." to r("Spilles på %s.", "Wird auf %s abgespielt.", "Lecture sur %s.", "Reproduciendo en %s.", "A reproduzir em %s.", "Speelt af op %s.", "Afspilles på %s.", "Spelas på %s.", "Odtwarzanie na %s.", "Воспроизводится на %s.", "Відтворюється на %s.", "%s で再生中。", "%s에서 재생 중입니다.", "正在 %s 上播放。"),
+    "%s could not play it." to r("%s kunne ikke spille den.", "%s konnte es nicht abspielen.", "%s n’a pas pu le lire.", "%s no pudo reproducirlo.", "%s não conseguiu reproduzir.", "%s kon het niet afspelen.", "%s kunne ikke afspille den.", "%s kunde inte spela den.", "%s nie mógł tego odtworzyć.", "%s не смог воспроизвести.", "%s не зміг відтворити.", "%s で再生できませんでした。", "%s에서 재생할 수 없습니다.", "%s 无法播放。"),
+    "Update AuraBox on %s to play films there." to r(
+        "Oppdater AuraBox på %s for å spille filmer der.", "Aktualisiere AuraBox auf %s, um dort Filme abzuspielen.",
+        "Mettez à jour AuraBox sur %s pour y lire des films.", "Actualiza AuraBox en %s para reproducir películas allí.",
+        "Atualize o AuraBox em %s para reproduzir filmes lá.", "Werk AuraBox bij op %s om er films af te spelen.",
+        "Opdater AuraBox på %s for at afspille film der.", "Uppdatera AuraBox på %s för att spela filmer där.",
+        "Zaktualizuj AuraBox na %s, aby odtwarzać tam filmy.", "Обновите AuraBox на %s, чтобы смотреть там фильмы.",
+        "Оновіть AuraBox на %s, щоб дивитися там фільми.", "%s の AuraBox を更新すると映画を再生できます。",
+        "%s의 AuraBox를 업데이트하면 영화를 재생할 수 있습니다.", "请更新 %s 上的 AuraBox 以在其上播放电影。"),
 )

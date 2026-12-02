@@ -1,5 +1,7 @@
 package com.aura.amp.repository.sources
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import com.aura.amp.repository.SpotifyAuthManager
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +54,7 @@ object SpotifySource : MusicSource {
                     id = id, name = pl.optString("name", "Spotify playlist"), trackCount = total,
                     coverUrl = pl.optJSONArray("images")?.optJSONObject(0)?.optString("url", "").orEmpty(),
                     importable = importable,
-                    note = if (importable) "" else "Followed — Spotify only allows importing your own playlists",
+                    note = if (importable) "" else tr("Followed — Spotify only allows importing your own playlists"),
                 )
             }
             url = nextUrl(json)

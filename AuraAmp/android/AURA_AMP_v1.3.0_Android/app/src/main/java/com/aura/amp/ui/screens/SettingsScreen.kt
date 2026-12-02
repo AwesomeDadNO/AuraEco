@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import android.content.Intent
@@ -60,9 +62,9 @@ fun SettingsScreen() {
             val summary = LocalAudioManager.importFiles(context, uris)
             importingLocalFiles = false
             localImportStatus = when {
-                summary.imported > 0 && summary.skipped > 0 -> "${summary.imported} imported, ${summary.skipped} skipped"
+                summary.imported > 0 && summary.skipped > 0 -> tr("%s imported, %s skipped", summary.imported, summary.skipped)
                 summary.imported > 0 -> "${summary.imported} local ${if (summary.imported == 1) "file" else "files"} imported"
-                else -> "No supported audio files were imported"
+                else -> tr("No supported audio files were imported")
             }
         }
     }
@@ -115,8 +117,8 @@ fun SettingsScreen() {
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row {
-            Text("App ", style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-            Text("Settings", style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+            Text(com.aura.amp.i18n.twoTone("App Settings").first, style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(com.aura.amp.i18n.twoTone("App Settings").second, style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
         }
 
         AppearanceCard(context)
@@ -135,11 +137,11 @@ fun SettingsScreen() {
                 ) {
                     Column {
                         Text(
-                            text = "AuraCore Hub",
+                            text = tr("AuraCore Hub"),
                             style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                         )
                         Text(
-                            text = "Systemets kjerne for musikk, synkronisering og TV",
+                            text = tr("The core of the system for music, sync and TV"),
                             style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                         )
                     }
@@ -149,7 +151,7 @@ fun SettingsScreen() {
                             color = Color(0x222ECC71)
                         ) {
                             Text(
-                                text = "🟢 Aktiv (${auraCoreVersion})",
+                                text = tr("🟢 Active (%s)", auraCoreVersion),
                                 color = AuraStatusGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -192,7 +194,7 @@ fun SettingsScreen() {
 
                     // Active Modules in AuraCore
                     Text(
-                        text = "Aktive AuraCore Moduler:",
+                        text = tr("Active AuraCore modules:"),
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                     )
 
@@ -223,7 +225,7 @@ fun SettingsScreen() {
                                     )
                                 }
                                 Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
-                                    Text("Aktiv", color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                             }
 
@@ -234,19 +236,19 @@ fun SettingsScreen() {
                                 ) {
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("${summary.tracks}", fontWeight = FontWeight.Bold, color = AuraOrangeAccent, fontSize = 15.sp)
-                                        Text("Spor", fontSize = 10.sp, color = AuraTextSecondary)
+                                        Text(tr("Songs"), fontSize = 10.sp, color = AuraTextSecondary)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("${summary.albums}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 15.sp)
-                                        Text("Album", fontSize = 10.sp, color = AuraTextSecondary)
+                                        Text(tr("Album"), fontSize = 10.sp, color = AuraTextSecondary)
                                     }
                                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                         Text("${summary.artists}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 15.sp)
-                                        Text("Artister", fontSize = 10.sp, color = AuraTextSecondary)
+                                        Text(tr("Artists"), fontSize = 10.sp, color = AuraTextSecondary)
                                     }
                                 }
                             } ?: run {
-                                Text("Lokal streaming og nedlasting aktivert", fontSize = 11.sp, color = AuraTextSecondary)
+                                Text(tr("Local streaming and downloads on"), fontSize = 11.sp, color = AuraTextSecondary)
                             }
                         }
                     }
@@ -271,25 +273,25 @@ fun SettingsScreen() {
                                 ) {
                                     Text("🔄", fontSize = 16.sp)
                                     Text(
-                                        "AuraSync (Profil & Data)",
+                                        tr("AuraSync (profile & data)"),
                                         fontWeight = FontWeight.Bold,
                                         fontSize = 13.sp,
                                         color = AuraTextPrimary
                                     )
                                 }
                                 Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
-                                    Text("Aktiv", color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                             }
                             Text(
-                                text = "${likedTracks.size} likte låter • ${userPlaylists.size} spillelister synkronisert med AuraCore",
+                                text = tr("%s liked songs • %s playlists synced with AuraCore", likedTracks.size, userPlaylists.size),
                                 fontSize = 11.sp,
                                 color = AuraTextSecondary
                             )
                             if (syncStatus.lastSyncedAt > 0L) {
                                 val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(syncStatus.lastSyncedAt))
                                 Text(
-                                    text = "Sist synkronisert: $timeStr",
+                                    text = tr("Last synced: %s", timeStr),
                                     fontSize = 10.sp,
                                     color = AuraOrangeAccent
                                 )
@@ -298,10 +300,10 @@ fun SettingsScreen() {
                                 onClick = {
                                     scope.launch {
                                         isSyncingAuraCore = true
-                                        auraCoreStatusMsg = "Synkroniserer med AuraSync..."
+                                        auraCoreStatusMsg = tr("Syncing with AuraSync …")
                                         val res = AuraSyncManager.pullAndMerge(context)
                                         isSyncingAuraCore = false
-                                        auraCoreStatusMsg = if (res.isSuccess) "AuraSync fullført!" else "Synk feilet: ${res.exceptionOrNull()?.message}"
+                                        auraCoreStatusMsg = if (res.isSuccess) tr("AuraSync done!") else tr("Sync failed: %s", res.exceptionOrNull()?.message)
                                     }
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
@@ -309,7 +311,7 @@ fun SettingsScreen() {
                                 modifier = Modifier.fillMaxWidth(),
                                 enabled = !isSyncingAuraCore
                             ) {
-                                Text(if (isSyncingAuraCore) "Synkroniserer..." else "Synkroniser nå ↻", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                                Text(if (isSyncingAuraCore) "Synkroniserer..." else tr("Sync now ↻"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                             }
                         }
                     }
@@ -344,11 +346,11 @@ fun SettingsScreen() {
                                     )
                                 }
                                 Surface(shape = RoundedCornerShape(99.dp), color = Color(0x223498DB)) {
-                                    Text("Klar", color = Color(0xFF3498DB), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                    Text(tr("Ready"), color = Color(0xFF3498DB), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                             }
                             Text(
-                                text = "Styr musikkavspilling og kontroller AuraBox på TV via AuraCore.",
+                                text = tr("Control music playback and AuraBox on the TV through AuraCore."),
                                 fontSize = 11.sp,
                                 color = AuraTextSecondary
                             )
@@ -358,7 +360,7 @@ fun SettingsScreen() {
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Åpne TV-fjernkontroll 📱", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                                Text(tr("Open TV remote 📱"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                             }
                         }
                     }
@@ -389,14 +391,14 @@ fun SettingsScreen() {
                                         color = AuraTextPrimary
                                     )
                                     Text(
-                                        "Sky- og Debrid-strømming integrert i kjernen",
+                                        tr("Cloud and debrid streaming built into the core"),
                                         fontSize = 11.sp,
                                         color = AuraTextSecondary
                                     )
                                 }
                             }
                             Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
-                                Text("Aktiv", color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                         }
                     }
@@ -414,14 +416,14 @@ fun SettingsScreen() {
                                         amcSummary = res.getOrNull()
                                     }
                                     AuraSyncManager.pullAndMerge(context)
-                                    auraCoreStatusMsg = "AuraCore oppdatert!"
+                                    auraCoreStatusMsg = tr("AuraCore updated!")
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Oppdater ↻", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Refresh ↻"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
 
                         Button(
@@ -432,19 +434,19 @@ fun SettingsScreen() {
                                     auraCoreServerUrl = ""
                                     auraCoreServerName = ""
                                     amcSummary = null
-                                    auraCoreStatusMsg = "Koblet fra AuraCore."
+                                    auraCoreStatusMsg = tr("Disconnected from AuraCore.")
                                 }
                             },
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE74C3C)),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Koble fra ×", fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Disconnect ×"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
                     Text(
-                        text = "Koble til din egen AuraCore-server på lokalnettet (f.eks. port 8989). Dette gir deg automatisk tilgang til AuraMusic Engine, AuraSync (profil-synkronisering) og AuraRemote TV-kontroll.",
+                        text = tr("Connect to your own AuraCore server on the home network (for example port 8989). This gives you AuraMusic Engine, AuraSync (profile sync) and the TV remote."),
                         style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary, lineHeight = 17.sp)
                     )
 
@@ -452,13 +454,13 @@ fun SettingsScreen() {
                         onClick = {
                             scope.launch {
                                 isDiscoveringAuraCore = true
-                                auraCoreStatusMsg = "Søker etter AuraCore på Wi-Fi (UDP 47132)..."
+                                auraCoreStatusMsg = tr("Looking for AuraCore on Wi-Fi (UDP 47132) …")
                                 auraCoreDiscoveredServers = AmcManager.discoverServers(3000)
                                 isDiscoveringAuraCore = false
                                 if (auraCoreDiscoveredServers.isEmpty()) {
-                                    auraCoreStatusMsg = "Ingen AuraCore-servere funnet automatisk. Tast inn IP manuelt (f.eks. http://192.168.10.x:8989)."
+                                    auraCoreStatusMsg = tr("No AuraCore server was found. Enter its address yourself (for example http://192.168.10.x:8989).")
                                 } else {
-                                    auraCoreStatusMsg = "Fant ${auraCoreDiscoveredServers.size} AuraCore-server(e)."
+                                    auraCoreStatusMsg = tr("Found %s AuraCore server(s).", auraCoreDiscoveredServers.size)
                                     if (auraCoreDiscoveredServers.size == 1) {
                                         auraCoreUrlInput = auraCoreDiscoveredServers.first().baseUrl
                                     }
@@ -470,7 +472,7 @@ fun SettingsScreen() {
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isDiscoveringAuraCore
                     ) {
-                        Text(if (isDiscoveringAuraCore) "Søker på Wi-Fi..." else "✨ Søk etter AuraCore på Wi-Fi", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        Text(if (isDiscoveringAuraCore) tr("Searching Wi-Fi …") else tr("✨ Find AuraCore on Wi-Fi"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                     }
 
                     if (auraCoreDiscoveredServers.isNotEmpty()) {
@@ -478,7 +480,7 @@ fun SettingsScreen() {
                             verticalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text("Funnet på nettverket:", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                            Text(tr("Found on the network:"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                             auraCoreDiscoveredServers.forEach { server ->
                                 Row(
                                     modifier = Modifier
@@ -494,7 +496,7 @@ fun SettingsScreen() {
                                         Text(server.serverName, fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 13.sp)
                                         Text(server.baseUrl, fontSize = 11.sp, color = AuraTextSecondary)
                                     }
-                                    Text("Bruk →", color = AuraOrangeAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                                    Text(tr("Use →"), color = AuraOrangeAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -503,7 +505,7 @@ fun SettingsScreen() {
                     OutlinedTextField(
                         value = auraCoreUrlInput,
                         onValueChange = { auraCoreUrlInput = it },
-                        label = { Text("Serveradresse (http://192.168.x.x:8989)") },
+                        label = { Text(tr("Server address (http://192.168.x.x:8989)")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -515,7 +517,7 @@ fun SettingsScreen() {
                     OutlinedTextField(
                         value = auraCoreCodeInput,
                         onValueChange = { auraCoreCodeInput = it.take(6) },
-                        label = { Text("6-sifret paringskode fra AuraCore") },
+                        label = { Text(tr("6-digit pairing code from AuraCore")) },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth(),
                         colors = OutlinedTextFieldDefaults.colors(
@@ -527,12 +529,12 @@ fun SettingsScreen() {
                     Button(
                         onClick = {
                             if (auraCoreUrlInput.isBlank() || auraCoreCodeInput.isBlank()) {
-                                auraCoreStatusMsg = "Vennligst oppgi både serveradresse og 6-sifret kode."
+                                auraCoreStatusMsg = tr("Enter both the server address and the 6-digit code.")
                                 return@Button
                             }
                             scope.launch {
                                 isPairingAuraCore = true
-                                auraCoreStatusMsg = "Kobler til AuraCore..."
+                                auraCoreStatusMsg = tr("Connecting to AuraCore …")
                                 val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput)
                                 isPairingAuraCore = false
                                 if (res.isSuccess) {
@@ -542,14 +544,14 @@ fun SettingsScreen() {
                                     auraCoreConnected = true
                                     auraCoreServerUrl = pair.baseUrl
                                     auraCoreServerName = pair.serverName
-                                    auraCoreStatusMsg = "Tilkoblet AuraCore!"
+                                    auraCoreStatusMsg = tr("Connected to AuraCore!")
 
                                     // Run initial library & sync pull
                                     val sumRes = AmcManager.fetchLibrarySummary(context)
                                     if (sumRes.isSuccess) amcSummary = sumRes.getOrNull()
                                     AuraSyncManager.pullAndMerge(context)
                                 } else {
-                                    auraCoreStatusMsg = res.exceptionOrNull()?.message ?: "Paring feilet."
+                                    auraCoreStatusMsg = res.exceptionOrNull()?.message ?: tr("Pairing failed.")
                                 }
                             }
                         },
@@ -558,7 +560,7 @@ fun SettingsScreen() {
                         modifier = Modifier.fillMaxWidth(),
                         enabled = !isPairingAuraCore
                     ) {
-                        Text(if (isPairingAuraCore) "Kobler til..." else "🔗 Koble til AuraCore", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        Text(if (isPairingAuraCore) tr("Connecting …") else tr("🔗 Connect to AuraCore"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                     }
                 }
 
@@ -579,11 +581,11 @@ fun SettingsScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "2. Plex Media Server • AuraOS PIN Flow",
+                    text = tr("2. Plex Media Server • AuraOS PIN Flow"),
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
-                    text = "Connect via Plex OAuth PIN. Generate PIN, claim at plex.tv/link, and choose user profile.",
+                    text = tr("Connect via Plex OAuth PIN. Generate PIN, claim at plex.tv/link, and choose user profile."),
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                 )
 
@@ -604,7 +606,7 @@ fun SettingsScreen() {
                     modifier = Modifier.fillMaxWidth(),
                     enabled = !isGeneratingPin
                 ) {
-                    Text(if (isGeneratingPin) "Generating PIN..." else "✨ Generate PIN", fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                    Text(if (isGeneratingPin) tr("Generating PIN...") else tr("✨ Generate PIN"), fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 }
 
                 // In-Page PIN Box
@@ -618,7 +620,7 @@ fun SettingsScreen() {
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Text("YOUR PLEX PIN CODE:", style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
+                        Text(tr("YOUR PLEX PIN CODE:"), style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
                         Text(
                             text = plexPinCode!!,
                             style = TextStyle(fontSize = 42.sp, fontWeight = FontWeight.Black, color = AuraOrangeAccent)
@@ -633,7 +635,7 @@ fun SettingsScreen() {
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("📋 Copy", color = AuraOnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(tr("📋 Copy"), color = AuraOnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
 
                             Button(
@@ -646,7 +648,7 @@ fun SettingsScreen() {
                                 shape = RoundedCornerShape(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Text("🔗 Connect ↗", color = AuraTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                Text(tr("🔗 Connect ↗"), color = AuraTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
                             }
                         }
 
@@ -672,12 +674,12 @@ fun SettingsScreen() {
                             modifier = Modifier.fillMaxWidth(),
                             enabled = !isVerifyingPin
                         ) {
-                            Text(if (isVerifyingPin) "Verifying..." else "✓ Verify Connection", color = AuraTextPrimary, fontWeight = FontWeight.Bold)
+                            Text(if (isVerifyingPin) "Verifying..." else tr("✓ Verify Connection"), color = AuraTextPrimary, fontWeight = FontWeight.Bold)
                         }
 
                         if (plexUsers.isNotEmpty()) {
                             Column(modifier = Modifier.fillMaxWidth()) {
-                                Text("Select Plex User Profile:", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                                Text(tr("Select Plex User Profile:"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                                 plexUsers.forEach { u ->
                                     Button(
                                         onClick = {
@@ -695,7 +697,7 @@ fun SettingsScreen() {
 
                         if (selectedPlexUser.isNotBlank()) {
                             Text(
-                                text = "🟢 Connected Plex User: $selectedPlexUser",
+                                text = tr("🟢 Connected Plex User: %s", selectedPlexUser),
                                 style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraStatusGreen)
                             )
                         }
@@ -704,18 +706,18 @@ fun SettingsScreen() {
             }
         }
 
-        Text("Music Sources", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+        Text(tr("Music Sources"), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
         EmbySettingsCard(context)
         JellyfinSettingsCard(context)
         Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = AuraCard)) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text("Local Files", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("Import music stored on this device. Select multiple MP3, WAV or M4A files at once.",
+                Text(tr("Local Files"), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Import music stored on this device. Select multiple MP3, WAV or M4A files at once."),
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                 Button(onClick = { localAudioPicker.launch(arrayOf("audio/*")) }, enabled = !importingLocalFiles,
                     colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent), modifier = Modifier.fillMaxWidth()) {
-                    Text(if (importingLocalFiles) "Importing…" else "Choose files from device", color = AuraOnAccent, fontWeight = FontWeight.Bold)
+                    Text(if (importingLocalFiles) "Importing…" else tr("Choose files from device"), color = AuraOnAccent, fontWeight = FontWeight.Bold)
                 }
                 if (localImportStatus.isNotBlank()) Text(localImportStatus, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             }
@@ -729,18 +731,18 @@ fun SettingsScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "3. Secondary Source • Eclipse / Deezer ARL",
+                    text = tr("3. Secondary Source • Eclipse / Deezer ARL"),
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
-                    text = "Enter your Deezer ARL token to construct your Eclipse manifest endpoint.",
+                    text = tr("Enter your Deezer ARL token to construct your Eclipse manifest endpoint."),
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                 )
 
                 OutlinedTextField(
                     value = deezerArlInput,
                     onValueChange = { deezerArlInput = it },
-                    label = { Text("Deezer ARL Token", color = AuraTextSecondary) },
+                    label = { Text(tr("Deezer ARL Token"), color = AuraTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -761,12 +763,12 @@ fun SettingsScreen() {
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("＋ Save Deezer ARL Token", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                    Text(tr("＋ Save Deezer ARL Token"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                 }
 
                 if (deezerArlSaved) {
                     Text(
-                        text = "🟢 Connected • Eclipse (Deezer ARL)",
+                        text = tr("🟢 Connected • Eclipse (Deezer ARL)"),
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraStatusGreen)
                     )
                 }
@@ -781,11 +783,11 @@ fun SettingsScreen() {
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "4. Audio Quality (Streaming & Download)",
+                    text = tr("4. Audio Quality (Streaming & Download)"),
                     style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
-                    text = "Select preferred streaming and offline download quality.",
+                    text = tr("Select preferred streaming and offline download quality."),
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                 )
 
@@ -824,8 +826,8 @@ private fun AppearanceCard(context: android.content.Context) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = AuraCard)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Appearance", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-            Text("Switch colours any time — only the look changes, every feature stays.",
+            Text(tr("Appearance"), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("Switch colours any time — only the look changes, every feature stays."),
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 listOf(AuraPaletteId.SLATE to "Slate (new)", AuraPaletteId.CLASSIC to "Classic").forEach { (id, label) ->
@@ -865,15 +867,15 @@ private fun EmbySettingsCard(context: android.content.Context) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = AuraCard)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Emby Media Server", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-            Text("Connect to your Emby server and browse the music available to your account.",
+            Text(tr("Emby Media Server"), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("Connect to your Emby server and browse the music available to your account."),
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Server address") }, placeholder = { Text("https://emby.example.com") }, singleLine = true)
+                label = { Text(tr("Server address")) }, placeholder = { Text("https://emby.example.com") }, singleLine = true)
             OutlinedTextField(value = username, onValueChange = { username = it; selectedUserId = "" }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Username") }, singleLine = true)
+                label = { Text(tr("Username")) }, singleLine = true)
             if (users.isNotEmpty()) {
-                Text("Available Emby users", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                Text(tr("Available Emby users"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                 users.forEach { user ->
                     TextButton(onClick = { username = user.name; selectedUserId = user.id }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedUserId == user.id) "✓ ${user.name}" else user.name,
@@ -882,18 +884,18 @@ private fun EmbySettingsCard(context: android.content.Context) {
                 }
             }
             OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                label = { Text(tr("Password")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(onClick = {
                 scope.launch {
                     busy = true
                     selectedUserId = ""
                     users = EmbyManager.fetchUsers(serverUrl)
-                    status = if (users.isEmpty()) "No public users found; enter the account name to sign in." else "Choose a user, then enter its password."
+                    status = if (users.isEmpty()) "No public users found; enter the account name to sign in." else tr("Choose a user, then enter its password.")
                     busy = false
                 }
             }, enabled = !busy && serverUrl.isNotBlank(), modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = AuraPill)) {
-                Text(if (busy) "Loading users…" else "Load available users", color = AuraTextPrimary)
+                Text(if (busy) tr("Loading users…") else tr("Load available users"), color = AuraTextPrimary)
             }
             Button(onClick = {
                 scope.launch {
@@ -908,23 +910,23 @@ private fun EmbySettingsCard(context: android.content.Context) {
                         status = "Connected as ${result.userName}."
                     } else {
                         connected = false
-                        status = if (result == null) "Could not sign in. Check the server address, username and password."
-                            else "That login returned a different user than the selected Emby profile."
+                        status = if (result == null) tr("Could not sign in. Check the server address, username and password.")
+                            else tr("That login returned a different user than the selected Emby profile.")
                     }
                     busy = false
                 }
             }, enabled = !busy && serverUrl.isNotBlank() && username.isNotBlank(), modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent)) {
-                Text(if (busy) "Connecting…" else "Connect Emby", color = AuraOnAccent, fontWeight = FontWeight.Bold)
+                Text(if (busy) "Connecting…" else tr("Connect Emby"), color = AuraOnAccent, fontWeight = FontWeight.Bold)
             }
-            if (connected) Text("Connected • ${UserPreferences.getEmbyUserName(context)}", color = AuraStatusGreen)
+            if (connected) Text(tr("Connected • %s", UserPreferences.getEmbyUserName(context)), color = AuraStatusGreen)
             if (status.isNotBlank()) Text(status, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             if (connected) TextButton(onClick = {
                 UserPreferences.clearEmbyConnection(context)
                 connected = false
                 users = emptyList()
                 status = "Emby disconnected."
-            }) { Text("Disconnect Emby", color = AuraTextSecondary) }
+            }) { Text(tr("Disconnect Emby"), color = AuraTextSecondary) }
         }
     }
 }
@@ -944,15 +946,15 @@ private fun JellyfinSettingsCard(context: android.content.Context) {
     Card(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(20.dp),
         colors = CardDefaults.cardColors(containerColor = AuraCard)) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Text("Jellyfin Media Server", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-            Text("Connect to your Jellyfin server and browse the music available to your account.",
+            Text(tr("Jellyfin Media Server"), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("Connect to your Jellyfin server and browse the music available to your account."),
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             OutlinedTextField(value = serverUrl, onValueChange = { serverUrl = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Server address") }, placeholder = { Text("https://jellyfin.example.com") }, singleLine = true)
+                label = { Text(tr("Server address")) }, placeholder = { Text("https://jellyfin.example.com") }, singleLine = true)
             OutlinedTextField(value = username, onValueChange = { username = it; selectedUserId = "" }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Username") }, singleLine = true)
+                label = { Text(tr("Username")) }, singleLine = true)
             if (users.isNotEmpty()) {
-                Text("Available Jellyfin users", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                Text(tr("Available Jellyfin users"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                 users.forEach { user ->
                     TextButton(onClick = { username = user.name; selectedUserId = user.id }, modifier = Modifier.fillMaxWidth()) {
                         Text(if (selectedUserId == user.id) "✓ ${user.name}" else user.name,
@@ -961,18 +963,18 @@ private fun JellyfinSettingsCard(context: android.content.Context) {
                 }
             }
             OutlinedTextField(value = password, onValueChange = { password = it }, modifier = Modifier.fillMaxWidth(),
-                label = { Text("Password") }, singleLine = true, visualTransformation = PasswordVisualTransformation())
+                label = { Text(tr("Password")) }, singleLine = true, visualTransformation = PasswordVisualTransformation())
             Button(onClick = {
                 scope.launch {
                     busy = true
                     selectedUserId = ""
                     users = JellyfinManager.fetchUsers(serverUrl)
-                    status = if (users.isEmpty()) "No public users found; enter the account name to sign in." else "Choose a user, then enter its password."
+                    status = if (users.isEmpty()) "No public users found; enter the account name to sign in." else tr("Choose a user, then enter its password.")
                     busy = false
                 }
             }, enabled = !busy && serverUrl.isNotBlank(), modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = AuraPill)) {
-                Text(if (busy) "Loading users…" else "Load available users", color = AuraTextPrimary)
+                Text(if (busy) tr("Loading users…") else tr("Load available users"), color = AuraTextPrimary)
             }
             Button(onClick = {
                 scope.launch {
@@ -987,23 +989,23 @@ private fun JellyfinSettingsCard(context: android.content.Context) {
                         status = "Connected as ${result.userName}."
                     } else {
                         connected = false
-                        status = if (result == null) "Could not sign in. Check the server address, username and password."
-                            else "That login returned a different user than the selected Jellyfin profile."
+                        status = if (result == null) tr("Could not sign in. Check the server address, username and password.")
+                            else tr("That login returned a different user than the selected Jellyfin profile.")
                     }
                     busy = false
                 }
             }, enabled = !busy && serverUrl.isNotBlank() && username.isNotBlank(), modifier = Modifier.fillMaxWidth(),
                 colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent)) {
-                Text(if (busy) "Connecting…" else "Connect Jellyfin", color = AuraOnAccent, fontWeight = FontWeight.Bold)
+                Text(if (busy) "Connecting…" else tr("Connect Jellyfin"), color = AuraOnAccent, fontWeight = FontWeight.Bold)
             }
-            if (connected) Text("Connected • ${UserPreferences.getJellyfinUserName(context)}", color = AuraStatusGreen)
+            if (connected) Text(tr("Connected • %s", UserPreferences.getJellyfinUserName(context)), color = AuraStatusGreen)
             if (status.isNotBlank()) Text(status, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             if (connected) TextButton(onClick = {
                 UserPreferences.clearJellyfinConnection(context)
                 connected = false
                 users = emptyList()
                 status = "Jellyfin disconnected."
-            }) { Text("Disconnect Jellyfin", color = AuraTextSecondary) }
+            }) { Text(tr("Disconnect Jellyfin"), color = AuraTextSecondary) }
         }
     }
 }

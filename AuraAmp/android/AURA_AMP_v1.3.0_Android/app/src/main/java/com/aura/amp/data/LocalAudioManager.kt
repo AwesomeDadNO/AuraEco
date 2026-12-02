@@ -1,5 +1,7 @@
 package com.aura.amp.data
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import android.media.MediaMetadataRetriever
 import android.net.Uri
@@ -93,8 +95,8 @@ object LocalAudioManager {
                 val track = Track(
                     id = id,
                     title = tags.title ?: name.substringBeforeLast('.', name).ifBlank { "Local audio" },
-                    artist = tags.artist ?: "Local file",
-                    album = tags.album ?: "Local Files",
+                    artist = tags.artist ?: tr("Local file"),
+                    album = tags.album ?: tr("Local Files"),
                     coverUrl = tags.coverUrl,
                     streamUrl = target.absolutePath,
                     origin = "local",

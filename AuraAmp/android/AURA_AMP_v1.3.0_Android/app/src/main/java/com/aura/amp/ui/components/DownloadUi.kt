@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
@@ -44,7 +46,7 @@ fun DownloadIndicator(trackId: String, modifier: Modifier = Modifier, size: Dp =
     val failed by DownloadManager.failed.collectAsState()
     when {
         trackId in downloaded -> Icon(
-            Icons.Default.DownloadDone, contentDescription = "Downloaded", tint = DownloadedGreen,
+            Icons.Default.DownloadDone, contentDescription = tr("Downloaded"), tint = DownloadedGreen,
             modifier = modifier.size(size)
         )
         progress.containsKey(trackId) -> CircularProgressIndicator(
@@ -56,7 +58,7 @@ fun DownloadIndicator(trackId: String, modifier: Modifier = Modifier, size: Dp =
             color = DownloadedGreen, trackColor = AuraTextSecondary.copy(alpha = 0.5f), strokeWidth = 2.dp
         )
         trackId in failed -> Icon(
-            Icons.Default.ErrorOutline, contentDescription = "Download failed", tint = Color(0xFFE74C3C),
+            Icons.Default.ErrorOutline, contentDescription = tr("Download failed"), tint = Color(0xFFE74C3C),
             modifier = modifier.size(size)
         )
     }
@@ -100,10 +102,10 @@ fun OfflineSwitchCard(collectionKey: String, name: String, tracks: List<Track>, 
     val pending = ids.count { it in queue }
 
     val (title, subtitle) = when {
-        !enabled -> "Download" to "Save ${if (total == 1) "1 song" else "$total songs"} for offline listening"
+        !enabled -> "Download" to "Save ${if (total == 1) tr("1 song") else "$total songs"} for offline listening"
         pending > 0 -> "Downloading…" to "$done of $total downloaded — keeps going in the background"
-        failedHere.isNotEmpty() -> "Partly downloaded" to "$done of $total downloaded · ${failedHere.size} failed — tap to retry"
-        else -> "Downloaded" to "${if (total == 1) "1 song" else "$total songs"} available offline"
+        failedHere.isNotEmpty() -> tr("Partly downloaded") to "$done of $total downloaded · ${failedHere.size} failed — tap to retry"
+        else -> "Downloaded" to "${if (total == 1) tr("1 song") else "$total songs"} available offline"
     }
 
     Card(

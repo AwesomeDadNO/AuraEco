@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -66,21 +68,21 @@ fun AmcServerScreen(
 
     // 1. Four Main Scalable Top Tabs
     var selectedTab by remember { mutableStateOf("Hjem") } // Hjem, Artister, Album, Låter
-    val mainTabs = listOf("Hjem", "Artister", "Album", "Låter")
+    val mainTabs = listOf("Hjem", "Artister", "Album", "Songs")
 
     // Dynamic Toolbar States
     var sortOption by remember { mutableStateOf("added_desc") } // added_desc, name, artist, year
-    var filterSource by remember { mutableStateOf("Alle") } // Alle, Lokalt, Torbox Cloud, FLAC / Hi-Res, Musikkvideo
+    var filterSource by remember { mutableStateOf("All") } // Alle, Lokalt, Torbox Cloud, FLAC / Hi-Res, Musikkvideo
     var inViewFilterQuery by remember { mutableStateOf("") }
     var selectedGenre by remember { mutableStateOf("") }
 
     val sortOptions = listOf(
-        "added_desc" to "Nylig lagt til",
-        "name" to "Alfabetisk (A–Å)",
+        "added_desc" to "Recently added",
+        "name" to "Alphabetical (A–Z)",
         "artist" to "Artist",
-        "year" to "Utgivelsesår"
+        "year" to "Release year"
     )
-    val sourceFilters = listOf("Alle", "Torbox Cloud", "FLAC / Hi-Res", "Lokalt", "Musikkvideo")
+    val sourceFilters = listOf("All", "Torbox Cloud", "FLAC / Hi-Res", "Lokalt", "Musikkvideo")
 
     var summary by remember { mutableStateOf<AmcLibrarySummary?>(null) }
     var tracks by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -160,7 +162,7 @@ fun AmcServerScreen(
                 it.album.contains(inViewFilterQuery, ignoreCase = true)
             }
         }
-        if (filterSource != "Alle") {
+        if (filterSource != "All") {
             res = when (filterSource) {
                 "Lokalt" -> res.filter { it.id in downloadedIds || it.origin == "local" }
                 "Torbox Cloud" -> res.filter { it.origin == "amc" || it.streamUrl.contains("torbox", ignoreCase = true) }
@@ -191,7 +193,7 @@ fun AmcServerScreen(
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 IconButton(onClick = onClose) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Tilbake", tint = AuraTextPrimary)
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = AuraTextPrimary)
                 }
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -201,7 +203,7 @@ fun AmcServerScreen(
                             color = Color(0x222ECC71)
                         ) {
                             Text(
-                                text = "🟢 AMC Tilkoblet",
+                                text = tr("🟢 AMC connected"),
                                 color = AuraStatusGreen,
                                 fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
@@ -221,10 +223,10 @@ fun AmcServerScreen(
                     serverAlbums = AmcManager.fetchAlbums(context, sort = if (sortOption == "added_desc") "recent" else sortOption)
                     downloads = AmcManager.fetchDownloads(context)
                     isLoading = false
-                    Toast.makeText(context, "AMC Oppdatert!", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("AMC updated!"), Toast.LENGTH_SHORT).show()
                 }
             }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Oppdater", tint = PlexampOrange)
+                Icon(Icons.Default.Refresh, contentDescription = tr("Refresh"), tint = PlexampOrange)
             }
         }
 
@@ -252,8 +254,8 @@ fun AmcServerScreen(
         TextField(
             value = searchQuery,
             onValueChange = { searchQuery = it; performSearch(it) },
-            placeholder = { Text("Søk eller be serveren laste ned ny musikk...", color = AuraTextSecondary) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Søk", tint = AuraTextSecondary) },
+            placeholder = { Text(tr("Search, or ask the server to download new music …"), color = AuraTextSecondary) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = tr("Search"), tint = AuraTextSecondary) },
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
@@ -272,12 +274,12 @@ fun AmcServerScreen(
         if (isSearching) {
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PlexampOrange)
-                Text("Søker på AMC og MusicBrainz...", fontSize = 12.sp, color = AuraTextSecondary)
+                Text(tr("Searching AMC and MusicBrainz …"), fontSize = 12.sp, color = AuraTextSecondary)
             }
         } else if (searchQuery.isNotBlank()) {
             searchErrorMessage?.let { err -> Text(err, style = TextStyle(fontSize = 12.sp, color = PlexampOrange)) }
             if (searchLibraryHits.isNotEmpty()) {
-                Text("På serveren (${searchLibraryHits.size})", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("On the server (%s)", searchLibraryHits.size), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     searchLibraryHits.forEach { track ->
                         CompactTrackRow(track = track, onClick = { AudioPlayerManager.playQueue(searchLibraryHits, searchLibraryHits.indexOf(track), context); onTrackSelect(track) })
@@ -287,7 +289,7 @@ fun AmcServerScreen(
 
             if (searchDiscoverHits.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Tilgjengelig for nedlasting til AMC (${searchDiscoverHits.size})", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PlexampOrange))
+                Text(tr("Available to download to AMC (%s)", searchDiscoverHits.size), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = PlexampOrange))
                 Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     searchDiscoverHits.forEach { item ->
                         AmcDownloadRow(
@@ -298,10 +300,10 @@ fun AmcServerScreen(
                                     scope.launch {
                                         val res = AmcManager.startDownload(context, item.releaseId)
                                         if (res.isSuccess) {
-                                            Toast.makeText(context, "Nedlasting startet: ${item.title}", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, tr("Download started: %s", item.title), Toast.LENGTH_SHORT).show()
                                             downloads = AmcManager.fetchDownloads(context)
                                         } else {
-                                            Toast.makeText(context, res.exceptionOrNull()?.message ?: "Nedlasting feilet", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, res.exceptionOrNull()?.message ?: tr("Download failed"), Toast.LENGTH_SHORT).show()
                                         }
                                     }
                                 }
@@ -318,7 +320,7 @@ fun AmcServerScreen(
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.Download, contentDescription = null, tint = PlexampOrange, modifier = Modifier.size(18.dp))
-                    Text("Aktive servernedlastinger (${activeJobs.size})", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(tr("Downloads running on the server (%s)", activeJobs.size), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 }
                 activeJobs.forEach { job ->
                     AmcDownloadJobCard(job = job, onCancel = {
@@ -356,7 +358,7 @@ fun AmcServerScreen(
 
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Surface(shape = RoundedCornerShape(99.dp), color = Color(0x33FF9F43)) {
-                                Text("⚡ Torbox / AMC Strøm", color = PlexampOrange, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
+                                Text(tr("⚡ TorBox / AMC stream"), color = PlexampOrange, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                             }
                             Text(track.title, style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text(track.artist, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -366,7 +368,7 @@ fun AmcServerScreen(
                             modifier = Modifier.size(44.dp).clip(CircleShape).background(PlexampOrange),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Default.PlayArrow, contentDescription = "Spill", tint = AuraTextPrimary, modifier = Modifier.size(26.dp))
+                            Icon(Icons.Default.PlayArrow, contentDescription = tr("Play"), tint = AuraTextPrimary, modifier = Modifier.size(26.dp))
                         }
                     }
                 }
@@ -387,7 +389,7 @@ fun AmcServerScreen(
 
             // Smarte Samlinger: Sjangere & Vibe-kort
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Smarte Samlinger & Sjangere", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Smart collections & genres"), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val genreCards = listOf("Rock" to Color(0xFFC0392B), "Electronic" to Color(0xFF8E44AD), "Pop" to Color(0xFFE91E63), "Hip-Hop" to Color(0xFFD35400), "Acoustic" to Color(0xFF27AE60), "Jazz" to Color(0xFF2980B9))
                     items(genreCards) { (genre, bgColor) ->
@@ -396,7 +398,7 @@ fun AmcServerScreen(
                                 .width(110.dp)
                                 .height(60.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .clickable { selectedGenre = genre; selectedTab = "Låter" },
+                                .clickable { selectedGenre = genre; selectedTab = "Songs" },
                             colors = CardDefaults.cardColors(containerColor = bgColor)
                         ) {
                             Box(modifier = Modifier.fillMaxSize().padding(8.dp), contentAlignment = Alignment.Center) {
@@ -409,7 +411,7 @@ fun AmcServerScreen(
 
             // Smarte Samlinger: Tiår & Epoker
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Tiår & Epoker", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Decades & eras"), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val decadeCards = listOf("2020-tallet", "2010-tallet", "2000-tallet", "90-tallet", "80-tallet")
                     items(decadeCards) { decade ->
@@ -418,7 +420,7 @@ fun AmcServerScreen(
                                 .clip(RoundedCornerShape(16.dp))
                                 .background(AuraCard)
                                 .border(1.dp, AuraBorderGlass, RoundedCornerShape(16.dp))
-                                .clickable { inViewFilterQuery = decade; selectedTab = "Låter" }
+                                .clickable { inViewFilterQuery = decade; selectedTab = "Songs" }
                                 .padding(horizontal = 16.dp, vertical = 10.dp)
                         ) {
                             Text(decade, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
@@ -431,8 +433,8 @@ fun AmcServerScreen(
             if (serverAlbums.isNotEmpty()) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                        Text("Nylig lagt til (Torbox)", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                        Text("Se alle →", fontSize = 12.sp, color = PlexampOrange, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { selectedTab = "Album" })
+                        Text(tr("Recently added (TorBox)"), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                        Text(tr("See all →"), fontSize = 12.sp, color = PlexampOrange, fontWeight = FontWeight.Bold, modifier = Modifier.clickable { selectedTab = "Album" })
                     }
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         items(serverAlbums.take(10)) { album ->
@@ -448,7 +450,7 @@ fun AmcServerScreen(
             val artistsList = remember(tracks) { tracks.distinctBy { it.artist }.sortedBy { it.artist } }
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Artister (A–Å) (${artistsList.size})", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(tr("Artists (A–Z) (%s)", artistsList.size), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 }
 
                 // A-Z Quick Jump Index Bar
@@ -483,7 +485,7 @@ fun AmcServerScreen(
                                 }
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(item.artist, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                                    Text("Diskografi • Spor & Album", style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
+                                    Text(tr("Discography • Songs & albums"), style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
                                 }
                             }
                         }
@@ -496,7 +498,7 @@ fun AmcServerScreen(
         if (searchQuery.isBlank() && selectedTab == "Album") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Album (${serverAlbums.size})", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(tr("Album (%s)", serverAlbums.size), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 }
 
                 // Sortering Toolbar
@@ -525,16 +527,16 @@ fun AmcServerScreen(
         }
 
         // TAB 4: LÅTER (Kompakt 56dp tabell/liste med Sortering, Kilde-filter og Direktekontroll)
-        if (searchQuery.isBlank() && selectedTab == "Låter") {
+        if (searchQuery.isBlank() && selectedTab == "Songs") {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Låter i biblioteket (${filteredTracks.size})", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(tr("Songs in the library (%s)", filteredTracks.size), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 }
 
                 // 2. Dynamisk Verktøylinje: Sorter etter
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Icon(Icons.Default.FilterList, contentDescription = null, tint = PlexampOrange, modifier = Modifier.size(16.dp))
-                    Text("Sorter etter:", fontSize = 12.sp, color = AuraTextSecondary)
+                    Text(tr("Sort by:"), fontSize = 12.sp, color = AuraTextSecondary)
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(sortOptions) { (key, label) ->
                             val isSel = sortOption == key
@@ -572,7 +574,7 @@ fun AmcServerScreen(
                 OutlinedTextField(
                     value = inViewFilterQuery,
                     onValueChange = { inViewFilterQuery = it },
-                    placeholder = { Text("Filtrer i denne listen...", fontSize = 12.sp, color = AuraTextSecondary) },
+                    placeholder = { Text(tr("Filter this list …"), fontSize = 12.sp, color = AuraTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth().height(48.dp),
                     colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White, focusedContainerColor = AuraCard, unfocusedContainerColor = AuraCard)
@@ -582,10 +584,10 @@ fun AmcServerScreen(
                 if (isLoading) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(18.dp), strokeWidth = 2.dp, color = PlexampOrange)
-                        Text("Laster spor...", fontSize = 12.sp, color = AuraTextSecondary)
+                        Text(tr("Loading songs …"), fontSize = 12.sp, color = AuraTextSecondary)
                     }
                 } else if (filteredTracks.isEmpty()) {
-                    Text("Ingen spor samsvarer med valgt filter.", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
+                    Text(tr("No songs match the chosen filter."), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
                 } else {
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         filteredTracks.forEachIndexed { index, track ->
@@ -683,7 +685,7 @@ fun CompactTrackRow(
                 }
 
                 IconButton(onClick = { ContextMenuNavigator.open(track) }, modifier = Modifier.size(32.dp)) {
-                    Icon(Icons.Default.MoreVert, contentDescription = "Meny", tint = AuraTextPrimary, modifier = Modifier.size(18.dp))
+                    Icon(Icons.Default.MoreVert, contentDescription = tr("Menu"), tint = AuraTextPrimary, modifier = Modifier.size(18.dp))
                 }
             }
         }
@@ -812,10 +814,10 @@ fun AmcDownloadJobCard(
 
                 if (job.state != "done") {
                     TextButton(onClick = onCancel, contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)) {
-                        Text("Avbryt ×", fontSize = 11.sp, color = Color(0xFFE74C3C))
+                        Text(tr("Cancel ×"), fontSize = 11.sp, color = Color(0xFFE74C3C))
                     }
                 } else {
-                    Text("Ferdig ✓", fontSize = 11.sp, color = AuraStatusGreen, fontWeight = FontWeight.Bold)
+                    Text(tr("Done ✓"), fontSize = 11.sp, color = AuraStatusGreen, fontWeight = FontWeight.Bold)
                 }
             }
 

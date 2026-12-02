@@ -564,6 +564,28 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         }
     }
 
+    // AuraPlay for video: a phone, pad or desktop sent a title. It opens and plays like "Continue watching", so the
+    // TV picks its own source and the profile's age rules still apply.
+    val latestOpenResume by rememberUpdatedState(::openResume)
+    DisposableEffect(auraSync) {
+        auraSync.receiveRemoteVideo { sent ->
+            val ref = TitleRef.parse(sent.titleKey) ?: return@receiveRemoteVideo
+            runCatching {
+                context.startActivity(Intent(context, MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+            }
+            activeLiveChannel = null
+            activePlayback = null
+            settings = false
+            search = false
+            allApps = false
+            val now = System.currentTimeMillis()
+            latestOpenResume(ResumeItem("auraplay:$now", sent.title, null, "AuraPlay", now, ref, sent.season, sent.episode,
+                position = sent.positionMs))
+        }
+        onDispose { auraSync.receiveRemoteVideo(null) }
+    }
+
     val isPlayingVideo = no.aura.box.VideoActivity.active
     val transparentBars = activePlayback != null && playback.trueBlackBars
     DisposableEffect(window, transparentBars) {

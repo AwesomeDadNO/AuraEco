@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
@@ -120,14 +122,14 @@ fun PlayerScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = tr("Back"),
                         tint = AuraTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
 
                 Text(
-                    text = "Your Music",
+                    text = tr("Your Music"),
                     style = TextStyle(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
@@ -148,7 +150,7 @@ fun PlayerScreen(
                             .clickable { showQueue = true },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.QueueMusic, contentDescription = "Queue", tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Default.QueueMusic, contentDescription = tr("Queue"), tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
                     }
                     Box(
                         modifier = Modifier
@@ -159,7 +161,7 @@ fun PlayerScreen(
                             .clickable { ContextMenuNavigator.open(displayTrack) },
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Default.MoreVert, contentDescription = "Track options", tint = AuraTextPrimary, modifier = Modifier.size(22.dp))
+                        Icon(Icons.Default.MoreVert, contentDescription = tr("Track options"), tint = AuraTextPrimary, modifier = Modifier.size(22.dp))
                     }
                 }
             }
@@ -175,14 +177,14 @@ fun PlayerScreen(
                 if (displayTrack.coverUrl.isNotBlank()) {
                     AsyncImage(
                         model = displayTrack.coverUrl,
-                        contentDescription = "Album Cover",
+                        contentDescription = tr("Album Cover"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
                 } else {
                     Image(
                         painter = painterResource(id = R.drawable.cover_headphones),
-                        contentDescription = "Album Cover",
+                        contentDescription = tr("Album Cover"),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -223,13 +225,13 @@ fun PlayerScreen(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = { showLyrics = true }) {
-                    Text("Lyrics", color = AuraLime, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(tr("Lyrics"), color = AuraLime, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
                 Spacer(modifier = Modifier.width(16.dp))
                 TextButton(onClick = { showQueue = true }) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         Icon(Icons.Default.QueueMusic, contentDescription = null, tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
-                        Text("Queue", color = AuraTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Text(tr("Queue"), color = AuraTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -248,7 +250,7 @@ fun PlayerScreen(
                 ) {
                     Icon(Icons.Default.Cast, contentDescription = null, tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("AuraPlay", fontSize = 12.sp, color = AuraTextPrimary)
+                    Text(tr("AuraPlay"), fontSize = 12.sp, color = AuraTextPrimary)
                 }
                 Button(
                     onClick = { showQueue = true },
@@ -258,7 +260,7 @@ fun PlayerScreen(
                 ) {
                     Icon(Icons.Default.QueueMusic, contentDescription = null, tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("Queue (${queueTracks.size})", fontSize = 12.sp, color = AuraTextPrimary)
+                    Text(tr("Queue (%s)", queueTracks.size), fontSize = 12.sp, color = AuraTextPrimary)
                 }
             }
         }

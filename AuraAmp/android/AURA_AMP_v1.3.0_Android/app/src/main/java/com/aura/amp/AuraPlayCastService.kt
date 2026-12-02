@@ -1,5 +1,7 @@
 package com.aura.amp
 
+import com.aura.amp.i18n.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -156,7 +158,7 @@ class AuraPlayCastService : Service() {
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, "AuraPlay Casting", NotificationManager.IMPORTANCE_LOW).apply {
-                        description = "Keeps AuraPlay connected and streams local files to your TV"
+                        description = tr("Keeps AuraPlay connected and streams local files to your TV")
                         setShowBadge(false)
                     }
                 )
@@ -180,12 +182,12 @@ class AuraPlayCastService : Service() {
         val trackText = when {
             state != null && state.title.isNotBlank() && state.artist.isNotBlank() -> "${state.title} – ${state.artist}"
             state != null && state.title.isNotBlank() -> state.title
-            else -> "Connected · streaming local files"
+            else -> tr("Connected · streaming local files")
         }
         val playing = state?.playing == true
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("AuraPlay · $deviceName")
+            .setContentTitle(tr("AuraPlay · %s", deviceName))
             .setContentText(trackText)
             .setOngoing(true)
             .setOnlyAlertOnce(true)

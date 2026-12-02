@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -82,9 +84,9 @@ fun LibraryScreen(
             val summary = LocalAudioManager.importFiles(context, uris)
             importingLocalFiles = false
             importNotice = when {
-                summary.imported > 0 && summary.skipped > 0 -> "${summary.imported} imported, ${summary.skipped} skipped"
+                summary.imported > 0 && summary.skipped > 0 -> tr("%s imported, %s skipped", summary.imported, summary.skipped)
                 summary.imported > 0 -> "${summary.imported} local ${if (summary.imported == 1) "file" else "files"} imported"
-                else -> "No supported audio files were imported"
+                else -> tr("No supported audio files were imported")
             }
         }
     }
@@ -160,8 +162,8 @@ fun LibraryScreen(
             }
 
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your ", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("Library", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                Text(com.aura.amp.i18n.twoTone("Your Library").first, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(com.aura.amp.i18n.twoTone("Your Library").second, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
             }
 
             Box(
@@ -175,7 +177,7 @@ fun LibraryScreen(
             ) {
                 Icon(
                     imageVector = Icons.Default.Tv,
-                    contentDescription = "AuraConnect TV Remote",
+                    contentDescription = tr("AuraConnect TV Remote"),
                     tint = AuraOrangeAccent,
                     modifier = Modifier.size(20.dp)
                 )
@@ -189,11 +191,11 @@ fun LibraryScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Your ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("Playlists", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                Text(com.aura.amp.i18n.twoTone("Your Playlists").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(com.aura.amp.i18n.twoTone("Your Playlists").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
             }
             IconButton(onClick = { showCreatePlaylistDialog = true }) {
-                Icon(Icons.Default.Add, contentDescription = "New Playlist", tint = AuraOrangeAccent)
+                Icon(Icons.Default.Add, contentDescription = tr("New Playlist"), tint = AuraOrangeAccent)
             }
         }
 
@@ -214,12 +216,12 @@ fun LibraryScreen(
         if (followedArtists.isNotEmpty()) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Followed ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text("Artists", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                    Text(com.aura.amp.i18n.twoTone("Followed Artists").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(com.aura.amp.i18n.twoTone("Followed Artists").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
                 }
                 if (followedArtists.size > 9) {
                     Text(
-                        text = if (showAllArtists) "Show less" else "See all (${followedArtists.size})",
+                        text = if (showAllArtists) tr("Show less") else tr("See all (%s)", followedArtists.size),
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
                         modifier = Modifier.clickable { showAllArtists = !showAllArtists }
                     )
@@ -241,12 +243,12 @@ fun LibraryScreen(
         // 3. Liked Songs: the 5 latest, with a button to see them all.
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text("Liked ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("Songs", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                Text(com.aura.amp.i18n.twoTone("Liked Songs").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(com.aura.amp.i18n.twoTone("Liked Songs").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
             }
             if (likedTracks.size > 5) {
                 Text(
-                    text = if (showAllLiked) "Show less" else "See all (${likedTracks.size})",
+                    text = if (showAllLiked) tr("Show less") else tr("See all (%s)", likedTracks.size),
                     style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
                     modifier = Modifier.clickable { showAllLiked = !showAllLiked }
                 )
@@ -265,7 +267,7 @@ fun LibraryScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text("♡", fontSize = 36.sp, color = AuraTextSecondary)
                     Spacer(modifier = Modifier.height(4.dp))
-                    Text("No liked songs yet", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(tr("No liked songs yet"), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 }
             }
         } else {
@@ -293,19 +295,19 @@ fun LibraryScreen(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Local ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text("Files", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                    Text(com.aura.amp.i18n.twoTone("Local Files").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(com.aura.amp.i18n.twoTone("Local Files").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
                 }
                 TextButton(onClick = { localAudioPicker.launch(arrayOf("audio/*")) }, enabled = !importingLocalFiles) {
                     if (importingLocalFiles) CircularProgressIndicator(modifier = Modifier.size(17.dp), strokeWidth = 2.dp, color = AuraOrangeAccent)
                     else Icon(Icons.Default.Add, contentDescription = null, tint = AuraOrangeAccent)
                     Spacer(Modifier.width(4.dp))
-                    Text(if (importingLocalFiles) "Importing" else "Add files", color = AuraOrangeAccent)
+                    Text(if (importingLocalFiles) "Importing" else tr("Add files"), color = AuraOrangeAccent)
                 }
             }
             importNotice?.let { Text(it, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)) }
             if (localTracks.isEmpty()) {
-                Text("Import MP3, WAV or M4A files from your device.", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
+                Text(tr("Import MP3, WAV or M4A files from your device."), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
             } else {
                 localTracks.forEachIndexed { index, track ->
                     LocalAudioRow(
@@ -330,11 +332,11 @@ fun LibraryScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text("AuraCore ", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                        Text("Music Engine", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+                        Text(com.aura.amp.i18n.twoTone("AuraCore Music Engine").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                        Text(com.aura.amp.i18n.twoTone("AuraCore Music Engine").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
                     }
                     Text(
-                        text = if (amcTracks.size > 20) "Åpne server (${amcTracks.size}) →" else amcServerName.ifBlank { "AuraCore" },
+                        text = if (amcTracks.size > 20) tr("Open server (%s) →", amcTracks.size) else amcServerName.ifBlank { "AuraCore" },
                         style = TextStyle(fontSize = 13.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold),
                         modifier = Modifier.clickable { onOpenServer("AuraCore") }
                     )
@@ -343,10 +345,10 @@ fun LibraryScreen(
                 if (isLoadingAmc) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AuraOrangeAccent)
-                        Text("Laster musikk fra AMC...", fontSize = 12.sp, color = AuraTextSecondary)
+                        Text(tr("Loading music from AMC …"), fontSize = 12.sp, color = AuraTextSecondary)
                     }
                 } else if (amcTracks.isEmpty()) {
-                    Text("Ingen spor funnet i AMC-biblioteket ennå. Velg musikkmappe på admin-siden.", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
+                    Text(tr("No songs in the AMC library yet. Choose a music folder on the admin page."), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
                 } else {
                     val shownAmcTracks = amcTracks.take(20)
                     shownAmcTracks.forEachIndexed { index, track ->
@@ -369,7 +371,7 @@ fun LibraryScreen(
                                 .padding(12.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text("Vis alle ${amcTracks.size} spor på serveren →", fontWeight = FontWeight.Bold, color = AuraOrangeAccent, fontSize = 13.sp)
+                            Text(tr("Show all %s songs on the server →", amcTracks.size), fontWeight = FontWeight.Bold, color = AuraOrangeAccent, fontSize = 13.sp)
                         }
                     }
                 }
@@ -380,12 +382,12 @@ fun LibraryScreen(
         if (downloadedTracks.isNotEmpty() || downloadQueue.isNotEmpty()) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text("Down", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text("loaded", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DownloadedGreen))
+                    Text(com.aura.amp.i18n.twoTone("Downloaded songs").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(com.aura.amp.i18n.twoTone("Downloaded songs").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DownloadedGreen))
                 }
                 if (downloadedTracks.size > 5) {
                     Text(
-                        text = if (showAllDownloaded) "Show less" else "See all (${downloadedTracks.size})",
+                        text = if (showAllDownloaded) tr("Show less") else tr("See all (%s)", downloadedTracks.size),
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
                         modifier = Modifier.clickable { showAllDownloaded = !showAllDownloaded }
                     )
@@ -472,7 +474,7 @@ fun UserPlaylistGridItem(playlist: Playlist, onClick: () -> Unit) {
                 contentAlignment = Alignment.Center
             ) {
                 if (playlist.coverUrl.isNotBlank()) {
-                    AsyncImage(model = playlist.coverUrl, contentDescription = "${playlist.name} cover",
+                    AsyncImage(model = playlist.coverUrl, contentDescription = tr("%s cover", playlist.name),
                         contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                 } else Text("🎵", fontSize = 18.sp)
             }
@@ -487,7 +489,7 @@ fun UserPlaylistGridItem(playlist: Playlist, onClick: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     if (offline.containsKey(playlistCollectionKey(playlist.id))) {
                         Icon(
-                            Icons.Default.DownloadDone, contentDescription = "Available offline", tint = DownloadedGreen,
+                            Icons.Default.DownloadDone, contentDescription = tr("Available offline"), tint = DownloadedGreen,
                             modifier = Modifier.padding(end = 3.dp).size(12.dp)
                         )
                     }
@@ -524,7 +526,7 @@ fun LikedTrackRow(track: Track, isPlaying: Boolean, onClick: () -> Unit) {
             if (isPlaying) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.VolumeUp,
-                    contentDescription = "Playing",
+                    contentDescription = tr("Playing"),
                     tint = AuraOrangeAccent,
                     modifier = Modifier.size(20.dp)
                 )
@@ -564,7 +566,7 @@ fun LikedTrackRow(track: Track, isPlaying: Boolean, onClick: () -> Unit) {
         IconButton(onClick = { ContextMenuNavigator.open(track) }) {
             Icon(
                 imageVector = Icons.Default.MoreVert,
-                contentDescription = "Options",
+                contentDescription = tr("Options"),
                 tint = AuraTextPrimary
             )
         }
@@ -586,17 +588,17 @@ private fun LocalAudioRow(track: Track, isPlaying: Boolean, onClick: () -> Unit,
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = AuraCard,
-            title = { Text("Delete from device?", color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Delete from device?"), color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
             text = {
-                Text("\"${track.title}\" is removed from AURA AMP, all playlists and Liked Songs. " +
+                Text(tr("\"%s\" is removed from AURA AMP, all playlists and Liked Songs. ", track.title) +
                     "The original file you imported it from is not touched.", color = AuraTextSecondary)
             },
             confirmButton = {
                 TextButton(onClick = { confirmDelete = false; onRemove() }) {
-                    Text("Delete", color = Color(0xFFE74C3C), fontWeight = FontWeight.Bold)
+                    Text(tr("Delete"), color = Color(0xFFE74C3C), fontWeight = FontWeight.Bold)
                 }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = AuraTextSecondary) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel"), color = AuraTextSecondary) } },
         )
     }
     Row(
@@ -625,13 +627,13 @@ private fun LocalAudioRow(track: Track, isPlaying: Boolean, onClick: () -> Unit,
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
         }
         IconButton(onClick = { editing = true }) {
-            Icon(Icons.Default.Edit, contentDescription = "Edit song info", tint = AuraTextSecondary)
+            Icon(Icons.Default.Edit, contentDescription = tr("Edit song info"), tint = AuraTextSecondary)
         }
         IconButton(onClick = { com.aura.amp.ui.components.ContextMenuNavigator.open(track) }) {
-            Icon(Icons.Default.MoreVert, contentDescription = "More options", tint = AuraTextPrimary)
+            Icon(Icons.Default.MoreVert, contentDescription = tr("More options"), tint = AuraTextPrimary)
         }
         IconButton(onClick = { confirmDelete = true }) {
-            Icon(Icons.Default.DeleteOutline, contentDescription = "Delete local file", tint = AuraTextSecondary)
+            Icon(Icons.Default.DeleteOutline, contentDescription = tr("Delete local file"), tint = AuraTextSecondary)
         }
     }
 }

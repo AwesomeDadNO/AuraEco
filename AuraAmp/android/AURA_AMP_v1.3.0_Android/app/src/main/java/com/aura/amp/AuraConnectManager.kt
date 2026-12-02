@@ -1,5 +1,7 @@
 package com.aura.amp
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
@@ -182,7 +184,7 @@ object AuraConnectManager {
                 sasDecision = decide
                 _sas.value = code
                 _phase.value = Phase.CONFIRM_SAS
-                _message.value = "Does the TV show $code?"
+                _message.value = tr("Does the TV show %s?", code)
             }
         }
         registerCommands()
@@ -289,7 +291,7 @@ object AuraConnectManager {
         connectedDeviceId = tv.deviceId
         _connectedTo.value = tv.device
         _phase.value = Phase.CONNECTED
-        _message.value = "Playing on ${tv.name}"
+        _message.value = tr("Playing on %s", tv.name)
         keepScanning = false
         startFollowing(tv.deviceId)
         app?.let { AuraPlayCastService.start(it) }
@@ -300,7 +302,7 @@ object AuraConnectManager {
     fun playOn(tv: PairedTv) {
         if (connectedDeviceId == tv.deviceId) return
         if (connectedDeviceId != null) playOnPhone(handBack = false)
-        _message.value = "Connecting to ${tv.name} …"
+        _message.value = tr("Connecting to %s …", tv.name)
         reach(tv) {
             if (connectedDeviceId == tv.deviceId) return@reach
             activate(tv)
@@ -341,7 +343,7 @@ object AuraConnectManager {
         _connectedTo.value = null
         _remote.value = null
         _phase.value = Phase.IDLE
-        _message.value = "Playing on this phone"
+        _message.value = tr("Playing on this phone")
         app?.let { AuraPlayCastService.stop(it) }
         app?.getSharedPreferences(PREFS, Context.MODE_PRIVATE)?.edit()?.remove(KEY_ACTIVE_TV)?.apply()
         handOver?.let { (tracks, positionMs) ->
@@ -356,7 +358,7 @@ object AuraConnectManager {
         if (connectedDeviceId == tv.deviceId) playOnPhone()
         try { AuraCortex.connect.unpair(tv.deviceId) } catch (_: Exception) {}
         refreshPaired()
-        _message.value = "Forgot ${tv.name}"
+        _message.value = tr("Forgot %s", tv.name)
     }
 
     // What we cast, keyed by the id the TV gives each track (see AuraBox toAmpTrack), so the TV's queue maps back.
@@ -413,7 +415,7 @@ object AuraConnectManager {
     fun scan() {
         if (_connectedTo.value != null) return
         _phase.value = Phase.SCANNING
-        _message.value = "Searching for AURA devices…"
+        _message.value = tr("Searching for AURA devices…")
         val list = mutableListOf<Device>()
         try {
             AuraCortex.connect.scanForAuraDevices { d ->
@@ -480,12 +482,12 @@ object AuraConnectManager {
     /** Pair with [device]: one tap (no code, compare the check number) — or with the TV's 6-digit [code] if given. */
     fun connect(device: Device, code: String, sendArl: Boolean) {
         val pin = code.filter { it.isDigit() }
-        if (pin.isNotEmpty() && pin.length != 6) { _message.value = "The code from the TV has 6 digits."; _phase.value = Phase.FAILED; return }
+        if (pin.isNotEmpty() && pin.length != 6) { _message.value = tr("The code from the TV has 6 digits."); _phase.value = Phase.FAILED; return }
         main.removeCallbacks(stopScan)
         keepScanning = false
         _selected.value = device
         _phase.value = Phase.CONNECTING
-        _message.value = "Connecting to ${device.name}…"
+        _message.value = tr("Connecting to %s…", device.name)
 
         val discovered = AuraConnect.DiscoveredDevice(
             deviceId = "tv-${device.host}",
@@ -495,7 +497,7 @@ object AuraConnectManager {
         )
         val pairing: ((Result<AuraConnect.PairedDevice>) -> Unit) -> Unit =
             if (pin.isEmpty()) { cb -> AuraCortex.connect.pairCodeless(discovered, cb) } else { cb -> AuraCortex.connect.pairWithDevice(discovered, pin, null, cb) }
-        if (pin.isEmpty()) _message.value = "Check the number on ${device.name} …"
+        if (pin.isEmpty()) _message.value = tr("Check the number on %s …", device.name)
         pairing { res ->
             main.post {
                 _sas.value = null
@@ -505,7 +507,7 @@ object AuraConnectManager {
                     connectedDeviceId = paired?.deviceId
                     _connectedTo.value = device
                     _phase.value = Phase.CONNECTED
-                    _message.value = "Connected"
+                    _message.value = tr("Connected")
                     keepScanning = false
                     try { AuraCortex.connect.stopScanning() } catch (_: Exception) {}
                     paired?.let { startFollowing(it.deviceId) }
@@ -520,7 +522,7 @@ object AuraConnectManager {
                     }
                 } else {
                     _phase.value = Phase.FAILED
-                    _message.value = res.exceptionOrNull()?.message ?: "Pairing failed (check the code and that the TV is on)"
+                    _message.value = res.exceptionOrNull()?.message ?: tr("Pairing failed (check the code and that the TV is on)")
                 }
             }
         }
@@ -532,7 +534,7 @@ object AuraConnectManager {
         sasDecision = null
         _sas.value = null
         _phase.value = if (matches) Phase.AWAITING_APPROVAL else Phase.FAILED
-        _message.value = if (matches) "Approve on the TV…" else "Pairing stopped: the numbers didn't match."
+        _message.value = if (matches) tr("Approve on the TV…") else tr("Pairing stopped: the numbers didn't match.")
         decide(matches)
     }
 
@@ -569,7 +571,7 @@ object AuraConnectManager {
     fun clearUpcoming() = command(AuraConnectContract.QUEUE_CLEAR)
 
     private fun command(op: String, args: Map<String, Any?> = emptyMap(), retryOnTransient: Boolean = true): Boolean {
-        val id = connectedDeviceId ?: return false.also { _message.value = "Not connected to a TV" }
+        val id = connectedDeviceId ?: return false.also { _message.value = tr("Not connected to a TV") }
         AuraCortex.connect.call(id, op, args) { res ->
             main.post {
                 if (connectedDeviceId != id) return@post
@@ -584,7 +586,7 @@ object AuraConnectManager {
                         }, 1_200L)
                     }
                     unreachable(res) -> fallBackToPhone { }
-                    else -> _message.value = res.message ?: "Command failed"
+                    else -> _message.value = res.message ?: tr("Command failed")
                 }
             }
         }
@@ -598,7 +600,7 @@ object AuraConnectManager {
             queueError("Select a playable song to add it to the TV queue.")
             return true
         }
-        val deviceName = _connectedTo.value?.name ?: "The TV"
+        val deviceName = _connectedTo.value?.name ?: tr("The TV")
         rememberCast(listOf(track))
         sendQueueAdd(id, track, next, deviceName, retryOnTransient = true)
         return true
@@ -625,7 +627,7 @@ object AuraConnectManager {
                         }, 1_200L)
                     }
                     unreachable(res) -> queueError("Could not confirm the queue change on $deviceName. Check its queue before trying again.")
-                    else -> queueError(res.message ?: "$deviceName did not accept the queue change.")
+                    else -> queueError(res.message ?: tr("%s did not accept the queue change.", deviceName))
                 }
             }
         }
@@ -641,10 +643,10 @@ object AuraConnectManager {
 
     /** The device we cast to didn't answer: go back to playing on this phone (pairing kept), then run [then]. */
     private fun fallBackToPhone(then: () -> Unit) {
-        val name = _connectedTo.value?.name ?: "The TV"
+        val name = _connectedTo.value?.name ?: tr("The TV")
         playOnPhone(handBack = false)
-        _message.value = "$name didn't answer — playing on this phone"
-        android.widget.Toast.makeText(app, "$name didn't answer — playing on this phone", android.widget.Toast.LENGTH_LONG).show()
+        _message.value = tr("%s didn't answer — playing on this phone", name)
+        android.widget.Toast.makeText(app, tr("%s didn't answer — playing on this phone", name), android.widget.Toast.LENGTH_LONG).show()
         then()
     }
 
@@ -685,7 +687,7 @@ object AuraConnectManager {
                         }, 1_200L)
                     }
                     unreachable(res) -> fallBackToPhone { com.aura.amp.player.AudioPlayerManager.playQueue(ordered, 0, app, positionMs) }
-                    else -> _message.value = res.message ?: "The TV didn't accept the queue"
+                    else -> _message.value = res.message ?: tr("The TV didn't accept the queue")
                 }
             }
         }
@@ -715,15 +717,15 @@ object AuraConnectManager {
     val sendProgress: StateFlow<Pair<Int, Int>?> = _sendProgress.asStateFlow()
 
     fun sendPlaylists(playlists: List<Triple<String, String, List<Track>>>, liked: List<Track>?): Boolean {
-        val id = connectedDeviceId ?: return false.also { _message.value = "Not connected to TV" }
+        val id = connectedDeviceId ?: return false.also { _message.value = tr("Not connected to TV") }
         val all = playlists + listOfNotNull(liked?.takeIf { it.isNotEmpty() }?.let { Triple("liked", "Liked Songs", it) })
         val wire = all.map { (pid, title, tracks) ->
             mapOf("id" to pid, "title" to title, "tracks" to tracks.filter { !it.isAlbum }.map { wireTrack(it).toWire() })
         }
-        _message.value = "Sending to the TV…"
+        _message.value = tr("Sending to the TV…")
         AuraCortex.connect.call(id, AuraConnectContract.PLAYLIST_PUSH, mapOf("playlists" to wire)) { res ->
             main.post {
-                _message.value = if (res.ok) "Sent to the TV" else res.message ?: "Couldn't send the playlists"
+                _message.value = if (res.ok) tr("Sent to the TV") else res.message ?: tr("Couldn't send the playlists")
             }
         }
         return true

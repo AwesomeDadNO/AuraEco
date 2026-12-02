@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,7 +92,7 @@ fun ServerDetailScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = tr("Back"),
                         tint = AuraTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
@@ -98,11 +100,11 @@ fun ServerDetailScreen(
 
                 Column {
                     Text(
-                        text = "$serverName Media Server",
+                        text = tr("%s Media Server", serverName),
                         style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                     )
                     Text(
-                        text = if (serverName == "Plex" && plexUser.isNotBlank()) "User: $plexUser • 🟢 Connected" else "🟢 Connected & Active",
+                        text = if (serverName == "Plex" && plexUser.isNotBlank()) "User: $plexUser • 🟢 Connected" else tr("🟢 Connected & Active"),
                         style = TextStyle(fontSize = 12.sp, color = AuraStatusGreen, fontWeight = FontWeight.Bold)
                     )
                 }
@@ -111,7 +113,7 @@ fun ServerDetailScreen(
             IconButton(onClick = {
                 refreshKey++
             }) {
-                Icon(Icons.Default.Refresh, contentDescription = "Refresh", tint = AuraTextPrimary)
+                Icon(Icons.Default.Refresh, contentDescription = tr("Refresh"), tint = AuraTextPrimary)
             }
         }
 
@@ -157,17 +159,17 @@ fun ServerDetailScreen(
                             colors = CardDefaults.cardColors(containerColor = AuraCard)
                         ) {
                             Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("$serverName Music Library", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                                Text("Full high-fidelity audio stream from your local $serverName media server.", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
-                                Text("${serverTracks.size} Tracks Indexed", style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold))
+                                Text(tr("%s Music Library", serverName), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                                Text(tr("Full high-fidelity audio stream from your local %s media server.", serverName), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                                Text(tr("%s Tracks Indexed", serverTracks.size), style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold))
                             }
                         }
 
-                        Text("Server Track Highlights", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                        Text(tr("Server Track Highlights"), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                         if (serverTracks.isEmpty()) {
                             Text(
                                 if (serverName == "Plex" && plexToken.isBlank()) "Connect Plex in Settings to browse this library."
-                                else "No music is available from this server right now.",
+                                else tr("No music is available from this server right now."),
                                 style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary),
                             )
                         } else {
@@ -239,7 +241,7 @@ fun ServerDetailScreen(
 @Composable
 private fun EmptyServerLibrary(serverName: String) {
     Box(Modifier.fillMaxWidth().padding(vertical = 28.dp), contentAlignment = Alignment.Center) {
-        Text("No $serverName music is available right now.", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
+        Text(tr("No %s music is available right now.", serverName), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
     }
 }
 

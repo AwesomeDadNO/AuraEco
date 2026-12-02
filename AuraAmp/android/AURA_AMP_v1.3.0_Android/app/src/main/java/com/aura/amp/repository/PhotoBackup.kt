@@ -1,5 +1,7 @@
 package com.aura.amp.repository
 
+import com.aura.amp.i18n.tr
+
 import android.Manifest
 import android.app.job.JobInfo
 import android.app.job.JobParameters
@@ -96,10 +98,10 @@ object PhotoBackup {
         if (!isEnabled(c)) return@withLock true
         val base = UserPreferences.getAuraCoreServerUrl(c).trim().trimEnd('/')
         val token = UserPreferences.getAuraCoreAccessToken(c)
-        if (base.isBlank() || token.isBlank()) { _status.value = _status.value.copy(message = "Koble til AuraCore først."); return@withLock false }
-        if (!hasPermission(c)) { _status.value = _status.value.copy(message = "AuraAmp trenger tilgang til bildene."); return@withLock false }
+        if (base.isBlank() || token.isBlank()) { _status.value = _status.value.copy(message = tr("Connect to AuraCore first.")); return@withLock false }
+        if (!hasPermission(c)) { _status.value = _status.value.copy(message = tr("AuraAmp needs access to your photos.")); return@withLock false }
         if (wifiOnly(c) && c.getSystemService(ConnectivityManager::class.java)?.isActiveNetworkMetered != false) {
-            _status.value = _status.value.copy(message = "Venter på Wi-Fi."); return@withLock true
+            _status.value = _status.value.copy(message = tr("Waiting for Wi-Fi.")); return@withLock true
         }
         AuraCoreTls.load(c)
         val since = prefs(c).getLong("cursor", 0)
@@ -110,7 +112,7 @@ object PhotoBackup {
         for ((i, item) in items.withIndex()) {
             val ok = runCatching { send(c, base, token, item) }.getOrDefault(false)
             if (!ok) {
-                _status.value = Status(false, sent, items.size - i, System.currentTimeMillis(), "Stoppet: AuraCore svarer ikke. Prøver igjen senere.")
+                _status.value = Status(false, sent, items.size - i, System.currentTimeMillis(), "Stopped: AuraCore does not answer. Trying again later.")
                 return@withLock false
             }
             sent++
@@ -119,7 +121,7 @@ object PhotoBackup {
         }
         val total = prefs(c).getInt("total", 0) + sent
         prefs(c).edit().putInt("total", total).apply()
-        _status.value = Status(false, total, 0, System.currentTimeMillis(), if (items.isEmpty()) "Alt er sikkerhetskopiert." else "$sent nye sendt.")
+        _status.value = Status(false, total, 0, System.currentTimeMillis(), if (items.isEmpty()) "Everything is backed up." else tr("%s new sent.", sent))
         true
     }
 

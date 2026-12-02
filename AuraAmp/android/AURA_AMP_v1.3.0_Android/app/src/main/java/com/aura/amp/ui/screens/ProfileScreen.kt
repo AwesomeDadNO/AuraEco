@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -80,13 +82,13 @@ fun ProfileScreen(
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                    contentDescription = "Back",
+                    contentDescription = tr("Back"),
                     tint = AuraTextPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
             Spacer(modifier = Modifier.width(16.dp))
-            Text("User Profile", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("User Profile"), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
         }
 
         Spacer(modifier = Modifier.height(10.dp))
@@ -124,27 +126,27 @@ fun ProfileScreen(
                     colors = ButtonDefaults.buttonColors(containerColor = AuraSurfaceVariant),
                     shape = RoundedCornerShape(16.dp)
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit", tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
+                    Icon(Icons.Default.Edit, contentDescription = tr("Edit"), tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text("Edit Profile", color = AuraTextPrimary, fontWeight = FontWeight.Bold)
+                    Text(tr("Edit Profile"), color = AuraTextPrimary, fontWeight = FontWeight.Bold)
                 }
             }
         }
 
         Text(
-            "Your stats",
+            tr("Your stats"),
             modifier = Modifier.fillMaxWidth(),
             style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary),
         )
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
             ListeningStatCard(
                 modifier = Modifier.weight(1f),
-                title = "Total played",
+                title = tr("Total played"),
                 minutes = listeningStats.totalMinutes,
             )
             ListeningStatCard(
                 modifier = Modifier.weight(1f),
-                title = "This week",
+                title = tr("This week"),
                 minutes = listeningStats.thisWeekMinutes,
             )
         }
@@ -165,7 +167,7 @@ fun ProfileScreen(
                     Icon(Icons.Default.Favorite, contentDescription = null, tint = AuraOrangeAccent)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("${likedTracks.size}", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text("Liked Songs", style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
+                    Text(tr("Liked Songs"), style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
                 }
             }
 
@@ -180,7 +182,7 @@ fun ProfileScreen(
                     Icon(Icons.Default.LibraryMusic, contentDescription = null, tint = AuraOrangeAccent)
                     Spacer(modifier = Modifier.height(4.dp))
                     Text("${userPlaylists.size}", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text("Playlists", style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
+                    Text(tr("Playlists"), style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
                 }
             }
         }
@@ -194,7 +196,7 @@ fun ProfileScreen(
             colors = CardDefaults.cardColors(containerColor = AuraCard)
         ) {
             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Text("App Information", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("App Information"), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 Text("AURA AMP v2.0 • 100% Jetpack Compose Native", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                 Text("Branch: feat/aura-amp-v2", style = TextStyle(fontSize = 11.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold))
             }
@@ -215,7 +217,7 @@ private fun ListeningStatCard(modifier: Modifier, title: String, minutes: Long) 
                 NumberFormat.getIntegerInstance().format(minutes),
                 style = TextStyle(fontSize = 27.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary),
             )
-            Text("minutes", style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
+            Text(tr("minutes"), style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
         }
     }
 }

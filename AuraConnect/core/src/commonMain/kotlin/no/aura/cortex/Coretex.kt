@@ -198,6 +198,10 @@ object AuraConnectContract {
     /** Controller → receiver: what the receiver can do (keys, text, volume), and what it shows now. */
     const val REMOTE_HELLO = "remote.hello"
 
+    // ---- AuraPlay for video: play a film or an episode on another device (phone/pad/desktop → TV) ----
+    /** Controller → receiver: play args.titleKey (`tmdb:movie:<id>`/`tmdb:tv:<id>`), args.season/episode, from args.positionMs. */
+    const val VIDEO_PLAY = "video.play"
+
     val requiredPermissions: Map<String, Permission> = mapOf(
         PLAYBACK_STATUS to Permission.PLAYBACK_STATUS,
         PLAYBACK_PLAY to Permission.PLAYBACK_CONTROL,
@@ -220,6 +224,7 @@ object AuraConnectContract {
         REMOTE_KEY to Permission.PLAYBACK_CONTROL,
         REMOTE_TEXT to Permission.PLAYBACK_CONTROL,
         REMOTE_HELLO to Permission.PLAYBACK_STATUS,
+        VIDEO_PLAY to Permission.PLAYBACK_CONTROL,
     )
 
     fun permissionFor(op: String): Permission? = requiredPermissions[op]

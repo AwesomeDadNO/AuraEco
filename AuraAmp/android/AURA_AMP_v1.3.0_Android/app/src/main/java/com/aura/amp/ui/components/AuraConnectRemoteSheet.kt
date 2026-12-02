@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -65,8 +67,8 @@ fun AuraConnectRemoteSheet(onDismiss: () -> Unit) {
                     Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Cast, contentDescription = null, tint = AuraOrangeAccent)
                         Spacer(Modifier.width(10.dp))
-                        Text("AURA Connect", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), modifier = Modifier.weight(1f))
-                        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = "Close", tint = AuraTextSecondary) }
+                        Text(tr("AURA Connect"), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), modifier = Modifier.weight(1f))
+                        IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = AuraTextSecondary) }
                     }
                     DeviceSwitcher()
                     val tv = connectedTo
@@ -75,7 +77,7 @@ fun AuraConnectRemoteSheet(onDismiss: () -> Unit) {
                     when {
                         tv != null -> RemotePanel(tv)
                         paired.isEmpty() || pairNew -> ConnectPanel()
-                        else -> Text("Pair another TV", style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
+                        else -> Text(tr("Pair another TV"), style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
                             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { pairNew = true }.padding(6.dp))
                     }
                 }
@@ -95,13 +97,13 @@ private fun DeviceSwitcher() {
     var confirmForget by remember { mutableStateOf<AuraConnectManager.PairedTv?>(null) }
     if (tvs.isEmpty()) return
 
-    Text("Play on", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+    Text(tr("Play on"), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SwitchRow(Icons.Default.PhoneAndroid, "This phone", if (active == null) "Playing here" else "Tap to move the music here",
+        SwitchRow(Icons.Default.PhoneAndroid, "This phone", if (active == null) tr("Playing here") else tr("Tap to move the music here"),
             selected = active == null, onClick = { AuraConnectManager.playOnPhone() }, onForget = null)
         tvs.forEach { tv ->
             val on = active != null && active?.host == tv.device.host
-            SwitchRow(Icons.Default.Tv, tv.name, if (on) "Playing on the TV" else "Paired · tap to play here",
+            SwitchRow(Icons.Default.Tv, tv.name, if (on) tr("Playing on the TV") else tr("Paired · tap to play here"),
                 selected = on, onClick = { AuraConnectManager.playOn(tv) }, onForget = { confirmForget = tv })
         }
     }
@@ -109,10 +111,10 @@ private fun DeviceSwitcher() {
         AlertDialog(
             onDismissRequest = { confirmForget = null },
             containerColor = AuraCard,
-            title = { Text("Forget ${tv.name}?", color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
-            text = { Text("You'll need the 6-digit code from the TV to pair again.", color = AuraTextSecondary) },
-            confirmButton = { TextButton(onClick = { AuraConnectManager.forget(tv); confirmForget = null }) { Text("Forget", color = Color(0xFFE74C3C)) } },
-            dismissButton = { TextButton(onClick = { confirmForget = null }) { Text("Cancel", color = AuraTextSecondary) } },
+            title = { Text(tr("Forget %s?", tv.name), color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
+            text = { Text(tr("You'll need the 6-digit code from the TV to pair again."), color = AuraTextSecondary) },
+            confirmButton = { TextButton(onClick = { AuraConnectManager.forget(tv); confirmForget = null }) { Text(tr("Forget"), color = Color(0xFFE74C3C)) } },
+            dismissButton = { TextButton(onClick = { confirmForget = null }) { Text(tr("Cancel"), color = AuraTextSecondary) } },
         )
     }
 }
@@ -134,8 +136,8 @@ private fun SwitchRow(
             Text(title, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(subtitle, style = TextStyle(fontSize = 11.sp, color = if (selected) AuraOrangeAccent else AuraTextSecondary))
         }
-        if (selected) Icon(Icons.Default.CheckCircle, contentDescription = "Active", tint = AuraOrangeAccent)
-        else if (onForget != null) Text("Forget", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary),
+        if (selected) Icon(Icons.Default.CheckCircle, contentDescription = tr("Active"), tint = AuraOrangeAccent)
+        else if (onForget != null) Text(tr("Forget"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary),
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable(onClick = onForget).padding(6.dp))
     }
 }
@@ -155,7 +157,7 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).clip(CircleShape).background(DownloadedGreen))
             Spacer(Modifier.width(8.dp))
-            Text("Now playing on ${tv.name}", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary), modifier = Modifier.weight(1f))
+            Text(tr("Now playing on %s", tv.name), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary), modifier = Modifier.weight(1f))
         }
 
         // Now playing on the TV
@@ -167,7 +169,7 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
                 AsyncImage(model = r!!.artwork, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             } else Icon(Icons.Default.Tv, contentDescription = null, tint = AuraTextSecondary, modifier = Modifier.size(56.dp))
         }
-        Text(r?.title?.ifBlank { null } ?: if (r == null) "Connecting…" else "Nothing playing on the TV",
+        Text(r?.title?.ifBlank { null } ?: if (r == null) "Connecting…" else tr("Nothing playing on the TV"),
             style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         r?.artist?.ifBlank { null }?.let { Text(it, style = TextStyle(fontSize = 14.sp, color = AuraTextSecondary), maxLines = 1) }
 
@@ -189,31 +191,31 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
             IconButton(onClick = { AuraConnectManager.setShuffle(!shuffleOn) }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     Icons.Default.Shuffle,
-                    contentDescription = if (shuffleOn) "Shuffle on" else "Shuffle off",
+                    contentDescription = if (shuffleOn) tr("Shuffle on") else tr("Shuffle off"),
                     tint = if (shuffleOn) AuraOrangeAccent else AuraTextSecondary,
                     modifier = Modifier.size(24.dp),
                 )
             }
             IconButton(onClick = { AuraConnectManager.previous() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.SkipPrevious, contentDescription = "Previous", tint = AuraTextPrimary, modifier = Modifier.size(36.dp))
+                Icon(Icons.Default.SkipPrevious, contentDescription = tr("Previous"), tint = AuraTextPrimary, modifier = Modifier.size(36.dp))
             }
             Box(
                 Modifier.size(68.dp).clip(CircleShape).background(AuraOrangeAccent).clickable { AuraConnectManager.togglePlay() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(if (r?.playing == true) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = "Play/Pause",
+                Icon(if (r?.playing == true) Icons.Default.Pause else Icons.Default.PlayArrow, contentDescription = tr("Play/Pause"),
                     tint = AuraOnAccent, modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = { AuraConnectManager.next() }, modifier = Modifier.size(56.dp)) {
-                Icon(Icons.Default.SkipNext, contentDescription = "Next", tint = AuraTextPrimary, modifier = Modifier.size(36.dp))
+                Icon(Icons.Default.SkipNext, contentDescription = tr("Next"), tint = AuraTextPrimary, modifier = Modifier.size(36.dp))
             }
             IconButton(onClick = { AuraConnectManager.cycleRepeat() }, modifier = Modifier.size(48.dp)) {
                 Icon(
                     imageVector = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                     contentDescription = when (repeatMode) {
-                        RepeatMode.OFF -> "Repeat off"
-                        RepeatMode.ALL -> "Repeat playlist"
-                        RepeatMode.ONE -> "Repeat 1"
+                        RepeatMode.OFF -> tr("Repeat off")
+                        RepeatMode.ALL -> tr("Repeat playlist")
+                        RepeatMode.ONE -> tr("Repeat 1")
                     },
                     tint = if (repeatMode == RepeatMode.OFF) AuraTextSecondary else AuraOrangeAccent,
                     modifier = Modifier.size(24.dp),
@@ -240,10 +242,10 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
 
         // The TV's queue
         val queue = r?.queue.orEmpty()
-        Text("Up next on the TV (${queue.size}/${AuraConnectManager.TV_QUEUE_LIMIT})",
+        Text(tr("Up next on the TV (%s/%s)", queue.size, AuraConnectManager.TV_QUEUE_LIMIT),
             style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
         if (queue.isEmpty()) {
-            Text("Play something in AuraAmp — it's sent to the TV.", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+            Text(tr("Play something in AuraAmp — it's sent to the TV."), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
         } else {
             queue.take(20).forEachIndexed { i, (title, artist) ->
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,7 +256,7 @@ private fun RemotePanel(tv: AuraConnectManager.Device) {
                     }
                 }
             }
-            if (queue.size > 20) Text("+ ${queue.size - 20} more", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+            if (queue.size > 20) Text(tr("+ %s more", queue.size - 20), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
         }
         message?.takeIf { it != "Connected" }?.let { Text(it, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)) }
     }
@@ -281,15 +283,15 @@ private fun SendPlaylistsSection(tv: AuraConnectManager.Device) {
             Icon(Icons.Default.PlaylistAdd, contentDescription = null, tint = AuraOrangeAccent)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text("Send playlists to ${tv.name}", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("Copies them into the TV's current profile. Nothing on the TV is deleted.",
+                Text(tr("Send playlists to %s", tv.name), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Copies them into the TV's current profile. Nothing on the TV is deleted."),
                     style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
             }
             Icon(if (open) Icons.Default.ExpandLess else Icons.Default.ExpandMore, contentDescription = null, tint = AuraTextPrimary)
         }
         if (!open) return@Column
         if (remote != null && !AuraConnectManager.canSendPlaylists) {
-            Text("This TV can't receive playlists yet — update AuraAmp on the TV.", style = TextStyle(fontSize = 12.sp, color = Color(0xFFE74C3C)))
+            Text(tr("This TV can't receive playlists yet — update AuraAmp on the TV."), style = TextStyle(fontSize = 12.sp, color = Color(0xFFE74C3C)))
             return@Column
         }
         @Composable
@@ -308,7 +310,7 @@ private fun SendPlaylistsSection(tv: AuraConnectManager.Device) {
             if (n > 0) pick(pl.name, "$n songs", pl.id in chosen) { on -> chosen = if (on) chosen + pl.id else chosen - pl.id }
         }
         if (liked.isEmpty() && playlists.none { (songsByList[it.id]?.size ?: 0) > 0 }) {
-            Text("You have no playlists or liked songs yet.", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+            Text(tr("You have no playlists or liked songs yet."), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
         }
         val p = progress
         if (p != null) {
@@ -325,7 +327,7 @@ private fun SendPlaylistsSection(tv: AuraConnectManager.Device) {
             modifier = Modifier.fillMaxWidth(),
             colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
             shape = RoundedCornerShape(14.dp)
-        ) { Text(if (p != null) "Sending… ${p.first}/${p.second}" else "Send $count to the TV", fontWeight = FontWeight.Bold, color = AuraOnAccent) }
+        ) { Text(if (p != null) tr("Sending… %s/%s", p.first, p.second) else tr("Send %s to the TV", count), fontWeight = FontWeight.Bold, color = AuraOnAccent) }
     }
 }
 
@@ -348,18 +350,18 @@ private fun ConnectPanel() {
     }
 
     Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-        Text("Pick a TV, desktop or pad on this Wi-Fi and tap Connect. Both screens show the same number — check it, then allow on the other device.",
+        Text(tr("Pick a TV, desktop or pad on this Wi-Fi and tap Connect. Both screens show the same number — check it, then allow on the other device."),
             style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary))
 
         // TVs found automatically
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text("TVs on this Wi-Fi", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), modifier = Modifier.weight(1f))
+            Text(tr("TVs on this Wi-Fi"), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), modifier = Modifier.weight(1f))
             if (phase == Phase.SCANNING) CircularProgressIndicator(Modifier.size(16.dp), color = AuraOrangeAccent, strokeWidth = 2.dp)
-            else Text("Search again", style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
+            else Text(tr("Search again"), style = TextStyle(fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
                 modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { AuraConnectManager.scan() }.padding(6.dp))
         }
         if (devices.isEmpty()) {
-            Text(if (phase == Phase.SCANNING) "Searching…" else "No TV found. Make sure AuraAmp is open on the TV and both are on the same Wi-Fi.",
+            Text(if (phase == Phase.SCANNING) "Searching…" else tr("No TV found. Make sure AuraAmp is open on the TV and both are on the same Wi-Fi."),
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
         }
         devices.forEach { d ->
@@ -376,10 +378,10 @@ private fun ConnectPanel() {
                     Text(d.name, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     Text(d.host, style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary))
                 }
-                if (on) Icon(Icons.Default.CheckCircle, contentDescription = "Selected", tint = AuraOrangeAccent)
+                if (on) Icon(Icons.Default.CheckCircle, contentDescription = tr("Selected"), tint = AuraOrangeAccent)
             }
         }
-        Text(if (showManual) "Hide manual address" else "TV not listed? Enter its address",
+        Text(if (showManual) tr("Hide manual address") else tr("TV not listed? Enter its address"),
             style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent),
             modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { showManual = !showManual }.padding(4.dp))
         if (showManual) {
@@ -390,14 +392,14 @@ private fun ConnectPanel() {
                     colors = fieldColors()
                 )
                 Button(onClick = { if (AuraConnectManager.addManual(manual) != null) showManual = false },
-                    colors = ButtonDefaults.buttonColors(containerColor = AuraSurfaceVariant)) { Text("Add", color = AuraTextPrimary) }
+                    colors = ButtonDefaults.buttonColors(containerColor = AuraSurfaceVariant)) { Text(tr("Add"), color = AuraTextPrimary) }
             }
         }
 
         // Code from the TV
         OutlinedTextField(
             value = code, onValueChange = { v -> code = v.filter { it.isDigit() }.take(6) }, singleLine = true,
-            label = { Text("Code from the TV (optional)") },
+            label = { Text(tr("Code from the TV (optional)")) },
             textStyle = TextStyle(fontSize = 24.sp, fontFamily = FontFamily.Monospace, color = AuraTextPrimary, textAlign = TextAlign.Center, letterSpacing = 6.sp),
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
             modifier = Modifier.fillMaxWidth(), enabled = !busy, colors = fieldColors()
@@ -406,7 +408,7 @@ private fun ConnectPanel() {
             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.clickable(enabled = !busy) { sendArl = !sendArl }) {
                 Checkbox(checked = sendArl, onCheckedChange = { sendArl = it }, enabled = !busy,
                     colors = CheckboxDefaults.colors(checkedColor = AuraOrangeAccent))
-                Text("Also send my Deezer sign-in (ARL) to the TV", style = TextStyle(fontSize = 13.sp, color = AuraTextPrimary))
+                Text(tr("Also send my Deezer sign-in (ARL) to the TV"), style = TextStyle(fontSize = 13.sp, color = AuraTextPrimary))
             }
         }
         Button(
@@ -421,7 +423,7 @@ private fun ConnectPanel() {
                 Spacer(Modifier.width(10.dp))
             }
             Text(
-                when (phase) { Phase.CONNECTING -> "Connecting…"; Phase.AWAITING_APPROVAL -> "Approve on the TV…"; else -> "Connect" },
+                when (phase) { Phase.CONNECTING -> "Connecting…"; Phase.AWAITING_APPROVAL -> tr("Approve on the TV…"); else -> "Connect" },
                 fontWeight = FontWeight.Bold, color = AuraTextPrimary
             )
         }
@@ -432,14 +434,14 @@ private fun ConnectPanel() {
                     .border(1.dp, AuraOrangeAccent, RoundedCornerShape(16.dp)).padding(14.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Does the TV show this number?", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Does the TV show this number?"), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 Text(sasValue, style = TextStyle(fontSize = 28.sp, fontFamily = FontFamily.Monospace, color = AuraOrangeAccent,
                     textAlign = TextAlign.Center, letterSpacing = 4.sp), modifier = Modifier.fillMaxWidth())
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     Button(onClick = { AuraConnectManager.confirmSas(true) }, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent)) { Text("Yes, it matches", color = AuraTextPrimary) }
+                        colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent)) { Text(tr("Yes, it matches"), color = AuraTextPrimary) }
                     Button(onClick = { AuraConnectManager.confirmSas(false) }, modifier = Modifier.weight(1f),
-                        colors = ButtonDefaults.buttonColors(containerColor = AuraSurfaceVariant)) { Text("No", color = AuraTextPrimary) }
+                        colors = ButtonDefaults.buttonColors(containerColor = AuraSurfaceVariant)) { Text(tr("No"), color = AuraTextPrimary) }
                 }
             }
         }
@@ -466,16 +468,16 @@ fun AuraConnectIncomingPrompt() {
     AlertDialog(
         onDismissRequest = { AuraConnectManager.answerIncoming(false) },
         containerColor = AuraCard,
-        title = { Text("${r.name} wants to connect", color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
+        title = { Text(tr("%s wants to connect", r.name), color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Text("Check that ${r.name} shows the same number:", color = AuraTextSecondary)
+                Text(tr("Check that %s shows the same number:", r.name), color = AuraTextSecondary)
                 Text(r.sas, style = TextStyle(fontSize = 32.sp, fontFamily = FontFamily.Monospace, color = AuraOrangeAccent,
                     textAlign = TextAlign.Center, letterSpacing = 4.sp), modifier = Modifier.fillMaxWidth())
-                Text("It can then play music on this phone and control playback.", color = AuraTextSecondary, fontSize = 12.sp)
+                Text(tr("It can then play music on this phone and control playback."), color = AuraTextSecondary, fontSize = 12.sp)
             }
         },
-        confirmButton = { TextButton(onClick = { AuraConnectManager.answerIncoming(true) }) { Text("Allow", color = AuraOrangeAccent, fontWeight = FontWeight.Bold) } },
-        dismissButton = { TextButton(onClick = { AuraConnectManager.answerIncoming(false) }) { Text("Decline", color = AuraTextSecondary) } },
+        confirmButton = { TextButton(onClick = { AuraConnectManager.answerIncoming(true) }) { Text(tr("Allow"), color = AuraOrangeAccent, fontWeight = FontWeight.Bold) } },
+        dismissButton = { TextButton(onClick = { AuraConnectManager.answerIncoming(false) }) { Text(tr("Decline"), color = AuraTextSecondary) } },
     )
 }

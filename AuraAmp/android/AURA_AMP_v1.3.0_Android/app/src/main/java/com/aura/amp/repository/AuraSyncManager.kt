@@ -1,5 +1,7 @@
 package com.aura.amp.repository
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import com.aura.amp.data.PlaylistManager
 import com.aura.amp.data.UserPreferences
@@ -83,7 +85,7 @@ object AuraSyncManager {
         val baseUrl = UserPreferences.getAuraCoreServerUrl(context)
         val token = UserPreferences.getAuraCoreAccessToken(context)
         if (baseUrl.isBlank() || token.isBlank()) {
-            return@withContext Result.failure(Exception("Ikke tilkoblet AuraCore."))
+            return@withContext Result.failure(Exception("Not connected to AuraCore."))
         }
 
         if (isSyncing) {
@@ -204,7 +206,7 @@ object AuraSyncManager {
                 lastSyncedAt = System.currentTimeMillis(),
                 likesCount = PlaylistManager.likedTracks.value.size,
                 playlistsCount = PlaylistManager.userPlaylists.value.size,
-                message = "Profil synkronisert"
+                message = tr("Profile synced")
             )
 
             isSyncing = false
@@ -212,7 +214,7 @@ object AuraSyncManager {
         } catch (e: Exception) {
             isSyncing = false
             _syncStatus.value = _syncStatus.value.copy(
-                message = "Synk-feil: ${e.message}"
+                message = tr("Sync failed: %s", e.message)
             )
             Result.failure(e)
         }

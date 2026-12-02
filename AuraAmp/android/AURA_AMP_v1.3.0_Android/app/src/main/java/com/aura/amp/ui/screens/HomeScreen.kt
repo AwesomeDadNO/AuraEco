@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -189,7 +191,7 @@ fun HomeScreen(
                 IconButton(onClick = { com.aura.amp.AuraConnectManager.openRemote() }) {
                     Icon(
                         imageVector = Icons.Default.Tv,
-                        contentDescription = "AuraConnect TV Remote",
+                        contentDescription = tr("AuraConnect TV Remote"),
                         tint = AuraOrangeAccent,
                         modifier = Modifier.size(20.dp)
                     )
@@ -210,7 +212,7 @@ fun HomeScreen(
 
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = "Servers",
+                text = tr("Servers"),
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
             )
 
@@ -247,7 +249,7 @@ fun HomeScreen(
         // Category Pills (Text REMAINS WHITE even in active status!)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = "Select Categories",
+                text = tr("Select Categories"),
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
             )
 
@@ -293,7 +295,7 @@ fun HomeScreen(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                     Text(
-                        text = "Top 10 Songs",
+                        text = tr("Top 10 Songs"),
                         style = TextStyle(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -303,7 +305,7 @@ fun HomeScreen(
                     )
 
                     Text(
-                        text = "Top 10 Albums",
+                        text = tr("Top 10 Albums"),
                         style = TextStyle(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -342,7 +344,7 @@ fun HomeScreen(
         // News / New Releases Section: "Latest" (10 Items Rail from Deezer API)
         Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(
-                text = "Latest",
+                text = tr("Latest"),
                 style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
             )
 
@@ -370,11 +372,11 @@ fun HomeScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "Latest From AuraMusic",
+                        text = tr("Latest From AuraMusic"),
                         style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                     )
                     Text(
-                        text = "Se alle (${amcTracks.size}) →",
+                        text = tr("See all (%s) →", amcTracks.size),
                         style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold),
                         modifier = Modifier.clickable { onOpenServer("AuraMusic") }
                     )
@@ -398,7 +400,7 @@ fun HomeScreen(
         if (serverTracks.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "Latest From Media Servers (Plex / Emby / Jellyfin)",
+                    text = tr("Latest From Media Servers (Plex / Emby / Jellyfin)"),
                     style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
 
@@ -435,11 +437,11 @@ fun HeroRecommendationsSection(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Aura Recommended",
+                    text = tr("Aura Recommended"),
                     style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
                 Text(
-                    text = "5 Tracks",
+                    text = tr("5 Tracks"),
                     style = TextStyle(fontSize = 11.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold)
                 )
             }
@@ -473,7 +475,7 @@ fun HeroTrackChip(index: Int, track: Track, onClick: () -> Unit) {
                 if (track.coverUrl.isNotBlank()) {
                     AsyncImage(
                         model = track.coverUrl,
-                        contentDescription = "${track.title} album cover",
+                        contentDescription = tr("%s album cover", track.title),
                         contentScale = ContentScale.Crop,
                         modifier = Modifier.fillMaxSize(),
                     )
@@ -551,11 +553,11 @@ fun ChartTrackRow(index: Int, track: Track, playlistId: String? = null, onClick:
                     )
 
                     val badgeText = when (track.origin) {
-                        "local" -> "📁 Local"
-                        "amc" -> "☁️ AMC"
-                        "plex" -> "▶️ Plex"
-                        "emby" -> "🟢 Emby"
-                        "jellyfin" -> "🟣 Jellyfin"
+                        "local" -> tr("📁 Local")
+                        "amc" -> tr("☁️ AMC")
+                        "plex" -> tr("▶️ Plex")
+                        "emby" -> tr("🟢 Emby")
+                        "jellyfin" -> tr("🟣 Jellyfin")
                         else -> null
                     }
                     if (badgeText != null) {
@@ -584,7 +586,7 @@ fun ChartTrackRow(index: Int, track: Track, playlistId: String? = null, onClick:
             IconButton(onClick = { ContextMenuNavigator.open(track, playlistId) }) {
                 Icon(
                     imageVector = Icons.Default.MoreVert,
-                    contentDescription = "Options",
+                    contentDescription = tr("Options"),
                     tint = AuraTextPrimary
                 )
             }
@@ -598,7 +600,7 @@ fun ChartTrackRow(index: Int, track: Track, playlistId: String? = null, onClick:
             ) {
                 Icon(
                     imageVector = Icons.Default.PlayArrow,
-                    contentDescription = "Play",
+                    contentDescription = tr("Play"),
                     tint = AuraOnAccent,
                     modifier = Modifier.size(20.dp)
                 )

@@ -1,5 +1,7 @@
 package com.aura.amp
 
+import com.aura.amp.i18n.tr
+
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
@@ -29,7 +31,7 @@ class AppleMusicAuthActivity : Activity() {
         super.onCreate(savedInstanceState)
         val devToken = AppleMusicSource.developerToken
         if (devToken.isBlank()) {
-            Toast.makeText(this, "Apple Music is not set up in this build", Toast.LENGTH_LONG).show()
+            Toast.makeText(this, tr("Apple Music is not set up in this build"), Toast.LENGTH_LONG).show()
             finish(); return
         }
         root = FrameLayout(this)

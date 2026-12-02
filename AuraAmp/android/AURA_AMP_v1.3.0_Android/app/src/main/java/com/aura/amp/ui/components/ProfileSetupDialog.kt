@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -49,12 +51,12 @@ fun ProfileSetupDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    text = "AURA Profile Setup",
+                    text = tr("AURA Profile Setup"),
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
 
                 Text(
-                    text = "Enter your name and pick an avatar for your local profile.",
+                    text = tr("Enter your name and pick an avatar for your local profile."),
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                 )
 
@@ -90,7 +92,7 @@ fun ProfileSetupDialog(
                 OutlinedTextField(
                     value = username,
                     onValueChange = { username = it },
-                    label = { Text("Username", color = AuraTextSecondary) },
+                    label = { Text(tr("Username"), color = AuraTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -115,7 +117,7 @@ fun ProfileSetupDialog(
                     shape = RoundedCornerShape(14.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Text("Save Profile", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                    Text(tr("Save Profile"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                 }
             }
         }

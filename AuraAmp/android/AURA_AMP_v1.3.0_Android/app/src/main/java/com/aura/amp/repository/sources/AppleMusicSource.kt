@@ -1,5 +1,7 @@
 package com.aura.amp.repository.sources
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import com.aura.amp.BuildConfig
 import kotlinx.coroutines.Dispatchers
@@ -139,6 +141,6 @@ object AppleMusicSource : MusicSource {
     private fun defaultStorefront() = Locale.getDefault().country.lowercase().ifBlank { "no" }
 
     private fun notConnected() = SourceResult.Err(
-        if (!isConfigured()) "Apple Music needs a developer token in this build" else "Not connected to Apple Music — connect again"
+        if (!isConfigured()) "Apple Music needs a developer token in this build" else tr("Not connected to Apple Music — connect again")
     )
 }

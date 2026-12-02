@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import android.net.Uri
 import com.aura.amp.ui.theme.*
 import android.widget.Toast
@@ -70,7 +72,7 @@ fun LocalTrackEditorDialog(track: Track, onDismiss: () -> Unit, onSaved: (Track)
                 modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Text("Edit song info", style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Edit song info"), style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
 
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                     Box(
@@ -81,18 +83,18 @@ fun LocalTrackEditorDialog(track: Track, onDismiss: () -> Unit, onSaved: (Track)
                         contentAlignment = Alignment.Center,
                     ) {
                         if (shownCover != null) {
-                            AsyncImage(model = shownCover, contentDescription = "Album art", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            AsyncImage(model = shownCover, contentDescription = tr("Album art"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                         } else {
-                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = "Add album art", tint = AuraTextSecondary, modifier = Modifier.size(36.dp))
+                            Icon(Icons.Default.AddPhotoAlternate, contentDescription = tr("Add album art"), tint = AuraTextSecondary, modifier = Modifier.size(36.dp))
                         }
                     }
                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                         TextButton(onClick = { picker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)) }, enabled = !saving) {
-                            Text(if (shownCover != null) "Change album art" else "Upload album art", color = AuraOrangeAccent)
+                            Text(if (shownCover != null) tr("Change album art") else tr("Upload album art"), color = AuraOrangeAccent)
                         }
                         if (shownCover != null) {
                             TextButton(onClick = { pickedCover = null; removeCover = true }, enabled = !saving) {
-                                Text("Remove album art", color = AuraTextSecondary)
+                                Text(tr("Remove album art"), color = AuraTextSecondary)
                             }
                         }
                     }
@@ -102,9 +104,9 @@ fun LocalTrackEditorDialog(track: Track, onDismiss: () -> Unit, onSaved: (Track)
                 EditorField("Artist", artist, enabled = !saving) { artist = it }
                 EditorField("Album", album, enabled = !saving) { album = it }
 
-                Text("Lyrics", style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Lyrics"), style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 Text(
-                    "Plain text, or synced LRC lines like [01:23.45] Line of lyrics.",
+                    tr("Plain text, or synced LRC lines like [01:23.45] Line of lyrics."),
                     style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary),
                 )
                 OutlinedTextField(
@@ -115,7 +117,7 @@ fun LocalTrackEditorDialog(track: Track, onDismiss: () -> Unit, onSaved: (Track)
                 )
 
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp), modifier = Modifier.align(Alignment.End)) {
-                    TextButton(onClick = onDismiss, enabled = !saving) { Text("Cancel", color = AuraTextSecondary) }
+                    TextButton(onClick = onDismiss, enabled = !saving) { Text(tr("Cancel"), color = AuraTextSecondary) }
                     Button(
                         onClick = {
                             saving = true
@@ -125,9 +127,9 @@ fun LocalTrackEditorDialog(track: Track, onDismiss: () -> Unit, onSaved: (Track)
                                 )
                                 saving = false
                                 if (saved == null) {
-                                    Toast.makeText(context, "Couldn't save — the image may be too large (max 20 MB)", Toast.LENGTH_LONG).show()
+                                    Toast.makeText(context, tr("Couldn't save — the image may be too large (max 20 MB)"), Toast.LENGTH_LONG).show()
                                 } else {
-                                    Toast.makeText(context, "Saved \"${saved.title}\"", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("Saved \"%s\"", saved.title), Toast.LENGTH_SHORT).show()
                                     onSaved(saved)
                                     onDismiss()
                                 }
@@ -138,7 +140,7 @@ fun LocalTrackEditorDialog(track: Track, onDismiss: () -> Unit, onSaved: (Track)
                         shape = RoundedCornerShape(12.dp),
                     ) {
                         if (saving) CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = AuraOnAccent)
-                        else Text("Save", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        else Text(tr("Save"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                     }
                 }
             }

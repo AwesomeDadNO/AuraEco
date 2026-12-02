@@ -235,6 +235,12 @@ internal class AmpConnections(private val env: JvmEnv) {
         remote.register()
         env.remoteKeys?.let { keys ->
             no.aura.cortex.AuraRemoteTarget(connect, press = keys::press, type = keys::type, showing = keys::showing).register()
+            // AuraPlay for video: the TV plays a title another device picked, finding its own source.
+            no.aura.cortex.AuraVideoTarget(connect) { r ->
+                val play = onVideoPlay ?: return@AuraVideoTarget false
+                env.callbackExecutor.execute { play(no.aura.box.RemoteVideo(r.titleKey, r.title, r.season, r.episode, r.positionMs)) }
+                true
+            }.register()
         }
         connect.onShowSas = { code -> if (pairing != null) sas = code }
         connect.onDevicePaired = { refreshDevices() }
@@ -347,6 +353,10 @@ internal class AmpConnections(private val env: JvmEnv) {
     val remoteControl by lazy { no.aura.cortex.AuraRemoteControl(AuraCortex.connect) }
     val remoteTargets: List<AuraConnect.PairedDevice> get() =
         if (env.remoteKeys != null) emptyList() else devices.filter { it.type == AuraConnect.DeviceType.TV }
+
+    /** Set by the TV app: plays a title another device sent ("Play on TV"). Null where films cannot play. */
+    @kotlin.concurrent.Volatile internal var onVideoPlay: ((no.aura.box.RemoteVideo) -> Unit)? = null
+    val videoControl by lazy { no.aura.cortex.AuraVideoControl(AuraCortex.connect) }
 
     /** A device's tailnet addresses, asked of AuraCore (set by the extensions when AuraCore is paired). */
     internal var tailnetAddresses: (suspend (name: String, type: String) -> List<String>)? = null
@@ -575,6 +585,8 @@ internal class AmpConnections(private val env: JvmEnv) {
             connect.unregisterCommand(AuraConnectContract.PLAYLIST_PUSH)
             connect.unregisterCommand(AuraConnectContract.CREDENTIAL_OFFER)
             AuraPlaybackCommandHandler.PLAYBACK_OPERATIONS.forEach(connect::unregisterCommand)
+            listOf(AuraConnectContract.REMOTE_KEY, AuraConnectContract.REMOTE_TEXT, AuraConnectContract.REMOTE_HELLO,
+                AuraConnectContract.VIDEO_PLAY).forEach(connect::unregisterCommand)
             events.unregister()
             watcher?.cancel()
             watcher = null

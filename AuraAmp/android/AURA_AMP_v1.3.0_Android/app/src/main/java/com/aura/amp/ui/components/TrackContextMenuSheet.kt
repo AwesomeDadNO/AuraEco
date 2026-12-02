@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -75,11 +77,11 @@ fun TrackContextMenuSheet(
         AlertDialog(
             onDismissRequest = { confirmDelete = false },
             containerColor = AuraCard,
-            title = { Text("Delete from device?", color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Delete from device?"), color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
                     "\"${track.title}\" is removed from AURA AMP, all playlists and Liked Songs. " +
-                        "The original file you imported it from is not touched.",
+                        tr("The original file you imported it from is not touched."),
                     color = AuraTextSecondary,
                 )
             },
@@ -87,11 +89,11 @@ fun TrackContextMenuSheet(
                 TextButton(onClick = {
                     deleteLocalTrack(context, track)
                     confirmDelete = false
-                    Toast.makeText(context, "Deleted \"${track.title}\"", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(context, tr("Deleted \"%s\"", track.title), Toast.LENGTH_SHORT).show()
                     onDismiss()
-                }) { Text("Delete", color = Color(0xFFE74C3C), fontWeight = FontWeight.Bold) }
+                }) { Text(tr("Delete"), color = Color(0xFFE74C3C), fontWeight = FontWeight.Bold) }
             },
-            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text("Cancel", color = AuraTextSecondary) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = false }) { Text(tr("Cancel"), color = AuraTextSecondary) } },
         )
     }
 
@@ -164,20 +166,20 @@ fun TrackContextMenuSheet(
                 HorizontalDivider(color = AuraBorderGlass, thickness = 1.dp)
 
                 if (fromPlaylist != null) {
-                    ContextMenuItem(icon = Icons.Default.PlaylistRemove, label = "Remove from \"${fromPlaylist.name}\"") {
+                    ContextMenuItem(icon = Icons.Default.PlaylistRemove, label = tr("Remove from \"%s\"", fromPlaylist.name)) {
                         PlaylistManager.removeTrackFromPlaylist(context, fromPlaylist.id, track.id)
-                        Toast.makeText(context, "Removed from ${fromPlaylist.name}", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Removed from %s", fromPlaylist.name), Toast.LENGTH_SHORT).show()
                         onDismiss()
                     }
                 }
                 if (isLocal) {
-                    ContextMenuItem(icon = Icons.Default.Edit, label = "Edit song info, art & lyrics") { showEditor = true }
-                    ContextMenuItem(icon = Icons.Default.DeleteForever, label = "Delete from device") { confirmDelete = true }
+                    ContextMenuItem(icon = Icons.Default.Edit, label = tr("Edit song info, art & lyrics")) { showEditor = true }
+                    ContextMenuItem(icon = Icons.Default.DeleteForever, label = tr("Delete from device")) { confirmDelete = true }
                 }
 
                 ContextMenuItem(
                     icon = if (isLiked) Icons.Default.Favorite else Icons.Default.FavoriteBorder,
-                    label = if (isLiked) "Remove from Liked Songs" else "Add to Liked Songs"
+                    label = if (isLiked) tr("Remove from Liked Songs") else tr("Add to Liked Songs")
                 ) {
                     PlaylistManager.toggleLike(context, track)
                     onDismiss()
@@ -192,11 +194,11 @@ fun TrackContextMenuSheet(
                             else -> Icons.Default.Download
                         },
                         label = when {
-                            isQueued && track.id in singleIds -> "Downloading…$pct (tap to cancel)"
+                            isQueued && track.id in singleIds -> tr("Downloading…%s (tap to cancel)", pct)
                             isQueued -> "Downloading…$pct"
-                            isDownloaded && track.id in singleIds -> "Downloaded ✓ — Remove Download"
+                            isDownloaded && track.id in singleIds -> tr("Downloaded ✓ — Remove Download")
                             isDownloaded -> "Downloaded ✓ (via ${viaCollections.firstOrNull()?.name ?: "collection"})"
-                            else -> "Download Song for Offline"
+                            else -> tr("Download Song for Offline")
                         }
                     ) {
                         when {
@@ -207,26 +209,26 @@ fun TrackContextMenuSheet(
                                 val kept = viaCollections.isNotEmpty()
                                 Toast.makeText(
                                     context,
-                                    if (kept) "Kept offline — it's part of \"${viaCollections.first().name}\""
-                                    else if (isDownloaded) "Removed download" else "Download cancelled",
+                                    if (kept) tr("Kept offline — it's part of \"%s\"", viaCollections.first().name)
+                                    else if (isDownloaded) tr("Removed download") else tr("Download cancelled"),
                                     Toast.LENGTH_SHORT
                                 ).show()
                             }
                             isDownloaded || isQueued -> Toast.makeText(
                                 context,
-                                "Part of \"${viaCollections.firstOrNull()?.name ?: "an offline collection"}\" — turn off its Download switch to remove",
+                                "Part of \"${viaCollections.firstOrNull()?.name ?: tr("an offline collection")}\" — turn off its Download switch to remove",
                                 Toast.LENGTH_LONG
                             ).show()
                             else -> {
                                 requestNotifications()
                                 DownloadManager.downloadSingle(context, track)
-                                Toast.makeText(context, "Downloading \"${track.title}\" in the background", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, tr("Downloading \"%s\" in the background", track.title), Toast.LENGTH_SHORT).show()
                             }
                         }
                         onDismiss()
                     }
                 }
-                ContextMenuItem(icon = Icons.Default.PlaylistAdd, label = "Add to Playlist") {
+                ContextMenuItem(icon = Icons.Default.PlaylistAdd, label = tr("Add to Playlist")) {
                     showPlaylistPicker = !showPlaylistPicker
                 }
                 if (showPlaylistPicker) {
@@ -236,24 +238,24 @@ fun TrackContextMenuSheet(
                             onDismiss()
                         }
                     }
-                    ContextMenuItem(icon = Icons.Default.Add, label = "   New playlist") {
+                    ContextMenuItem(icon = Icons.Default.Add, label = tr("   New playlist")) {
                         val pl = PlaylistManager.createPlaylist(context, "New Playlist")
                         PlaylistManager.addTrackToPlaylist(context, pl.id, track)
                         onDismiss()
                     }
                     HorizontalDivider(color = AuraBorderGlass, thickness = 1.dp)
                 }
-                ContextMenuItem(icon = Icons.Default.QueueMusic, label = "Add to Queue") {
+                ContextMenuItem(icon = Icons.Default.QueueMusic, label = tr("Add to Queue")) {
                     AudioPlayerManager.addToQueue(track, context)
                     onDismiss()
                 }
-                ContextMenuItem(icon = Icons.Default.SkipNext, label = "Play Next") {
+                ContextMenuItem(icon = Icons.Default.SkipNext, label = tr("Play Next")) {
                     AudioPlayerManager.playNext(track, context)
                     onDismiss()
                 }
-                ContextMenuItem(icon = Icons.Default.CloudDownload, label = "Add to AuraMusic Server") {
+                ContextMenuItem(icon = Icons.Default.CloudDownload, label = tr("Add to AuraMusic Server")) {
                     if (UserPreferences.isAmcConnected(context)) {
-                        Toast.makeText(context, "Søker utgivelse på AMC...", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(context, tr("Looking up the release on AMC …"), Toast.LENGTH_SHORT).show()
                         scope.launch {
                             val q1 = if (track.album.isNotBlank()) "${track.artist} ${track.album}" else "${track.artist} ${track.title}"
                             var searchRes = AmcManager.searchMusic(context, q1)
@@ -272,22 +274,22 @@ fun TrackContextMenuSheet(
                             if (relId != null) {
                                 val dlRes = AmcManager.startDownload(context, relId)
                                 if (dlRes.isSuccess) {
-                                    Toast.makeText(context, "Lagt til nedlasting på AMC: ${track.title}", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, tr("Added to downloads on AMC: %s", track.title), Toast.LENGTH_SHORT).show()
                                     com.aura.amp.data.AuraNotificationManager.postNotification(
                                         context = context,
-                                        title = "Nedlasting startet på AMC ☁️",
-                                        message = "Laster ned «${track.title}» av ${track.artist} til serveren.",
+                                        title = tr("Download started on AMC ☁️"),
+                                        message = tr("Downloading “%s” by %s to the server.", track.title, track.artist),
                                         iconEmoji = "☁️"
                                     )
                                 } else {
-                                    Toast.makeText(context, dlRes.exceptionOrNull()?.message ?: "Nedlasting feilet", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, dlRes.exceptionOrNull()?.message ?: tr("Download failed"), Toast.LENGTH_SHORT).show()
                                 }
                             } else {
-                                Toast.makeText(context, "Kunne ikke finne utgivelses-ID for ${track.title} på AMC", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, tr("Could not find the release for %s on AMC", track.title), Toast.LENGTH_SHORT).show()
                             }
                         }
                     } else {
-                        Toast.makeText(context, "Koble til AuraMusic Companion i Settings for servernedlasting", Toast.LENGTH_LONG).show()
+                        Toast.makeText(context, tr("Connect AuraCore in Settings to download to the server"), Toast.LENGTH_LONG).show()
                     }
                     onDismiss()
                 }
@@ -297,11 +299,11 @@ fun TrackContextMenuSheet(
                 ) {
                     FollowManager.toggleFollow(context, track.artist, track.coverUrl)
                 }
-                ContextMenuItem(icon = Icons.Default.Person, label = "Go to Artist (${track.artist})") {
+                ContextMenuItem(icon = Icons.Default.Person, label = tr("Go to Artist (%s)", track.artist)) {
                     onDismiss()
                     onOpenArtist()
                 }
-                ContextMenuItem(icon = Icons.Default.Info, label = "Track Information") {
+                ContextMenuItem(icon = Icons.Default.Info, label = tr("Track Information")) {
                     onDismiss()
                     onOpenInfo()
                 }

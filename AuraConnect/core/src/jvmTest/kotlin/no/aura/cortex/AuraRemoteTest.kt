@@ -75,4 +75,27 @@ class AuraRemoteTest {
         assertEquals(CallError.NOT_ALLOWED, refused.error)
         assertEquals(2, pressed.size)
     }
+
+    @Test fun phonePlaysAFilmOnTheTv() {
+        val tv = Node("TV", AuraConnect.DeviceType.TV).also { nodes += it }
+        val phone = Node("Phone", AuraConnect.DeviceType.PHONE).also { nodes += it }
+        val pad = Node("Pad", AuraConnect.DeviceType.TABLET).also { nodes += it }
+        val asked = mutableListOf<AuraVideoRequest>()
+        AuraVideoTarget(tv.connect) { asked += it; true }.register()
+        pair(phone, tv, Permission.DEFAULT_CONTROLLER)
+        pair(pad, tv, setOf(Permission.PLAYBACK_STATUS))
+
+        val episode = AuraVideoRequest("tmdb:tv:1399", "Game of Thrones", season = 2, episode = 3, positionMs = 61_000)
+        assertTrue(wait<CommandResult> { AuraVideoControl(phone.connect).play("TV-id", episode, it) }.ok)
+        assertEquals(listOf(episode), asked)
+
+        // Only identifiers travel: anything else in the call is not a title the TV understands.
+        val bad = wait<CommandResult> { phone.connect.call("TV-id", AuraConnectContract.VIDEO_PLAY,
+            mapOf("titleKey" to "https://example.com/film.mkv", "title" to "x"), it) }
+        assertEquals(CallError.BAD_REQUEST, bad.error)
+
+        val refused = wait<CommandResult> { AuraVideoControl(pad.connect).play("TV-id", AuraVideoRequest("tmdb:movie:438631", "Dune"), it) }
+        assertEquals(CallError.NOT_ALLOWED, refused.error)
+        assertEquals(1, asked.size)
+    }
 }

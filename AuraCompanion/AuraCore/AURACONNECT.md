@@ -115,6 +115,13 @@ A photo's id is the hex SHA-256 of its bytes, so the same picture from two phone
 
 Photos are not in AuraCore's own settings backup (they would make it huge); they are the backup of the phone.
 
+### Films and series on the TV (device to device)
+
+`video.play` (permission `PLAYBACK_CONTROL`) asks AuraBox on a TV to play a title: `titleKey`
+(`tmdb:movie:<id>` or `tmdb:tv:<id>`), `title`, `season` and `episode` together for an episode, and `positionMs`.
+Only what the title is travels, never a link or a token: the TV finds its own best source, as when the title is
+picked on the TV, so the TV profile's age rules still apply. Anything else answers `BAD_REQUEST`.
+
 ### Reaching devices away from home
 
 `devices.list` gives each paired device's tailnet addresses when the built-in Tailscale is set up. Apps try the

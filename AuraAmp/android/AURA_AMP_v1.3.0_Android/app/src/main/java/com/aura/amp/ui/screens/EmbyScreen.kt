@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,7 +40,7 @@ fun EmbyScreen(onClose: () -> Unit, onTrackSelect: (Track) -> Unit) {
         loading = true
         if (serverUrl.isBlank() || token.isBlank() || userId.isBlank()) {
             tracks = emptyList()
-            message = "Connect an Emby account in Settings to browse music."
+            message = tr("Connect an Emby account in Settings to browse music.")
         } else {
             tracks = EmbyManager.fetchMusic(serverUrl, userId, token)
             message = if (tracks.isEmpty()) "No music is available, or this Emby account could not access its library." else ""
@@ -50,8 +52,8 @@ fun EmbyScreen(onClose: () -> Unit, onTrackSelect: (Track) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = AuraTextPrimary) }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Emby Music", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("${username.ifBlank { "Emby" }} • Connected", style = TextStyle(fontSize = 12.sp, color = AuraStatusGreen))
+                Text(tr("Emby Music"), style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("%s • Connected", username.ifBlank { "Emby" }), style = TextStyle(fontSize = 12.sp, color = AuraStatusGreen))
             }
             IconButton(onClick = { refreshKey++ }) {
                 Icon(Icons.Default.Refresh, "Refresh Emby library", tint = AuraTextPrimary)

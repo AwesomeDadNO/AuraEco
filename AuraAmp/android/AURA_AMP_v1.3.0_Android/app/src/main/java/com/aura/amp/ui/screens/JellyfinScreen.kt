@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
@@ -38,7 +40,7 @@ fun JellyfinScreen(onClose: () -> Unit, onTrackSelect: (Track) -> Unit) {
         loading = true
         if (serverUrl.isBlank() || token.isBlank() || userId.isBlank()) {
             tracks = emptyList()
-            message = "Connect a Jellyfin account in Settings to browse music."
+            message = tr("Connect a Jellyfin account in Settings to browse music.")
         } else {
             tracks = JellyfinManager.fetchMusic(serverUrl, userId, token)
             message = if (tracks.isEmpty()) "No music is available, or this Jellyfin account could not access its library." else ""
@@ -50,8 +52,8 @@ fun JellyfinScreen(onClose: () -> Unit, onTrackSelect: (Track) -> Unit) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onClose) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = AuraTextPrimary) }
             Column(modifier = Modifier.weight(1f)) {
-                Text("Jellyfin Music", style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("${username.ifBlank { "Jellyfin" }} • Connected", style = TextStyle(fontSize = 12.sp, color = AuraStatusGreen))
+                Text(tr("Jellyfin Music"), style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("%s • Connected", username.ifBlank { "Jellyfin" }), style = TextStyle(fontSize = 12.sp, color = AuraStatusGreen))
             }
             IconButton(onClick = { refreshKey++ }) {
                 Icon(Icons.Default.Refresh, "Refresh Jellyfin library", tint = AuraTextPrimary)

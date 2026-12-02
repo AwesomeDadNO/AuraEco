@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import com.aura.amp.ui.theme.*
 import androidx.compose.foundation.border
@@ -76,11 +78,11 @@ fun LyricsBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("Lyrics", color = AuraTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        Text(tr("Lyrics"), color = AuraTextPrimary, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         Text("$trackTitle • $artistName", color = AuraTextPrimary.copy(alpha = 0.64f), fontSize = 12.sp, maxLines = 1)
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Default.Close, contentDescription = "Close lyrics", tint = AuraTextPrimary)
+                        Icon(Icons.Default.Close, contentDescription = tr("Close lyrics"), tint = AuraTextPrimary)
                     }
                 }
                 Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {

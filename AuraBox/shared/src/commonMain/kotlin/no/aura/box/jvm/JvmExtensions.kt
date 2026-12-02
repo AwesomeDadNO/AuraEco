@@ -525,6 +525,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override val followedMusicArtists: Set<String> get() = ampLibrary.followed
     internal var ampArtistRequest by mutableStateOf<String?>(null)
     override fun openMusicAlert(artistKey: String) { ampArtistRequest = artistKey }
+    override fun receiveRemoteVideo(play: ((no.aura.box.RemoteVideo) -> Unit)?) { amp.onVideoPlay = play }
     internal var ampPlaylistRequest by mutableStateOf<String?>(null)
     override fun openMusicPlaylist(id: String) { ampPlaylistRequest = id }
     override val homeMusicPlaylists: List<no.aura.box.HomeMusicPlaylist> get() =
@@ -959,6 +960,36 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     }
                 }
                 Text(no.aura.box.t("Quality: %s", quality.label), color = Color.LightGray, fontSize = 13.sp)
+            }
+            // AuraPlay for video: send the title to a paired TV, which finds its own source (never on the TV itself).
+            val tvs = amp.remoteTargets
+            val playable = !series || (season != null && episode != null)
+            if (tvs.isNotEmpty() && playable) {
+                var choose by remember(ref) { mutableStateOf(false) }
+                fun sendTo(tv: no.aura.cortex.AuraConnect.PairedDevice) = scope.launch {
+                    note = no.aura.box.t("Sending to %s …", tv.name)
+                    if (!amp.reach(tv.deviceId)) { note = no.aura.box.t("%s does not answer. Is it on and on the same network?", tv.name); return@launch }
+                    val s = if (series) season else null
+                    val e = if (series) episode else null
+                    val startAt = localResume(history).firstOrNull { it.id == "${ref.key}:${s ?: 0}:${e ?: 0}" }
+                        ?.takeIf { it.progress < .95f }?.position ?: 0L
+                    val answer = kotlinx.coroutines.CompletableDeferred<no.aura.cortex.CommandResult>()
+                    amp.videoControl.play(tv.deviceId, no.aura.cortex.AuraVideoRequest(ref.key, title, s, e, startAt)) { answer.complete(it) }
+                    val result = answer.await()
+                    note = when {
+                        result.ok -> no.aura.box.t("Playing on %s.", tv.name)
+                        result.error == no.aura.cortex.CallError.NOT_ALLOWED ->
+                            no.aura.box.t("This device may not control %s. Allow it on the TV under AuraConnect.", tv.name)
+                        result.error == no.aura.cortex.CallError.UNKNOWN_OPERATION -> no.aura.box.t("Update AuraBox on %s to play films there.", tv.name)
+                        else -> no.aura.box.t("%s could not play it.", tv.name)
+                    }
+                }
+                Box {
+                    Pill(no.aura.box.t("Play on TV"), Icons.Outlined.Tv) { if (tvs.size == 1) sendTo(tvs.first()) else choose = true }
+                    DropdownMenu(choose, { choose = false }) {
+                        tvs.forEach { tv -> DropdownMenuItem({ Text(tv.name) }, { choose = false; sendTo(tv) }) }
+                    }
+                }
             }
             note?.let { Text(it, color = Color.LightGray, fontSize = 13.sp) }
         }

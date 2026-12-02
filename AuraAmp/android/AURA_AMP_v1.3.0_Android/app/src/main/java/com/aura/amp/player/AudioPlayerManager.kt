@@ -1,5 +1,7 @@
 package com.aura.amp.player
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import android.content.ComponentName
 import android.net.Uri

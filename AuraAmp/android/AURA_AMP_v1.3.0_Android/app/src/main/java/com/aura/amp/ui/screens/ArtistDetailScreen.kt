@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -111,7 +113,7 @@ fun ArtistDetailScreen(
                     )
                 )
                 RoundIconButton(onClick = onClose, modifier = Modifier.padding(16.dp)) {
-                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
+                    Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
                 }
                 Column(Modifier.align(Alignment.BottomStart).padding(horizontal = 20.dp, vertical = 16.dp)) {
                     Text(name, style = TextStyle(fontSize = 34.sp, fontWeight = FontWeight.ExtraBold, color = AuraTextPrimary),
@@ -150,7 +152,7 @@ fun ArtistDetailScreen(
                         AudioPlayerManager.playQueue(top, top.indices.random(), context)
                         onTrackSelect(top[0])
                     }
-                }) { Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = AuraTextPrimary) }
+                }) { Icon(Icons.Default.Shuffle, contentDescription = tr("Shuffle"), tint = AuraTextPrimary) }
                 Spacer(Modifier.width(6.dp))
                 Box(
                     Modifier.size(56.dp).clip(CircleShape).background(AuraOrangeAccent).clickable(enabled = top.isNotEmpty()) {
@@ -159,7 +161,7 @@ fun ArtistDetailScreen(
                         onTrackSelect(top[0])
                     },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = AuraOnAccent, modifier = Modifier.size(30.dp)) }
+                ) { Icon(Icons.Default.PlayArrow, contentDescription = tr("Play"), tint = AuraOnAccent, modifier = Modifier.size(30.dp)) }
             }
         }
 
@@ -173,7 +175,7 @@ fun ArtistDetailScreen(
 
         // Popular
         if (top.isNotEmpty()) {
-            sectionHeader("Popular", if (top.size > 5) "Show more" else null) {
+            sectionHeader(tr("Popular"), if (top.size > 5) tr("Show more") else null) {
                 DetailNavigator.push(Detail.ArtistMore(name, picture, ArtistSection.POPULAR, id = artistId))
             }
             itemsIndexed(top.take(5), key = { i, t -> "top_${t.id}_$i" }) { index, track ->
@@ -189,7 +191,7 @@ fun ArtistDetailScreen(
         // Discography
         val releases = page?.releases.orEmpty()
         if (releases.isNotEmpty()) {
-            sectionHeader("Discography", "Show all") {
+            sectionHeader(tr("Discography"), "Show all") {
                 DetailNavigator.push(Detail.ArtistMore(name, picture, ArtistSection.DISCOGRAPHY, discFilter, artistId))
             }
             item {
@@ -213,7 +215,7 @@ fun ArtistDetailScreen(
 
         // Music videos (YouTube)
         if (videos.isNotEmpty()) {
-            sectionHeader("Music videos", if (videos.size > 6) "Show all" else null) {
+            sectionHeader(tr("Music videos"), if (videos.size > 6) tr("Show all") else null) {
                 DetailNavigator.push(Detail.ArtistMore(name, picture, ArtistSection.VIDEOS, id = artistId))
             }
             item {
@@ -230,7 +232,7 @@ fun ArtistDetailScreen(
 
         // Concerts (Ticketmaster)
         if (events.isNotEmpty()) {
-            sectionHeader("On tour", if (events.size > 3) "Show all" else null) {
+            sectionHeader(tr("On tour"), if (events.size > 3) tr("Show all") else null) {
                 DetailNavigator.push(Detail.ArtistMore(name, picture, ArtistSection.EVENTS, id = artistId))
             }
             items(events.take(3), key = { "${it.date}_${it.venue}_${it.url}" }) { e ->
@@ -241,7 +243,7 @@ fun ArtistDetailScreen(
         // Fans also like
         val related = page?.related.orEmpty()
         if (related.isNotEmpty()) {
-            sectionHeader("Fans also like", null) {}
+            sectionHeader(tr("Fans also like"), null) {}
             item {
                 LazyRow(
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 6.dp),
@@ -289,8 +291,8 @@ fun ArtistMoreScreen(detail: Detail.ArtistMore, onClose: () -> Unit, onTrackSele
     val title = when (detail.section) {
         ArtistSection.POPULAR -> "Popular"
         ArtistSection.DISCOGRAPHY -> "Discography"
-        ArtistSection.VIDEOS -> "Music videos"
-        ArtistSection.EVENTS -> "On tour"
+        ArtistSection.VIDEOS -> tr("Music videos")
+        ArtistSection.EVENTS -> tr("On tour")
     }
 
     LazyColumn(
@@ -344,7 +346,7 @@ fun ArtistMoreScreen(detail: Detail.ArtistMore, onClose: () -> Unit, onTrackSele
             ArtistSection.POPULAR -> page != null && page!!.top.isEmpty()
             ArtistSection.DISCOGRAPHY -> page != null && page!!.releases.isEmpty()
         }
-        if (empty) item { Text("Nothing here yet.", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary)) }
+        if (empty) item { Text(tr("Nothing here yet."), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary)) }
     }
 }
 
@@ -416,7 +418,7 @@ internal fun VideoCard(v: MusicVideo, modifier: Modifier = Modifier, onClick: ()
             Box(
                 Modifier.align(Alignment.Center).size(46.dp).clip(CircleShape).background(Color(0xCC000000)),
                 contentAlignment = Alignment.Center
-            ) { Icon(Icons.Default.PlayArrow, contentDescription = "Play video", tint = AuraTextPrimary, modifier = Modifier.size(28.dp)) }
+            ) { Icon(Icons.Default.PlayArrow, contentDescription = tr("Play video"), tint = AuraTextPrimary, modifier = Modifier.size(28.dp)) }
         }
         Spacer(Modifier.height(6.dp))
         Text(v.title, style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary),
@@ -448,7 +450,7 @@ internal fun EventRow(e: ArtistEvent, modifier: Modifier = Modifier, onClick: ()
             Text(listOf(e.venue, listOf(weekday, e.time).filter { it.isNotBlank() }.joinToString(" ")).filter { it.isNotBlank() }.joinToString(" • "),
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        Icon(Icons.Default.Event, contentDescription = "Tickets", tint = AuraOrangeAccent)
+        Icon(Icons.Default.Event, contentDescription = tr("Tickets"), tint = AuraOrangeAccent)
     }
 }
 
@@ -465,7 +467,7 @@ private fun OfficialSiteCard(artist: String, url: String, modifier: Modifier = M
             Icon(Icons.Default.Storefront, contentDescription = null, tint = AuraOnAccent)
         }
         Column(Modifier.weight(1f)) {
-            Text("Merch & official website", style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("Merch & official website"), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
             Text("$artist • $host", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary), maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
         Icon(Icons.Default.Language, contentDescription = null, tint = AuraTextSecondary)

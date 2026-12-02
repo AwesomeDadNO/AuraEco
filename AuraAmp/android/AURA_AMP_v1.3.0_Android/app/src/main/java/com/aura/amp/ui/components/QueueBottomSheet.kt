@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -76,15 +78,15 @@ fun QueueBottomSheet(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Playback Queue (${queueTracks.size})", style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text("Clear", style = TextStyle(fontSize = 13.sp, color = AuraOrangeAccent), modifier = Modifier.clickable { AudioPlayerManager.clearQueue() })
+                    Text(tr("Playback Queue (%s)", queueTracks.size), style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                    Text(tr("Clear"), style = TextStyle(fontSize = 13.sp, color = AuraOrangeAccent), modifier = Modifier.clickable { AudioPlayerManager.clearQueue() })
                 }
 
                 HorizontalDivider(color = AuraBorderGlass, thickness = 1.dp)
 
                 if (queueTracks.isEmpty()) {
                     Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                        Text("Queue is empty", style = TextStyle(color = AuraTextSecondary))
+                        Text(tr("Queue is empty"), style = TextStyle(color = AuraTextSecondary))
                     }
                 } else {
                     queueTracks.forEachIndexed { index, track ->
@@ -115,7 +117,7 @@ fun QueueBottomSheet(
                             // Track options (like / download / add to playlist / go to artist …) — the global
                             // context menu is drawn above the player and this sheet.
                             IconButton(onClick = { ContextMenuNavigator.open(track) }, modifier = Modifier.size(36.dp)) {
-                                Icon(Icons.Default.MoreVert, contentDescription = "Options", tint = AuraTextPrimary)
+                                Icon(Icons.Default.MoreVert, contentDescription = tr("Options"), tint = AuraTextPrimary)
                             }
                         }
                     }

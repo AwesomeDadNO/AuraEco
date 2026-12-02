@@ -87,6 +87,9 @@ data class AuraStoreBuiltInPlugin(
 
 class AuraStoreSource(val label: String, val provider: String, val height: Int, val url: String)
 
+/** A title another device asked this TV to play: only what it is and where to start, never a link. */
+data class RemoteVideo(val titleKey: String, val title: String, val season: Int?, val episode: Int?, val positionMs: Long)
+
 interface AuraExtensions {
     val pluginPages: List<AuraPluginPage> get() = emptyList()
     @Composable fun PluginPage(page: AuraPluginPage, entry: Modifier = Modifier, onSettings: (() -> Unit)? = null, onPlay: ((String, String) -> Unit)? = null, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)? = null, policy: ProfileOptions? = null) {}
@@ -118,6 +121,8 @@ interface AuraExtensions {
     val sharedVideoActive: Boolean get() = false
     fun closeSharedVideo() {}
     fun selectMusicProfile(id: String) {}
+    /** AuraPlay for video: [play] is called on the UI thread when a phone, pad or desktop asks this TV to play a title. */
+    fun receiveRemoteVideo(play: ((RemoteVideo) -> Unit)?) {}
     fun portablePlayback(): AuraPlaybackPreferences = AuraPlaybackPreferences()
     @Composable fun LocalProfileSyncSettings() {}
     @Composable fun BindLocalProfiles(canManage: Boolean, rows: () -> List<AuraBackupProfile>, read: (String) -> String?,

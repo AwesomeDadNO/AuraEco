@@ -1,5 +1,7 @@
 package com.aura.amp.data
 
+import com.aura.amp.i18n.tr
+
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.content.Context
@@ -33,7 +35,7 @@ object AuraNotificationManager {
                 CHANNEL_NAME,
                 NotificationManager.IMPORTANCE_DEFAULT
             ).apply {
-                description = "Notifications for AMC downloads, followed artists and AuraConnect TV updates"
+                description = tr("Notifications for AMC downloads, followed artists and AuraConnect TV updates")
             }
             val sysNotifManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             sysNotifManager.createNotificationChannel(channel)
@@ -45,7 +47,7 @@ object AuraNotificationManager {
         title: String,
         message: String,
         iconEmoji: String = "🔔",
-        timeLabel: String = "Akkurat nå"
+        timeLabel: String = "Just now"
     ) {
         val newNotif = AuraNotification(
             id = "notif_" + System.currentTimeMillis(),
@@ -85,7 +87,7 @@ object AuraNotificationManager {
             if (!file.exists()) {
                 // Initial welcome notification if empty
                 val initial = listOf(
-                    AuraNotification("1", "AuraAmp Aktiv", "Velkommen! Varsler for nedlastinger og ny musikk er aktivert.", "Akkurat nå", "🎧")
+                    AuraNotification("1", "AuraAmp Aktiv", "Welcome! Notifications for downloads and new music are on.", "Just now", "🎧")
                 )
                 _notifications.value = initial
                 saveStoredNotifications(context, initial)

@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
@@ -41,14 +43,14 @@ fun CreatePlaylistDialog(
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 Text(
-                    text = "Create Playlist",
+                    text = tr("Create Playlist"),
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 )
 
                 OutlinedTextField(
                     value = playlistName,
                     onValueChange = { playlistName = it },
-                    label = { Text("Playlist Name", color = AuraTextSecondary) },
+                    label = { Text(tr("Playlist Name"), color = AuraTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -62,7 +64,7 @@ fun CreatePlaylistDialog(
                 OutlinedTextField(
                     value = description,
                     onValueChange = { description = it },
-                    label = { Text("Description (optional)", color = AuraTextSecondary) },
+                    label = { Text(tr("Description (optional)"), color = AuraTextSecondary) },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
@@ -82,7 +84,7 @@ fun CreatePlaylistDialog(
                         modifier = Modifier.weight(1f),
                         shape = RoundedCornerShape(14.dp)
                     ) {
-                        Text("Cancel", color = AuraTextPrimary)
+                        Text(tr("Cancel"), color = AuraTextPrimary)
                     }
 
                     Button(
@@ -97,7 +99,7 @@ fun CreatePlaylistDialog(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Text("Create", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        Text(tr("Create"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                     }
                 }
             }

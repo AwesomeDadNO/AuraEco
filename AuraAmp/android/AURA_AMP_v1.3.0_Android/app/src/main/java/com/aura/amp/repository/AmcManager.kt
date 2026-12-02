@@ -1,5 +1,7 @@
 package com.aura.amp.repository
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import com.aura.amp.data.UserPreferences
 import com.aura.amp.ui.model.Track
@@ -152,7 +154,7 @@ object AmcManager {
         try {
             val plainUrl = baseUrl.trim().trimEnd('/')
             val cleanCode = code.trim().replace(Regex("[^0-9]"), "")
-            if (cleanCode.length != 6) return@withContext Result.failure(Exception("Paringskode må være 6 siffer."))
+            if (cleanCode.length != 6) return@withContext Result.failure(Exception("The pairing code must be 6 digits."))
             // AuraCore with its own HTTPS port: remember its key now and send the code and the token encrypted.
             val twin = AuraCoreTls.encryptedTwin(plainUrl)
             twin?.let { AuraCoreTls.trust(it.pin) }
@@ -184,10 +186,10 @@ object AmcManager {
                 val errObj = try { JSONObject(responseText) } catch (_: Exception) { null }
                 val errMsg = errObj?.optString("error") ?: "HTTP $responseCode"
                 val userMsg = when (errMsg) {
-                    "wrong_code" -> "Ugyldig eller utløpt paringskode."
-                    "too_many_attempts" -> "For mange feilaktige forsøk. Prøv igjen om litt."
-                    "bad_device" -> "Ugyldig enhets-ID."
-                    else -> "Feil under paring: $errMsg (HTTP $responseCode)"
+                    "wrong_code" -> tr("Wrong or expired pairing code.")
+                    "too_many_attempts" -> tr("Too many wrong tries. Try again in a while.")
+                    "bad_device" -> tr("Invalid device ID.")
+                    else -> tr("Pairing failed: %s (HTTP %s)", errMsg, responseCode)
                 }
                 return@withContext Result.failure(Exception(userMsg))
             }
@@ -198,11 +200,11 @@ object AmcManager {
             val serverId = serverObj?.optString("server_id") ?: json.optString("server_id", "auracore")
             val serverName = serverObj?.optString("server_name") ?: json.optString("server_name", "AuraCore")
 
-            if (token.isBlank()) return@withContext Result.failure(Exception("Ingen enhetstoken mottatt fra AuraCore."))
+            if (token.isBlank()) return@withContext Result.failure(Exception("AuraCore sent no device token."))
 
             Result.success(AmcPairResult(token, serverId, serverName, cleanUrl, twin?.let { plainUrl }, twin?.pin))
         } catch (e: Exception) {
-            Result.failure(Exception("Kunne ikke koble til AuraCore server: ${e.message}"))
+            Result.failure(Exception("Could not connect to AuraCore: ${e.message}"))
         }
     }
 
@@ -210,10 +212,10 @@ object AmcManager {
     suspend fun fetchMusicStatus(context: Context): Result<AmcMusicStatus> = withContext(Dispatchers.IO) {
         val baseUrl = UserPreferences.getAmcServerUrl(context)
         val token = UserPreferences.getAmcAccessToken(context)
-        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Ikke tilkoblet AMC."))
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Not connected to AMC."))
 
         try {
-            val jsonStr = httpGet(baseUrl, "/api/music/status", token) ?: return@withContext Result.failure(Exception("Ingen svar fra AMC."))
+            val jsonStr = httpGet(baseUrl, "/api/music/status", token) ?: return@withContext Result.failure(Exception("AMC did not answer."))
             val json = JSONObject(jsonStr)
             val status = AmcMusicStatus(
                 discover = json.optBoolean("discover", false),
@@ -232,10 +234,10 @@ object AmcManager {
     suspend fun fetchLibrarySummary(context: Context): Result<AmcLibrarySummary> = withContext(Dispatchers.IO) {
         val baseUrl = UserPreferences.getAmcServerUrl(context)
         val token = UserPreferences.getAmcAccessToken(context)
-        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Ikke tilkoblet AMC."))
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Not connected to AMC."))
 
         try {
-            val jsonStr = httpGet(baseUrl, "/api/library", token) ?: return@withContext Result.failure(Exception("Ingen svar fra AMC."))
+            val jsonStr = httpGet(baseUrl, "/api/library", token) ?: return@withContext Result.failure(Exception("AMC did not answer."))
             val json = JSONObject(jsonStr)
             val summary = AmcLibrarySummary(
                 version = json.optString("version", ""),
@@ -340,7 +342,7 @@ object AmcManager {
         try {
             val q = URLEncoder.encode(query.trim(), "UTF-8")
             val jsonStr = httpGet(baseUrl, "/api/music/search?q=$q", token, readTimeoutMs = 25000)
-                ?: return@withContext AmcSearchResult(errorMessage = "Kunne ikke hente svar fra AMC server.")
+                ?: return@withContext AmcSearchResult(errorMessage = "Could not get an answer from AMC.")
             val json = JSONObject(jsonStr)
 
             // Check if superseded by a newer query from this device
@@ -418,7 +420,7 @@ object AmcManager {
     suspend fun startDownload(context: Context, releaseId: String): Result<AmcDownloadJob> = withContext(Dispatchers.IO) {
         val baseUrl = UserPreferences.getAmcServerUrl(context)
         val token = UserPreferences.getAmcAccessToken(context)
-        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Ikke tilkoblet AMC."))
+        if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Not connected to AMC."))
 
         try {
             val body = JSONObject().apply {
@@ -445,16 +447,16 @@ object AmcManager {
                 val errObj = try { JSONObject(responseText) } catch (_: Exception) { null }
                 val errMsg = errObj?.optString("error") ?: "HTTP $responseCode"
                 val userMsg = when (errMsg) {
-                    "not_allowed" -> "Denne enheten har ikke tillatelse til å laste ned."
-                    "too_many" -> "For mange aktive nedlastinger på enheten."
-                    else -> "Nedlasting feilet: $errMsg"
+                    "not_allowed" -> tr("This device may not download.")
+                    "too_many" -> tr("Too many downloads running on this device.")
+                    else -> tr("Download failed: %s", errMsg)
                 }
                 return@withContext Result.failure(Exception(userMsg))
             }
 
             val json = JSONObject(responseText)
-            val downloadObj = json.optJSONObject("download") ?: return@withContext Result.failure(Exception("Ugyldig svar fra AMC."))
-            val job = parseDownloadJob(downloadObj) ?: return@withContext Result.failure(Exception("Kunne ikke lese nedlastingsjobb."))
+            val downloadObj = json.optJSONObject("download") ?: return@withContext Result.failure(Exception("AMC sent an answer AuraAmp cannot read."))
+            val job = parseDownloadJob(downloadObj) ?: return@withContext Result.failure(Exception("Could not read the download job."))
 
             Result.success(job)
         } catch (e: Exception) {
@@ -560,8 +562,9 @@ object AmcManager {
                                     if (job.state == "done") {
                                         com.aura.amp.data.AuraNotificationManager.postNotification(
                                             context = context,
-                                            title = "Musikk klar på AMC! 🎵",
-                                            message = "«${job.title}»${if (job.artist.isNotBlank()) " av ${job.artist}" else ""} er ferdig nedlastet og klar i biblioteket ditt.",
+                                            title = tr("Music ready on AMC! 🎵"),
+                                            message = if (job.artist.isNotBlank()) com.aura.amp.i18n.tr("“%1\$s” by %2\$s is downloaded and ready in your library.", job.title, job.artist)
+                                                else com.aura.amp.i18n.tr("“%s” is downloaded and ready in your library.", job.title),
                                             iconEmoji = "☁️"
                                         )
                                     }

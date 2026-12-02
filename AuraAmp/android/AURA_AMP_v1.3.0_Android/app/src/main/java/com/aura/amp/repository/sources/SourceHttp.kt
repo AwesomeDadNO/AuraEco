@@ -1,5 +1,7 @@
 package com.aura.amp.repository.sources
 
+import com.aura.amp.i18n.tr
+
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
@@ -24,11 +26,11 @@ internal object SourceHttp {
 
     /** Human message for a failed call, shared wording across sources. */
     fun reason(service: String, status: Int): String = when (status) {
-        -1 -> "Couldn't reach $service — check the connection"
-        401 -> "$service session expired — connect again"
-        403 -> "$service refused access to this list"
-        404 -> "Not found on $service"
-        429 -> "$service rate limit — try again in a minute"
-        else -> "$service error ($status)"
+        -1 -> tr("Couldn't reach %s — check the connection", service)
+        401 -> tr("%s session expired — connect again", service)
+        403 -> tr("%s refused access to this list", service)
+        404 -> tr("Not found on %s", service)
+        429 -> tr("%s rate limit — try again in a minute", service)
+        else -> tr("%s error (%s)", service, status)
     }
 }

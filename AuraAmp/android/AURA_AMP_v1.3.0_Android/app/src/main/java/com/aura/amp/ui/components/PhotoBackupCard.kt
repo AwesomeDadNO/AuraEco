@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -32,30 +34,30 @@ fun PhotoBackupCard() {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("🖼️", fontSize = 16.sp)
-                    Text("Bildebackup", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AuraTextPrimary)
+                    Text(tr("Photo backup"), fontWeight = FontWeight.Bold, fontSize = 13.sp, color = AuraTextPrimary)
                 }
                 Switch(checked = enabled, onCheckedChange = { on ->
                     if (on && !PhotoBackup.hasPermission(context)) ask.launch(PhotoBackup.permissions)
                     else { enabled = on; PhotoBackup.setEnabled(context, on) }
                 }, colors = SwitchDefaults.colors(checkedTrackColor = AuraOrange, checkedThumbColor = AuraOnAccent))
             }
-            Text("Bilder og videoer fra telefonen lagres kryptert på AuraCore i din profil, og kan vises på TV-en.",
+            Text(tr("Photos and videos from this phone are kept encrypted on AuraCore in your profile, and can be shown on the TV."),
                 fontSize = 11.sp, color = AuraTextSecondary)
             if (enabled) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Bare på Wi-Fi", fontSize = 12.sp, color = AuraTextPrimary)
+                    Text(tr("Only on Wi-Fi"), fontSize = 12.sp, color = AuraTextPrimary)
                     Switch(checked = wifiOnly, onCheckedChange = { wifiOnly = it; PhotoBackup.setWifiOnly(context, it) },
                         colors = SwitchDefaults.colors(checkedTrackColor = AuraOrange, checkedThumbColor = AuraOnAccent))
                 }
                 val line = when {
-                    status.running -> "Sender … ${status.sent} sendt, ${status.pending} igjen"
-                    else -> listOfNotNull("${PhotoBackup.totalSent(context)} sikkerhetskopiert", status.message).joinToString(" • ")
+                    status.running -> tr("Sending … %s sent, %s left", status.sent, status.pending)
+                    else -> listOfNotNull("${PhotoBackup.totalSent(context)} backed up", status.message).joinToString(" • ")
                 }
                 Text(line, fontSize = 11.sp, color = AuraOrangeAccent)
                 Button(onClick = { PhotoBackup.runNow(context) }, enabled = !status.running,
                     colors = ButtonDefaults.buttonColors(containerColor = AuraPill), shape = RoundedCornerShape(10.dp),
                     modifier = Modifier.fillMaxWidth()) {
-                    Text(if (status.running) "Sender …" else "Sikkerhetskopier nå", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                    Text(if (status.running) tr("Sending …") else tr("Back up now"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 }
             }
         }

@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import android.content.Intent
 import com.aura.amp.ui.theme.*
 import android.net.Uri
@@ -75,7 +77,7 @@ fun StreamingSourcesCard() {
                         YouTubeMusicSource.markConnected(context, auth.accessToken != null); refresh++
                     }
                 }
-                .addOnFailureListener { e -> result = "YouTube sign-in failed: ${e.message ?: "unknown error"}" }
+                .addOnFailureListener { e -> result = "YouTube sign-in failed: ${e.message ?: tr("unknown error")}" }
         }
     }
 
@@ -95,10 +97,10 @@ fun StreamingSourcesCard() {
         colors = CardDefaults.cardColors(containerColor = AuraCard),
     ) {
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-            Text("6. Streaming services", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("6. Streaming services"), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
             Text(
                 "Bring your playlists and liked songs from Spotify, Apple Music and YouTube Music. " +
-                    "Each song is matched to Deezer and plays like any other track (full length with ARL).",
+                    tr("Each song is matched to Deezer and plays like any other track (full length with ARL)."),
                 style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary),
             )
 
@@ -136,14 +138,14 @@ private fun LinkImportRow(enabled: Boolean, onImport: (String) -> Unit) {
     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         OutlinedTextField(
             value = link, onValueChange = { link = it }, modifier = Modifier.weight(1f), singleLine = true,
-            label = { Text("Playlist link") }, placeholder = { Text("open.spotify.com/… · music.apple.com/… · youtube.com/…") },
+            label = { Text(tr("Playlist link")) }, placeholder = { Text(tr("open.spotify.com/… · music.apple.com/… · youtube.com/…")) },
         )
         Button(
             onClick = { onImport(link.trim()); link = "" },
             enabled = enabled && link.isNotBlank(),
             colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
             shape = RoundedCornerShape(10.dp),
-        ) { Text("Import", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraOnAccent) }
+        ) { Text(tr("Import"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraOnAccent) }
     }
 }
 
@@ -182,22 +184,22 @@ private fun SourceSection(
                 Text(source.displayName, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                 Text(
                     when {
-                        !source.isConfigured() -> "Not set up in this build"
+                        !source.isConfigured() -> tr("Not set up in this build")
                         connected -> "Connected"
-                        else -> "Not connected"
+                        else -> tr("Not connected")
                     },
                     style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary),
                 )
             }
             if (source.isConfigured()) {
                 if (connected) {
-                    TextButton(onClick = onDisconnect, enabled = !busy) { Text("Disconnect", color = AuraTextSecondary, fontSize = 12.sp) }
+                    TextButton(onClick = onDisconnect, enabled = !busy) { Text(tr("Disconnect"), color = AuraTextSecondary, fontSize = 12.sp) }
                 } else {
                     Button(
                         onClick = onConnect,
                         colors = ButtonDefaults.buttonColors(containerColor = brandColor(source)),
                         shape = RoundedCornerShape(10.dp),
-                    ) { Text("Connect", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary) }
+                    ) { Text(tr("Connect"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary) }
                 }
             }
         }
@@ -205,7 +207,7 @@ private fun SourceSection(
         if (connected) {
             ImportRow(source.likedLabel, "", enabled = !busy) { onImport(SourceImporter.LIKED_ID, source.likedLabel) }
             when {
-                loading -> Text("Loading playlists…", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                loading -> Text(tr("Loading playlists…"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                 error.isNotBlank() -> Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(error, modifier = Modifier.weight(1f), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                     TextButton(onClick = {
@@ -217,9 +219,9 @@ private fun SourceSection(
                             }
                             loading = false
                         }
-                    }) { Text("Retry", color = AuraOrangeAccent, fontSize = 12.sp) }
+                    }) { Text(tr("Retry"), color = AuraOrangeAccent, fontSize = 12.sp) }
                 }
-                playlists.isEmpty() -> Text("No playlists found", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                playlists.isEmpty() -> Text(tr("No playlists found"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             }
             playlists.forEach { pl ->
                 ImportRow(
@@ -243,7 +245,7 @@ private fun ImportRow(title: String, subtitle: String, enabled: Boolean, onImpor
             onClick = onImport, enabled = enabled,
             colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
             shape = RoundedCornerShape(10.dp),
-        ) { Text("Import", fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AuraOnAccent) }
+        ) { Text(tr("Import"), fontSize = 11.sp, fontWeight = FontWeight.Bold, color = AuraOnAccent) }
     }
 }
 
@@ -254,7 +256,7 @@ private fun brandColor(source: MusicSource) = when (source) {
 }
 
 private fun describe(outcome: SourceImporter.Outcome): String = when (outcome) {
-    is SourceImporter.Outcome.Failed -> "Import failed: ${outcome.reason}"
+    is SourceImporter.Outcome.Failed -> tr("Import failed: %s", outcome.reason)
     is SourceImporter.Outcome.Done -> buildString {
         append("Saved \"${outcome.playlistName}\": ${outcome.imported} of ${outcome.total} songs matched on Deezer.")
         if (outcome.unmatched.isNotEmpty()) {

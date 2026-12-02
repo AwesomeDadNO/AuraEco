@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -115,9 +117,9 @@ fun TvRemoteSheet(tvs: List<AuraRemoteControl.Target>, onDismiss: () -> Unit) {
     }
     fun explain(error: CallError?) = when (error) {
         null -> null
-        CallError.NOT_ALLOWED -> "This phone may not control $name. Allow it on the TV under AuraConnect."
-        CallError.UNKNOWN_OPERATION -> "$name cannot be used with a remote yet. Update AuraBox on it."
-        else -> "$name does not answer. Is it on and on the same network?"
+        CallError.NOT_ALLOWED -> tr("This phone may not control %s. Allow it on the TV under AuraConnect.", name)
+        CallError.UNKNOWN_OPERATION -> tr("%s cannot be used with a remote yet. Update AuraBox on it.", name)
+        else -> tr("%s does not answer. Is it on and on the same network?", name)
     }
     fun press(key: String, hold: Boolean = false) {
         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
@@ -134,7 +136,7 @@ fun TvRemoteSheet(tvs: List<AuraRemoteControl.Target>, onDismiss: () -> Unit) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(name, color = RemoteText, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1)
-                        showing?.let { Text("Showing $it", color = RemoteText.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1) }
+                        showing?.let { Text(tr("Showing %s", it), color = RemoteText.copy(alpha = 0.6f), fontSize = 13.sp, maxLines = 1) }
                     }
                     RoundKey(Icons.Filled.Close, "Close", size = 40) { onDismiss() }
                 }
@@ -169,7 +171,7 @@ fun TvRemoteSheet(tvs: List<AuraRemoteControl.Target>, onDismiss: () -> Unit) {
                         if (value.isNotEmpty()) control.type(target.deviceId, value) { problem = explain(it.error); if (it.ok) text = "" }
                     }
                     OutlinedTextField(text, { text = it.take(AuraRemoteTarget.MAX_TEXT) }, Modifier.fillMaxWidth(),
-                        placeholder = { Text("Type on the TV") }, singleLine = true, shape = CircleShape,
+                        placeholder = { Text(tr("Type on the TV")) }, singleLine = true, shape = CircleShape,
                         keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send), keyboardActions = KeyboardActions(onSend = { send() }),
                         trailingIcon = { IconButton(onClick = ::send) { Icon(Icons.AutoMirrored.Filled.Send, "Send", tint = AuraOrange) } },
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = RemoteText, unfocusedTextColor = RemoteText,
@@ -197,7 +199,7 @@ private fun DPad(onKey: (String) -> Unit, onHoldOk: () -> Unit) {
         // OK: Aura orange with light text. A long press is a held OK.
         Box(Modifier.size(88.dp).clip(CircleShape).background(AuraOrange)
             .combinedClickable(onClick = { onKey(AuraRemoteKey.OK) }, onLongClick = onHoldOk), contentAlignment = Alignment.Center) {
-            Text("OK", color = RemoteText, fontWeight = FontWeight.Bold, fontSize = 20.sp)
+            Text(tr("OK"), color = RemoteText, fontWeight = FontWeight.Bold, fontSize = 20.sp)
         }
     }
 }

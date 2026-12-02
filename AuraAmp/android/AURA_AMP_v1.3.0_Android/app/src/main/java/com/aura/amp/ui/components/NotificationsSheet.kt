@@ -1,5 +1,7 @@
 package com.aura.amp.ui.components
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,9 +69,9 @@ fun NotificationsSheet(
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Notifications, contentDescription = "Varsler", tint = AuraOrangeAccent)
+                        Icon(Icons.Default.Notifications, contentDescription = tr("Notifications"), tint = AuraOrangeAccent)
                         Text(
-                            text = "Varsler & Oppdateringer",
+                            text = tr("Notifications & updates"),
                             style = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                         )
                     }
@@ -77,11 +79,11 @@ fun NotificationsSheet(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         if (notifications.isNotEmpty()) {
                             TextButton(onClick = { AuraNotificationManager.clearAll(context) }) {
-                                Text("Tøm", fontSize = 12.sp, color = AuraTextSecondary)
+                                Text(tr("Clear"), fontSize = 12.sp, color = AuraTextSecondary)
                             }
                         }
                         IconButton(onClick = { onDismiss() }) {
-                            Icon(Icons.Default.Close, contentDescription = "Lukk", tint = AuraTextSecondary)
+                            Icon(Icons.Default.Close, contentDescription = tr("Close"), tint = AuraTextSecondary)
                         }
                     }
                 }
@@ -94,7 +96,7 @@ fun NotificationsSheet(
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
-                            "Ingen nye varsler akkurat nå.",
+                            tr("No new notifications right now."),
                             style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary)
                         )
                     }

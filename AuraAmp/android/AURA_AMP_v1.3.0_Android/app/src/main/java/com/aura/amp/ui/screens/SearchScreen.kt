@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -236,15 +238,15 @@ fun SearchScreen(
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Row {
-            Text("Search ", style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-            Text("Music", style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
+            Text(com.aura.amp.i18n.twoTone("Search Music").first, style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(com.aura.amp.i18n.twoTone("Search Music").second, style = TextStyle(fontSize = 32.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
         }
 
         TextField(
             value = searchQuery,
             onValueChange = { searchQuery = it; performSearch(it, selectedFilterTab) },
-            placeholder = { Text("Search songs, artists, albums...", color = AuraTextSecondary) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = "Search", tint = AuraTextSecondary) },
+            placeholder = { Text(tr("Search songs, artists, albums..."), color = AuraTextSecondary) },
+            leadingIcon = { Icon(Icons.Default.Search, contentDescription = tr("Search"), tint = AuraTextSecondary) },
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(24.dp))
@@ -282,7 +284,7 @@ fun SearchScreen(
             }
         } else if (searchQuery.isNotBlank() && searchResults.isEmpty()) {
             Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                Text("No results found for '$searchQuery'", style = TextStyle(color = AuraTextSecondary))
+                Text(tr("No results found for '%s'", searchQuery), style = TextStyle(color = AuraTextSecondary))
             }
         } else if (searchResults.isNotEmpty()) {
             LazyColumn(
@@ -302,7 +304,7 @@ fun SearchScreen(
                         )
                         is SearchItem.ArtistItem -> ResultRow(
                             item.picture, CircleShape, item.name,
-                            if (item.fans > 0) "Artist • ${formatArtistFans(item.fans)} fans" else "Artist",
+                            if (item.fans > 0) tr("Artist • %s fans", formatArtistFans(item.fans)) else "Artist",
                         ) {
                             ArtistNavigator.open(item.name, item.picture, item.id)
                         }
@@ -327,10 +329,10 @@ fun SearchScreen(
                                         scope.launch {
                                             val res = AmcManager.startDownload(context, amcItem.releaseId)
                                             if (res.isSuccess) {
-                                                Toast.makeText(context, "Nedlasting startet på server: ${amcItem.title}", Toast.LENGTH_SHORT).show()
+                                                Toast.makeText(context, tr("Download started on the server: %s", amcItem.title), Toast.LENGTH_SHORT).show()
                                             } else {
                                                 downloadStarted = false
-                                                val err = res.exceptionOrNull()?.message ?: "Nedlasting feilet"
+                                                val err = res.exceptionOrNull()?.message ?: tr("Download failed")
                                                 Toast.makeText(context, err, Toast.LENGTH_SHORT).show()
                                             }
                                         }
@@ -342,7 +344,7 @@ fun SearchScreen(
                 }
             }
         } else {
-            Text("Popular Categories", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+            Text(tr("Popular Categories"), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), modifier = Modifier.fillMaxWidth()) {
                     CategoryBox("Trending Now", Color(0xFFE91E63), modifier = Modifier.weight(1f)) {
@@ -451,11 +453,11 @@ private fun DiscoveryCategoryScreen(
     ) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back to search", tint = AuraTextPrimary)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back to search"), tint = AuraTextPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(category.title, style = TextStyle(fontSize = 24.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                if (!loading) Text("${tracks.size} from Deezer", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                if (!loading) Text(tr("%s from Deezer", tracks.size), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
             }
         }
 
@@ -475,10 +477,10 @@ private fun DiscoveryCategoryScreen(
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
             IconButton(onClick = { layout = DiscoveryLayout.GRID }) {
-                Icon(Icons.Default.GridView, contentDescription = "Grid view", tint = if (layout == DiscoveryLayout.GRID) AuraOrangeAccent else AuraTextSecondary)
+                Icon(Icons.Default.GridView, contentDescription = tr("Grid view"), tint = if (layout == DiscoveryLayout.GRID) AuraOrangeAccent else AuraTextSecondary)
             }
             IconButton(onClick = { layout = DiscoveryLayout.LIST }) {
-                Icon(Icons.Default.ViewList, contentDescription = "List view", tint = if (layout == DiscoveryLayout.LIST) AuraOrangeAccent else AuraTextSecondary)
+                Icon(Icons.Default.ViewList, contentDescription = tr("List view"), tint = if (layout == DiscoveryLayout.LIST) AuraOrangeAccent else AuraTextSecondary)
             }
         }
 
@@ -487,7 +489,7 @@ private fun DiscoveryCategoryScreen(
                 CircularProgressIndicator(color = AuraOrangeAccent)
             }
             tracks.isEmpty() -> Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                Text("Deezer could not load this list. Try again shortly.", color = AuraTextSecondary)
+                Text(tr("Deezer could not load this list. Try again shortly."), color = AuraTextSecondary)
             }
             layout == DiscoveryLayout.GRID -> LazyVerticalGrid(
                 columns = GridCells.Fixed(2),
@@ -523,7 +525,7 @@ private fun DiscoveryGridItem(track: Track, onClick: () -> Unit) {
             if (track.coverUrl.isNotBlank()) {
                 AsyncImage(
                     model = track.coverUrl,
-                    contentDescription = "${track.title} cover",
+                    contentDescription = tr("%s cover", track.title),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize(),
                 )
@@ -553,7 +555,7 @@ private fun DiscoveryListItem(track: Track, onClick: () -> Unit) {
         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
             Text(track.title, maxLines = 1, style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = AuraTextPrimary))
             Text(
-                if (track.isAlbum) "${track.artist} • Album / EP" else "${track.artist} • ${track.album}".trimEnd(' ', '•'),
+                if (track.isAlbum) tr("%s • Album / EP", track.artist) else "${track.artist} • ${track.album}".trimEnd(' ', '•'),
                 maxLines = 1,
                 style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary),
             )
@@ -690,7 +692,7 @@ fun AmcDownloadRow(
                     }
                 ) {
                     Text(
-                        text = "På serveren ✓",
+                        text = tr("On the server ✓"),
                         color = AuraStatusGreen,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -706,7 +708,7 @@ fun AmcDownloadRow(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Text(
-                        text = if (downloadStarted) "Laster ned..." else "⬇️ Last ned til AMC",
+                        text = if (downloadStarted) tr("Downloading …") else tr("⬇️ Download to AMC"),
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
                         color = AuraOnAccent

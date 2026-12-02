@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -243,7 +245,7 @@ fun MainScreen() {
                                     UserPreferences.setWelcomeSeen(context)
                                     showWelcome = false
                                 }, userName = UserPreferences.getUserName(context).ifBlank { "Music lover" },
-                                    quote = dailyQuote?.text ?: "Let the music move you, one day at a time.",
+                                    quote = dailyQuote?.text ?: tr("Let the music move you, one day at a time."),
                                     quoteAuthor = dailyQuote?.author ?: "AuraAmp")
                             } else HomeScreen(
                                 onTrackSelect = { track ->
@@ -406,9 +408,9 @@ private fun PlayerControlsDock(
                 Icon(
                     imageVector = if (repeatMode == RepeatMode.ONE) Icons.Default.RepeatOne else Icons.Default.Repeat,
                     contentDescription = when (repeatMode) {
-                        RepeatMode.OFF -> "Repeat off"
-                        RepeatMode.ALL -> "Repeat playlist"
-                        RepeatMode.ONE -> "Repeat 1"
+                        RepeatMode.OFF -> tr("Repeat off")
+                        RepeatMode.ALL -> tr("Repeat playlist")
+                        RepeatMode.ONE -> tr("Repeat 1")
                     },
                     tint = if (repeatMode == RepeatMode.OFF) Color.White else AuraNavActiveBtn
                 )
@@ -530,7 +532,7 @@ fun FloatingBottomNavBar(
                 ) {
                     Icon(
                         imageVector = icon,
-                        contentDescription = "Nav Item",
+                        contentDescription = null,
                         tint = if (isSelected) AuraNavActiveBtn else Color.White.copy(alpha = 0.75f),
                         modifier = Modifier.size(22.dp)
                     )
@@ -561,7 +563,7 @@ fun CastMiniBar(deviceName: String, state: AuraConnectManager.RemoteState?, onOp
                 Icon(Icons.Default.Cast, contentDescription = null, tint = AuraOrangeAccent)
             }
             Column(Modifier.weight(1f)) {
-                Text(state?.title?.ifBlank { null } ?: "Casting to $deviceName",
+                Text(state?.title?.ifBlank { null } ?: tr("Casting to %s", deviceName),
                     style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary), maxLines = 1)
                 Text(listOfNotNull(state?.artist?.ifBlank { null }, "on $deviceName").joinToString(" • "),
                     style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent), maxLines = 1)
@@ -572,7 +574,7 @@ fun CastMiniBar(deviceName: String, state: AuraConnectManager.RemoteState?, onOp
                 contentAlignment = Alignment.Center
             ) {
                 Icon(if (state?.playing == true) Icons.Default.Pause else Icons.Default.PlayArrow,
-                    contentDescription = "Play/Pause", tint = AuraOnAccent, modifier = Modifier.size(24.dp))
+                    contentDescription = tr("Play/Pause"), tint = AuraOnAccent, modifier = Modifier.size(24.dp))
             }
         }
     }

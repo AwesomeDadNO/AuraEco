@@ -1,5 +1,7 @@
 package com.aura.amp.data
 
+import com.aura.amp.i18n.tr
+
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -90,7 +92,7 @@ class DownloadService : Service() {
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 nm.createNotificationChannel(
                     NotificationChannel(CHANNEL_ID, "Downloads", NotificationManager.IMPORTANCE_LOW).apply {
-                        description = "Progress of songs downloading for offline listening"
+                        description = tr("Progress of songs downloading for offline listening")
                         setShowBadge(false)
                     }
                 )
@@ -122,10 +124,10 @@ class DownloadService : Service() {
 
     private fun showDone(ok: Int, failed: Int) {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        val text = if (failed > 0) "$ok downloaded, $failed failed" else "$ok ${if (ok == 1) "song" else "songs"} ready offline"
+        val text = if (failed > 0) tr("%s downloaded, %s failed", ok, failed) else "$ok ${if (ok == 1) "song" else "songs"} ready offline"
         val n = NotificationCompat.Builder(this, CHANNEL_ID)
             .setSmallIcon(android.R.drawable.stat_sys_download_done)
-            .setContentTitle("Downloads complete")
+            .setContentTitle(tr("Downloads complete"))
             .setContentText(text)
             .setAutoCancel(true)
             .setSilent(true)

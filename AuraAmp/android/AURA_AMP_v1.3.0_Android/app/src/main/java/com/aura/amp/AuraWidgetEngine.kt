@@ -1,5 +1,7 @@
 package com.aura.amp
 
+import com.aura.amp.i18n.tr
+
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.content.BroadcastReceiver
@@ -381,7 +383,7 @@ object AuraWidgetEngine {
         val subtitle = when {
             artist.isNotBlank() -> artist
             album.isNotBlank() -> album
-            else -> "Ready to play"
+            else -> tr("Ready to play")
         }
         rv.setTextViewText(R.id.widget_artist, subtitle)
         rv.setTextViewText(R.id.widget_time_current, formatTime(positionMs))
@@ -853,7 +855,7 @@ object AuraWidgetEngine {
         if (track.origin == "cast" || !castDeviceName.isNullOrBlank()) {
             val dev = castDeviceName?.takeIf { it.isNotBlank() }
                 ?: AuraConnectManager.connectedTo.value?.name?.takeIf { it.isNotBlank() }
-            return if (dev != null) "AuraPlay • $dev" else "AuraPlay"
+            return if (dev != null) tr("AuraPlay • %s", dev) else "AuraPlay"
         }
         val source = sourceLabelFromOrigin(track.origin)
         val format = formatFromMimeOrUri(null, localFilePath ?: track.streamUrl)

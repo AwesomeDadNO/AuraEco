@@ -1,5 +1,7 @@
 package com.aura.amp.repository.sources
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import com.aura.amp.data.PlaylistManager
 import kotlinx.coroutines.Dispatchers
@@ -59,7 +61,7 @@ object SourceImporter {
         val mapKey = "${source.key}:$sourcePlaylistId"
         val existing = prefs.getString(mapKey, null)
         if (existing != null && PlaylistManager.userPlaylists.value.any { it.id == existing }) return existing
-        val title = if (sourcePlaylistId == LIKED_ID) "Liked on ${source.displayName}" else name
+        val title = if (sourcePlaylistId == LIKED_ID) tr("Liked on %s", source.displayName) else name
         val created = PlaylistManager.createPlaylist(context, title, "Imported from ${source.displayName}")
         prefs.edit().putString(mapKey, created.id).apply()
         return created.id

@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import android.net.Uri
 import java.io.File
 import java.util.UUID
@@ -90,13 +92,13 @@ fun PlaylistDetailScreen(
     if (showEditDialog) {
         AlertDialog(
             onDismissRequest = { if (!savingEdit) showEditDialog = false },
-            title = { Text("Edit Playlist", color = AuraTextPrimary) },
+            title = { Text(tr("Edit Playlist"), color = AuraTextPrimary) },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedTextField(
                         value = editPlaylistName,
                         onValueChange = { editPlaylistName = it },
-                        label = { Text("Playlist name") },
+                        label = { Text(tr("Playlist name")) },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(focusedTextColor = Color.White, unfocusedTextColor = Color.White)
                     )
@@ -108,16 +110,16 @@ fun PlaylistDetailScreen(
                     }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(Modifier.size(64.dp).clip(RoundedCornerShape(12.dp)).background(AuraCard), contentAlignment = Alignment.Center) {
-                            if (preview != null) AsyncImage(model = preview, contentDescription = "Playlist cover preview", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                            if (preview != null) AsyncImage(model = preview, contentDescription = tr("Playlist cover preview"), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
                             else Text("♫", color = AuraOrangeAccent, fontSize = 26.sp)
                         }
                         Column {
                             TextButton(onClick = { coverPicker.launch(arrayOf("image/*")) }, enabled = !savingEdit) {
-                                Text("Upload cover image", color = AuraOrangeAccent)
+                                Text(tr("Upload cover image"), color = AuraOrangeAccent)
                             }
                             if (displayPlaylist.coverUrl.isNotBlank() || selectedCoverUri != null) {
                                 TextButton(onClick = { selectedCoverUri = null; removeCover = true }, enabled = !savingEdit) {
-                                    Text("Remove cover", color = AuraTextSecondary)
+                                    Text(tr("Remove cover"), color = AuraTextSecondary)
                                 }
                             }
                         }
@@ -154,7 +156,7 @@ fun PlaylistDetailScreen(
                     Text(if (savingEdit) "Saving…" else "Save")
                 }
             },
-            dismissButton = { TextButton(onClick = { showEditDialog = false }, enabled = !savingEdit) { Text("Cancel", color = AuraTextPrimary) } },
+            dismissButton = { TextButton(onClick = { showEditDialog = false }, enabled = !savingEdit) { Text(tr("Cancel"), color = AuraTextPrimary) } },
             containerColor = AuraCard
         )
     }
@@ -164,10 +166,10 @@ fun PlaylistDetailScreen(
     if (showDeleteConfirmDialog) {
         AlertDialog(
             onDismissRequest = { showDeleteConfirmDialog = false },
-            title = { Text("Slett spilleliste", color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
+            title = { Text(tr("Delete playlist"), color = AuraTextPrimary, fontWeight = FontWeight.Bold) },
             text = {
                 Text(
-                    "Er du sikker på at du vil slette «${displayPlaylist.name}»?",
+                    tr("Delete “%s”?", displayPlaylist.name),
                     color = AuraTextSecondary,
                     fontSize = 14.sp
                 )
@@ -182,12 +184,12 @@ fun PlaylistDetailScreen(
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = Color(0xFFE74C3C))
                 ) {
-                    Text("Slett", fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                    Text(tr("Delete"), fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteConfirmDialog = false }) {
-                    Text("Avbryt", color = AuraTextPrimary)
+                    Text(tr("Cancel"), color = AuraTextPrimary)
                 }
             },
             containerColor = AuraCard
@@ -220,13 +222,13 @@ fun PlaylistDetailScreen(
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
+                        contentDescription = tr("Back"),
                         tint = AuraTextPrimary,
                         modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(16.dp))
-                Text("Playlist Details", style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+                Text(tr("Playlist Details"), style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
             }
 
             Row {
@@ -237,12 +239,12 @@ fun PlaylistDetailScreen(
                     editError = ""
                     showEditDialog = true
                 }) {
-                    Icon(Icons.Default.Edit, contentDescription = "Edit playlist", tint = AuraTextPrimary)
+                    Icon(Icons.Default.Edit, contentDescription = tr("Edit playlist"), tint = AuraTextPrimary)
                 }
                 IconButton(onClick = {
                     showDeleteConfirmDialog = true
                 }) {
-                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color(0xFFE74C3C))
+                    Icon(Icons.Default.Delete, contentDescription = tr("Delete"), tint = Color(0xFFE74C3C))
                 }
             }
         }
@@ -259,13 +261,13 @@ fun PlaylistDetailScreen(
             contentAlignment = Alignment.Center
         ) {
             if (displayPlaylist.coverUrl.isNotBlank()) {
-                AsyncImage(model = displayPlaylist.coverUrl, contentDescription = "${displayPlaylist.name} cover", contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
+                AsyncImage(model = displayPlaylist.coverUrl, contentDescription = tr("%s cover", displayPlaylist.name), contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
             }
             Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth().padding(16.dp)) {
                 if (displayPlaylist.coverUrl.isBlank()) Text("🎵", fontSize = 52.sp)
                 Text(displayPlaylist.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
                     style = TextStyle(fontSize = 20.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text("${playlistTracks.size} Songs • Tap to change cover", style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent))
+                Text(tr("%s Songs • Tap to change cover", playlistTracks.size), style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent))
             }
         }
 
@@ -285,9 +287,9 @@ fun PlaylistDetailScreen(
                 shape = RoundedCornerShape(18.dp),
                 modifier = Modifier.weight(1f)
             ) {
-                Icon(Icons.Default.PlayArrow, contentDescription = "Play", tint = AuraOnAccent)
+                Icon(Icons.Default.PlayArrow, contentDescription = tr("Play"), tint = AuraOnAccent)
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("Play Playlist", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                Text(tr("Play Playlist"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
             }
 
             IconButton(onClick = {
@@ -297,7 +299,7 @@ fun PlaylistDetailScreen(
                     onTrackSelect(playlistTracks[randIdx])
                 }
             }) {
-                Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = AuraTextPrimary)
+                Icon(Icons.Default.Shuffle, contentDescription = tr("Shuffle"), tint = AuraTextPrimary)
             }
         }
 
@@ -311,14 +313,14 @@ fun PlaylistDetailScreen(
         }
 
         // Tracklist
-        Text("Songs (${playlistTracks.size})", style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
+        Text(tr("Songs (%s)", playlistTracks.size), style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
 
         Column(
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (playlistTracks.isEmpty()) {
                 Text(
-                    "No songs yet. Add songs with ⋮ → Add to Playlist.",
+                    tr("No songs yet. Add songs with ⋮ → Add to Playlist."),
                     style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary)
                 )
             }

@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,7 +100,7 @@ fun AlbumDetailScreen(
         contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 20.dp, bottom = 190.dp),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item { DetailTopBar(title = "Album", onClose = onClose) }
+        item { DetailTopBar(title = tr("Album"), onClose = onClose) }
 
         // Cover
         item {
@@ -164,7 +166,7 @@ fun AlbumDetailScreen(
                 ) {
                     Icon(Icons.Default.PlayArrow, contentDescription = null, tint = AuraOnAccent)
                     Spacer(Modifier.width(6.dp))
-                    Text("Play", fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                    Text(tr("Play"), fontWeight = FontWeight.Bold, color = AuraOnAccent)
                 }
                 IconButton(
                     onClick = {
@@ -175,7 +177,7 @@ fun AlbumDetailScreen(
                         }
                     },
                     enabled = albumTracks.isNotEmpty()
-                ) { Icon(Icons.Default.Shuffle, contentDescription = "Shuffle", tint = AuraTextPrimary) }
+                ) { Icon(Icons.Default.Shuffle, contentDescription = tr("Shuffle"), tint = AuraTextPrimary) }
             }
         }
 
@@ -191,7 +193,7 @@ fun AlbumDetailScreen(
             }
         } else if (albumTracks.isEmpty()) {
             item {
-                Text("Couldn't load this album's songs.", style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary),
+                Text(tr("Couldn't load this album's songs."), style = TextStyle(fontSize = 13.sp, color = AuraTextSecondary),
                     textAlign = TextAlign.Center, modifier = Modifier.fillMaxWidth())
             }
         }
@@ -232,7 +234,7 @@ fun DetailTopBar(title: String, onClose: () -> Unit) {
                 .clickable { onClose() },
             contentAlignment = Alignment.Center
         ) {
-            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = tr("Back"), tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
         }
         Spacer(Modifier.width(16.dp))
         Text(title, style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary),
@@ -246,5 +248,5 @@ fun typeLabel(recordType: String) = when (recordType.lowercase()) {
 
 private fun formatLength(seconds: Int): String {
     val h = seconds / 3600; val m = (seconds % 3600) / 60
-    return if (h > 0) "${h} h ${m} min" else "$m min"
+    return if (h > 0) tr("%s h %s min", h, m) else "$m min"
 }

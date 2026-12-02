@@ -1,5 +1,7 @@
 package com.aura.amp.repository
 
+import com.aura.amp.i18n.tr
+
 import com.aura.amp.ui.model.Track
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -94,7 +96,7 @@ object MusicRepository {
                     Track(
                         id = item.optString("id"),
                         title = item.optString("title"),
-                        artist = artist?.optString("name") ?: "Unknown Artist",
+                        artist = artist?.optString("name") ?: tr("Unknown Artist"),
                         album = album?.optString("title") ?: "",
                         coverUrl = cover,
                         previewUrl = preview,
@@ -121,7 +123,7 @@ object MusicRepository {
                 val entry = entries.getJSONObject(i)
                 val idStr = entry.optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id") ?: "$i"
                 val title = entry.optJSONObject("im:name")?.optString("label") ?: "Untitled"
-                val artist = entry.optJSONObject("im:artist")?.optString("label") ?: "Unknown Artist"
+                val artist = entry.optJSONObject("im:artist")?.optString("label") ?: tr("Unknown Artist")
                 val images = entry.optJSONArray("im:image")
                 val cover = images?.optJSONObject(images.length() - 1)?.optString("label")?.replace("170x170bb", "600x600bb") ?: ""
                 
@@ -163,8 +165,8 @@ object MusicRepository {
             for (i in 0 until entries.length()) {
                 val entry = entries.getJSONObject(i)
                 val idStr = entry.optJSONObject("id")?.optJSONObject("attributes")?.optString("im:id") ?: "$i"
-                val title = entry.optJSONObject("im:name")?.optString("label") ?: "Untitled Album"
-                val artist = entry.optJSONObject("im:artist")?.optString("label") ?: "Unknown Artist"
+                val title = entry.optJSONObject("im:name")?.optString("label") ?: tr("Untitled Album")
+                val artist = entry.optJSONObject("im:artist")?.optString("label") ?: tr("Unknown Artist")
                 val images = entry.optJSONArray("im:image")
                 val cover = images?.optJSONObject(images.length() - 1)?.optString("label")?.replace("170x170bb", "600x600bb") ?: ""
                 
@@ -210,7 +212,7 @@ object MusicRepository {
                     Track(
                         id = item.optString("id"),
                         title = item.optString("title"),
-                        artist = artist?.optString("name") ?: "Unknown Artist",
+                        artist = artist?.optString("name") ?: tr("Unknown Artist"),
                         album = item.optString("title"),
                         coverUrl = cover,
                         previewUrl = preview,

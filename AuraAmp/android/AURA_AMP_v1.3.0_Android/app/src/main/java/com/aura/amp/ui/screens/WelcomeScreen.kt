@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.i18n.tr
+
 import androidx.compose.foundation.Canvas
 import com.aura.amp.ui.theme.*
 import androidx.compose.foundation.background
@@ -77,7 +79,7 @@ fun WelcomeScreen(
                 )
                 Spacer(Modifier.height(12.dp))
                 Text(
-                    text = "YOUR QUOTE OF THE DAY",
+                    text = tr("YOUR QUOTE OF THE DAY"),
                     style = TextStyle(fontSize = 11.sp, letterSpacing = 1.2.sp, fontWeight = FontWeight.SemiBold, color = AuraOrangeAccent)
                 )
                 Spacer(Modifier.height(7.dp))
@@ -94,7 +96,7 @@ fun WelcomeScreen(
                 )
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    text = "Inspirational quotes provided by ZenQuotes",
+                    text = tr("Inspirational quotes provided by ZenQuotes"),
                     modifier = Modifier.clickable { uriHandler.openUri("https://zenquotes.io/") },
                     style = TextStyle(fontSize = 10.sp, color = AuraTextPrimary.copy(alpha = 0.5f))
                 )
@@ -115,7 +117,7 @@ fun WelcomeScreen(
                             Text("Aura", color = AuraTextPrimary, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                             Text("Amp", color = AuraOrangeAccent, fontWeight = FontWeight.Bold, fontSize = 17.sp)
                         }
-                        Text("Start listening", color = AuraTextPrimary.copy(alpha = 0.88f), fontSize = 13.sp)
+                        Text(tr("Start listening"), color = AuraTextPrimary.copy(alpha = 0.88f), fontSize = 13.sp)
                     }
                 }
             }

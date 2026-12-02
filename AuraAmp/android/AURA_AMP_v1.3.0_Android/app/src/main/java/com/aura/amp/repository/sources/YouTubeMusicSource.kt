@@ -1,5 +1,7 @@
 package com.aura.amp.repository.sources
 
+import com.aura.amp.i18n.tr
+
 import android.content.Context
 import com.aura.amp.BuildConfig
 import com.google.android.gms.auth.api.identity.AuthorizationRequest
@@ -212,6 +214,6 @@ object YouTubeMusicSource : MusicSource {
     private fun pageParam(page: String) = if (page.isBlank()) "" else "&pageToken=${enc(page)}"
     private fun enc(s: String) = URLEncoder.encode(s, "UTF-8")
     private fun notConnected() = SourceResult.Err(
-        if (!isConfigured()) "YouTube needs YOUTUBE_API_KEY in this build" else "Not connected to YouTube — connect again"
+        if (!isConfigured()) "YouTube needs YOUTUBE_API_KEY in this build" else tr("Not connected to YouTube — connect again")
     )
 }
