@@ -1,6 +1,6 @@
 # AuraBox for the PC as a Flatpak (CachyOS, Arch, Fedora, Ubuntu …). Built by .github/workflows/linux-flatpak.yml:
 # the workflow builds the AuraBox jar and the built-in Tailscale helper into build-input/aurabox/, then this
-# manifest adds Java, libVLC (for in-app films and music) and the full FFmpeg codecs.
+# manifest adds Java, libVLC (for in-app films and music) and FFmpeg 6.1 with all decoders.
 id: no.aura.AuraBox
 runtime: org.freedesktop.Platform
 runtime-version: '24.08'
@@ -19,21 +19,37 @@ finish-args:
   - --filesystem=xdg-music:ro
   - --filesystem=xdg-videos:ro
   - --filesystem=xdg-download
-# H.264, HEVC, AAC and the other codecs that the base runtime leaves out.
-add-extensions:
-  org.freedesktop.Platform.ffmpeg-full:
-    directory: lib/ffmpeg
-    version: '24.08'
-    add-ld-path: .
-    autodownload: true
-    autodelete: false
-cleanup-commands:
-  - mkdir -p /app/lib/ffmpeg
 modules:
   - name: openjdk
     buildsystem: simple
     build-commands:
       - /usr/lib/sdk/openjdk21/install.sh
+
+  # FFmpeg 6.1 for libVLC: VLC 3 does not build against the runtime's FFmpeg 7 (its old channel-layout API is gone).
+  # Only the libraries libVLC uses, with all decoders (H.264, HEVC, AAC, AC-3 …).
+  - name: ffmpeg
+    config-opts:
+      - --enable-shared
+      - --disable-static
+      - --disable-programs
+      - --disable-doc
+      - --disable-debug
+      - --disable-avdevice
+      - --disable-postproc
+      - --disable-avfilter
+      - --disable-network
+      - --disable-encoders
+      - --disable-muxers
+      - --enable-encoder=png,mjpeg
+      - --enable-vaapi
+    cleanup:
+      - /include
+      - /lib/pkgconfig
+      - /share/ffmpeg
+    sources:
+      - type: git
+        url: https://git.ffmpeg.org/ffmpeg.git
+        tag: n6.1.2
 
   # libVLC 3 (vlcj 4 needs it) without its own player or interface: AuraBox draws the picture itself.
   - name: vlc
