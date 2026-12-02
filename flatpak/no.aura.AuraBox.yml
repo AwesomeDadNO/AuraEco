@@ -74,6 +74,9 @@ modules:
       # GCC 14 turned these warnings into errors; VLC 3's older modules still trip them.
       cflags: -Wno-error=incompatible-pointer-types -Wno-error=int-conversion -Wno-error=implicit-function-declaration
       cflags-override: false
+      env:
+        # VLC's configure looks for a compiler for helper tools run during the build; name it (as Flathub's VLC does).
+        BUILDCC: /usr/bin/gcc -std=gnu99
     post-install:
       # Plugin cache: libVLC starts faster when it does not have to scan every plugin.
       - /app/lib/vlc/vlc-cache-gen /app/lib/vlc/plugins
