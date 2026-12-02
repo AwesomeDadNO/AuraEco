@@ -1,14 +1,18 @@
 package no.aura.box.desktop
 
 import kotlinx.coroutines.launch
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.SideEffect
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.window.WindowPlacement
-import no.aura.box.ui.AuraBackdropTop
+import no.aura.box.ui.AuraAppearance
+import no.aura.box.ui.auraBackdrop
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import no.aura.box.t
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
@@ -106,10 +110,11 @@ fun main() = application {
     val state = rememberWindowState(size = DpSize(1440.dp, 900.dp)).also { MainWindow.state = it }
     val mac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
     Window(onCloseRequest = ::exitApplication, state = state, title = "AuraBox") {
+        var appearance by remember { mutableStateOf(AuraAppearance.Classic) }
         SideEffect {
             window.minimumSize = java.awt.Dimension(420, 560)
             if (mac) {
-                window.background = java.awt.Color(AuraBackdropTop.toArgb())
+                window.background = java.awt.Color(appearance.top.toArgb())
                 window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
                 window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
                 window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
@@ -117,9 +122,9 @@ fun main() = application {
         }
         Column(Modifier.fillMaxSize()) {
             if (mac && state.placement != WindowPlacement.Fullscreen) {
-                WindowDraggableArea(Modifier.fillMaxWidth().height(30.dp).background(AuraBackdropTop)) {}
+                WindowDraggableArea(Modifier.fillMaxWidth().height(30.dp).auraBackdrop(appearance, topOnly = true)) {}
             }
-            Box(Modifier.weight(1f).fillMaxWidth()) { AuraBoxApp(DesktopPlatform) }
+            Box(Modifier.weight(1f).fillMaxWidth()) { AuraBoxApp(DesktopPlatform, onAppearanceChanged = { appearance = it }) }
         }
     }
 }

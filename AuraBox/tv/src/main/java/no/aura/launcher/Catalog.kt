@@ -48,6 +48,25 @@ internal object Catalog {
         Sections(movies.await(), series.await())
     }
 
+    suspend fun genreTrending(
+        profiles: Profiles,
+        matches: (TmdbTitle) -> Boolean,
+    ): Pair<List<TmdbTitle>, List<TmdbTitle>> = coroutineScope {
+        val movies = async { genreTrendingFeed(Feed.TRENDING_MOVIE, profiles, matches) }
+        val series = async { genreTrendingFeed(Feed.TRENDING_TV, profiles, matches) }
+        movies.await() to series.await()
+    }
+
+    private suspend fun genreTrendingFeed(
+        feed: Feed,
+        profiles: Profiles,
+        matches: (TmdbTitle) -> Boolean,
+    ): List<TmdbTitle> = coroutineScope {
+        val pages = (1..4).map { page -> async { titles(repo.feed(feed, page)) } }
+        val candidates = pages.flatMap { it.await() }.filter(matches).distinctBy { it.ref }.take(20)
+        allowedForProfile(candidates, profiles)
+    }
+
     suspend fun upcoming(profiles: Profiles? = null): Sections = coroutineScope {
         val now = LocalDate.now()
         val from = now.plusDays(1).toString()

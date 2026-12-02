@@ -72,7 +72,7 @@ private enum class SettingsSection(private val labelKey: String) {
 internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
     tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openPlugins: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
-    weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
+    onEditMenu: () -> Unit, weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
     ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
@@ -178,6 +178,7 @@ internal fun SettingsPanel(
                                 }
                                 SettingsSection.General -> {
                                     item { SettingsHeading(t("Interface & system")) }
+                                    item { SettingsRow(t("Menu editor"), open = onEditMenu) }
                                     item {
                                         SettingsRow(t("Language"), I18n.language.native) {
                                             generalDetail = generalDetail.toggle(GeneralDetail.Language)

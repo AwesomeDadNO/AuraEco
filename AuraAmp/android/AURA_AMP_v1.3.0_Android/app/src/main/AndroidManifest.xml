@@ -12,6 +12,11 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Photo backup to AuraCore (only when the user turns it on). -->
+    <uses-permission android:name="android.permission.READ_MEDIA_IMAGES"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VIDEO"/>
+    <uses-permission android:name="android.permission.READ_MEDIA_VISUAL_USER_SELECTED"/>
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <!-- Needed on Android 11+ (API 30+) to query web browsers and external packages -->
     <queries>
         <package android:name="com.henry.kite"/>
@@ -29,9 +34,17 @@
     <application android:allowBackup="false" android:allowAudioPlaybackCapture="true" android:label="AURA AMP" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.AuraAmp" android:usesCleartextTraffic="true" android:supportsRtl="true">
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
         <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME" android:value="com.aura.amp.AuraCastOptionsProvider"/>
-        <receiver android:name=".AuraWidget" android:exported="true">
+        <receiver android:name=".AuraWidget" android:label="@string/widget_medium_label" android:exported="true">
             <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
             <meta-data android:name="android.appwidget.provider" android:resource="@xml/aura_widget"/>
+        </receiver>
+        <receiver android:name=".AuraWidgetLarge" android:label="@string/widget_large_label" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/aura_widget_large"/>
+        </receiver>
+        <receiver android:name=".AuraWidgetCompact" android:label="@string/widget_compact_label" android:exported="true">
+            <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/aura_widget_compact"/>
         </receiver>
         <service android:name=".AuraMediaService" android:exported="true" android:foregroundServiceType="mediaPlayback">
             <intent-filter>
@@ -40,6 +53,7 @@
             </intent-filter>
         </service>
         <service android:name=".AuraPlayCastService" android:exported="false" android:foregroundServiceType="mediaPlayback"/>
+        <service android:name=".repository.PhotoBackupJob" android:exported="false" android:permission="android.permission.BIND_JOB_SERVICE"/>
         <service android:name=".data.DownloadService" android:exported="false" android:foregroundServiceType="dataSync"/>
         <activity android:name=".MainActivity" android:exported="true" android:configChanges="keyboardHidden|orientation|screenSize|uiMode" android:launchMode="singleTask">
             <intent-filter>

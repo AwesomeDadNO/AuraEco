@@ -33,6 +33,14 @@ import no.aura.box.t
 
 @Composable
 internal fun LocalProfileSyncSettings(amp: AmpConnections) {
+    val platform = no.aura.box.LocalPlatform.current
+    if (!platform.hasLocalNetworkAccess) {
+        SyncPanel {
+            Text(t("AuraSync needs access to your local network to find nearby devices."), color = SyncMuted)
+            Pill(t("Allow local network access"), onClick = platform::requestLocalNetworkAccess)
+        }
+        return
+    }
     val sync = amp.localProfileSync
     val scope = rememberCoroutineScope()
     var selection by remember { mutableStateOf<String?>(null) }
@@ -43,9 +51,11 @@ internal fun LocalProfileSyncSettings(amp: AmpConnections) {
     var showPairingTools by remember { mutableStateOf(false) }
     var expandedDevice by remember { mutableStateOf<String?>(null) }
     var disconnect by remember { mutableStateOf<Pair<String, AuraBackupProfile>?>(null) }
+    var removeDevice by remember { mutableStateOf<Pair<String, String>?>(null) }
     var manual by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
+    LaunchedEffect(amp) { amp.start(showCode = false) }
     DisposableEffect(amp) { onDispose { if (amp.pairing != null) amp.closePairing() } }
     LaunchedEffect(amp.pairing) {
         if (amp.pairing != null) {
@@ -78,16 +88,16 @@ internal fun LocalProfileSyncSettings(amp: AmpConnections) {
             sync.status?.let { Text(it, color = SyncMuted, fontSize = 13.sp) }
         }
 
-        if (sync.enabled) {
+        if (sync.enabled || devices.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Devices"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                Pill(t(if (showPairingTools) "Close pairing tools" else "Add device")) {
+                if (sync.enabled) Pill(t(if (showPairingTools) "Close pairing tools" else "Add device")) {
                     showPairingTools = !showPairingTools
                     if (showPairingTools) scope.launch { amp.start(showCode = false); amp.scanNearby() }
                     else amp.closePairing()
                 }
             }
-            if (showPairingTools) SyncPanel {
+            if (sync.enabled && showPairingTools) SyncPanel {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Pill(t("Scan again")) { scope.launch { amp.start(showCode = false); amp.scanNearby() } }
                     Pill(t("Show pairing code")) { scope.launch { amp.start(showCode = true) } }
@@ -122,8 +132,8 @@ internal fun LocalProfileSyncSettings(amp: AmpConnections) {
                     }
                     if (expanded) {
                         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (!busy) Pill(t("Share a profile")) { selection = device.deviceId }
-                            if (linked.any { it.id == "p_admin" }) {
+                            if (sync.enabled && !busy) Pill(t("Share a profile")) { selection = device.deviceId }
+                            if (sync.enabled && linked.any { it.id == "p_admin" }) {
                                 Pill(t("Share account connections")) { sharingConnections = true; shareSimkl = device.deviceId }
                                 if (sync.hasSimklConnection) {
                                     TextButton(onClick = { sharingConnections = false; shareSimkl = device.deviceId }) { Text(t("Share SIMKL only")) }
@@ -131,7 +141,7 @@ internal fun LocalProfileSyncSettings(amp: AmpConnections) {
                             }
                         }
                         linked.forEach { row ->
-                            if (!busy) TextButton(onClick = {
+                            if (sync.enabled && !busy) TextButton(onClick = {
                                 scope.launch {
                                     busy = true
                                     try { amp.shareLocalProfile(device.deviceId, row.id) } finally { busy = false }
@@ -139,10 +149,25 @@ internal fun LocalProfileSyncSettings(amp: AmpConnections) {
                             }) { Text(t("Resend %s", row.name)) }
                             TextButton(onClick = { disconnect = device.deviceId to row }) { Text(t("Stop syncing %s", row.name)) }
                         }
+                        TextButton(onClick = { removeDevice = device.deviceId to device.name }) { Text(t("Remove device")) }
                     }
                 }
             }
         }
+    }
+
+    removeDevice?.let { (id, name) ->
+        AlertDialog(
+            onDismissRequest = { removeDevice = null },
+            title = { Text(t("Remove %s?", name)) },
+            text = { Text(t("This removes the pairing and stops sync. Profiles stay on both devices.")) },
+            confirmButton = { TextButton(onClick = {
+                removeDevice = null
+                if (expandedDevice == id) expandedDevice = null
+                amp.forget(id)
+            }) { Text(t("Remove device")) } },
+            dismissButton = { TextButton(onClick = { removeDevice = null }) { Text(t("Cancel")) } },
+        )
     }
 
     disconnect?.let { (device, profile) ->

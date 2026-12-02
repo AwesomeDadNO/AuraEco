@@ -127,7 +127,7 @@ internal class AmpConnections(private val env: JvmEnv) {
     private val startLock = Mutex()
 
     suspend fun start(showCode: Boolean) = startLock.withLock {
-        if (profiles.active != "main") return@withLock
+        if (profiles.active != "main" || !env.hasLocalNetworkAccess) return@withLock
         if (!started) {
             val ok = withContext(Dispatchers.IO) {
                 runCatching {
@@ -142,7 +142,7 @@ internal class AmpConnections(private val env: JvmEnv) {
             // Visible to devices on this network: paired ones reconnect, new ones can ask for one-tap pairing.
             connect.startAdvertisingForPairedDevices()
         }
-        devices = connect.devicesForProfile("main")
+        refreshDevices()
         if (showCode) {
             prefs.putBoolean("enabled", true)
             message = null
@@ -233,8 +233,19 @@ internal class AmpConnections(private val env: JvmEnv) {
             }
         }
         remote.register()
+        env.remoteKeys?.let { keys ->
+            no.aura.cortex.AuraRemoteTarget(connect, press = keys::press, type = keys::type, showing = keys::showing).register()
+        }
         connect.onShowSas = { code -> if (pairing != null) sas = code }
-        connect.onDeviceUnpaired = { devices = connect.devicesForProfile("main") }
+        connect.onDevicePaired = { refreshDevices() }
+        connect.onDeviceUnpaired = { deviceId ->
+            localProfileSync.disconnectDevice(deviceId)
+            if (credentialDevice == deviceId) {
+                credentialDevice = null
+                credentialDeadline = 0L
+            }
+            refreshDevices()
+        }
     }
 
     // ---- One-tap pairing on the same network (codeless, numeric comparison) -----------------------------------
@@ -254,16 +265,26 @@ internal class AmpConnections(private val env: JvmEnv) {
     var nearby by mutableStateOf<List<AuraConnect.DiscoveredDevice>>(emptyList())
         private set
 
+    private var nearbyScan: Job? = null
+
     fun scanNearby() {
-        if (!started) return
+        if (!started || !env.hasLocalNetworkAccess) return
         nearby = emptyList()
-        val paired = connect.pairedDevices().map { it.deviceId }.toSet()
-        connect.scanForAuraDevices { d ->
-            env.callbackExecutor.execute {
-                if (d.deviceId !in paired && nearby.none { it.deviceId == d.deviceId }) nearby = nearby + d
+        nearbyScan?.cancel()
+        fun scan() {
+            val paired = connect.pairedDevices().map { it.deviceId }.toSet()
+            connect.scanForAuraDevices { device ->
+                if (device.deviceId !in paired && nearby.none { it.deviceId == device.deviceId }) {
+                    nearby = nearby + device
+                }
             }
         }
-        watchScope.launch { delay(20_000); connect.stopScanning() }
+        scan()
+        // A startup reconnect may already have occupied the transport's six-second scan.
+        nearbyScan = watchScope.launch {
+            delay(6_500)
+            if (started && env.hasLocalNetworkAccess && nearby.none { it.type.isAuraBoxDevice() }) scan()
+        }
     }
 
     /** Pair with [device] without a code: confirm the check number here, approve on the other screen. */
@@ -277,19 +298,36 @@ internal class AmpConnections(private val env: JvmEnv) {
                 pairingWith = null
                 outgoingSas = null
                 outgoingDecide = null
-                val pairedName = result.getOrNull()?.name ?: device.name
-                message = if (result.isSuccess) t("Paired with %s.", pairedName) else t("Pairing with %s didn't complete.", pairedName)
-                nearby = nearby.filterNot { it.deviceId == device.deviceId }
-                refreshDevicesSoon()
+                val paired = result.getOrNull()
+                message = if (paired != null) t("Paired with %s.", paired.name)
+                else pairingFailure((result.exceptionOrNull() as? AuraConnect.PairingException)?.error, device.name)
+                if (paired != null) nearby = nearby.filterNot { it.deviceId == paired.deviceId }
+                refreshDevices()
             }
         }
     }
 
+    private fun pairingFailure(error: AuraConnect.PairingError?, name: String): String = when (error) {
+        AuraConnect.PairingError.WRONG_CODE, AuraConnect.PairingError.CODE_EXPIRED, AuraConnect.PairingError.NOT_ADVERTISING ->
+            t("Show a fresh pairing code on the other device and try again.")
+        AuraConnect.PairingError.UNREACHABLE ->
+            t("Could not reach the other device. Keep AuraBox open on the same local network.")
+        AuraConnect.PairingError.DENIED ->
+            t("Open the main profile on the other device and approve the pairing request.")
+        AuraConnect.PairingError.SAS_REJECTED -> t("The pairing numbers did not match.")
+        AuraConnect.PairingError.BUSY -> t("Finish the pending pairing on the other device first.")
+        else -> t("Pairing with %s didn't complete.", name)
+    }
+
     fun pairLocalAddress(address: String, code: String) {
         val host = address.substringBeforeLast(':')
-        val port = address.substringAfterLast(':').toIntOrNull() ?: return
-        if (port !in 1..65535 || host.split('.').size != 4 ||
-            host.split('.').any { octet -> octet.toIntOrNull()?.let { it in 0..255 } != true }) return
+        val port = address.substringAfterLast(':', "").toIntOrNull()
+        if (port == null || port !in 1..65535 || host.split('.').size != 4 ||
+            host.split('.').any { octet -> octet.isEmpty() || octet.any { it !in '0'..'9' } ||
+                octet.toIntOrNull()?.let { it in 0..255 } != true }) {
+            message = t("Enter the local address and port from the other device.")
+            return
+        }
         pairWith(AuraConnect.DiscoveredDevice("", t("Other device"), "$host:$port", AuraConnect.DeviceType.TV), code)
     }
 
@@ -300,12 +338,35 @@ internal class AmpConnections(private val env: JvmEnv) {
         decide(matches)
     }
 
-    private fun refreshDevicesSoon() = refreshDevices()
-
     // ---- AuraPlay controller: play on another device -------------------------------------------------------
 
     /** Controls the device we play on; its state is mirrored into [player]. */
     val remote = AuraPlayRemote(AuraCortex.connect) { state -> env.callbackExecutor.execute { player?.applyRemote(state) } }
+
+    /** This device as a remote for a paired TV; never on the TV itself (it is the one being steered). */
+    val remoteControl by lazy { no.aura.cortex.AuraRemoteControl(AuraCortex.connect) }
+    val remoteTargets: List<AuraConnect.PairedDevice> get() =
+        if (env.remoteKeys != null) emptyList() else devices.filter { it.type == AuraConnect.DeviceType.TV }
+
+    /** A device's tailnet addresses, asked of AuraCore (set by the extensions when AuraCore is paired). */
+    internal var tailnetAddresses: (suspend (name: String, type: String) -> List<String>)? = null
+
+    /**
+     * Reaches a paired device: on the local network first, then through Tailscale at the addresses AuraCore knows
+     * for it. The device proves who it is either way, so a wrong address only fails.
+     */
+    suspend fun reach(deviceId: String): Boolean {
+        if (!started) return false
+        val local = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        connect.connect(deviceId) { local.complete(it) }
+        if (local.await()) return true
+        val device = connect.pairedDevices().firstOrNull { it.deviceId == deviceId } ?: return false
+        val addresses = runCatching { tailnetAddresses?.invoke(device.name, device.type.name) }.getOrNull().orEmpty()
+        if (addresses.isEmpty()) return false
+        val remote = kotlinx.coroutines.CompletableDeferred<Boolean>()
+        connect.connectVia(deviceId, addresses) { remote.complete(it) }
+        return remote.await()
+    }
 
     /** Every paired device we could play on (phones, pads, desktops, TVs — AuraPlay is any-to-any). */
     val playTargets: List<AuraConnect.PairedDevice> get() = if (started) connect.pairedDevices() else emptyList()
@@ -444,7 +505,6 @@ internal class AmpConnections(private val env: JvmEnv) {
             if (receiveArl) setOf(Permission.CREDENTIAL_RECEIVE) else emptySet()
         callback(if (approved && profiles.active == "main") Approval.Approve("main", permissions) else Approval.Deny)
         message = null
-        if (approved) refreshDevicesSoon()
     }
 
     fun closePairing() {

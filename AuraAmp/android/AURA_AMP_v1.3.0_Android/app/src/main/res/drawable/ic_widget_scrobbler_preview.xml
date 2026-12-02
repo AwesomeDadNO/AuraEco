@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <!-- Warm dark charcoal inner fill -->
+    <path
+        android:fillColor="#3A3531"
+        android:pathData="M24,4A20,20 0 1,0 24,44A20,20 0 1,0 24,4Z"/>
+    <!-- Muted track ring -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#5E5854"
+        android:strokeWidth="3.2"
+        android:pathData="M24,4.5A19.5,19.5 0 1,1 23.99,4.5Z"/>
+    <!-- Bold active #FF7A00 progress arc (~65% for picker preview) -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF7A00"
+        android:strokeWidth="4.4"
+        android:strokeLineCap="round"
+        android:pathData="M24,4.5A19.5,19.5 0 1,1 7.6,34.6"/>
+    <!-- Centered crisp white pause bars -->
+    <path
+        android:fillColor="#EEF3F5"
+        android:pathData="M18.2,16.5h4v15h-4zM25.8,16.5h4v15h-4z"/>
+</vector>

@@ -122,6 +122,14 @@ internal class LocalProfileSync(private val env: JvmEnv) {
         if (simklOffer?.device == device) declineSimkl()
     }
 
+    fun disconnectDevice(device: String) {
+        val detached = links.filter { it.device == device }.map { it.profile }.toSet()
+        saveLinks(links.filterNot { it.device == device })
+        projections = projections - detached
+        if (offer?.device == device) decline()
+        if (simklOffer?.device == device) declineSimkl()
+    }
+
     fun register(connect: AuraConnect) {
         connect.registerCommand(CONNECTIONS_OFFER, null) { context, respond ->
             env.callbackExecutor.execute {

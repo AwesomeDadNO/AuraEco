@@ -314,6 +314,9 @@ fun SettingsScreen() {
                         }
                     }
 
+                    // Module 2b: photo backup to the profile on AuraCore
+                    com.aura.amp.ui.components.PhotoBackupCard()
+
                     // Module 3: AuraRemote (ARC / AuraConnect)
                     Box(
                         modifier = Modifier

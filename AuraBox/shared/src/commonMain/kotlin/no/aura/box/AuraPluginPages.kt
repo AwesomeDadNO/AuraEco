@@ -165,19 +165,15 @@ internal data class PluginItem(
 ) {
     fun toTmdbTitle(): TmdbTitle? {
         val rawId = id ?: return null
-        val (mediaType, idInt) = if (rawId.startsWith("tmdb:")) {
-            val parsedType = if (type == "series" || type == "tv") MediaType.TV else MediaType.MOVIE
-            val parsedId = rawId.removePrefix("tmdb:").toIntOrNull() ?: return null
-            parsedType to parsedId
-        } else {
-            val parsedId = rawId.toIntOrNull() ?: return null
-            val parsedType = if (type == "series" || type == "tv") MediaType.TV else MediaType.MOVIE
-            parsedType to parsedId
+        val ref = TitleRef.parse(rawId) ?: run {
+            val mediaType = if (type.equals("series", ignoreCase = true) || type.equals("tv", ignoreCase = true)) MediaType.TV else MediaType.MOVIE
+            val id = rawId.removePrefix("tmdb:").toIntOrNull()?.takeIf { it > 0 } ?: return null
+            TitleRef(mediaType, id)
         }
         val pPath = tmdbPath(image)
         val bPath = tmdbPath(backdrop) ?: pPath
         return TmdbTitle(
-            ref = TitleRef(mediaType, idInt),
+            ref = ref,
             title = title,
             overview = description.orEmpty(),
             posterPath = pPath,
@@ -226,7 +222,7 @@ internal fun PluginDocumentPage(
                 backdrop = if (rawBackdrop?.startsWith("/") == true || rawBackdrop?.contains("/t/p/") == true) rawBackdrop else page.itemUrl(rawBackdrop),
                 stream = page.itemUrl(row["stream"]),
                 group = pluginText(row["group"], 60),
-                id = pluginText(row["id"] ?: row["imdbId"] ?: row["tmdbId"], 60),
+                id = pluginText(row["tmdbId"] ?: row["tmdb_id"] ?: row["id"] ?: row["imdbId"], 60),
                 type = pluginText(row["type"], 20),
                 year = pluginText(row["year"] ?: row["releaseYear"], 10),
                 rating = (row["rating"] as? Number)?.toDouble() ?: (row["voteAverage"] as? Number)?.toDouble(),

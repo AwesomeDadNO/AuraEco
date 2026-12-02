@@ -62,7 +62,10 @@ type Server struct {
 	media         *media.Service
 	TailscaleNode *network.TailscaleNode
 	AMC           *amc.Service
-	AuraSync      *aurasync.Service
+	// root is the whole handler, so an AuraConnect operation is carried out exactly as its route would be.
+	root     atomic.Pointer[http.Handler]
+	photos   photoStore
+	AuraSync *aurasync.Service
 
 	Port                    int
 	TLSPort                 int    // HTTPS on the home network (0: off)
@@ -125,6 +128,18 @@ func (s *Server) Handler() http.Handler {
 
 	// API Status & Setup
 	mux.HandleFunc("GET /api/v1/state", s.state)
+	// AuraConnect: hello, operations and pushes for every channel (AURACONNECT.md).
+	mux.HandleFunc("GET /api/v1/connect", s.connectHello)
+	mux.HandleFunc("POST /api/v1/connect/call", s.connectCall)
+	mux.HandleFunc("GET /api/v1/connect/events", s.connectEvents)
+	mux.HandleFunc("GET /api/v1/photos", s.photosList)
+	mux.HandleFunc("POST /api/v1/photos", s.photoUpload)
+	mux.HandleFunc("GET /api/v1/photos/{id}", s.photoFile)
+	mux.HandleFunc("DELETE /api/v1/photos/{id}", s.photoDelete)
+	mux.HandleFunc("GET /api/v1/photos/{id}/thumb", s.photoThumb)
+	mux.HandleFunc("PUT /api/v1/photos/{id}/thumb", s.photoPutThumb)
+	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}", s.photoLink(false))
+	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}/thumb", s.photoLink(true))
 	mux.Handle("GET /api/v1/system/status", s.requireAdmin(s.getSystemStatus))
 	mux.HandleFunc("POST /api/v1/setup", s.setup)
 	mux.HandleFunc("POST /api/v1/login", s.login)
@@ -155,6 +170,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/link/invite", s.requireDevice(s.deviceNewCode))
 	mux.Handle("GET /api/v1/link/me", s.requireDevice(s.linkMe))
 	mux.Handle("GET /api/link/me", s.requireDevice(s.linkMe))
+	mux.Handle("GET /api/v1/link/devices", s.requireDevice(s.linkDevices))
 
 	// Delta Sync API & AuraSync Module
 	if s.AuraSync != nil {
@@ -216,7 +232,9 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 
-	return securityHeaders(mux)
+	var root http.Handler = securityHeaders(mux)
+	s.root.Store(&root)
+	return root
 }
 
 // ---- UI Handlers ---------------------------------------------------------

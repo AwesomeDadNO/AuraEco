@@ -18,9 +18,9 @@ internal object Catalog {
     private val repo: TmdbRepository = if (config.isConfigured) CachingTmdbRepository(http, config) else NotConfiguredTmdbRepository
     val configured get() = config.isConfigured
 
-    suspend fun load() = coroutineScope {
-        val movies = async { repo.feed(Feed.TRENDING_MOVIE) }
-        val series = async { repo.feed(Feed.TRENDING_TV) }
+    suspend fun load(page: Int = 1) = coroutineScope {
+        val movies = async { repo.feed(Feed.TRENDING_MOVIE, page) }
+        val series = async { repo.feed(Feed.TRENDING_TV, page) }
         Sections(movies.await(), series.await())
     }
 

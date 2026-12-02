@@ -110,9 +110,9 @@ func (s *Server) moduleGate(a core.Access, fn http.HandlerFunc) http.Handler {
 }
 
 func (s *Server) registerCoreRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/events", s.requireAdmin(s.getEvents))
-	mux.Handle("DELETE /api/v1/events", s.requireAdmin(s.clearEvents))
-	mux.Handle("GET /api/v1/events/stream", s.requireAdmin(s.eventStream))
+	mux.Handle("GET /api/v1/eventlog", s.requireAdmin(s.getEvents))
+	mux.Handle("DELETE /api/v1/eventlog", s.requireAdmin(s.clearEvents))
+	mux.Handle("GET /api/v1/eventlog/stream", s.requireAdmin(s.eventStream))
 	mux.Handle("GET /api/v1/model", s.requireAdmin(s.getModel))
 	mux.Handle("GET /api/v1/modules", s.requireAdmin(s.getModules))
 	mux.Handle("PUT /api/v1/modules/{id}", s.requireAdmin(s.putModule))

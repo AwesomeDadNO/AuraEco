@@ -11,6 +11,7 @@ import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.core.content.ContextCompat
 import com.aura.amp.AuraMediaService
+import com.aura.amp.AuraWidgetEngine
 import com.google.common.util.concurrent.ListenableFuture
 import com.aura.amp.AuraConnectManager
 import com.aura.amp.data.DownloadManager
@@ -128,6 +129,17 @@ object AudioPlayerManager {
         _shuffle.value = state.shuffle
         _repeatMode.value = state.repeatMode
         _queue.value = items
+        appContext?.let { ctx ->
+            val posMs = (remoteFraction(state) * _durationMs.value).toLong()
+            AuraWidgetEngine.syncFromPlayer(
+                context = ctx,
+                track = _currentTrack.value,
+                playing = state.playing,
+                positionMs = posMs,
+                durationMs = state.durationMs,
+                castDeviceName = AuraConnectManager.connectedTo.value?.name,
+            )
+        }
     }
 
     private fun leaveMirror() {
@@ -141,6 +153,15 @@ object AudioPlayerManager {
             _shuffle.value = s.shuffle
             _repeatMode.value = s.repeat
             _queue.value = baseQueue.ifEmpty { s.queue }
+            appContext?.let { ctx ->
+                AuraWidgetEngine.syncFromPlayer(
+                    context = ctx,
+                    track = s.track,
+                    playing = _isPlaying.value,
+                    positionMs = mediaController?.currentPosition?.coerceAtLeast(0L) ?: (s.progress * s.durationMs).toLong(),
+                    durationMs = s.durationMs,
+                )
+            }
         }
         localSnapshot = null
     }
@@ -421,8 +442,24 @@ object AudioPlayerManager {
             .setTitle(track?.title ?: "AURA AMP")
             .setArtist(track?.artist ?: "")
             .setAlbumTitle(track?.album ?: "")
-            .apply { track?.coverUrl?.takeIf { it.startsWith("https://") }?.let { setArtworkUri(Uri.parse(it)) } }
+            .apply {
+                track?.coverUrl?.takeIf { it.startsWith("https://") || it.startsWith("http://") }
+                    ?.let { setArtworkUri(Uri.parse(it)) }
+            }
             .build()
+        val localPath = if (targetUrl.startsWith("/")) targetUrl else null
+        (context ?: appContext)?.let { ctx ->
+            if (track != null) {
+                AuraWidgetEngine.syncFromPlayer(
+                    context = ctx,
+                    track = track,
+                    playing = !startPaused,
+                    positionMs = startAtMs.coerceAtLeast(0L),
+                    durationMs = if (track.durationSeconds > 0) track.durationSeconds * 1000L else 0L,
+                    localFilePath = localPath,
+                )
+            }
+        }
         val mediaUri = if (targetUrl.startsWith("/")) Uri.fromFile(File(targetUrl)) else Uri.parse(targetUrl)
         val item = MediaItem.Builder().setUri(mediaUri).setMediaMetadata(metadata).build()
         val controller = mediaController
@@ -474,22 +511,43 @@ object AudioPlayerManager {
         mediaController?.let { if (it.isPlaying) it.pause() else it.play() }
     }
 
+    private var lastWidgetMirrorTickMs: Long = 0L
+
     fun seekToFraction(fraction: Float) {
+        val clamped = fraction.coerceIn(0f, 1f)
         if (mirroring) {
-            AuraConnectManager.seek((_durationMs.value * fraction.coerceIn(0f, 1f)).toLong())
-            _progressFraction.value = fraction.coerceIn(0f, 1f)
+            val targetMs = (_durationMs.value * clamped).toLong()
+            AuraConnectManager.seek(targetMs)
+            _progressFraction.value = clamped
+            appContext?.let { AuraWidgetEngine.syncProgress(it, targetMs, _durationMs.value, _isPlaying.value) }
             return
         }
         mediaController?.let { controller ->
             if (controller.duration > 0) {
-                controller.seekTo((controller.duration * fraction).toLong())
-                _progressFraction.value = fraction
+                val targetMs = (controller.duration * clamped).toLong()
+                controller.seekTo(targetMs)
+                _progressFraction.value = clamped
+                appContext?.let { AuraWidgetEngine.syncProgress(it, targetMs, controller.duration, controller.isPlaying) }
             }
         }
     }
 
     fun updateProgress() {
-        if (mirroring) { remoteAnchor?.let { _progressFraction.value = remoteFraction(it) }; return }
+        if (mirroring) {
+            remoteAnchor?.let { anchor ->
+                val frac = remoteFraction(anchor)
+                _progressFraction.value = frac
+                val now = System.currentTimeMillis()
+                if (now - lastWidgetMirrorTickMs >= 1000L) {
+                    lastWidgetMirrorTickMs = now
+                    appContext?.let { ctx ->
+                        val posMs = (frac * anchor.durationMs).toLong()
+                        AuraWidgetEngine.syncProgress(ctx, posMs, anchor.durationMs, anchor.playing)
+                    }
+                }
+            }
+            return
+        }
         mediaController?.let { controller ->
             if (controller.duration > 0) {
                 _durationMs.value = controller.duration.coerceAtLeast(1000L)

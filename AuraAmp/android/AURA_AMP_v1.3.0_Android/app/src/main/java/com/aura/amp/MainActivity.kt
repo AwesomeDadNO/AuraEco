@@ -27,6 +27,8 @@ class MainActivity : ComponentActivity() {
         AuraNotificationManager.init(applicationContext)
         SpotifyAuthManager.init(applicationContext)
         com.aura.amp.ui.theme.AuraPalette.init(applicationContext)
+        com.aura.amp.repository.PhotoBackup.schedule(applicationContext)
+        com.aura.amp.repository.PhotoBackup.runNow(applicationContext)
 
         // Request System Notification permission on Android 13+ (SDK 33)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -56,6 +58,10 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (intent?.getBooleanExtra(AuraWidgetEngine.EXTRA_OPEN_PLAYER, false) == true) {
+            AuraWidgetEngine.requestOpenPlayer()
+            intent.removeExtra(AuraWidgetEngine.EXTRA_OPEN_PLAYER)
+        }
         val uri = intent?.data
         if (uri != null && uri.scheme == "auraamp" && uri.host == "spotify") {
             val code = uri.getQueryParameter("code")

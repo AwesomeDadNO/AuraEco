@@ -280,3 +280,39 @@ func (s *Server) tailnetOAuthTest(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "detail": "OAuth client accepted."})
 }
+
+// GET /api/v1/link/devices (paired device): the household's other paired devices and, where they are on the
+// built-in tailnet, their tailnet addresses. Apps use it to reach each other away from home: AuraPlay and the
+// remote go to <address>:47131 over Tailscale when the local network has no route.
+func (s *Server) linkDevices(w http.ResponseWriter, r *http.Request) {
+	me := deviceFrom(r)
+	cfg := s.store.Get()
+	var nodes []network.TailnetDevice
+	tailnet := cfg.Tailscale.OAuthClientID != "" && cfg.Tailscale.OAuthClientSecret != ""
+	if tailnet {
+		ctx, cancel := context.WithTimeout(r.Context(), 6*time.Second)
+		nodes, _ = s.deviceKeys(cfg.Tailscale).Devices(ctx)
+		cancel()
+	}
+	out := make([]map[string]any, 0, len(cfg.Devices))
+	for _, d := range cfg.Devices {
+		if d.ID == me.ID {
+			continue
+		}
+		row := map[string]any{"id": d.ID, "name": d.Name, "type": d.Type, "online": false, "addresses": []string{}}
+		if !d.TailnetBlocked {
+			var addrs []string
+			for _, n := range nodesOf(d, nodes) {
+				addrs = append(addrs, n.Addresses...)
+				if n.Online {
+					row["online"] = true
+				}
+			}
+			if addrs != nil {
+				row["addresses"] = addrs
+			}
+		}
+		out = append(out, row)
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"tailnet": tailnet, "port": 47131, "devices": out})
+}

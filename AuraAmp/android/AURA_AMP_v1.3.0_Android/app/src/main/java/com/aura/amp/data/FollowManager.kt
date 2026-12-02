@@ -49,7 +49,35 @@ object FollowManager {
 
         _followedArtists.value = current
         save(context, current)
+        val artist = if (isNowFollowing) current.first() else FollowedArtist(name, cover, id)
+        com.aura.amp.repository.AuraSyncManager.syncFollow(context, artist, isNowFollowing)
+        if (!isNowFollowing) rememberSynced(context, syncedIds(context) - syncId(artist))
         return isNowFollowing
+    }
+
+    /** The artist's id in AuraSync (a liked "artist"): the source id, or its name where there is none. */
+    fun syncId(a: FollowedArtist) = a.id.ifBlank { "name:" + a.name.trim().lowercase() }
+
+    private const val PREF_SYNCED = "aura_followed_synced"
+    private fun syncedIds(context: Context): Set<String> =
+        context.getSharedPreferences("aura_data", Context.MODE_PRIVATE).getStringSet(PREF_SYNCED, emptySet()).orEmpty()
+    private fun rememberSynced(context: Context, ids: Set<String>) =
+        context.getSharedPreferences("aura_data", Context.MODE_PRIVATE).edit().putStringSet(PREF_SYNCED, ids).apply()
+
+    /**
+     * Merges the profile's followed artists from AuraCore. An artist followed here that AuraCore has never seen is
+     * kept (and returned, to be sent up); one AuraCore had before but no longer has was unfollowed on another device.
+     */
+    fun mergeRemote(context: Context, remote: List<FollowedArtist>): List<FollowedArtist> {
+        val known = syncedIds(context)
+        val remoteIds = remote.map(::syncId).toSet()
+        val localOnly = _followedArtists.value.filter { syncId(it) !in remoteIds && syncId(it) !in known }
+        val merged = localOnly + remote.map { r -> _followedArtists.value.firstOrNull { syncId(it) == syncId(r) }?.let { l ->
+            l.copy(cover = r.cover.ifBlank { l.cover }) } ?: r }
+        _followedArtists.value = merged
+        save(context, merged)
+        rememberSynced(context, merged.map(::syncId).toSet())
+        return localOnly
     }
 
     private fun save(context: Context, list: List<FollowedArtist>) {

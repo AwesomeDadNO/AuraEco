@@ -13,6 +13,7 @@ import no.aura.compat.Executor
  * hands playback to an external player.
  */
 interface JvmEnv {
+    val hasLocalNetworkAccess: Boolean get() = true
     /** Built-in Tailscale (desktop, Android); null where the platform has none. */
     val tailnet: TailnetLink? get() = null
     fun auraCoreRoute(base: String): String? = tailnet?.route(base)
@@ -38,6 +39,18 @@ interface JvmEnv {
     @Composable fun ScreensaverVideo(resourcePath: String, modifier: androidx.compose.ui.Modifier) {}
     fun setMusicFullscreen(enabled: Boolean) {}
     val spotify: SpotifyRedirect
+    /** The TV's own keys, steered from a phone, tablet or computer over AuraConnect; null where this device is the remote. */
+    val remoteKeys: RemoteKeys? get() = null
+    /** Drawn once by the app shell, so [remoteKeys] knows the screen it presses keys on. */
+    @Composable fun RemoteHost() {}
+}
+
+/** Presses keys and types text on this device for a paired remote (key names are AuraRemoteKey's). */
+interface RemoteKeys {
+    fun press(key: String, hold: Boolean): Boolean
+    fun type(text: String): Boolean
+    /** A short name for what is on screen, or null. */
+    fun showing(): String? = null
 }
 
 /** Cache a verified phone-local AuraPlay source and return a local playback URL. */

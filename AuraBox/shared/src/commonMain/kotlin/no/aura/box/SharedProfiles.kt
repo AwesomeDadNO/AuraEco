@@ -2,6 +2,8 @@ package no.aura.box
 
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Apps
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.foundation.clickable
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.Image
@@ -37,9 +39,6 @@ import kotlin.time.Clock
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -113,7 +112,7 @@ internal class LocalProfiles(private val store: KeyValueStore,
 
     private fun archiveKeys(): List<String> {
         val day = Clock.System.todayIn(TimeZone.currentSystemDefault()).toEpochDays()
-        return listOf("watchlist", "liked", "watched-episodes", "video-resume", "music-playlists", "music-favorites", "music-artists") + portableSportsKeys +
+        return listOf("watchlist", "liked", "watched-episodes", "video-resume", "music-playlists", "music-favorites", "music-artists") + listOf(AuraAppearance.profileKey) + portableSportsKeys +
             PlaybackMedium.entries.flatMap { medium ->
                 val total = "playback.seconds.${medium.name}"
                 listOf(total) + (day - 6..day).map { "$total.day.$it" }
@@ -156,6 +155,7 @@ internal class LocalProfiles(private val store: KeyValueStore,
         archiveKeys().forEach { key ->
             (data.opt(key) as? String)?.takeIf { it.length <= 1_000_000 }?.let { scoped.put(key, it) }
         }
+        localRevision++
         (root.opt("photo") as? String)?.takeIf { it.length <= 180_000 && imageBytes(it) != null }
             ?.let { setPhoto(id, it.takeIf(String::isNotEmpty)) }
         return true
@@ -256,13 +256,25 @@ internal class LocalProfiles(private val store: KeyValueStore,
 
     fun options(profile: LocalProfile): ProfileOptions = decodeProfileOptions(
         store.get("profiles.age.${profile.id}"), store.get("profiles.identity.${profile.id}"),
-        store.get("profiles.anime.${profile.id}") == "true", store.get("profiles.settings.${profile.id}") == "true", profile.child)
+        store.get("profiles.anime.${profile.id}")?.toBoolean(), store.get("profiles.settings.${profile.id}") == "true",
+        profile.child, store.get("profiles.youthLimit.${profile.id}")?.toIntOrNull())
 
     fun saveOptions(id: String, options: ProfileOptions) {
         store.put("profiles.age.$id", options.age.name)
         store.put("profiles.identity.$id", options.identity.name)
         store.put("profiles.anime.$id", options.allowAnime.toString())
+        store.put("profiles.youthLimit.$id", options.youthLimit.toString())
         if (id != "main") store.put("profiles.settings.$id", (options.allowSettings && !options.restricted).toString())
+        localRevision++
+    }
+
+    fun appearance(id: String): AuraAppearance {
+        localRevision // The profile store itself is not observable.
+        return AuraAppearance.fromStored(storeFor(id).get(AuraAppearance.profileKey)) ?: AuraAppearance.Classic
+    }
+
+    fun setAppearance(id: String, appearance: AuraAppearance) {
+        storeFor(id).put(AuraAppearance.profileKey, appearance.name)
         localRevision++
     }
 
@@ -283,7 +295,7 @@ internal class LocalProfiles(private val store: KeyValueStore,
         store.put("aurasync.profile.$id", null)
         if (store.get("profiles.active") == id) store.put("profiles.active", null)
         entries = entries.filterNot { it.id == id }
-        listOf("age", "identity", "anime", "settings").forEach { store.put("profiles.$it.$id", null) }
+        listOf("age", "identity", "anime", "settings", "youthLimit").forEach { store.put("profiles.$it.$id", null) }
         if (defaultId == id) setDefault(null)
         save()
     }
@@ -329,6 +341,7 @@ internal val LocalAuraProfileSettings = staticCompositionLocalOf<(@Composable ()
 @Composable
 internal fun SharedProfileGate(
     platform: AuraPlatform,
+    onAppearanceChanged: (AuraAppearance) -> Unit,
     content: @Composable (AuraPlatform, LocalProfile, () -> Unit, (Boolean) -> Unit) -> Unit,
 ) {
     remember(platform) {
@@ -372,8 +385,9 @@ internal fun SharedProfileGate(
 
     val profile = active?.let { selected -> profiles.entries.firstOrNull { it.id == selected.id } }
     SideEffect {
+        val policy = profile?.let(profiles::options)
         platform.extensions?.selectAuraStoreProfile(profile?.let { profiles.remoteId(it.id) } ?: "p_admin",
-            profile?.let { profiles.options(it).restricted } != false)
+            policy?.restricted != false, policy)
         profile?.let { platform.extensions?.selectMusicProfile(it.id) }
     }
     LaunchedEffect(profile?.id) {
@@ -385,183 +399,187 @@ internal fun SharedProfileGate(
     val profileMusicEnabled = if (profile?.id == "main") allowMusic else personalAmpChanged ?:
         (profile?.let { profiles.storeFor(it.id).get("module.amp")?.let { value -> value != "false" } } ?: allowMusic)
     platform.extensions?.Startup(musicAvailable && profileMusicEnabled && !splash && !picker)
+    val appearance = profile?.let { profiles.appearance(it.id) } ?: AuraAppearance.Classic
+    LaunchedEffect(appearance) { onAppearanceChanged(appearance) }
     if (splash) {
-        BrandSplash("AuraBox", progress.value, Backdrop)
+        BrandSplash("AuraBox", progress.value, appearance.splashBackdrop)
         return
     }
-    val ext = platform.extensions
-    ext?.BindLocalProfiles(profile?.id == "main" && !picker, profiles::backupRows, profiles::archiveByRemoteId,
-        profiles::applyArchive, profiles::refreshLocal,
-        parentalPin = ParentalPinAccess(profiles::parentalPinVerifier, profiles::setPin, profiles::importParentalPin),
-        updateAge = profiles::updateImportedAge)
-    val backupServer = ext?.auraSyncServer
-    val autoSync = ext?.auraAutoSync == true
-    val catalogBackup = profiles.backupRows()
-    LaunchedEffect(backupServer, catalogBackup, profile?.id, autoSync) {
-        if (!autoSync || backupServer == null || profile?.id != "main" || picker || ext == null) return@LaunchedEffect
-        val signature = catalogBackup.toString()
-        val key = "aurasync.$backupServer.registeredProfiles"
-        while (platform.store.get(key) != signature) {
-            val known = ext.fetchAuraProfileBackup() as? AuraProfileBackupResult.Loaded
-            if (known != null) {
-                val existing = known.profiles.mapTo(mutableSetOf()) { it.id }
-                if (catalogBackup.any { it.id !in existing }) {
-                    existing += ext.managedAuraProfiles()?.aliases.orEmpty().keys
-                }
-                val incoming = catalogBackup.filter { it.id !in existing }
-                if (incoming.isEmpty() || ext.saveAuraProfileBackup(incoming) is AuraProfileBackupResult.Loaded) {
-                    platform.store.put(key, signature)
-                    break
-                }
-            }
-            delay(120_000)
-        }
-    }
-    val backupDone: (String) -> Boolean = { platform.store.get("aurasync.$it.profileSetup") == "true" }
-    val finishBackup: (String) -> Unit = { platform.store.put("aurasync.$it.profileSetup", "true") }
-    if (backupServer != null && (!profiles.hasPin || !picker) && (profile == null || profile.id == "main")) {
-        AuraProfileRestore(backupServer, backupDone, finishBackup,
-            fetch = { ext.fetchAuraProfileBackup() }, restore = profiles::restore, showSettingsButton = false)
-    }
-    if (picker || profile == null) {
-        ProfilePicker(profiles.entries.sortedBy { it.id != profiles.defaultId }, photo = profiles::photo, options = profiles::options, canCancel = profile != null,
-            select = { next ->
-                val switch = {
-                    if (next.id != profile?.id) {
-                        platform.extensions?.closeProfilePlayback()
-                        platform.extensions?.selectMusicProfile(next.id)
+    AuraAppearanceTheme(appearance) {
+        val ext = platform.extensions
+        ext?.BindLocalProfiles(profile?.id == "main" && !picker, profiles::backupRows, profiles::archiveByRemoteId,
+            profiles::applyArchive, profiles::refreshLocal,
+            parentalPin = ParentalPinAccess(profiles::parentalPinVerifier, profiles::setPin, profiles::importParentalPin),
+            updateAge = profiles::updateImportedAge)
+        val backupServer = ext?.auraSyncServer
+        val autoSync = ext?.auraAutoSync == true
+        val catalogBackup = profiles.backupRows()
+        LaunchedEffect(backupServer, catalogBackup, profile?.id, autoSync) {
+            if (!autoSync || backupServer == null || profile?.id != "main" || picker || ext == null) return@LaunchedEffect
+            val signature = catalogBackup.toString()
+            val key = "aurasync.$backupServer.registeredProfiles"
+            while (platform.store.get(key) != signature) {
+                val known = ext.fetchAuraProfileBackup() as? AuraProfileBackupResult.Loaded
+                if (known != null) {
+                    val existing = known.profiles.mapTo(mutableSetOf()) { it.id }
+                    if (catalogBackup.any { it.id !in existing }) {
+                        existing += ext.managedAuraProfiles()?.aliases.orEmpty().keys
                     }
-                    profiles.setActive(next.id); active = next; picker = false
-                }
-                val unlockProfile = {
-                    if (next.id != "main" && !next.child && profiles.hasPersonalPin(next.id)) personalUnlock = next to switch
-                    else switch()
-                }
-                if (requiresParentalProfilePin(profiles.hasPin, profile?.child == true, next.child, next.id == "main")) requirePin(unlockProfile)
-                else unlockProfile()
-            },
-            openManagement = {
-                if (profiles.hasPin) requirePin { personal = false; manage = true }
-                else if (profile == null || profile.id == "main") { personal = false; manage = true }
-            },
-            cancel = { picker = false },
-        )
-    } else {
-        key(profile.id, profiles.revision) {
-            val options = profiles.options(profile)
-            val portrait = ProfilePortrait(profile.avatar, profiles.photo(profile.id))
-            val owner = profile.id == "main"
-            val personalProfile: () -> Unit = { personal = true; manage = true }
-            val choose = { picker = true }
-            val record = remember(profiles, profile.id) {
-                { medium: PlaybackMedium, seconds: Long -> profiles.record(profile.id, medium, seconds) }
-            }
-            if (profile.child) {
-                val childPlatform = remember(platform, profile.id) {
-                    object : AuraPlatform by platform {
-                        override val store = profiles.storeFor(profile.id)
-                        override val extensions = platform.extensions?.let { ProfileVideoExtensions(it) }
+                    val incoming = catalogBackup.filter { it.id !in existing }
+                    if (incoming.isEmpty() || ext.saveAuraProfileBackup(incoming) is AuraProfileBackupResult.Loaded) {
+                        platform.store.put(key, signature)
+                        break
                     }
                 }
-                CompositionLocalProvider(LocalPlatform provides childPlatform, LocalPlaybackAccounting provides record,
-                    LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfileSettingsAccess provides false,
-                    LocalOpenProfileManager provides personalProfile, LocalProfilePortrait provides portrait) {
-                    val childLibrary = remember(childPlatform, profiles.localRevision) { Library(childPlatform.store) }
-                    if (musicAvailable) childPlatform.extensions?.MusicPlaybackAccounting()
-                    ChildProfileHome(profile.name, options, childLibrary, childPlatform.extensions, musicAvailable && profileMusicEnabled, choose)
-                }
-            } else {
-                val scoped = remember(platform, profile.id) {
-                    if (profile.id == "main") platform else object : AuraPlatform by platform {
-                        override val store = profiles.storeFor(profile.id)
-                        override val extensions: AuraExtensions? = platform.extensions?.let { ProfileVideoExtensions(it, allowPlaybackSettings = true) }
-                        override val apps: AppCatalog? = null
-                    }
-                }
-                CompositionLocalProvider(LocalPlatform provides scoped, LocalPlaybackAccounting provides record) {
-                    scoped.extensions?.MusicPlaybackAccounting()
-                    val profileSettings: (@Composable () -> Unit)? = if (profile.id == "main" && ext != null) {
-                        {
-                            AuraSyncSettings(ext, profiles.backupRows(), profiles::archiveByRemoteId,
-                                restore = profiles::applyArchive,
-                                removeLocal = profiles::removeByRemoteId,
-                                onRestored = profiles::reload,
-                                settings = {
-                                    AuraPortableSettings(I18n.language, platform.store.get("module.amp") != "false",
-                                        false, platform.store.get("module.anime") != "false",
-                                        platform.store.get("module.auraHome") != "false").encode()
-                                },
-                                applySettings = { data ->
-                                    val settings = AuraPortableSettings.decode(data)
-                                    if (settings == null) false else {
-                                        platform.store.put("language", settings.language.code)
-                                        platform.store.put("module.amp", settings.amp.toString())
-                                        platform.store.put("module.anime", settings.anime.toString())
-                                        platform.store.put("module.auraHome", settings.auraHome.toString())
-                                        I18n.language = settings.language
-                                        allowMusic = settings.amp
-                                        profiles.reload()
-                                        true
-                                    }
-                                })
-                        }
-                    } else null
-                    val openProfile: () -> Unit = { if (profiles.hasPin) requirePin { personal = false; manage = true } else { personal = false; manage = true } }
-                    CompositionLocalProvider(LocalAuraProfileSettings provides profileSettings,
-                        LocalOpenProfileManager provides personalProfile, LocalOpenUsers provides openProfile.takeIf { profile.id == "main" }, LocalProfileSettingsAccess provides owner, LocalAuraProfileRevision provides profiles.localRevision,
-                        LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfilePortrait provides portrait) {
-                        content(scoped, profile, choose) { if (owner) allowMusic = it else personalAmpChanged = it }
-                    }
-                }
+                delay(120_000)
             }
         }
-    }
-
-    pinAction?.let { action ->
-        ParentPinDialog(setup = false, dismiss = { pinAction = null }) {
-            if (!profiles.verifyPin(it)) false else { pinAction = null; action(); true }
+        val backupDone: (String) -> Boolean = { platform.store.get("aurasync.$it.profileSetup") == "true" }
+        val finishBackup: (String) -> Unit = { platform.store.put("aurasync.$it.profileSetup", "true") }
+        if (backupServer != null && (!profiles.hasPin || !picker) && (profile == null || profile.id == "main")) {
+            AuraProfileRestore(backupServer, backupDone, finishBackup,
+                fetch = { ext.fetchAuraProfileBackup() }, restore = profiles::restore, showSettingsButton = false)
         }
-    }
-    personalUnlock?.let { (target, action) ->
-        ParentPinDialog(setup = false, dismiss = { personalUnlock = null }, personal = true) {
-            if (!profiles.verifyPersonalPin(target.id, it)) false else { personalUnlock = null; action(); true }
-        }
-    }
-    if (creatingPin) {
-        ParentPinDialog(setup = true, dismiss = { creatingPin = false; newPinAction = null }) {
-            if (!profiles.setPin(it)) false else {
-                creatingPin = false
-                val next = newPinAction
-                newPinAction = null
-                next?.invoke()
-                true
-            }
-        }
-    }
-    if (ext != null && profile?.id == "main" && !picker) {
-        ProfileBackupReceiver(ext) { id, archive ->
-            if (profiles.applyArchive(id, archive)) { picker = true; true } else false
-        }
-    }
-    if (manage && !creatingPin) {
-        ProfileManager(profiles, personal = personal, dismiss = { manage = false },
-            changePin = { creatingPin = true; newPinAction = null },
-            remove = { id ->
-                val removeProfile = {
-                    if (id != "main") {
-                        if (active?.id == id) {
+        if (picker || profile == null) {
+            ProfilePicker(profiles.entries.sortedBy { it.id != profiles.defaultId }, photo = profiles::photo, options = profiles::options, canCancel = profile != null,
+                select = { next ->
+                    val switch = {
+                        if (next.id != profile?.id) {
                             platform.extensions?.closeProfilePlayback()
-                            active = null
-                            picker = true
-                            manage = false
+                            platform.extensions?.selectMusicProfile(next.id)
                         }
-                        profiles.remove(id)
+                        profiles.setActive(next.id); active = next; picker = false
+                    }
+                    val unlockProfile = {
+                        if (next.id != "main" && !next.child && profiles.hasPersonalPin(next.id)) personalUnlock = next to switch
+                        else switch()
+                    }
+                    if (requiresParentalProfilePin(profiles.hasPin, profile?.child == true, next.child, next.id == "main")) requirePin(unlockProfile)
+                    else unlockProfile()
+                },
+                openManagement = {
+                    if (profiles.hasPin) requirePin { personal = false; manage = true }
+                    else if (profile == null || profile.id == "main") { personal = false; manage = true }
+                },
+                cancel = { picker = false },
+            )
+        } else {
+            key(profile.id, profiles.revision) {
+                val options = profiles.options(profile)
+                val portrait = ProfilePortrait(profile.avatar, profiles.photo(profile.id))
+                val owner = profile.id == "main"
+                val personalProfile: () -> Unit = { personal = true; manage = true }
+                val choose = { picker = true }
+                val record = remember(profiles, profile.id) {
+                    { medium: PlaybackMedium, seconds: Long -> profiles.record(profile.id, medium, seconds) }
+                }
+                if (profile.child) {
+                    val childPlatform = remember(platform, profile.id) {
+                        object : AuraPlatform by platform {
+                            override val store = profiles.storeFor(profile.id)
+                            override val extensions = platform.extensions?.let { ProfileVideoExtensions(it) }
+                        }
+                    }
+                    CompositionLocalProvider(LocalPlatform provides childPlatform, LocalPlaybackAccounting provides record,
+                        LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfileSettingsAccess provides false,
+                        LocalOpenProfileManager provides personalProfile, LocalProfilePortrait provides portrait) {
+                        val childLibrary = remember(childPlatform, profiles.localRevision) { Library(childPlatform.store) }
+                        if (musicAvailable) childPlatform.extensions?.MusicPlaybackAccounting()
+                        ChildProfileHome(profile.name, options, childLibrary, childPlatform.extensions, musicAvailable && profileMusicEnabled, choose)
+                    }
+                } else {
+                    val scoped = remember(platform, profile.id) {
+                        if (profile.id == "main") platform else object : AuraPlatform by platform {
+                            override val store = profiles.storeFor(profile.id)
+                            override val extensions: AuraExtensions? = platform.extensions?.let { ProfileVideoExtensions(it, allowPlaybackSettings = true) }
+                            override val apps: AppCatalog? = null
+                        }
+                    }
+                    CompositionLocalProvider(LocalPlatform provides scoped, LocalPlaybackAccounting provides record) {
+                        scoped.extensions?.MusicPlaybackAccounting()
+                        val profileSettings: (@Composable () -> Unit)? = if (profile.id == "main" && ext != null) {
+                            {
+                                AuraSyncSettings(ext, profiles.backupRows(), profiles::archiveByRemoteId,
+                                    restore = profiles::applyArchive,
+                                    removeLocal = profiles::removeByRemoteId,
+                                    onRestored = profiles::reload,
+                                    settings = {
+                                        AuraPortableSettings(I18n.language, platform.store.get("module.amp") != "false",
+                                            false, platform.store.get("module.anime") != "false",
+                                            platform.store.get("module.auraHome") != "false").encode()
+                                    },
+                                    applySettings = { data ->
+                                        val settings = AuraPortableSettings.decode(data)
+                                        if (settings == null) false else {
+                                            platform.store.put("language", settings.language.code)
+                                            platform.store.put("module.amp", settings.amp.toString())
+                                            platform.store.put("module.anime", settings.anime.toString())
+                                            platform.store.put("module.auraHome", settings.auraHome.toString())
+                                            I18n.language = settings.language
+                                            allowMusic = settings.amp
+                                            profiles.reload()
+                                            true
+                                        }
+                                    })
+                            }
+                        } else null
+                        val openProfile: () -> Unit = { if (profiles.hasPin) requirePin { personal = false; manage = true } else { personal = false; manage = true } }
+                        CompositionLocalProvider(LocalAuraProfileSettings provides profileSettings,
+                            LocalOpenProfileManager provides personalProfile, LocalOpenUsers provides openProfile.takeIf { profile.id == "main" }, LocalProfileSettingsAccess provides owner, LocalAuraProfileRevision provides profiles.localRevision,
+                            LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfilePortrait provides portrait) {
+                            content(scoped, profile, choose) { if (owner) allowMusic = it else personalAmpChanged = it }
+                        }
                     }
                 }
-                if (profile?.child == true && profiles.hasPin) requirePin(removeProfile) else removeProfile()
-            },
-            activeId = profile?.id, playlists = platform.extensions?.homeMusicPlaylists?.size ?: 0, platform = platform,
-        )
+            }
+        }
+
+        pinAction?.let { action ->
+            ParentPinDialog(setup = false, dismiss = { pinAction = null }) {
+                if (!profiles.verifyPin(it)) false else { pinAction = null; action(); true }
+            }
+        }
+        personalUnlock?.let { (target, action) ->
+            ParentPinDialog(setup = false, dismiss = { personalUnlock = null }, personal = true) {
+                if (!profiles.verifyPersonalPin(target.id, it)) false else { personalUnlock = null; action(); true }
+            }
+        }
+        if (creatingPin) {
+            ParentPinDialog(setup = true, dismiss = { creatingPin = false; newPinAction = null }) {
+                if (!profiles.setPin(it)) false else {
+                    creatingPin = false
+                    val next = newPinAction
+                    newPinAction = null
+                    next?.invoke()
+                    true
+                }
+            }
+        }
+        if (ext != null && profile?.id == "main" && !picker) {
+            ProfileBackupReceiver(ext) { id, archive ->
+                if (profiles.applyArchive(id, archive)) { picker = true; true } else false
+            }
+        }
+        if (manage && !creatingPin) {
+            ProfileManager(profiles, personal = personal, dismiss = { manage = false },
+                changePin = { creatingPin = true; newPinAction = null },
+                remove = { id ->
+                    val removeProfile = {
+                        if (id != "main") {
+                            if (active?.id == id) {
+                                platform.extensions?.closeProfilePlayback()
+                                active = null
+                                picker = true
+                                manage = false
+                            }
+                            profiles.remove(id)
+                        }
+                    }
+                    if (profile?.child == true && profiles.hasPin) requirePin(removeProfile) else removeProfile()
+                },
+                activeId = profile?.id, playlists = platform.extensions?.homeMusicPlaylists?.size ?: 0, platform = platform,
+            )
+        }
     }
 }
 
@@ -617,6 +635,22 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
         if (policy.allowAnime) add(Destination.Anime)
         if (musicEnabled && player != null) add(Destination.Music)
     }
+    val platform = LocalPlatform.current
+    val menuOrder = remember(platform.store) { MenuOrder(platform.store) }
+    val homeLabel = t(policy.age.label)
+    val menuItems = menuEntries(sections.sortedBy { if (it == Destination.Home) 0 else if (it == Destination.Likes) 1 else 2 },
+        player?.pluginPages.orEmpty(), homeLabel)
+    val orderedMenu = menuOrder.arrange(menuItems)
+    val searchFocus = remember { FocusRequester() }
+    var personalSettings by remember { mutableStateOf(false) }
+    var editMenu by remember { mutableStateOf(false) }
+    if (editMenu) MenuEditor(menuOrder, menuItems) { editMenu = false }
+    if (personalSettings) AlertDialog(
+        onDismissRequest = { personalSettings = false },
+        title = { Text(t("Settings")) },
+        text = { Pill(t("Menu editor")) { personalSettings = false; editMenu = true } },
+        confirmButton = { TextButton(t("Close")) { personalSettings = false } },
+    )
     val pluginPages = player?.pluginPages.orEmpty()
     var pluginKey by remember { mutableStateOf<String?>(null) }
     var showPlugins by remember { mutableStateOf(false) }
@@ -671,8 +705,6 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
             } }.mapNotNull { it.await() }
         }
     }
-    val platform = LocalPlatform.current
-    val homeLabel = t(policy.age.label)
     fun navigate(destination: Destination) {
         if (destination !in sections) return
         tab = destination
@@ -685,14 +717,19 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
         navigate(Destination.Home)
         pluginKey = page.key
     }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Backdrop)) {
+    fun openMenuItem(menuEntry: MenuEntry) {
+        sections.firstOrNull { it.name == menuEntry.id }?.let(::navigate)
+            ?: pluginPages.firstOrNull { "plugin:${it.key}" == menuEntry.id }?.let(::openPlugin)
+    }
+    BoxWithConstraints(Modifier.fillMaxSize().auraBackdrop(LocalAuraAppearance.current)) {
         val metrics = metricsFor(maxWidth, maxHeight)
         CompositionLocalProvider(LocalMetrics provides metrics, LocalHeroLibrary provides library) {
             val content: @Composable () -> Unit = {
                 Column(Modifier.fillMaxSize().padding(horizontal = metrics.gutter)) {
                     TopBar(tab, ::navigate, query, { query = it; selected = null },
                         t(if (tab == Destination.Music) "Search by artists, songs or albums" else "Search movies or series"),
-                        metrics.compact, platform, emptySet(), false, name, change, onAlert = {}, restrictedLabel = homeLabel)
+                        metrics.compact, platform, emptySet(), false, name, change, onAlert = {}, restrictedLabel = homeLabel,
+                        searchFocus = searchFocus, onPersonalSettings = if (!metrics.compact) ({ personalSettings = true }) else null)
                     Box(Modifier.weight(1f)) {
                         val title = selected
                         if (tab == Destination.Music) {
@@ -704,8 +741,8 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                             key(plugin.key) { player?.PluginPage(plugin, onOpenTitle = { selected = it }, policy = policy) }
                         } else if (query.isBlank() && showPlugins) {
                             PageColumn {
-                                pluginPages.forEach { page ->
-                                    item(page.key) { no.aura.box.ui.Pill(page.title, page.icon) { openPlugin(page) } }
+                                orderedMenu.forEach { entry ->
+                                    item(entry.id) { Pill(entry.label, entry.icon) { openMenuItem(entry) } }
                                 }
                             }
                         } else key(tab, query.isNotBlank()) {
@@ -736,26 +773,23 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
             if (metrics.compact) {
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     Box(Modifier.weight(1f)) { content() }
-                    NavigationBar(containerColor = SurfaceColor) {
-                        sections.forEach { destination ->
-                            val label = if (destination == Destination.Home) homeLabel else destination.short
-                            NavigationBarItem(tab == destination && selected == null && query.isBlank() && plugin == null && !showPlugins,
-                                { navigate(destination) }, { Icon(destination.icon, label) }, label = { Text(label) },
-                                colors = NavigationBarItemDefaults.colors(selectedIconColor = Brand, selectedTextColor = Brand,
-                                    indicatorColor = Color.Transparent))
+                    FloatingMenu(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
+                        orderedMenu.take(2).forEach { item ->
+                            FloatingMenuButton(item.icon, item.label, selected == null && query.isBlank() && !showPlugins &&
+                                (plugin?.let { "plugin:${it.key}" } ?: tab.name) == item.id) { openMenuItem(item) }
                         }
-                        if (pluginPages.isNotEmpty()) {
-                            val label = t("Plugins")
-                            NavigationBarItem(plugin != null || showPlugins,
-                                { navigate(Destination.Home); showPlugins = true },
-                                { Icon(Icons.Rounded.Apps, label) }, label = { Text(label) })
+                        FloatingMenuButton(Icons.Rounded.Search, t("Search"), query.isNotBlank()) { searchFocus.requestFocus() }
+                        FloatingMenuButton(Destination.More.icon, t("More"), showPlugins) {
+                            navigate(Destination.Home)
+                            showPlugins = true
                         }
+                        FloatingMenuButton(Destination.Settings.icon, t("Settings"), personalSettings) { personalSettings = true }
                     }
                 }
             } else {
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     SideMenu(sections, tab.takeIf { selected == null && query.isBlank() && plugin == null }, ::navigate, homeLabel,
-                        pluginPages = pluginPages, activePlugin = plugin?.key, onPlugin = ::openPlugin) {}
+                        pluginPages = pluginPages, activePlugin = plugin?.key, onPlugin = ::openPlugin, menuOrder = menuOrder) {}
                     Box(Modifier.weight(1f)) { content() }
                 }
             }
@@ -767,7 +801,7 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
 
 @Composable
 private fun ProfileSurface(content: @Composable ColumnScope.() -> Unit) {
-    Box(Modifier.fillMaxSize().background(Backdrop).windowInsetsPadding(WindowInsets.safeDrawing).padding(20.dp),
+    Box(Modifier.fillMaxSize().auraBackdrop(LocalAuraAppearance.current).windowInsetsPadding(WindowInsets.safeDrawing).padding(20.dp),
         contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 420.dp).fillMaxWidth().verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(12.dp), horizontalAlignment = Alignment.CenterHorizontally,
@@ -854,9 +888,11 @@ fun ProfileStatsCards(usage: List<Triple<String, Long, Long>>, liked: Int, playl
 @Composable
 fun AuraProfilePanel(avatar: Int, close: () -> Unit, photo: String? = null, content: @Composable ColumnScope.() -> Unit) {
     val shape = RoundedCornerShape(24.dp)
+    val fill = if (LocalAuraAppearance.current == AuraAppearance.Classic) LocalAuraAppearance.current.menu
+        else Color(0xFF171B20)
     Box(Modifier.fillMaxWidth().padding(12.dp), contentAlignment = Alignment.Center) {
         Column(Modifier.widthIn(max = 720.dp).fillMaxWidth().heightIn(max = 780.dp)
-            .clip(shape).background(Color(0xFF171B20)).border(1.dp, Color(0xFF42505A), shape)
+            .clip(shape).background(fill).border(1.dp, Color(0xFF42505A), shape)
             .verticalScroll(rememberScrollState())) {
             Box(Modifier.fillMaxWidth().height(154.dp)) {
                 Box(Modifier.fillMaxWidth().height(117.dp).clip(RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp))) {
@@ -867,7 +903,7 @@ fun AuraProfilePanel(avatar: Int, close: () -> Unit, photo: String? = null, cont
                     TextButton("×", close)
                 }
                 Box(Modifier.align(Alignment.BottomStart).padding(start = 22.dp).size(78.dp)
-                    .background(Color(0xFF171B20), CircleShape).padding(4.dp)) {
+                    .background(fill, CircleShape).padding(4.dp)) {
                     ProfilePhoto(avatar, photo, Modifier.fillMaxSize())
                 }
             }
@@ -898,6 +934,7 @@ private fun ProfileManager(
     var photo by remember(editing) { mutableStateOf(editing?.let(profiles::photo)) }
     var name by remember(editing) { mutableStateOf(selected?.name.orEmpty()) }
     var options by remember(editing) { mutableStateOf(selected?.let(profiles::options) ?: ProfileOptions()) }
+    var appearance by remember(editing) { mutableStateOf(editing?.let(profiles::appearance) ?: AuraAppearance.Classic) }
     var invalid by remember(editing) { mutableStateOf(false) }
     var deleting by remember { mutableStateOf<LocalProfile?>(null) }
     var personalPin by remember { mutableStateOf(false) }
@@ -933,6 +970,7 @@ private fun ProfileManager(
                 label = { Text(t("Profile name")) }, singleLine = true, isError = invalid)
             ProfileOptionsFields(options, canChooseAge = !personal && editing != "main" && (editing == null || editing != activeId),
                 canGrantSettings = false, canSetAnime = !personal) { options = it }
+            ProfileAppearanceField(appearance) { appearance = it }
             if (personal && selected != null && selected.id != "main" && !selected.child) {
                 Pill(t("Profile PIN")) { personalPin = true }
             }
@@ -977,6 +1015,7 @@ private fun ProfileManager(
                         if (id != null) {
                             profiles.setPhoto(id, photo)
                             profiles.saveOptions(id, options)
+                            profiles.setAppearance(id, appearance)
                         }
                         editing = id
                         invalid = false

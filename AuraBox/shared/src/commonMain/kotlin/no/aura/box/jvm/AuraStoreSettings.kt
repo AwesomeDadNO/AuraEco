@@ -206,19 +206,22 @@ internal fun UltraMaxStoreListing(plugin: no.aura.box.AuraStoreBuiltInPlugin) {
         Text("UltraMax", fontWeight = FontWeight.Bold, fontSize = 18.sp)
         Text(t("Playback fallback"), color = Color.LightGray)
         Pill(t(if (plugin.enabled) "Disable" else "Enable")) { plugin.setEnabled(!plugin.enabled) }
+        SharePluginButton("UltraMax", ultraMax = true)
     }
 }
 
 internal data class PluginSharing(
     val profiles: List<no.aura.box.AuraBackupProfile>,
     val share: (String, String?, String?) -> Boolean,
+    val shareUltraMax: ((String) -> Boolean)?,
 )
 
 internal val LocalPluginSharing = androidx.compose.runtime.staticCompositionLocalOf<PluginSharing?> { null }
 
 @Composable
-internal fun SharePluginButton(title: String, url: String? = null, manifest: String? = null) {
+internal fun SharePluginButton(title: String, url: String? = null, manifest: String? = null, ultraMax: Boolean = false) {
     val sharing = LocalPluginSharing.current ?: return
+    val share = if (ultraMax) sharing.shareUltraMax ?: return else { id: String -> sharing.share(id, url, manifest) }
     var open by remember(url, title) { mutableStateOf(false) }
     var error by remember(url, title) { mutableStateOf(false) }
     var recipient by remember(url, title) { mutableStateOf<String?>(null) }
@@ -233,11 +236,11 @@ internal fun SharePluginButton(title: String, url: String? = null, manifest: Str
                 if (sharing.profiles.isEmpty()) {
                     Text(t("Create another profile under Settings → Users to share this plugin."))
                 } else {
-                    Text(t("Shares the manifest link and its configuration. Saved account settings stay with your profile."))
+                    Text(t("Shares access and configuration for this plugin only."))
                 }
                 sharing.profiles.forEach { profile ->
                     Pill(profile.name + if (profile.age != no.aura.box.ProfileAge.ADULT) " · " + t(profile.age.label) else "") {
-                        error = !sharing.share(profile.id, url, manifest)
+                        error = !share(profile.id)
                         if (!error) {
                             recipient = profile.name
                             open = false

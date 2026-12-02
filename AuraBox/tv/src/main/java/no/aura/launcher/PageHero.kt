@@ -3,6 +3,7 @@ package no.aura.launcher
 import no.aura.box.t
 
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -261,6 +262,8 @@ internal fun HomeHeroCarousel(
     liked: Set<String>,
     onLike: (TmdbTitle) -> Unit,
     categoryFocus: FocusRequester,
+    compact: Boolean = false,
+    emptyLabel: String? = null,
     onOpen: (TmdbTitle) -> Unit,
 ) {
     var index by remember(items) { mutableIntStateOf(0) }
@@ -271,17 +274,13 @@ internal fun HomeHeroCarousel(
             index = nextHeroIndex(index, items.size)
         }
     }
-    val current = items.getOrNull(index) ?: return
+    val current = items.getOrNull(index)
+    if (current == null && emptyLabel == null) return
     val uri = LocalUriHandler.current
     val scope = rememberCoroutineScope()
     val play = entry ?: remember { FocusRequester() }
     val shape = RoundedCornerShape(22.dp)
     val text = Color(0xFFF9F8FF)
-    val detail = produceState<TmdbDetails?>(null, current.ref) {
-        value = null
-        value = (Catalog.details(current.ref) as? TmdbResult.Ok)?.value
-    }.value
-    val trailer = detail?.takeIf { it.ref == current.ref }?.trailerKey
     BoxWithConstraints(Modifier.fillMaxWidth().onPreviewKeyEvent { event ->
         when {
             event.type != KeyEventType.KeyDown || items.size < 2 -> false
@@ -291,7 +290,25 @@ internal fun HomeHeroCarousel(
         }
     }) {
         val peek = if (items.size > 1) maxWidth * .17f else 0.dp
-        val height = ((maxWidth - peek) * .515f).coerceIn(160.dp, 520.dp)
+        val fullHeight = ((maxWidth - peek) * .515f).coerceIn(160.dp, 520.dp)
+        val targetHeight = if (compact) (fullHeight * .62f).coerceAtLeast(160.dp) else fullHeight
+        val height = if (listState != null) {
+            animateDpAsState(targetHeight, tween(durationMillis = 320), label = "Home hero height").value
+        } else targetHeight
+        if (current == null) {
+            Box(Modifier.fillMaxWidth().height(height + 20.dp)) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(height).clip(shape).background(SurfaceColor),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text(emptyLabel.orEmpty(), Modifier.padding(24.dp), color = text, fontSize = 22.sp)
+                }
+            }
+            return@BoxWithConstraints
+        }
+        val detail = produceState<TmdbDetails?>(null, current.ref) {
+            value = null
+            value = (Catalog.details(current.ref) as? TmdbResult.Ok)?.value
+        }.value
+        val trailer = detail?.takeIf { it.ref == current.ref }?.trailerKey
         Box(Modifier.fillMaxWidth().height(height + 20.dp)) {
             for (offset in minOf(2, items.lastIndex) downTo 1) {
                 val behind = items[nextHeroIndex(index, items.size, offset)]

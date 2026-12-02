@@ -38,6 +38,8 @@ interface AuraPlatform {
     val hasMouse: Boolean
     /** Installed apps; null where a launcher makes no sense (desktop, iPad). */
     val apps: AppCatalog? get() = null
+    val hasLocalNetworkAccess: Boolean get() = true
+    fun requestLocalNetworkAccess() {}
     /** Whether the device's own location can be used for the weather. */
     val locationSupported: Boolean get() = false
     /** Ask the operating system for location access; returns true when already granted. */
@@ -93,7 +95,7 @@ interface AuraExtensions {
     @Composable fun ProfilePluginSwitches() {}
     val installedAuraStorePlugins: Int get() = 0
     fun hasAuraStoreSourceFor(titleKey: String): Boolean = false
-    fun selectAuraStoreProfile(id: String, restricted: Boolean) {}
+    fun selectAuraStoreProfile(id: String, restricted: Boolean, policy: ProfileOptions? = null) {}
     val profileIptvSettings: no.aura.box.jvm.JvmPrefs? get() = null
     val profileUltraMax: UltraMaxPluginState? get() = null
     fun profileUltraMaxCode(): String? = null
@@ -109,6 +111,9 @@ interface AuraExtensions {
     val smartHome: SmartHomeLink? get() = null
     val hasAuraCoreMedia: Boolean get() = false
     @Composable fun CoreMediaPage(entry: Modifier = Modifier) {}
+    /** Photos and videos the profile's phones backed up to AuraCore. */
+    val hasAuraCorePhotos: Boolean get() = false
+    @Composable fun PhotosPage(profileId: String) {}
     suspend fun coreMediaSources(title: String, titleKey: String, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
     val sharedVideoActive: Boolean get() = false
     fun closeSharedVideo() {}
@@ -183,6 +188,8 @@ interface AuraExtensions {
     @Composable fun MusicSettings() {}
     /** AuraConnect prompts (pairing approval, check numbers, "Play on") drawn above everything. */
     @Composable fun ConnectPrompts() {}
+    /** A remote-control button in the corner that steers a paired TV; [bottomInset] keeps it above a bottom menu. */
+    @Composable fun RemoteButton(bottomInset: androidx.compose.ui.unit.Dp) {}
     /** Ambient mode settings (when it starts, after how long, background). */
     @Composable fun AmbientSettings() {}
     /** SIMKL's "plan to watch" keys, shown in Min liste. */

@@ -125,8 +125,10 @@ internal fun AuraStoreContent(
                         }
                     }
                 }
-                if (ultraMax?.enabled == true) UltraMaxStoreListing(ultraMax)
-                if (!store.available && ultraMax?.enabled != true) Text(t("No plugins installed."))
+                val ultraInstalled = ultraMax != null &&
+                    (ultraMax.enabled || LocalPluginSharing.current?.shareUltraMax != null)
+                if (ultraInstalled && ultraMax != null) UltraMaxStoreListing(ultraMax)
+                if (!store.available && !ultraInstalled) Text(t("No plugins installed."))
             }
             2 -> ImportStorePlugin(store, urlField) { tab = 1 }
         }
@@ -468,7 +470,10 @@ internal fun InstalledPluginTabs(store: AuraStore, ultraMax: AuraStoreBuiltInPlu
     }
     PluginTabs(names) { selected ->
         when (selected) {
-            "ultra" -> ultraMax.content()
+            "ultra" -> {
+                ultraMax.content()
+                SharePluginButton("UltraMax", ultraMax = true)
+            }
             "demo" -> SharePluginButton(StoreDemo.name)
             else -> {
                 val plugin = store.plugins.firstOrNull { it.id + "|" + it.origin == selected } ?: return@PluginTabs

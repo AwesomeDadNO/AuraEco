@@ -24,8 +24,8 @@ internal val I18nAuraStorePlugins: Map<String, Array<String>> = mapOf(
     "Create another profile under Settings → Users to share this plugin." to r(
         "Opprett en profil til under Innstillinger → Brukere for å dele denne pluginen."),
     "Shared with %s" to r("Delt med %s"),
-    "Shares the manifest link and its configuration. Saved account settings stay with your profile." to r(
-        "Deler manifestlenken og oppsettet i den. Lagrede kontoinnstillinger blir på din profil."),
+    "Shares access and configuration for this plugin only." to r(
+        "Deler tilgang og innstillinger for denne pluginen."),
     "Could not share the plugin. Check the target profile’s installed plugin limit." to r(
         "Kunne ikke dele pluginen. Sjekk hvor mange plugins mottakerprofilen har installert."),
     "You have reached the limit of 50 installed plugins." to r("Du har nådd grensen på 50 installerte plugins."),

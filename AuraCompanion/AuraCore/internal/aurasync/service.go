@@ -39,12 +39,29 @@ func New(dbPath string, cfgProvider func() Config, deviceLookup func(string) (st
 	if err != nil {
 		return nil, err
 	}
+	// Phones without profiles used to sync as "default", apart from AuraBox's main profile: bring that data home.
+	if err := st.mergeIntoMain(context.Background()); err != nil {
+		st.Close()
+		return nil, fmt.Errorf("move the phone's data into the main profile: %w", err)
+	}
 	return &Service{
 		store:        st,
 		cfgProvider:  cfgProvider,
 		deviceLookup: deviceLookup,
 		hub:          make(map[chan Event]string),
 	}, nil
+}
+
+// MainProfile is the household's main profile. A device that names no profile (AuraAmp on a phone) syncs into it,
+// the same profile AuraBox's main profile uses, so likes, playlists and the rest meet on every device.
+const MainProfile = "p_admin"
+
+// canonicalProfile maps the older names for the main profile onto it.
+func canonicalProfile(id string) string {
+	if id == "" || id == "default" || id == "main" {
+		return MainProfile
+	}
+	return id
 }
 
 func (s *Service) SetAdminChecker(fn func(r *http.Request) bool) {
@@ -196,6 +213,7 @@ func (s *Service) authorize(next http.Handler) http.Handler {
 			profile = strings.TrimSpace(qp)
 		}
 
+		profile = canonicalProfile(profile)
 		aliases, err := s.ProfileAliases(r.Context())
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
@@ -218,7 +236,7 @@ func profileFrom(r *http.Request) string {
 	if p, ok := r.Context().Value(profileContextKey{}).(string); ok && p != "" {
 		return p
 	}
-	return "default"
+	return MainProfile
 }
 
 func deviceFrom(r *http.Request) string {
@@ -944,3 +962,37 @@ func randHex(n int) string {
 	_, _ = io.ReadFull(crand.Reader, b)
 	return hex.EncodeToString(b)[:n]
 }
+
+// Subscribe hands out the sync events for profile as they are stored (AuraConnect's event stream). Call cancel
+// when done; the channel is closed then.
+func (s *Service) Subscribe(profile string) (<-chan Event, func()) {
+	ch := make(chan Event, 64)
+	s.hubMu.Lock()
+	s.hub[ch] = profile
+	s.hubMu.Unlock()
+	var once sync.Once
+	return ch, func() {
+		once.Do(func() {
+			s.hubMu.Lock()
+			delete(s.hub, ch)
+			s.hubMu.Unlock()
+			close(ch)
+		})
+	}
+}
+
+// ProfileOf is the profile a request acts for, worked out exactly as the sync routes do (device token, admin
+// login, X-Profile-ID). ok is false when the caller may not use AuraSync.
+func (s *Service) ProfileOf(r *http.Request) (profile string, ok bool) {
+	s.authorize(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		profile, ok = profileFrom(r), true
+	})).ServeHTTP(discard{}, r)
+	return profile, ok
+}
+
+// discard is a ResponseWriter that drops what it is given (ProfileOf only needs the outcome).
+type discard struct{}
+
+func (discard) Header() http.Header         { return http.Header{} }
+func (discard) Write(b []byte) (int, error) { return len(b), nil }
+func (discard) WriteHeader(int)             {}

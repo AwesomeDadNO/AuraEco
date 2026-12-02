@@ -45,13 +45,11 @@ internal val Orange = Color(0xFFFF7A1A)
 internal val Mint = Color(0xFF8FE3C4)
 internal val Brand = Color(0xFFFF822B)
 internal val Heart = Color(0xFFFF4D5E)
-internal val Night = Color(0xFF0E1518)
-internal val SurfaceColor = Color(0xFF242D31)
-internal val PanelColor = Color(0xFF252E32)
-internal val PillDark = Color(0xFF2A2D2F)
+internal val Night: Color @Composable get() = LocalAuraAppearance.current.background
+internal val SurfaceColor: Color @Composable get() = LocalAuraAppearance.current.surface
+internal val PanelColor: Color @Composable get() = LocalAuraAppearance.current.panel
+internal val PillDark: Color @Composable get() = LocalAuraAppearance.current.pill
 internal val Muted = Color(0xFF959CA3)
-val AuraBackdropTop = Color(0xFF202B30)
-internal val Backdrop = Brush.verticalGradient(listOf(AuraBackdropTop, Night, Night))
 val LocalStrongDpadFocus = androidx.compose.runtime.staticCompositionLocalOf { false }
 internal val PanelShape = RoundedCornerShape(28.dp)
 
@@ -129,10 +127,13 @@ internal fun Shelf(
 }
 
 @Composable
-internal fun HomeCategories(genres: List<WheelGenre>, onOpen: (WheelGenre) -> Unit) {
-    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+internal fun HomeCategories(
+    genres: List<WheelGenre>, selectedGenre: Int = 0, state: LazyListState = rememberLazyListState(),
+    onOpen: (WheelGenre) -> Unit,
+) {
+    LazyRow(state = state, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         itemsIndexed(genres, key = { _, genre -> genre.id }) { _, genre ->
-            FilterButton(genre.name, selected = genre.id == 0, selectedColor = Color(0xFFF9F8FF)) { onOpen(genre) }
+            FilterButton(genre.name, selected = genre.id == selectedGenre, selectedColor = Color(0xFFF9F8FF)) { onOpen(genre) }
         }
     }
 }

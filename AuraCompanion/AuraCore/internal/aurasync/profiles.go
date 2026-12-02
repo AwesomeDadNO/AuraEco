@@ -158,3 +158,54 @@ func (s *Service) RetireProfile(ctx context.Context, keep, remove, canonical str
 	}
 	return tx.Commit()
 }
+
+// mainMergeKeys are each table's key (besides the profile) and the column that says which copy is newer.
+var mainMergeKeys = map[string]struct {
+	keys    []string
+	updated string
+}{
+	"sync_events":         {[]string{"event_id"}, ""},
+	"sync_watchlist":      {[]string{"media_id"}, "updated_at_ms"},
+	"sync_progress":       {[]string{"media_id"}, "updated_at_ms"},
+	"sync_likes":          {[]string{"entity_type", "entity_id"}, "updated_at_ms"},
+	"sync_playlists":      {[]string{"playlist_id"}, "updated_at_ms"},
+	"sync_playlist_items": {[]string{"playlist_id", "item_id"}, "added_at_ms"},
+	"sync_profile_prefs":  {[]string{"pref_key"}, "updated_at_ms"},
+}
+
+// mergeIntoMain moves what was synced as "default" or "main" into the main profile. Where both have the same
+// item, the newer copy stays. It does nothing once there is nothing left to move.
+func (s *Store) mergeIntoMain(ctx context.Context) error {
+	s.writes.Lock()
+	defer s.writes.Unlock()
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, old := range []string{"default", "main"} {
+		for _, table := range profileTables {
+			spec := mainMergeKeys[table]
+			if spec.updated != "" {
+				match := ""
+				for _, k := range spec.keys {
+					match += " AND d." + k + "=" + table + "." + k
+				}
+				if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE profile_id=? AND EXISTS (SELECT 1 FROM "+table+
+					" d WHERE d.profile_id=?"+match+" AND d."+spec.updated+" > "+table+"."+spec.updated+")", MainProfile, old); err != nil {
+					return err
+				}
+			}
+			if _, err := tx.ExecContext(ctx, "UPDATE OR IGNORE "+table+" SET profile_id=? WHERE profile_id=?", MainProfile, old); err != nil {
+				return err
+			}
+			if _, err := tx.ExecContext(ctx, "DELETE FROM "+table+" WHERE profile_id=?", old); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.ExecContext(ctx, "DELETE FROM sync_profile_aliases WHERE profile_id=?", old); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

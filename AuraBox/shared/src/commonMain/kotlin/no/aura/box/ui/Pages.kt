@@ -61,23 +61,87 @@ internal fun StatusText(text: String) = Text(text, color = Color.LightGray, font
 // ---- Hjem ------------------------------------------------------------------------
 
 @Composable
-internal fun HomePage(catalog: Sections?, genres: Map<Int, String>, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit) {
+internal fun HomePage(
+    catalog: Sections?, genres: Map<Int, String>, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit,
+    selectedGenre: Int = 0, categoryScroll: androidx.compose.foundation.lazy.LazyListState,
+    selectGenre: (Int) -> Unit,
+) {
     val movies = titles(catalog?.movies)
     val series = titles(catalog?.series)
     val heroes = remember(movies, series) { homeHeroItems(movies, series) }
     val popular = remember(movies, series, heroes) { mostViewed(movies, series, skip = heroes) }
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val extensions = LocalPlatform.current.extensions?.takeIf { ampEnabled }
-    // The hero arrives with the rows below it; without this the list stays anchored on a row and the hero sits above the screen.
-    LaunchedEffect(heroes.isNotEmpty()) { if (heroes.isNotEmpty()) list.scrollToItem(0) }
-    val animeEnabled = LocalAnimeEnabled.current
+    val homeGenres = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, LocalAnimeEnabled.current)
+    val activeGenre = homeGenres.firstOrNull { it.id == selectedGenre }
+    val types = listOf(MediaType.MOVIE, MediaType.TV)
+    var genreRows by remember(activeGenre?.id, I18n.language) { mutableStateOf<List<Pair<String, List<TmdbTitle>>>?>(null) }
+    LaunchedEffect(activeGenre?.id, I18n.language) {
+        if (activeGenre != null) genreRows = loadGenreRows(activeGenre.id, types)
+    }
+    val genreTitles = remember(genreRows) { genreRows.orEmpty().flatMap { it.second } }
+    val animeKeys = remember(genreTitles) { genreTitles.mapTo(HashSet()) { it.ref.key } }
+    fun matchesGenre(title: TmdbTitle, genreId: Int): Boolean = when {
+        genreId == AnimeGenre -> title.ref.key in animeKeys
+        title.ref.type == MediaType.TV -> tvGenreFor(genreId) in title.genreIds
+        else -> genreId in title.genreIds
+    }
+    val firstMovies = activeGenre?.let { genre -> movies.filter { matchesGenre(it, genre.id) } }.orEmpty()
+    val firstSeries = activeGenre?.let { genre -> series.filter { matchesGenre(it, genre.id) } }.orEmpty()
+    val fetchMore = activeGenre != null && catalog != null &&
+        (firstMovies.size < 5 || firstSeries.size < 5)
+    var extraTrending by remember(activeGenre?.id, I18n.language, catalog) { mutableStateOf<List<Sections>?>(null) }
+    LaunchedEffect(activeGenre?.id, I18n.language, catalog, fetchMore) {
+        if (fetchMore) extraTrending = coroutineScope {
+            (2..4).map { page -> async { Catalog.load(page) } }.map { it.await() }
+        }
+    }
+    val trendMovies = firstMovies + extraTrending.orEmpty().flatMap { sections ->
+        titles(sections.movies).filter { activeGenre != null && matchesGenre(it, activeGenre.id) }
+    }
+    val trendSeries = firstSeries + extraTrending.orEmpty().flatMap { sections ->
+        titles(sections.series).filter { activeGenre != null && matchesGenre(it, activeGenre.id) }
+    }
+    val trending = mostViewed(trendMovies, trendSeries, skip = emptyList())
+    val featured = if (activeGenre == null) heroes else remember(trendMovies, trendSeries, genreTitles) {
+        homeHeroItems(trendMovies, trendSeries).ifEmpty {
+            homeHeroItems(genreTitles.filter { it.ref.type == MediaType.MOVIE }, genreTitles.filter { it.ref.type == MediaType.TV })
+        }
+    }
+    LaunchedEffect(activeGenre?.id, heroes.isNotEmpty()) {
+        if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) {
+            list.animateScrollToItem(0)
+        }
+    }
     PageColumn(list) {
-        if (heroes.isNotEmpty()) item("hero") { HomeHeroCarousel(heroes, genres, library.liked, { library.toggleLiked(it.ref.key) }, open) }
-        val homeGenres = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, animeEnabled)
+        if (featured.isNotEmpty() || activeGenre != null) item("hero") {
+            HomeHeroCarousel(
+                featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open,
+                compact = activeGenre != null, animateHeight = true,
+                emptyLabel = activeGenre?.name,
+            )
+        }
         if (homeGenres.isNotEmpty()) item("genres") {
-            HomeCategories(listOf(WheelGenre(0, t("Trending"))) + homeGenres) {
-                if (it.id != 0) openGenre(it, listOf(MediaType.MOVIE, MediaType.TV))
+            HomeCategories(listOf(WheelGenre(0, t("Trending"))) + homeGenres, activeGenre?.id ?: 0,
+                state = categoryScroll) { selectGenre(it.id) }
+        }
+        if (activeGenre != null) {
+            item("genre-trending") {
+                if (trending.isNotEmpty()) HomePosters(trending, open, t("Trending"))
+                else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(t("Trending"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                    StatusText(if (catalog == null || fetchMore && extraTrending == null || genreRows == null && activeGenre.id == AnimeGenre)
+                        t("Loading …") else t("No titles found."))
+                }
             }
+            val rows = genreRows
+            val relevant = rows.orEmpty().filter { it.second.isNotEmpty() }
+            if (rows == null) item("genre-loading") { StatusText(t("Loading %s …", activeGenre.name)) }
+            else if (relevant.isEmpty()) item("genre-empty") { StatusText(t("No titles found.")) }
+            else relevant.forEach { (name, items) ->
+                item("genre-$name") { HomePosters(items, open, name) }
+            }
+            return@PageColumn
         }
         if (popular.isNotEmpty()) item("most-viewed") { HomePosters(popular, open) }
         extensions?.let { ext -> item("continue") { if (LocalMetrics.current.compact) ext.ContinueRow(open = open) } }
@@ -756,7 +820,7 @@ private enum class AuraSettingsSection(val label: String, val integration: AuraI
 
 @Composable
 internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnabled: Boolean, animeEnabled: Boolean, auraHomeEnabled: Boolean,
-    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onWeatherChanged: () -> Unit) {
+    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onEditMenu: () -> Unit, onWeatherChanged: () -> Unit) {
     val profileSync = LocalAuraProfileSettings.current
     val openUsers = no.aura.box.LocalOpenUsers.current
     val owner = no.aura.box.LocalProfileSettingsAccess.current
@@ -816,6 +880,9 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnab
                             Text(t("Requires AuraCore"), color = Muted, fontSize = 13.sp)
                             if (platform.extensions != null) ModuleSwitch(t("AuraAmp and music features"), ampEnabled, onAmpEnabled)
                         }
+                    }
+                    if (section == AuraSettingsSection.General) item("menu-editor") {
+                        Pill(t("Menu editor"), onClick = onEditMenu)
                     }
                     if (section == AuraSettingsSection.General) item("language") {
                         SettingsCard(t("Language")) {

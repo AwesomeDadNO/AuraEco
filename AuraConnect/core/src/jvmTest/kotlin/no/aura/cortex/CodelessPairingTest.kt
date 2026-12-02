@@ -71,6 +71,53 @@ class CodelessPairingTest {
         assertEquals("phone", call(tv, "Phone-id").data["who"])
     }
 
+    @Test fun showingACodeAfterACodelessAttemptAllowsManualPairing() {
+        val sender = node("Mac", AuraConnect.DeviceType.DESKTOP)
+        val target = node("TV", AuraConnect.DeviceType.TV)
+        sender.connect.onConfirmSas = { _, decide -> decide(false) }
+        assertTrue(pair(sender, target).isFailure)
+
+        val code = target.connect.startAdvertisingAsReceiver().code
+        assertTrue(code.matches(Regex("[0-9]{6}")), "expected a manual pairing code")
+        sender.connect.onConfirmSas = { _, decide -> decide(true) }
+        target.connect.onApprovePairing = { request, decide ->
+            decide(if (!request.codeless) Approval.Approve("main", Permission.DEFAULT_CONTROLLER) else Approval.Deny)
+        }
+        val done = CountDownLatch(1)
+        var result: Result<AuraConnect.PairedDevice>? = null
+        sender.connect.pairWithDevice(target.discovered(AuraConnect.DeviceType.TV), code) {
+            result = it
+            done.countDown()
+        }
+        assertTrue(done.await(20, TimeUnit.SECONDS))
+        assertEquals(target.id, result!!.getOrThrow().deviceId)
+    }
+
+    @Test fun removingAPairingNotifiesBothSidesAfterTheirDeviceIsGone() {
+        val sender = node("Mac", AuraConnect.DeviceType.DESKTOP)
+        val target = node("TV", AuraConnect.DeviceType.TV)
+        sender.connect.onConfirmSas = { _, decide -> decide(true) }
+        target.connect.onApprovePairing = { _, decide -> decide(Approval.Approve("main", Permission.DEFAULT_CONTROLLER)) }
+        pair(sender, target).getOrThrow()
+
+        val removed = CountDownLatch(2)
+        var senderStillPaired = true
+        var targetStillPaired = true
+        sender.connect.onDeviceUnpaired = { id ->
+            senderStillPaired = sender.connect.pairedDevices().any { it.deviceId == id }
+            removed.countDown()
+        }
+        target.connect.onDeviceUnpaired = { id ->
+            targetStillPaired = target.connect.pairedDevices().any { it.deviceId == id }
+            removed.countDown()
+        }
+        sender.connect.unpair(target.id)
+        assertTrue(removed.await(20, TimeUnit.SECONDS))
+        assertFalse(senderStillPaired)
+        assertFalse(targetStillPaired)
+        assertEquals(target.id, pair(sender, target).getOrThrow().deviceId)
+    }
+
     @Test fun mismatchedNumberOnThePhoneStopsPairing() {
         val phone = node("Phone", AuraConnect.DeviceType.PHONE)
         val tv = node("TV", AuraConnect.DeviceType.TV)

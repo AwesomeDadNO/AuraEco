@@ -14,6 +14,9 @@ private const val Owner = "p_admin"
 private const val Grants = "plugin-share-grants"
 private const val Revocations = "plugin-share-revocations"
 private const val Demo = "demo"
+private const val UltraMax = "builtin.ultramax"
+private const val UltraMaxCode = "ultramax-code"
+private const val SharedSettings = "shared-plugin-settings"
 private const val MaxPluginProfileSize = 1_000_000
 
 internal const val PluginProfileKey = "aurabox.plugins.v1"
@@ -35,7 +38,13 @@ internal class PluginProfiles(
         "aurastreams.torrentioUrl") + listOf("torbox", "realdebrid", "alldebrid", "premiumize").map { "aurastreams.key.$it" }
 
     fun prefs(id: String): JvmPrefs = object : JvmPrefs {
-        override fun getString(key: String): String? = if (key == "local-plugins") legacy.getString(key) else synchronized(lock) { activeFields(id)[key]?.value }
+        override fun getString(key: String): String? {
+            if (key == "local-plugins") return legacy.getString(key)
+            return synchronized(lock) {
+                val current = activeFields(id)
+                if (key in current) current[key]?.value else inheritedSetting(current, key)
+            }
+        }
         override fun putString(key: String, value: String?): Boolean = synchronized(lock) {
             if (key == "local-plugins") return@synchronized legacy.putString(key, value)
             if (!allowed(key)) return@synchronized false
@@ -43,7 +52,11 @@ internal class PluginProfiles(
             if (old[key]?.value == value && key in old) return@synchronized true
             val time = maxOf(now(), (old[key]?.time ?: 0) + 1)
             val next = old + (key to Field(time, value))
-            val removed = if (key == "plugins" || key == "open-films") installed(old) - installed(next) else emptySet()
+            val removed = when {
+                key == "plugins" || key == "open-films" -> installed(old) - installed(next)
+                id == Owner && key == UltraMaxCode && old[key]?.value != null && value == null -> setOf(UltraMax)
+                else -> emptySet()
+            }
             if (removed.isEmpty()) return@synchronized save(id, next)
             if (id == Owner) {
                 val revoked = timestamps(old[Revocations]?.value).toMutableMap()
@@ -51,32 +64,91 @@ internal class PluginProfiles(
                 save(id, next + timestampField(old, Revocations, revoked, time))
             } else {
                 val grants = timestamps(old[Grants]?.value) - removed
-                save(id, next + timestampField(old, Grants, grants, time))
+                save(id, next + timestampField(old, Grants, grants, time) +
+                    settingsField(old, sharedSettings(old) - removed, time))
             }
         }
     }
 
-    fun share(id: String, url: String?, manifest: String?): Boolean = synchronized(lock) {
+    fun share(id: String, url: String?, manifest: String?): Boolean {
+        val identity = if (url == null && manifest == null) Demo else pluginIdentity(url, manifest) ?: return false
+        return shareInstalled(id, identity)
+    }
+
+    fun shareUltraMax(id: String): Boolean = shareInstalled(id, UltraMax)
+
+    private fun shareInstalled(id: String, identity: String): Boolean = synchronized(lock) {
         if (id == Owner) return@synchronized false
         val owner = fields(Owner)
+        val ownerRow = pluginRows(owner["plugins"]?.value).firstOrNull { it.identity() == identity }
+        val code = owner[UltraMaxCode]?.value
+        when (identity) {
+            Demo -> if (owner["open-films"]?.value != "true") return@synchronized false
+            UltraMax -> if (no.aura.os.v2.ultramax.UltraCode.parse(code) == null) return@synchronized false
+            else -> if (ownerRow == null) return@synchronized false
+        }
         val target = activeFields(id)
-        val incoming = if (url == null && manifest == null) Demo else pluginIdentity(url, manifest) ?: return@synchronized false
-        if (incoming !in installed(owner)) return@synchronized false
-        val rows = pluginRows(target["plugins"]?.value)
-        val alreadyInstalled = incoming in installed(target)
-        if (!alreadyInstalled && installed(target).size >= MaxInstalledPlugins) return@synchronized false
+        val alreadyInstalled = identity in installed(target)
+        if (identity != UltraMax && !alreadyInstalled && installed(target).size >= MaxInstalledPlugins) return@synchronized false
         val grants = timestamps(target[Grants]?.value)
-        if (alreadyInstalled && incoming in grants) return@synchronized true
-        val revoked = timestamps(owner[Revocations]?.value)[incoming] ?: 0
+        val revoked = timestamps(owner[Revocations]?.value)[identity] ?: 0
         val time = maxOf(now(), (target[Grants]?.time ?: 0) + 1)
         val next = when {
-            alreadyInstalled -> target
-            incoming == Demo -> target + ("open-films" to Field(maxOf(time, (target["open-films"]?.time ?: 0) + 1), "true"))
+            alreadyInstalled || identity == UltraMax -> target
+            identity == Demo -> target + ("open-films" to Field(maxOf(time, (target["open-films"]?.time ?: 0) + 1), "true"))
             else -> target + ("plugins" to Field(maxOf(time, (target["plugins"]?.time ?: 0) + 1),
-                JsonOut.write(rows + mapOf("url" to url, "manifest" to manifest))))
+                JsonOut.write(pluginRows(target["plugins"]?.value) + checkNotNull(ownerRow))))
         }
-        save(id, next + timestampField(target, Grants, grants + (incoming to revoked), time))
+        val settings = sharedSettings(target)
+        val config = settingsFor(identity, ownerRow, owner)
+        if (next == target && grants[identity] == revoked && settings[identity].orEmpty() == config) return@synchronized true
+        save(id, next + timestampField(target, Grants, grants + (identity to revoked), time) +
+            settingsField(target, settings + (identity to config), time))
     }
+
+    private fun inheritedSetting(current: Map<String, Field>, key: String): String? {
+        if (key != UltraMaxCode && !key.startsWith("aurastreams.") && !key.startsWith("auraiptv.") &&
+            !key.startsWith("remote-settings.")) return null
+        val grants = timestamps(current[Grants]?.value)
+        if (grants.isEmpty()) return null
+        val local = fields(Owner)
+        val localRows = pluginRows(local["plugins"]?.value)
+        val saved = sharedSettings(current)
+        for (identity in grants.keys) {
+            val row = localRows.firstOrNull { it.identity() == identity }
+            val configuredLocally = row != null || identity == UltraMax && UltraMaxCode in local
+            val candidate = if (configuredLocally) settingsFor(identity, row, local) else saved[identity].orEmpty()
+            candidate[key]?.let { return it }
+        }
+        return null
+    }
+
+    private fun settingsFor(identity: String, row: Map<String, Any?>?, owner: Map<String, Field>): Map<String, String> {
+        val remote = (row?.get("url") as? String)?.let { raw ->
+            runCatching { io.ktor.http.Url(raw) }.getOrNull()?.let { address ->
+                val port = if (address.port == address.protocol.defaultPort) "" else ":${address.port}"
+                "remote-settings.${identity.substringBefore('|')}|${address.protocol.name}://${address.host.lowercase()}$port"
+            }
+        }
+        return owner.mapNotNull { (key, field) ->
+            val share = when {
+                identity == UltraMax -> key == UltraMaxCode
+                identity.startsWith("no.aura.streams|") -> key.startsWith("aurastreams.")
+                identity.startsWith("no.aura.iptv|") -> key.startsWith("auraiptv.")
+                else -> key == remote
+            }
+            field.value?.takeIf { share }?.let { key to it }
+        }.toMap()
+    }
+
+    private fun sharedSettings(values: Map<String, Field>): Map<String, Map<String, String>> =
+        runCatching { Json.parse(values[SharedSettings]?.value).obj() }.getOrNull().orEmpty()
+            .mapValues { (_, row) -> row.obj().orEmpty().mapNotNull { (key, value) ->
+                (value as? String)?.let { key to it }
+            }.toMap() }
+
+    private fun settingsField(values: Map<String, Field>, settings: Map<String, Map<String, String>>, time: Long) =
+        SharedSettings to Field(maxOf(time, (values[SharedSettings]?.time ?: 0) + 1), JsonOut.write(settings))
 
     fun hasField(id: String, key: String) = synchronized(lock) { key in fields(id) }
 
@@ -112,11 +184,12 @@ internal class PluginProfiles(
         val time = removed.maxOf { revoked.getValue(it) }
         val next = current.toMutableMap()
         if (Demo in removed) next["open-films"] = Field(maxOf(time, (current["open-films"]?.time ?: 0) + 1), "false")
-        if (removed.any { it != Demo }) {
+        if (removed.any { it != Demo && it != UltraMax }) {
             val rows = pluginRows(current["plugins"]?.value).filterNot { it.identity() in removed }
             next["plugins"] = Field(maxOf(time, (current["plugins"]?.time ?: 0) + 1), JsonOut.write(rows))
         }
         next += timestampField(current, Grants, grants - removed, time)
+        next += settingsField(current, sharedSettings(current) - removed, time)
         save(id, next)
         return next
     }
@@ -180,7 +253,7 @@ internal class PluginProfiles(
     }
 
     private fun allowed(key: String): Boolean =
-        key in legacyKeys || key in setOf("ultramax-code", Grants, Revocations) || key.startsWith("remote-settings.") && key.length <= 330
+        key in legacyKeys || key in setOf(UltraMaxCode, Grants, Revocations, SharedSettings) || key.startsWith("remote-settings.") && key.length <= 330
 }
 
 internal fun pluginRows(prefs: JvmPrefs) = pluginRows(prefs.getString("plugins"))

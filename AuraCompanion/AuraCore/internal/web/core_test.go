@@ -56,7 +56,7 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 	s.reportPlayback(remote.SessionState{DeviceID: "tv-1"})
 	s.guard.Record("login_failed", "192.168.1.66", "wrong password")
 
-	w := send(h, "GET", "/api/v1/events?kinds=home.,media.,guard.", "127.0.0.1:1", "localhost:8989", "")
+	w := send(h, "GET", "/api/v1/eventlog?kinds=home.,media.,guard.", "127.0.0.1:1", "localhost:8989", "")
 	var got struct {
 		Events []core.Event `json:"events"`
 	}
@@ -70,10 +70,10 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 	if count["home.added"] != 2 || count["media.play"] != 1 || count["media.stop"] != 1 || count["guard.login_failed"] != 1 {
 		t.Fatalf("events by kind: %v", count) // the scene is not a thing; a position update is not an event
 	}
-	if w := send(h, "GET", "/api/v1/events", "192.168.1.50:1", "core:8989", ""); w.Code != 401 {
+	if w := send(h, "GET", "/api/v1/eventlog", "192.168.1.50:1", "core:8989", ""); w.Code != 401 {
 		t.Fatalf("the log is the admin's only: %d", w.Code)
 	}
-	if w := send(h, "GET", "/api/v1/events?kinds=Home.Changed", "127.0.0.1:1", "localhost:8989", ""); w.Code != 400 {
+	if w := send(h, "GET", "/api/v1/eventlog?kinds=Home.Changed", "127.0.0.1:1", "localhost:8989", ""); w.Code != 400 {
 		t.Fatalf("bad kind filter: %d", w.Code)
 	}
 	w = send(h, "GET", "/api/v1/model", "127.0.0.1:1", "localhost:8989", "")
@@ -133,7 +133,7 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 	if w := send(h, "GET", "/api/v1/home", "127.0.0.1:1", "localhost:8989", ""); w.Code != 404 {
 		t.Fatalf("home switched off: %d", w.Code)
 	}
-	if w := send(h, "DELETE", "/api/v1/events", "127.0.0.1:1", "localhost:8989", ""); w.Code != 200 {
+	if w := send(h, "DELETE", "/api/v1/eventlog", "127.0.0.1:1", "localhost:8989", ""); w.Code != 200 {
 		t.Fatalf("clear: %d", w.Code)
 	}
 }

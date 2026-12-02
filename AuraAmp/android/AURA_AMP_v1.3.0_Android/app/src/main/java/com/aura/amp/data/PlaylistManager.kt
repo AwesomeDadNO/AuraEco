@@ -146,6 +146,7 @@ object PlaylistManager {
 
         // Sync with AuraCore / AuraSync
         AuraSyncManager.syncLike(context, track, newIsLiked)
+        com.aura.amp.AuraWidgetEngine.syncLike(context, track.id, newIsLiked)
 
         return newIsLiked
     }

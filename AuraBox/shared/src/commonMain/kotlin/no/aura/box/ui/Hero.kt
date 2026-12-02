@@ -2,6 +2,7 @@ package no.aura.box.ui
 
 import no.aura.box.t
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -286,7 +287,11 @@ internal fun Modifier.heroNavigation(count: Int, step: (Int) -> Unit): Modifier 
 internal val LocalHeroLibrary = staticCompositionLocalOf<Library?> { null }
 
 @Composable
-internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, liked: Set<String>, onLike: (TmdbTitle) -> Unit, onOpen: (TmdbTitle) -> Unit, showReleaseDate: Boolean = false, allowTrailer: Boolean = true) {
+internal fun HomeHeroCarousel(
+    items: List<TmdbTitle>, genres: Map<Int, String>, liked: Set<String>, onLike: (TmdbTitle) -> Unit, onOpen: (TmdbTitle) -> Unit,
+    showReleaseDate: Boolean = false, allowTrailer: Boolean = true, compact: Boolean = false,
+    animateHeight: Boolean = false, emptyLabel: String? = null,
+) {
     var index by remember(items) { mutableIntStateOf(0) }
     val library = LocalHeroLibrary.current
     val platform = LocalPlatform.current
@@ -297,23 +302,37 @@ internal fun HomeHeroCarousel(items: List<TmdbTitle>, genres: Map<Int, String>, 
             index = nextHeroIndex(index, items.size)
         }
     }
-    val current = items.getOrNull(index) ?: return
+    val current = items.getOrNull(index)
+    if (current == null && emptyLabel == null) return
     val shape = RoundedCornerShape(22.dp)
     val text = Color(0xFFF9F8FF)
-    val detail = produceState<TmdbDetails?>(null, current.ref) {
-        value = null
-        value = (Catalog.details(current.ref) as? TmdbResult.Ok)?.value
-    }.value
-    val trailer = detail?.takeIf { allowTrailer && it.ref == current.ref }?.trailerKey
-    val upcoming = (detail?.date ?: current.date)?.let { it > no.aura.box.today() } == true
-    fun openOrTrailer(title: TmdbTitle) {
-        if (upcoming && trailer != null && platform.supportsEmbeddedTrailers) trailerPlaying = trailer else onOpen(title)
-    }
     BoxWithConstraints(Modifier.fillMaxWidth().heroNavigation(items.size) { step ->
         index = nextHeroIndex(index, items.size, step)
     }) {
         val peek = if (items.size > 1) maxWidth * .17f else 0.dp
-        val height = ((maxWidth - peek) * .515f).coerceIn(160.dp, 520.dp)
+        val fullHeight = ((maxWidth - peek) * .515f).coerceIn(160.dp, 520.dp)
+        val targetHeight = if (compact) (fullHeight * .62f).coerceAtLeast(160.dp) else fullHeight
+        val height = if (animateHeight) {
+            animateDpAsState(targetHeight, tween(durationMillis = 320), label = "Home hero height").value
+        } else targetHeight
+        if (current == null) {
+            Box(Modifier.fillMaxWidth().height(height + 20.dp)) {
+                Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(height).clip(shape).background(SurfaceColor),
+                    contentAlignment = Alignment.CenterStart) {
+                    Text(emptyLabel.orEmpty(), Modifier.padding(24.dp), color = text, fontSize = 22.sp)
+                }
+            }
+            return@BoxWithConstraints
+        }
+        val detail = produceState<TmdbDetails?>(null, current.ref) {
+            value = null
+            value = (Catalog.details(current.ref) as? TmdbResult.Ok)?.value
+        }.value
+        val trailer = detail?.takeIf { allowTrailer && it.ref == current.ref }?.trailerKey
+        val upcoming = (detail?.date ?: current.date)?.let { it > no.aura.box.today() } == true
+        fun openOrTrailer(title: TmdbTitle) {
+            if (upcoming && trailer != null && platform.supportsEmbeddedTrailers) trailerPlaying = trailer else onOpen(title)
+        }
         Box(Modifier.fillMaxWidth().height(height + 20.dp)) {
             for (offset in minOf(2, items.lastIndex) downTo 1) {
                 val behind = items[nextHeroIndex(index, items.size, offset)]
@@ -433,22 +452,23 @@ internal fun GenreWheel(genres: List<WheelGenre>, title: String = t("Genres"), o
 }
 
 /** One genre opened from the wheel: its titles as poster rows. */
+internal suspend fun loadGenreRows(genreId: Int, types: List<MediaType>): List<Pair<String, List<TmdbTitle>>> = coroutineScope {
+    types.map { type ->
+        val id = if (type == MediaType.TV && types.size > 1) tvGenreFor(genreId) else genreId
+        type to async {
+            titles(Catalog.browse(type, id, latest = false)) to titles(Catalog.browse(type, id, latest = true))
+        }
+    }.flatMap { (type, items) ->
+        val (popular, latest) = items.await()
+        if (type == MediaType.MOVIE) listOf(t("Popular movies") to popular, t("New movies") to latest)
+        else listOf(t("Popular series") to popular, t("New series") to latest)
+    }
+}
+
 @Composable
 internal fun GenreBrowse(genre: WheelGenre, types: List<MediaType>, onBack: () -> Unit, onOpen: (TmdbTitle) -> Unit) {
     var rows by remember(genre, types) { mutableStateOf<List<Pair<String, List<TmdbTitle>>>?>(null) }
-    LaunchedEffect(genre, types) {
-        rows = coroutineScope {
-            types.map { type ->
-                val id = if (type == MediaType.TV && types.size > 1) tvGenreFor(genre.id) else genre.id
-                (type == MediaType.MOVIE) to async {
-                    titles(Catalog.browse(type, id, latest = false)) to titles(Catalog.browse(type, id, latest = true))
-                }
-            }.flatMap { (name, items) ->
-                val (popular, latest) = items.await()
-                if (name) listOf(t("Popular movies") to popular, t("New movies") to latest) else listOf(t("Popular series") to popular, t("New series") to latest)
-            }
-        }
-    }
+    LaunchedEffect(genre, types) { rows = loadGenreRows(genre.id, types) }
     PlatformBackHandler(true, onBack)
     val animeHero = rows.orEmpty().flatMap { it.second }.distinctBy { it.ref }.filter { it.backdropPath != null }.take(4)
     LazyColumn(verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 28.dp)) {

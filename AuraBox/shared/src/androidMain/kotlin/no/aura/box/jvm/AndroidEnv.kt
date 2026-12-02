@@ -38,7 +38,13 @@ import java.io.File
 import java.util.concurrent.Executor
 
 /** Android (tablet/phone): Keystore-encrypted storage, Media3 for music and video, the activity for Spotify's redirect. */
-class AndroidEnv(context: Context, override val deviceName: String, override val deviceType: AuraConnect.DeviceType) : JvmEnv {
+class AndroidEnv(
+    context: Context,
+    override val deviceName: String,
+    override val deviceType: AuraConnect.DeviceType,
+    private val localNetworkAccess: () -> Boolean = { true },
+) : JvmEnv {
+    override val hasLocalNetworkAccess get() = localNetworkAccess()
     private val app = context.applicationContext
     override val tailnet: TailnetLink get() = AndroidTailnet.get(app, deviceName)
     override fun vault(namespace: String): AuraGuard.SecureStorage = AndroidKeystoreStorage(app, namespace)
@@ -60,6 +66,14 @@ class AndroidEnv(context: Context, override val deviceName: String, override val
     override val localCastAudioCache by lazy { JvmLocalCastAudioCache(File(app.cacheDir, "auraplay-audio")) }
     override fun audio(): AudioBackend = Media3Audio(app)
     override val spotify: SpotifyRedirect = AndroidSpotifyRedirect(app)
+    override val remoteKeys: RemoteKeys? by lazy {
+        (app as? android.app.Application)?.takeIf { deviceType == AuraConnect.DeviceType.TV }?.let(::AndroidRemoteKeys)
+    }
+    @Composable
+    override fun RemoteHost() {
+        val activity = LocalContext.current as? android.app.Activity
+        LaunchedEffect(activity) { if (activity != null) (remoteKeys as? AndroidRemoteKeys)?.attach(activity) }
+    }
 
     @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
     @Composable

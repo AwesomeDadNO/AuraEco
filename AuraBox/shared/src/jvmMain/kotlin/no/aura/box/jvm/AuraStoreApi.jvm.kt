@@ -17,9 +17,10 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     actual fun select(prefs: JvmPrefs) { store = create(prefs) }
 
     @Composable
-    actual fun ProfileSwitches() {
-        if (store.count == 0) return
+    actual fun ProfileSwitches(ultraMax: no.aura.box.UltraMaxPluginState?) {
+        if (store.count == 0 && ultraMax == null) return
         PluginSwitchList {
+            if (ultraMax != null) ProfilePluginSwitch("UltraMax", ultraMax.enabled, ultraMax::setEnabled)
             if (store.demoInstalled) ProfilePluginSwitch(StoreDemo.name, store.demoEnabled, store::setDemoEnabled)
             store.plugins.forEach { plugin ->
                 key(plugin.id, plugin.origin) {

@@ -1,5 +1,10 @@
 package no.aura.launcher
 
+import no.aura.box.ui.AuraAppearance
+import no.aura.box.ui.AuraAppearanceTheme
+import no.aura.box.ui.LocalAuraAppearance
+import no.aura.box.ui.auraBackdrop
+
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -173,44 +178,47 @@ class MainActivity : ComponentActivity() {
                             amc.events()
                         }
                     }
-                    ProfileStartup(profiles, auraCore) {
-                        SideEffect {
-                            musicPlatform.extensions.selectAuraStoreProfile(profiles.remoteId(profiles.active),
-                                profiles.options(profiles.active).restricted)
-                        }
-                        musicPlatform.extensions.BindLocalProfiles(profiles.active == "main", profiles::backupRows,
-                            profiles::archiveByRemoteId, profiles::applyLocalArchive, profiles::refreshLocalSync, connectSimkl = simkl::connect,
-                            portableStore = musicPlatform.store, connectionsChanged = {
-                                auraCore.reloadPairing()
-                                servers.refreshImportedAccounts()
-                            }, parentalPin = no.aura.box.ParentalPinAccess(
-                                profiles::parentalPinVerifier, { profiles.savePin(it, "") }, profiles::importParentalPin),
-                            updateAge = profiles::updateImportedAge)
-                        CompositionLocalProvider(no.aura.box.LocalPlatform provides musicPlatform, no.aura.box.LocalProfileSettingsAccess provides profiles.mayCreate(), LocalContentColor provides Color.White, LocalMediaServers provides servers,
-                            LocalSimkl provides simkl, LocalProfiles provides profiles, LocalAmp provides amp, LocalAmc provides amc,
-                            LocalAuraCore provides auraCore) {
-                            key(profiles.active, profiles.restoreRevision) {
-                                val profileId = profiles.active
-                                val account = remember(profileId) {
-                                    { medium: PlaybackMedium, seconds: Long -> profiles.recordPlayback(medium, seconds, profileId) }
-                                }
-                                val history = remember(profiles.localSyncRevision) { ViewingHistory(context, profiles) }
-                                CompositionLocalProvider(LocalViewingHistory provides history, LocalPlaybackAccounting provides account) {
-                                    if (profiles.allowsMusic) musicPlatform.extensions.MusicPlaybackAccounting()
-                                    val player = remember { AmpPlayer(context.applicationContext, servers, amp) }
-                                    DisposableEffect(player) {
-                                        if (profiles.active == "main") amp.player = player
-                                        onDispose {
-                                            if (amp.player === player) amp.player = null
-                                            player.release()
-                                        }
+                    AuraAppearanceTheme(profiles.appearance(profiles.active)) {
+                        ProfileStartup(profiles, auraCore) {
+                            SideEffect {
+                                val policy = profiles.options(profiles.active)
+                                musicPlatform.extensions.selectAuraStoreProfile(profiles.remoteId(profiles.active),
+                                    policy.restricted, policy)
+                            }
+                            musicPlatform.extensions.BindLocalProfiles(profiles.active == "main", profiles::backupRows,
+                                profiles::archiveByRemoteId, profiles::applyLocalArchive, profiles::refreshLocalSync, connectSimkl = simkl::connect,
+                                portableStore = musicPlatform.store, connectionsChanged = {
+                                    auraCore.reloadPairing()
+                                    servers.refreshImportedAccounts()
+                                }, parentalPin = no.aura.box.ParentalPinAccess(
+                                    profiles::parentalPinVerifier, { profiles.savePin(it, "") }, profiles::importParentalPin),
+                                updateAge = profiles::updateImportedAge)
+                            CompositionLocalProvider(no.aura.box.LocalPlatform provides musicPlatform, no.aura.box.LocalProfileSettingsAccess provides profiles.mayCreate(), LocalContentColor provides Color.White, LocalMediaServers provides servers,
+                                LocalSimkl provides simkl, LocalProfiles provides profiles, LocalAmp provides amp, LocalAmc provides amc,
+                                LocalAuraCore provides auraCore) {
+                                key(profiles.active, profiles.restoreRevision) {
+                                    val profileId = profiles.active
+                                    val account = remember(profileId) {
+                                        { medium: PlaybackMedium, seconds: Long -> profiles.recordPlayback(medium, seconds, profileId) }
                                     }
-                                    LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
-                                    LaunchedEffect(player.advance) { if (player.advance > 0) player.next(automatic = true) }
-                                    // A lambda, so a key press only wakes what reads it (the AuraAmp
-                                    // screensaver timer) instead of recomposing the whole launcher.
-                                    key(homeRequest) {
-                                        AuraLauncher(resumeCount, simkl, history, profiles, player, musicPlatform, modules, window) { interaction }
+                                    val history = remember(profiles.localSyncRevision) { ViewingHistory(context, profiles) }
+                                    CompositionLocalProvider(LocalViewingHistory provides history, LocalPlaybackAccounting provides account) {
+                                        if (profiles.allowsMusic) musicPlatform.extensions.MusicPlaybackAccounting()
+                                        val player = remember { AmpPlayer(context.applicationContext, servers, amp) }
+                                        DisposableEffect(player) {
+                                            if (profiles.active == "main") amp.player = player
+                                            onDispose {
+                                                if (amp.player === player) amp.player = null
+                                                player.release()
+                                            }
+                                        }
+                                        LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
+                                        LaunchedEffect(player.advance) { if (player.advance > 0) player.next(automatic = true) }
+                                        // A lambda, so a key press only wakes what reads it (the AuraAmp
+                                        // screensaver timer) instead of recomposing the whole launcher.
+                                        key(homeRequest) {
+                                            AuraLauncher(resumeCount, simkl, history, profiles, player, musicPlatform, modules, window) { interaction }
+                                        }
                                     }
                                 }
                             }
@@ -223,9 +231,8 @@ class MainActivity : ComponentActivity() {
 }
 
 internal val Orange = Color(0xFFFF822B)
-internal val Night = Color(0xFF0E1518)
-internal val SurfaceColor = Color(0xFF242D31)
-private val CanvasGradient = Brush.verticalGradient(listOf(Color(0xFF202B30), Night, Night))
+internal val Night: Color @Composable get() = LocalAuraAppearance.current.background
+internal val SurfaceColor: Color @Composable get() = LocalAuraAppearance.current.surface
 
 internal enum class Destination(private val labelKey: String, val icon: ImageVector) {
     Home("Home", Icons.Outlined.Home),
@@ -237,6 +244,7 @@ internal enum class Destination(private val labelKey: String, val icon: ImageVec
     Likes("Liked", Icons.Outlined.FavoriteBorder),
     Anime("Anime", no.aura.box.ui.AnimeHeadIcon),
     CoreMedia("AuraCore library", Icons.Outlined.VideoLibrary),
+    Photos("Photos", Icons.Outlined.PhotoLibrary),
     MediaServer("Media servers", Icons.Outlined.Dns),
     Music("AuraAmp", Icons.Outlined.GraphicEq),
     Live("Live", Icons.Outlined.Sensors),
@@ -426,10 +434,14 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     }
     val continueWatching = if (child) childResume else (resumeCandidates + localSharedResume + if (auraSync.auraAutoSync) syncResume else emptyList()).sortedByDescending { it.updatedAt }
         .distinctBy { it.episodeKey ?: it.id }.take(ContinueHistoryLimit)
+    val menuOrder = remember(profiles.active) { no.aura.box.MenuOrder(musicPlatform.store, "menu.order.${profiles.active}") }
+    var editMenu by remember { mutableStateOf(false) }
+    var personalSettings by remember { mutableStateOf(false) }
     val allowChildAnime = child && profiles.options(profiles.active).allowAnime
-    val visiblePages = remember(modules.flags, mediaServers?.videoServerState, child, canSettings, allowChildAnime, profiles.allowsMusic, auraCore?.server, auraSync.hasAuraCoreMedia) {
+    val visiblePages = remember(modules.flags, mediaServers?.videoServerState, child, canSettings, allowChildAnime, profiles.allowsMusic, auraCore?.server, auraSync.hasAuraCoreMedia, auraSync.hasAuraCorePhotos) {
         visibleDestinations(modules.flags, mediaServers?.hasConnectedVideoServer == true).filter { destination ->
             (destination != Destination.CoreMedia || auraSync.hasAuraCoreMedia) &&
+            (destination != Destination.Photos || auraSync.hasAuraCorePhotos) &&
             (!child || destination in setOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes) ||
                 (allowChildAnime && destination == Destination.Anime) || (profiles.allowsMusic && destination == Destination.Music)) && (destination != Destination.Settings || canSettings) &&
                 (destination != Destination.SmartHome || auraCore?.server != null)
@@ -462,6 +474,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val categoryFocus = remember { FocusRequester() }
     var homeGenre by remember { mutableStateOf<WheelGenre?>(null) }
     val homeState = rememberLazyListState()
+    val homeCategoryState = rememberLazyListState()
     val libraryState = rememberLazyListState()
     fun resetPagePosition() {
         val state = when (page) {
@@ -508,12 +521,13 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             }
         }
     }
-    BackHandler(enabled = activePlayback == null && (menuItem != null || search || allApps || pluginPage != null || page != Destination.Home)) {
+    BackHandler(enabled = activePlayback == null && (menuItem != null || search || allApps || pluginPage != null || page != Destination.Home || homeGenre != null)) {
         when {
             menuItem != null -> returnToContent()
             search -> search = false
             allApps -> closeAllApps()
             pluginPage != null -> { pluginKey = null; page = Destination.Home }
+            page == Destination.Home && homeGenre != null -> homeGenre = null
             else -> page = Destination.Home
         }
     }
@@ -568,7 +582,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             drawRect(color = Color.Transparent, blendMode = BlendMode.Src)
         }
         isPlayingVideo || activePlayback != null || activeLiveChannel != null -> Modifier.background(Color.Black)
-        else -> Modifier.background(CanvasGradient)
+        else -> Modifier.auraBackdrop(LocalAuraAppearance.current)
     }
     val iptvPrefs = auraSync.profileIptvSettings
     val iptvRepo = remember(iptvPrefs) { IptvRepository() }
@@ -662,8 +676,10 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                             allApps = true
                         }
                     }
-                    if (canSettings) TopBarAction(null, Icons.Outlined.Settings, Modifier.focusRequester(settingsButton),
-                        active = settings, description = t("Settings")) { settings = true }
+                    TopBarAction(null, Icons.Outlined.Settings, Modifier.focusRequester(settingsButton),
+                        active = settings || personalSettings, description = t("Settings")) {
+                        if (canSettings) settings = true else personalSettings = true
+                    }
                     val alertKeys = saved + imported + history.watched.mapNotNull { key ->
                         key.split(':').takeIf { it.size == 5 }?.take(3)?.joinToString(":")
                     } + (if (profiles.active == "main") simkl.progress else emptyList()).mapNotNull { it.ref?.key }
@@ -782,14 +798,13 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 }
             } else if (page == Destination.CoreMedia) {
                 auraSync.CoreMediaPage(Modifier.focusRequester(entry).focusProperties { left = menu })
+            } else if (page == Destination.Photos) {
+                // The profile's photos from its phones (AuraCore photo backup).
+                Box(Modifier.fillMaxSize().padding(start = 48.dp, top = 36.dp, end = 48.dp)) { auraSync.PhotosPage(remoteProfile) }
             } else if (page == Destination.SmartHome) {
                 SmartHomePage(menu, entry)
             } else if (page == Destination.Live) {
                 LivePage(menu, entry, iptvRepo)
-            } else if (page == Destination.Home && homeGenre != null) {
-                val selectedGenre = checkNotNull(homeGenre)
-                GenreBrowse(selectedGenre, listOf(MediaType.MOVIE, MediaType.TV), menu, entry,
-                    { returnTarget = it }, onBack = { homeGenre = null }, onOpen = { details = it })
             } else if (page == Destination.Anime) {
                 GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), menu, entry,
                     { returnTarget = it }, onBack = { page = Destination.Home }, onOpen = { details = it })
@@ -863,13 +878,53 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         mostViewed(newMovies.await(), newSeries.await(), emptyList())
                     }
                 }
-                val heroes = remember(movies, series) { homeHeroItems(movies, series) }
-                // The hero arrives after the rows below it; without this the list stays
-                // anchored on those rows and the hero sits above the screen.
-                LaunchedEffect(heroes.isNotEmpty()) {
-                    if (heroes.isNotEmpty()) {
-                        homeState.scrollToItem(0)
+                val choices = genreWheel(homeGenres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE,
+                    modules.flags.anime && (!child || allowChildAnime))
+                val genre = choices.firstOrNull { it.id == homeGenre?.id }
+                var genreRows by remember(genre?.id, I18n.language) {
+                    mutableStateOf<List<Pair<String, List<TmdbTitle>>>?>(null)
+                }
+                LaunchedEffect(genre?.id, I18n.language) {
+                    if (genre != null) genreRows = kotlinx.coroutines.coroutineScope {
+                        listOf(MediaType.MOVIE, MediaType.TV).flatMap { type ->
+                            val id = if (type == MediaType.TV) tvGenreFor(genre.id) else genre.id
+                            listOf(false, true).map { latest ->
+                                val name = if (type == MediaType.MOVIE) {
+                                    if (latest) t("New movies") else t("Popular movies")
+                                } else {
+                                    if (latest) t("New series") else t("Popular series")
+                                }
+                                name to async { titles(Catalog.browse(type, id, latest, profiles)) }
+                            }
+                        }.map { (name, items) -> name to items.await() }
                     }
+                }
+                val genreTitles = genreRows.orEmpty().flatMap { it.second }
+                val animeKeys = if (genre?.id == AnimeGenre) genreRows?.let { genreTitles.map { it.ref }.toSet() } else null
+                var genreTrending by remember(genre?.id, animeKeys, I18n.language) {
+                    mutableStateOf<Pair<List<TmdbTitle>, List<TmdbTitle>>?>(null)
+                }
+                LaunchedEffect(genre?.id, animeKeys, I18n.language) {
+                    if (genre != null && (genre.id != AnimeGenre || animeKeys != null)) {
+                        genreTrending = Catalog.genreTrending(profiles) { title ->
+                            when {
+                                genre.id == AnimeGenre -> title.ref in animeKeys.orEmpty()
+                                title.ref.type == MediaType.TV -> tvGenreFor(genre.id) in title.genreIds
+                                else -> genre.id in title.genreIds
+                            }
+                        }
+                    }
+                }
+                val (trendMovies, trendSeries) = genreTrending ?: (emptyList<TmdbTitle>() to emptyList())
+                val heroes = remember(movies, series, genre?.id, trendMovies, trendSeries, genreTitles) {
+                    if (genre == null) homeHeroItems(movies, series)
+                    else homeHeroItems(trendMovies, trendSeries).ifEmpty {
+                        homeHeroItems(genreTitles.filter { it.ref.type == MediaType.MOVIE },
+                            genreTitles.filter { it.ref.type == MediaType.TV })
+                    }
+                }
+                LaunchedEffect(genre?.id, genre == null && heroes.isNotEmpty()) {
+                    if (genre == null && heroes.isNotEmpty() && homeState.firstVisibleItemIndex > 0) homeState.scrollToItem(0)
                 }
                 LazyColumn(
                     state = homeState,
@@ -879,23 +934,49 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                 ) {
                     val popular = mostViewed(movies, series, skip = emptyList())
                     val firstPopulated = if (heroes.isNotEmpty() || popular.isNotEmpty()) 0 else -1
-                    if (heroes.isNotEmpty()) item(key = "home-hero") {
-                        HomeHeroCarousel(heroes, homeGenres, menu, entry, { returnTarget = it }, homeState, liked, ::toggleFeaturedLike, categoryFocus) { details = it }
+                    if (heroes.isNotEmpty() || genre != null) item(key = "home-hero") {
+                        HomeHeroCarousel(heroes, homeGenres, menu, entry, { returnTarget = it }, homeState, liked, ::toggleFeaturedLike,
+                            categoryFocus, compact = genre != null, emptyLabel = genre?.name) { details = it }
                     }
-                    if (homeGenres.isNotEmpty()) item(key = "home-genres") {
-                        val choices = genreWheel(homeGenres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, modules.flags.anime)
-                        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (choices.isNotEmpty()) item(key = "home-genres") {
+                        LazyRow(state = homeCategoryState, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             item("trending") {
-                                FilterButton(t("Trending"), selected = true, modifier = Modifier.focusProperties { left = menu }) {
-                                    scope.launch { homeState.scrollToItem(0) }
+                                val focus = if (heroes.isEmpty()) entry else remember { FocusRequester() }
+                                FilterButton(t("Trending"), selected = genre == null, modifier = Modifier
+                                    .focusRequester(focus).focusProperties { left = menu }
+                                    .onFocusChanged { if (it.isFocused) returnTarget = focus }) {
+                                    homeGenre = null
+                                    scope.launch { homeState.animateScrollToItem(0) }
                                 }
                             }
                             itemsIndexed(choices, key = { _, item -> item.id }) { _, item ->
-                                FilterButton(item.name, selected = false) {
+                                val focus = remember { FocusRequester() }
+                                FilterButton(item.name, selected = genre?.id == item.id, modifier = Modifier
+                                    .focusRequester(focus).onFocusChanged { if (it.isFocused) returnTarget = focus }) {
                                     homeGenre = item
+                                    scope.launch { homeState.animateScrollToItem(0) }
                                 }
                             }
                         }
+                    }
+                    if (genre != null) {
+                        val trending = mostViewed(trendMovies, trendSeries, skip = emptyList())
+                        item("genre-trending") {
+                            if (trending.isNotEmpty()) {
+                                ContentRow(t("Trending"), trending, menu, null, { requester, _ -> returnTarget = requester },
+                                    portrait = true) { details = it }
+                            } else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(t("Trending"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
+                                Text(if (genreTrending == null) t("Loading …") else t("No titles found."), color = Color.LightGray)
+                            }
+                        }
+                        genreRows.orEmpty().filter { it.second.isNotEmpty() }.forEach { (name, items) ->
+                            item("genre-$name") {
+                                ContentRow(name, items, menu, null, { requester, _ -> returnTarget = requester },
+                                    portrait = true) { details = it }
+                            }
+                        }
+                        return@LazyColumn
                     }
                     if (watchlist.isNotEmpty()) item("home-watchlist") {
                         ContentRow(t("My List"), watchlist, menu, null, { requester, _ -> returnTarget = requester },
@@ -903,11 +984,11 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     }
                     if (!child) item(key = "favorite-apps") {
                         FavoriteAppsRow(installedApps.orEmpty(), favoriteApps, menu,
-                            entry.takeIf { firstPopulated < 0 && catalog == null },
+                            entry.takeIf { choices.isEmpty() && firstPopulated < 0 && catalog == null },
                             onFocused = { returnTarget = it }, edit = { editingFavoriteApps = true })
                     }
                     if (popular.isNotEmpty()) item(key = "most-viewed") {
-                        ContentRow(t("Trending"), popular, menu, entry.takeIf { heroes.isEmpty() },
+                        ContentRow(t("Trending"), popular, menu, entry.takeIf { choices.isEmpty() && heroes.isEmpty() },
                             { requester, item ->
                                 returnTarget = requester
                                 selected = item
@@ -929,7 +1010,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text(failure?.error?.message() ?: if (catalog == null) t("Loading titles from TMDB …") else t("No titles found."))
                             if (catalog != null) Pill(t("Try again"), modifier = Modifier
-                                .then(if (firstPopulated < 0) Modifier.focusRequester(entry) else Modifier)
+                                .then(if (choices.isEmpty() && firstPopulated < 0) Modifier.focusRequester(entry) else Modifier)
                                 .focusProperties { left = menu }) {
                                 catalog = null
                                 reload++
@@ -941,7 +1022,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
             }
         }
         NavigationRail(page, menuItem, menu, Modifier.align(Alignment.CenterStart), { menuItem = it },
-            destinations = visiblePages,
+            destinations = visiblePages, menuOrder = menuOrder,
             expanded = true,
             plugins = pluginPages,
             activePlugin = pluginPage?.key,
@@ -1004,8 +1085,13 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         confirmButton = { Pill(t("Allow access")) { setTvAccess(true) } },
         dismissButton = { Pill(t("Not now")) { setTvAccess(false) } },
     )
+    if (personalSettings) AlertDialog(onDismissRequest = { personalSettings = false },
+        title = { Text(t("Settings")) }, text = { Pill(t("Menu editor")) { personalSettings = false; editMenu = true } },
+        confirmButton = { Pill(t("Close")) { personalSettings = false } })
+    if (editMenu) no.aura.box.MenuEditor(menuOrder, tvMenuEntries(visiblePages, pluginPages)) { editMenu = false }
     if (settings && canSettings) SettingsPanel(playback, catalog?.firstTitle != null, systemHistory, modules,
         tvEnabled = tvEnabled, canManageTvAccess = owner, setTvAccess = ::setTvAccess, openPlugins = openPluginSettings,
+        onEditMenu = { editMenu = true },
         onLanguageChange = { musicPlatform.setLanguage(it, profiles.active) },
         weatherCity = weatherCity, onWeatherCityChange = {
             weatherCity = it.trim().take(80)
@@ -1059,7 +1145,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     )
 }
 
-private val HeaderBackground = Color(0xFF252E32)
+private val HeaderBackground: Color @Composable get() = LocalAuraAppearance.current.panel
 
 @Composable
 private fun HeaderControl(label: String?, icon: ImageVector, description: String? = label, modifier: Modifier = Modifier, onClick: () -> Unit) {
@@ -1076,6 +1162,11 @@ private fun HeaderControl(label: String?, icon: ImageVector, description: String
     }
 }
 
+private fun tvMenuEntries(destinations: List<Destination>, plugins: List<no.aura.box.AuraPluginPage>) =
+    destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Live, Destination.Profile, Destination.Settings) }
+        .map { no.aura.box.MenuEntry(it.name, it.label, it.icon) } +
+        plugins.map { no.aura.box.MenuEntry("plugin:${it.key}", t(it.title), it.icon) }
+
 @Composable
 internal fun NavigationRail(
     page: Destination,
@@ -1089,6 +1180,7 @@ internal fun NavigationRail(
     sidebar: (@Composable () -> Unit)? = null,
     plugins: List<no.aura.box.AuraPluginPage> = emptyList(),
     activePlugin: String? = null,
+    menuOrder: no.aura.box.MenuOrder? = null,
     onPlugin: (no.aura.box.AuraPluginPage) -> Unit = {},
     onNavigate: (Destination) -> Unit,
 ) {
@@ -1133,9 +1225,8 @@ internal fun NavigationRail(
                     Text(if (destination == Destination.Home && LocalProfiles.current?.isChild == true) t(LocalProfiles.current?.let { it.options(it.active).age.label } ?: "Kids") else destination.label, color = ink, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            // Installed plugins sit right above Settings (and the D-pad order follows).
-            menuDestinations.filter { it != Destination.Settings }.forEach { pageRow(it) }
-            plugins.forEach { plugin ->
+            @Composable
+            fun pluginRow(plugin: no.aura.box.AuraPluginPage) {
                 var hasFocus by remember(plugin.key) { mutableStateOf(false) }
                 val target = if (activePlugin == plugin.key) Modifier.focusRequester(entry) else Modifier
                 Row(Modifier.then(target).fillMaxWidth().height(31.dp).onFocusChanged { hasFocus = it.isFocused }
@@ -1150,6 +1241,13 @@ internal fun NavigationRail(
                     Icon(plugin.icon, null, Modifier.size(16.dp), tint = ink)
                     Text(t(plugin.title), color = ink, fontSize = 12.sp,
                         maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+            }
+            val entries = tvMenuEntries(destinations, plugins)
+            (menuOrder?.arrange(entries) ?: entries).forEach { entry ->
+                key(entry.id) {
+                    menuDestinations.firstOrNull { it.name == entry.id }?.let { pageRow(it) }
+                    plugins.firstOrNull { "plugin:${it.key}" == entry.id }?.let { pluginRow(it) }
                 }
             }
             }
@@ -1288,8 +1386,10 @@ internal fun Pill(
 ) {
     var focused by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(10.dp)
+    val design = LocalAuraAppearance.current
+    val pillFill = if (design == AuraAppearance.Classic) design.pill else Color(0xC8172329)
     Row(
-        modifier.height(33.dp).clip(shape).background(if (primary) Color(0xFFFF720B) else Color(0xC8172329))
+        modifier.height(33.dp).clip(shape).background(if (primary) Color(0xFFFF720B) else pillFill)
             .onFocusChanged { focused = it.isFocused }.clickable(onClick = onClick)
             .border(if (focused) 3.dp else 1.dp, if (focused) Color.White else Color(0x38FFFFFF), shape)
             .padding(horizontal = 15.dp),
@@ -1328,4 +1428,6 @@ internal fun FilterButton(
 internal val TvPosterWidth = 116.dp * 1.10f
 internal val TvPosterHeight = TvPosterWidth * 1.25f
 
-internal val TvCategorySurface = Color(0xFF252D31)
+internal val TvCategorySurface: Color @Composable get() =
+    if (LocalAuraAppearance.current == AuraAppearance.Classic) LocalAuraAppearance.current.pill
+    else Color(0xFF252D31)

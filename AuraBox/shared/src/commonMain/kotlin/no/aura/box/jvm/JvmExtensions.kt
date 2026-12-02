@@ -38,6 +38,10 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.launch
 import no.aura.box.AuraExtensions
+import no.aura.box.AuraStoreSource
+import no.aura.box.Catalog
+import no.aura.box.ProfileAge
+import no.aura.box.ProfileOptions
 import no.aura.box.KeyValueStore
 import no.aura.box.LocalPlatform
 import no.aura.compat.JSONArray
@@ -64,6 +68,12 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     internal val auraCore = createAuraCore(env)
     private val coreMedia = no.aura.corelink.CoreMedia(auraCore)
     override val hasAuraCoreMedia get() = auraCore.server != null && !auraStoreRestricted
+    override val hasAuraCorePhotos get() = auraCore.server != null
+
+    @Composable
+    override fun PhotosPage(profileId: String) = AuraPhotosPage(auraCore, profileId) { photo ->
+        photo.url?.let { url -> video = VideoSession(photo.name.ifBlank { t("Video") }, listOf(VideoSource("AuraCore", "", "") { url })) }
+    }
     override val sharedVideoActive get() = video != null
     override fun closeSharedVideo() { video = null; videoExpanded = false }
 
@@ -212,7 +222,14 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         else auraCore.syncLike("media", key, enabled, profileId = profileId)
         return result is no.aura.corelink.CoreResult.Ok
     }
-    internal val amp = AmpConnections(env)
+    internal val amp = AmpConnections(env).also { amp ->
+        amp.tailnetAddresses = { name, type ->
+            val devices = (auraCore.linkDevices() as? no.aura.corelink.CoreResult.Ok)?.data?.get("devices") as? List<*>
+            devices.orEmpty().mapNotNull { it as? Map<*, *> }
+                .filter { (it["name"] as? String).equals(name, ignoreCase = true) && it["type"] == type }
+                .flatMap { (it["addresses"] as? List<*>).orEmpty().filterIsInstance<String>() }
+        }
+    }
     internal val amc = AmcConnection(auraCore)
     override fun reloadAuraCoreConnection() = auraCore.reloadPairing()
     internal val simkl = Simkl(env)
@@ -256,6 +273,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     private val pluginProfiles = PluginProfiles(env.vault("aura_plugins_profiles"), pluginDevicePrefs, env.vault("aura_store"))
     private var pluginProfile by mutableStateOf("p_admin")
     private var auraStoreRestricted by mutableStateOf(false)
+    private var auraStorePolicy by mutableStateOf<ProfileOptions?>(null)
     private var pluginRevision by mutableIntStateOf(0)
     private fun profileCodeStore(id: String): no.aura.os.v2.ultramax.UltraCodeStore {
         val prefs = pluginProfiles.prefs(id)
@@ -269,7 +287,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     private var activePluginPrefs by mutableStateOf(pluginProfiles.prefs(pluginProfile))
     private val auraStore = AuraStoreApi(activePluginPrefs)
     private var pluginShareTargets by mutableStateOf(emptyList<no.aura.box.AuraBackupProfile>())
-    override val pluginPages get() = auraStore.pages.filter { !auraStoreRestricted || it.layout == "catalog_rows" }
+    override val pluginPages get() = auraStore.pages.filter { !auraStoreRestricted || it.layout != "channels_epg" && it.key != no.aura.box.AuraIptvId }
 
     @Composable
     override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)?, policy: no.aura.box.ProfileOptions?) {
@@ -302,10 +320,12 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override val hasAuraStore = true
     override val pluginCapacityCount get() = auraStore.installedCount
     override val installedAuraStorePlugins get() = auraStore.installedCount + if (playback.ultraMax.enabled) 1 else 0
-    override fun hasAuraStoreSourceFor(titleKey: String) = !auraStoreRestricted && auraStore.supports(titleKey)
+    override fun hasAuraStoreSourceFor(titleKey: String) =
+        (!auraStoreRestricted || auraStorePolicy?.age == ProfileAge.TEEN) && auraStore.supports(titleKey)
 
-    override fun selectAuraStoreProfile(id: String, restricted: Boolean) {
+    override fun selectAuraStoreProfile(id: String, restricted: Boolean, policy: ProfileOptions?) {
         auraStoreRestricted = restricted
+        auraStorePolicy = policy
         if (pluginProfile == id) return
         pluginProfile = id
         reloadPluginProfile()
@@ -333,8 +353,24 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         if (pluginProfiles.merge(id, raw) && id == pluginProfile) reloadPluginProfile()
     }
 
-    override suspend fun auraStoreSources(titleKey: String, imdb: String?, season: Int?, episode: Int?) =
-        if (auraStoreRestricted) emptyList() else auraStore.sources(titleKey, imdb, season, episode)
+    override suspend fun auraStoreSources(titleKey: String, imdb: String?, season: Int?, episode: Int?): List<AuraStoreSource> {
+        val profileId = pluginProfile
+        val policy = auraStorePolicy
+        val restricted = auraStoreRestricted
+        var verifiedImdb = imdb
+        if (restricted) {
+            if (policy?.age != ProfileAge.TEEN) return emptyList()
+            val ref = TitleRef.parse(titleKey) ?: return emptyList()
+            val details = (Catalog.details(ref) as? TmdbResult.Ok)?.value ?: return emptyList()
+            val rating = details.norwegianCertification ?: details.certification
+            if (!policy.canWatch(rating, details.originalLanguage == "ja", animated = true)) return emptyList()
+            verifiedImdb = details.imdbId
+        }
+        fun sameProfile() = pluginProfile == profileId && auraStoreRestricted == restricted && auraStorePolicy == policy
+        if (!sameProfile()) return emptyList()
+        val sources = auraStore.sources(titleKey, verifiedImdb, season, episode)
+        return sources.takeIf { sameProfile() }.orEmpty()
+    }
 
     @Composable
     override fun AuraStorePage(modules: List<no.aura.box.AuraStoreModule>,
@@ -350,10 +386,13 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     private fun pluginSharing(): PluginSharing? {
         if (pluginProfile != "p_admin" || auraStoreRestricted) return null
-        return PluginSharing(pluginShareTargets.filter { it.id != pluginProfile }, pluginProfiles::share)
+        return PluginSharing(pluginShareTargets.filter { it.id != pluginProfile }, pluginProfiles::share,
+            if (playback.ultraMax.configured) pluginProfiles::shareUltraMax else null)
     }
 
-    @Composable override fun ProfilePluginSwitches() = auraStore.ProfileSwitches()
+    @Composable override fun ProfilePluginSwitches() = auraStore.ProfileSwitches(
+        playback.ultraMax.takeIf { it.configured },
+    )
 
     @Composable override fun PluginsPage(ultraMax: no.aura.box.AuraStoreBuiltInPlugin?) {
         CompositionLocalProvider(LocalPluginSharing provides pluginSharing()) {
@@ -592,6 +631,9 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     @Composable
     override fun ConnectPrompts() = AuraConnectPrompts(amp)
 
+    @Composable
+    override fun RemoteButton(bottomInset: androidx.compose.ui.unit.Dp) = AuraRemoteButton(amp, bottomInset)
+
     override fun localSharedWatchlist(profileId: String) = amp.localProfileSync.sharedWatchlist(profileId)
     override fun localSharedResume(profileId: String) = amp.localProfileSync.sharedResume(profileId)
 
@@ -669,8 +711,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             onDispose { sync.profiles = null }
         }
         SideEffect { sync.canManage = canManage }
-        LaunchedEffect(sync.enabled) {
-            if (sync.enabled) {
+        LaunchedEffect(sync.enabled, env.hasLocalNetworkAccess) {
+            if (sync.enabled && env.hasLocalNetworkAccess) {
                 amp.start(showCode = false)
                 while (true) {
                     amp.refreshDevices()
@@ -772,6 +814,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     @Composable
     override fun Startup(ampEnabled: Boolean, receiveAuraPlay: Boolean) {
+        env.RemoteHost()
         // Ambient mode: starts after [autoMinutes] without interaction — while AuraAmp plays, or anywhere in AuraBox —
         // but never while a video is on screen (AuraBox's own player or the TV's film/series player).
         val videoOnScreen = video != null || no.aura.box.VideoActivity.active
@@ -825,7 +868,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             while (simkl.connected) { simkl.sync(); delay(120_000) }
         }
         // AuraConnect: listen for paired phones (AuraAmp / AuraMusicEngine) once it has been switched on.
-        LaunchedEffect(ampEnabled, receiveAuraPlay) {
+        LaunchedEffect(ampEnabled, receiveAuraPlay, env.hasLocalNetworkAccess) {
+            if (!env.hasLocalNetworkAccess) return@LaunchedEffect
             if (ampEnabled || receiveAuraPlay) amp.start(showCode = false)
             else { if (!amp.localProfileSync.enabled) amp.stop(); player.pause() }
         }

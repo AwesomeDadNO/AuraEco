@@ -1,5 +1,8 @@
 package no.aura.launcher
 
+import no.aura.box.ui.AuraAppearance
+import no.aura.box.ui.ProfileAppearanceField
+
 import android.content.Context
 import android.util.Base64
 import androidx.compose.animation.core.Animatable
@@ -169,7 +172,7 @@ internal class Profiles(private val context: Context) {
         avatars = avatars - id
         prefs.edit().putString("users", JSONObject(users).toString()).remove("child_$id").remove("avatar_$id").remove("photo_$id").remove("aurasync.profile.$id").apply {
             PlaybackMedium.entries.forEach { remove(statKey(id, it)) }
-            for (key in listOf("age", "identity", "anime", "settings")) remove("${key}_$id")
+            for (key in listOf("age", "identity", "anime", "settings", AuraAppearance.profileKey)) remove("${key}_$id")
         }.apply()
         listOf("aura", "aura_viewing", "aura_watched", "aura_love", "aura_local_music").forEach { base ->
             context.deleteSharedPreferences("${base}_$id")
@@ -228,11 +231,26 @@ internal class Profiles(private val context: Context) {
         parentalPinVerifier()?.let { no.aura.box.jvm.verifyPortableParentalPin(it, pin) } == true
     }.getOrDefault(false)
 
+    private var appearanceRevision by mutableIntStateOf(0)
+
+    fun appearance(id: String): AuraAppearance {
+        appearanceRevision // Android preferences are not observable.
+        return AuraAppearance.fromStored(prefs.getString("${AuraAppearance.profileKey}_$id", null))
+            ?: AuraAppearance.Classic
+    }
+
+    fun setAppearance(id: String, appearance: AuraAppearance) {
+        if (id !in users || (id != active && !mayCreate())) return
+        prefs.edit().putString("${AuraAppearance.profileKey}_$id", appearance.name).apply()
+        appearanceRevision++
+    }
+
     fun mayOpenSettings(): Boolean = active == "main" || !isChild
 
     fun options(id: String): no.aura.box.ProfileOptions = no.aura.box.decodeProfileOptions(
         prefs.getString("age_$id", null), prefs.getString("identity_$id", null),
-        prefs.getBoolean("anime_$id", false), prefs.getBoolean("settings_$id", false), isChild(id))
+        prefs.getBoolean("anime_$id", false).takeIf { prefs.contains("anime_$id") },
+        prefs.getBoolean("settings_$id", false), isChild(id), prefs.getInt("youth_limit_$id", 15))
 
     fun saveOptions(id: String, options: no.aura.box.ProfileOptions) {
         if (id !in users) return
@@ -241,7 +259,7 @@ internal class Profiles(private val context: Context) {
             return
         }
         prefs.edit().putString("age_$id", options.age.name).putString("identity_$id", options.identity.name)
-            .putBoolean("anime_$id", options.allowAnime)
+            .putBoolean("anime_$id", options.allowAnime).putInt("youth_limit_$id", options.youthLimit)
             .putBoolean("settings_$id", id != "main" && options.allowSettings && !options.restricted).apply()
     }
 
@@ -303,7 +321,7 @@ internal class Profiles(private val context: Context) {
     }
 
     fun archive(id: String, profile: no.aura.box.AuraBackupProfile): String {
-        val data = JSONObject()
+        val data = JSONObject().put(AuraAppearance.profileKey, appearance(id).name)
         data.put("watchlist", profilePrefs("aura", id).getStringSet("watchlist", emptySet()).orEmpty().joinToString(","))
         data.put("liked", profilePrefs("aura_love", id).all.filterValues { it == true }.keys.joinToString(","))
         data.put("watched-episodes", profilePrefs("aura_watched", id).getStringSet("seen", emptySet()).orEmpty()
@@ -391,6 +409,10 @@ internal class Profiles(private val context: Context) {
         }
         (root.opt("photo") as? String)?.takeIf { it.length <= 180_000 }?.let { edit.putString("photo_$id", it.takeIf(String::isNotEmpty)) }
         edit.apply()
+        AuraAppearance.fromStored(data.optString(AuraAppearance.profileKey))?.let { appearance ->
+            prefs.edit().putString("${AuraAppearance.profileKey}_$id", appearance.name).apply()
+            appearanceRevision++
+        }
         return true
     }
 
@@ -602,11 +624,13 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
     editing?.let { id ->
         var name by remember(id) { mutableStateOf(profiles.users[id].orEmpty()) }
         var options by remember(id) { mutableStateOf(profiles.options(id)) }
+        var appearance by remember(id) { mutableStateOf(profiles.appearance(id)) }
         var avatar by remember(id) { mutableIntStateOf(profiles.avatar(id)) }
         var invalid by remember(id) { mutableStateOf(false) }
         AlertDialog(onDismissRequest = { editing = null }, title = { Text(if (id.isBlank()) t("Add profile") else t("Edit profile")) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(Modifier.heightIn(max = 420.dp).verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     OutlinedTextField(name, { name = it.take(28); invalid = false }, label = { Text(t("Name")) },
                         singleLine = true, isError = invalid, supportingText = { if (invalid) Text(t("Choose a unique profile name.")) })
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -615,6 +639,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                     }
                     no.aura.box.ProfileOptionsFields(options, canChooseAge = canManage && id != "main",
                         canGrantSettings = false, canSetAnime = canManage) { options = it }
+                    ProfileAppearanceField(appearance) { appearance = it }
                     if (options.restricted && !profiles.hasPin) Text(t("Set a parental PIN before saving a kids or teen profile."))
                     if (canManage && id.isNotBlank()) Pill(if (profiles.defaultProfile == id) t("Clear default profile") else t("Set as default profile")) {
                         profiles.setDefault(id.takeUnless { profiles.defaultProfile == id })
@@ -630,6 +655,7 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
                 if (saved) {
                     val savedId = id.ifBlank { profiles.users.keys.last() }
                     profiles.saveOptions(savedId, options)
+                    profiles.setAppearance(savedId, appearance)
                     editing = null
                 } else invalid = true
             } }, dismissButton = { Pill(t("Cancel")) { editing = null } })

@@ -179,11 +179,24 @@ object AuraSyncManager {
                 remoteTracksMap[plId] = playlistTracks
             }
 
+            // 3. Followed artists (liked artists in AuraSync)
+            val remoteFollows = mutableListOf<com.aura.amp.data.FollowedArtist>()
+            val artistsArr = likesObj?.optJSONArray("artists") ?: JSONArray()
+            for (i in 0 until artistsArr.length()) {
+                val item = artistsArr.optJSONObject(i) ?: continue
+                val id = item.optString("entity_id")
+                val name = item.optString("title").ifBlank { id.removePrefix("name:") }
+                if (id.isBlank() || name.isBlank()) continue
+                remoteFollows.add(com.aura.amp.data.FollowedArtist(name, item.optString("image_url"), if (id.startsWith("name:")) "" else id))
+            }
+
             // Apply merge into PlaylistManager on Main thread
-            withContext(Dispatchers.Main) {
+            val unsentFollows = withContext(Dispatchers.Main) {
                 PlaylistManager.mergeRemoteLikes(context, remoteLikes)
                 PlaylistManager.mergeRemotePlaylists(context, remotePlaylists, remoteTracksMap)
+                com.aura.amp.data.FollowManager.mergeRemote(context, remoteFollows)
             }
+            unsentFollows.forEach { syncFollow(context, it, true) }
 
             _syncStatus.value = AuraSyncStatus(
                 active = true,
@@ -249,6 +262,30 @@ object AuraSyncManager {
                     )
                 }
             } catch (_: Exception) {}
+        }
+    }
+
+    /** Follows and unfollows an artist in the profile on AuraCore (stored as a liked artist). */
+    fun syncFollow(context: Context, artist: com.aura.amp.data.FollowedArtist, following: Boolean) {
+        val baseUrl = UserPreferences.getAuraCoreServerUrl(context)
+        val token = UserPreferences.getAuraCoreAccessToken(context)
+        if (baseUrl.isBlank() || token.isBlank()) return
+        scope.launch {
+            runCatching {
+                val conn = (URL("${baseUrl.trim().trimEnd('/')}/api/v1/sync/likes").openConnection() as HttpURLConnection).apply {
+                    requestMethod = if (following) "POST" else "DELETE"
+                    connectTimeout = 5000
+                    readTimeout = 5000
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Content-Type", "application/json")
+                    doOutput = true
+                }
+                val body = JSONObject().put("entity_type", "artist").put("entity_id", com.aura.amp.data.FollowManager.syncId(artist))
+                if (following) body.put("title", artist.name).put("image_url", artist.cover)
+                conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                conn.responseCode
+                conn.disconnect()
+            }
         }
     }
 

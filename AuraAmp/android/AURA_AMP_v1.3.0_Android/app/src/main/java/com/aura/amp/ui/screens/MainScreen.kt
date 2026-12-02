@@ -117,6 +117,15 @@ fun MainScreen() {
     var selectedServerName by remember { mutableStateOf<String?>(null) }
     var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
 
+    val widgetOpenPlayerSignal by com.aura.amp.AuraWidgetEngine.openPlayerSignal.collectAsState()
+    LaunchedEffect(widgetOpenPlayerSignal, currentTrack) {
+        if (widgetOpenPlayerSignal > 0L && currentTrack != null) {
+            com.aura.amp.AuraWidgetEngine.consumeOpenPlayer()
+            showWelcome = false
+            showFullPlayer = true
+        }
+    }
+
     // Initialize AudioPlayerManager with Application Context
     LaunchedEffect(Unit) {
         AudioPlayerManager.init(context)
@@ -328,6 +337,10 @@ fun MainScreen() {
             }
         }
 
+        // The TV remote, in the corner above the bottom menu (and the mini player when one is showing).
+        if (!showFullPlayer && !showWelcome && contextTrack == null) {
+            com.aura.amp.ui.components.TvRemoteButton(bottomInset = if (currentTrack != null) 176.dp else 104.dp)
+        }
         if (showRemote) {
             com.aura.amp.ui.components.AuraConnectRemoteSheet(onDismiss = { AuraConnectManager.closeRemote() })
         }

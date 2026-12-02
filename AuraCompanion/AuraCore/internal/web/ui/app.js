@@ -3044,7 +3044,7 @@
     draw(store.events);
     pop.hidden = false;
     $('#bell').setAttribute('aria-expanded', 'true');
-    const d = await tryApi('/api/v1/events?limit=40');
+    const d = await tryApi('/api/v1/eventlog?limit=40');
     if (d) { store.events = d.events; if (!pop.hidden) draw(d.events); }
   }
   function showMe() {

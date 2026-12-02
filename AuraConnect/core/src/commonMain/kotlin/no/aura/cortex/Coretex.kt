@@ -190,6 +190,14 @@ object AuraConnectContract {
     /** Receiver → sender: a short-lived, single-file link for a local track (args.sourceRef) the sender is casting. */
     const val MEDIA_OPEN = "media.open"
 
+    // ---- AuraRemote: one device is the remote control of another (phone/pad/desktop → TV) ----
+    /** Controller → receiver: press a key (args.key, one of [AuraRemoteKey]); args.hold for a long press. */
+    const val REMOTE_KEY = "remote.key"
+    /** Controller → receiver: type text into the field that has focus (args.text). */
+    const val REMOTE_TEXT = "remote.text"
+    /** Controller → receiver: what the receiver can do (keys, text, volume), and what it shows now. */
+    const val REMOTE_HELLO = "remote.hello"
+
     val requiredPermissions: Map<String, Permission> = mapOf(
         PLAYBACK_STATUS to Permission.PLAYBACK_STATUS,
         PLAYBACK_PLAY to Permission.PLAYBACK_CONTROL,
@@ -209,6 +217,9 @@ object AuraConnectContract {
         CREDENTIAL_OFFER to Permission.CREDENTIAL_RECEIVE,
         PLAY_SUBSCRIBE to Permission.PLAYBACK_STATUS,
         PLAY_UNSUBSCRIBE to Permission.PLAYBACK_STATUS,
+        REMOTE_KEY to Permission.PLAYBACK_CONTROL,
+        REMOTE_TEXT to Permission.PLAYBACK_CONTROL,
+        REMOTE_HELLO to Permission.PLAYBACK_STATUS,
     )
 
     fun permissionFor(op: String): Permission? = requiredPermissions[op]
@@ -637,6 +648,10 @@ class AuraGuard {
         emit(EventType.DEVICE_UNPAIRED, d.lastAddress, d.name)
     } }
 
+    internal fun forgetIfPendingUnpair(deviceId: String) = synchronized(this) {
+        if (trusted[deviceId]?.pendingUnpair == true) forget(deviceId)
+    }
+
     /** Fjerner alt om enheten for godt (nøkler og økter). */
     fun forget(deviceId: String) { synchronized(this) {
         val d = trusted.remove(deviceId) ?: return
@@ -808,7 +823,7 @@ class AuraGuard {
 
     fun getOrBeginPairingAsReceiver(): PairingOffer { return synchronized(this) {
         val rp = receiverPairing
-        if (rp != null && clock() - rp.createdAt <= policy.pairingCodeLifetime.inWholeMilliseconds) {
+        if (rp != null && !rp.codeless && clock() - rp.createdAt <= policy.pairingCodeLifetime.inWholeMilliseconds) {
             return PairingOffer(rp.code, fingerprintOf(rp.publicKey))
         }
         return beginPairingAsReceiver()
@@ -1524,6 +1539,31 @@ class AuraConnect(private val guard: AuraGuard) {
         }
     }
 
+    /**
+     * Connects to a paired device, trying [addresses] (its tailnet addresses from AuraCore's `devices.list`) when its
+     * last local address does not answer. Like a new local address, one is only kept after the device has proved
+     * who it is there, so a wrong or hostile address list cannot redirect anything.
+     */
+    fun connectVia(deviceId: String, addresses: List<String>, port: Int = AuraCortex.DEFAULT_PORT, onResult: (Boolean) -> Unit = {}) =
+        connect(deviceId) { ok ->
+            val candidates = addresses.map { it.trim() }.filter { it.isNotEmpty() && ':' !in it }.distinct().take(4)
+            if (ok || candidates.isEmpty()) { onResult(ok); return@connect }
+            fun attempt(i: Int) {
+                if (i >= candidates.size) { deliver { onResult(false) }; return }
+                val address = "${candidates[i]}:$port"
+                onLoop {
+                    secureRequest(deviceId, ConnectMessage.Ping, address = address) { reply ->
+                        if (reply == ConnectMessage.Ack) {
+                            guard.updateAddress(deviceId, address)
+                            guard.trustedDevice(deviceId)?.let { d -> deliver { onDeviceConnected(d.toPaired()) } }
+                            deliver { onResult(true) }
+                        } else attempt(i + 1)
+                    }
+                }
+            }
+            attempt(0)
+        }
+
     fun requestPairingWithDevice(device: DiscoveredDevice, inputCode: String, onResult: (Boolean) -> Unit) {
         pairWithDevice(device, inputCode) { result -> onResult(result.isSuccess) }
     }
@@ -1633,7 +1673,7 @@ class AuraConnect(private val guard: AuraGuard) {
 
     private fun notifyUnpair(deviceId: String, address: String) {
         secureRequest(deviceId, ConnectMessage.Unpair, address = address, allowPendingUnpair = true) { reply ->
-            if (reply == ConnectMessage.Ack || reply == ConnectMessage.Unpair) guard.forget(deviceId)
+            if (reply == ConnectMessage.Ack || reply == ConnectMessage.Unpair) guard.forgetIfPendingUnpair(deviceId)
         }
     }
 
@@ -1793,7 +1833,9 @@ class AuraConnect(private val guard: AuraGuard) {
                 handleSecure(from, peerId, inner) { answer ->
                     val out = guard.seal(msg.sid, ConnectCodec.encode(answer)) ?: return@handleSecure respond(ConnectMessage.Denied)
                     if (answer == ConnectMessage.Unpair || (answer == ConnectMessage.Ack && inner == ConnectMessage.Unpair)) {
+                        val wasPaired = guard.trustedDevice(peerId) != null
                         guard.forget(peerId)
+                        if (wasPaired) deliver { onDeviceUnpaired(peerId) }
                     }
                     respond(ConnectMessage.Sealed(msg.sid, out.counter, out.cipherHex))
                 }
@@ -1824,10 +1866,7 @@ class AuraConnect(private val guard: AuraGuard) {
         guard.updateAddress(peerId, from)
         when (inner) {
             ConnectMessage.Ping -> done(ConnectMessage.Ack)
-            ConnectMessage.Unpair -> {
-                deliver { onDeviceUnpaired(peerId) }
-                done(ConnectMessage.Ack)
-            }
+            ConnectMessage.Unpair -> done(ConnectMessage.Ack)
             ConnectMessage.ArlRequest -> {
                 val paired = device.toPaired()
                 deliver {

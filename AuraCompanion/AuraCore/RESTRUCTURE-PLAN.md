@@ -36,7 +36,7 @@ Home Assistant or any single integration.
    *Done 2026-12-02* (`internal/core`, wired in `internal/web/core.go`). The log already collects smart-home
    changes (`home.added/changed/removed`, Nest `home.chime/person/motion`), playback on Aura devices
    (`media.play/pause/stop`), pairing (`link.paired/removed`) and security events (`guard.*`). Admin API:
-   `GET/DELETE /api/v1/events`, `GET /api/v1/events/stream`, `GET /api/v1/model`, `GET /api/v1/modules`,
+   `GET/DELETE /api/v1/eventlog`, `GET /api/v1/eventlog/stream`, `GET /api/v1/model`, `GET /api/v1/modules`,
    `PUT /api/v1/modules/{id}`. A year of events is kept; it is part of the database, so backups include it.
    Encryption of the log comes with AuraGuard (step 3).
 2. **AuraHome as the first module.**

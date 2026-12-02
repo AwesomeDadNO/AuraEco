@@ -81,3 +81,26 @@ func (v *Vault) KeyFileForBackup() []byte {
 	b, _ := encodeKeyFile(v.key, wrapNone, v.key)
 	return b
 }
+
+// SealBytes is Seal for large binary values (photos): nonce and ciphertext as raw bytes, without the text
+// prefix and base64 that settings use.
+func (v *Vault) SealBytes(plain []byte, purpose string) []byte {
+	nonce := make([]byte, v.aead.NonceSize(), v.aead.NonceSize()+len(plain)+v.aead.Overhead())
+	if _, err := rand.Read(nonce); err != nil {
+		panic("guard: no randomness: " + err.Error())
+	}
+	return v.aead.Seal(nonce, nonce, plain, []byte(purpose))
+}
+
+// OpenBytes decrypts what SealBytes made for the same purpose.
+func (v *Vault) OpenBytes(sealed []byte, purpose string) ([]byte, error) {
+	n := v.aead.NonceSize()
+	if len(sealed) < n+v.aead.Overhead() {
+		return nil, errors.New("damaged encrypted value")
+	}
+	plain, err := v.aead.Open(nil, sealed[:n], sealed[n:], []byte(purpose))
+	if err != nil {
+		return nil, errors.New("cannot decrypt: another key, or damaged")
+	}
+	return plain, nil
+}

@@ -17,15 +17,25 @@ class ProfilePolicyTest {
     }
 
     @Test
-    fun teenAllowsRatedFilmsAndSeriesUpToSixteen() {
+    fun youthDefaultsToPg15() {
         val teen = ProfileOptions(age = ProfileAge.TEEN)
-        for (rating in listOf("TV-14", "15", "15+", "16", "16+")) {
+        for (rating in listOf("TV-14", "15", "15+")) {
             assertTrue(teen.canWatch(rating, japanese = false, animated = false), rating)
             assertFalse(ProfileOptions(age = ProfileAge.CHILD).canWatch(rating, japanese = false, animated = false), rating)
         }
-        for (rating in listOf("17", "18", "TV-MA", "NC-17", null)) {
+        for (rating in listOf("16", "16+", "17", "18", "TV-MA", "NC-17", null)) {
             assertFalse(teen.canWatch(rating, japanese = false, animated = false), rating)
         }
+    }
+
+    @Test
+    fun youthPg12AllowsYoungerAnimeAndRejectsHigherRatedTitles() {
+        val youth = decodeProfileOptions("TEEN", null, anime = null, settings = false, restricted = true, youthLimit = 12)
+        assertTrue(youth.canWatch("PG", japanese = true, animated = true))
+        assertTrue(youth.canWatch("PG-12", japanese = true, animated = true))
+        assertFalse(youth.canWatch("TV-14", japanese = true, animated = true))
+        assertTrue(youth.copy(youthLimit = 15).canWatch("TV-14", japanese = true, animated = true))
+        assertFalse(youth.copy(allowAnime = false).canWatch("PG", japanese = true, animated = true))
     }
 
     @Test

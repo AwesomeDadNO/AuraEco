@@ -113,7 +113,7 @@ var validID = regexp.MustCompile(`^[a-z][a-z0-9]{1,23}$`)
 // reserved are addresses the core itself uses under /api/v1/.
 var reserved = map[string]bool{"login": true, "logout": true, "setup": true, "state": true, "settings": true,
 	"link": true, "sync": true, "security": true, "events": true, "model": true, "modules": true, "admin": true,
-	"backup": true, "maintenance": true, "folders": true, "profiles": true, "remote": true, "tailnet": true}
+	"backup": true, "maintenance": true, "folders": true, "profiles": true, "remote": true, "tailnet": true, "connect": true, "eventlog": true, "photos": true}
 
 // Add registers a module. Call it for every module before Mount.
 func (k *Kernel) Add(m Module) error {

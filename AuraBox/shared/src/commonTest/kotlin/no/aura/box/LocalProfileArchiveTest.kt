@@ -1,5 +1,6 @@
 package no.aura.box
 
+import no.aura.box.ui.AuraAppearance
 import no.aura.compat.JSONObject
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -8,6 +9,26 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class LocalProfileArchiveTest {
+    @Test
+    fun appearanceBelongsToTheProfileAndOlderArchivesKeepTheChoice() {
+        val sender = LocalProfiles(MemoryStore())
+        assertTrue(sender.saveProfile(null, "Test profile", child = false, avatar = 0))
+        val profile = sender.entries[1]
+        val legacy = sender.archive(profile)
+        assertEquals(AuraAppearance.Classic, sender.appearance(profile.id))
+        sender.setAppearance(profile.id, AuraAppearance.Slate)
+
+        val store = MemoryStore()
+        val receiver = LocalProfiles(store)
+        assertTrue(receiver.applyArchive(profile.id, sender.archive(profile)))
+        assertTrue(receiver.applyArchive(profile.id, legacy))
+
+        val restarted = LocalProfiles(store)
+        val received = restarted.entries.single { restarted.remoteId(it.id) == profile.id }
+        assertEquals(AuraAppearance.Slate, restarted.appearance(received.id))
+        assertEquals(AuraAppearance.Classic, restarted.appearance("main"))
+    }
+
     @Test
     fun importsSeparateKidsAndTeenProfilesAfterParentalPinIsSet() {
         val sender = LocalProfiles(MemoryStore())

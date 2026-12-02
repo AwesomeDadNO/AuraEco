@@ -155,6 +155,8 @@ internal class AuraCoreClient(
     suspend fun tailnetJoin() = authenticated("POST", "/tailnet/join")
 
     suspend fun identity() = authenticated("GET", "/link/me")
+    /** The household's other paired devices with their tailnet addresses (AuraConnect's `devices.list`). */
+    suspend fun linkDevices() = authenticated("GET", "/link/devices")
     suspend fun sync(sinceMs: Long) = authenticated("GET", "/sync?since=${sinceMs.coerceAtLeast(0)}")
     suspend fun progress(mediaId: String, status: String, positionMs: Long, durationMs: Long, updatedAtMs: Long) =
         authenticated("POST", "/sync/progress", mapOf("media_id" to mediaId, "status" to status,
@@ -213,6 +215,16 @@ internal class AuraCoreClient(
     }
 
     suspend fun mediaRequest(path: String) = authenticated("GET", "/media$path")
+
+    /** The profile's backed-up photos and videos (newest taken first), with signed links to open them. */
+    suspend fun photos(profileId: String) = authenticated("GET", "/photos?limit=1000", profileId = profileId)
+    /** A signed photo link from [photos] as a full address. */
+    fun photoLink(path: Any?): String? {
+        val p = (path as? String)?.takeIf { it.startsWith("/api/v1/photo-links/") } ?: return null
+        val current = pairing ?: return null
+        val base = if (mediaOverTls) current.address.base else current.plain.base
+        return routedBase(base).trimEnd('/') + p
+    }
     suspend fun mediaSearch(query: String) = mediaRequest("/search?q=" + query.take(100).encoded())
     fun mediaUrl(value: Any?, kind: String): String? {
         val current = pairing ?: return null
@@ -331,7 +343,7 @@ internal class AuraCoreClient(
         body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {
         val headers = buildMap {
             if (token != null) put("Authorization", "Bearer $token")
-            if (path.startsWith("/sync/")) put("X-Profile-ID", profileId)
+            if (path.startsWith("/sync/") || path.startsWith("/photos")) put("X-Profile-ID", profileId)
         }
         val reply = send(address, method, path, headers, body?.let(JsonOut::write))
         if (reply.code !in 200..299) return CoreResult.Error(reply.code, when (reply.code) {

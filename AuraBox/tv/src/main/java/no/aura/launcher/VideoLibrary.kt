@@ -85,7 +85,7 @@ internal fun VideoLibrary(
             .filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
         item("hero") {
             if (fixedType != null && categoryFocus != null && featured.isNotEmpty()) {
-                HomeHeroCarousel(featured, genres, menu, entry, { onFocused(it, null) }, listState, liked, onLike, categoryFocus, onOpen)
+                HomeHeroCarousel(featured, genres, menu, entry, { onFocused(it, null) }, listState, liked, onLike, categoryFocus, onOpen = onOpen)
             } else PageHero(hero, "AURA RECOMMENDED", genres, menu, entry, { onFocused(it, hero) }, onOpen, listState = listState)
         }
         item("genres") {

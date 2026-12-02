@@ -33,6 +33,19 @@ import no.aura.cortex.AuraConnect
 import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
+    private var localNetworkAccess by mutableStateOf(false)
+    private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
+        localNetworkAccess = canUseLocalNetwork()
+    }
+
+    private fun canUseLocalNetwork(): Boolean = Build.VERSION.SDK_INT < 37 ||
+        checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED
+
+    override fun onResume() {
+        super.onResume()
+        localNetworkAccess = canUseLocalNetwork()
+    }
+
     private val homeRequests = androidx.compose.runtime.mutableIntStateOf(0)
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,7 +58,12 @@ class MainActivity : ComponentActivity() {
             platform?.onLocationPermission(granted)
         }
         val homeRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
+        localNetworkAccess = canUseLocalNetwork()
         val activePlatform = TabletPlatform(applicationContext,
+            localNetworkAccess = { localNetworkAccess },
+            requestLocalNetwork = {
+                if (!canUseLocalNetwork()) localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
+            },
             requestLocation = { locationPermission.launch(Manifest.permission.ACCESS_COARSE_LOCATION) },
             requestHome = {
                 val requested = androidRequestHomeRole(this)?.let { runCatching { homeRole.launch(it) }.isSuccess } == true
@@ -120,8 +138,15 @@ private class TabletApps(private val context: Context, private val requestHome: 
     }
 }
 
-private class TabletPlatform(private val app: Context, private val requestLocation: () -> Unit,
-                             requestHome: () -> Boolean) : AuraPlatform {
+private class TabletPlatform(
+    private val app: Context,
+    private val requestLocation: () -> Unit,
+    private val localNetworkAccess: () -> Boolean,
+    private val requestLocalNetwork: () -> Unit,
+    requestHome: () -> Boolean,
+) : AuraPlatform {
+    override val hasLocalNetworkAccess get() = localNetworkAccess()
+    override fun requestLocalNetworkAccess() = requestLocalNetwork()
     @androidx.compose.runtime.Composable
     override fun ProfilePhotoPicker(onPhoto: (ByteArray) -> Unit) = no.aura.box.AndroidProfilePhotoPicker(onPhoto)
     override val device = Device.TABLET
@@ -135,7 +160,8 @@ private class TabletPlatform(private val app: Context, private val requestLocati
     // The TV app's integrations: AuraAmp/AMC, AuraConnect (receiver for AuraAmp on a phone), SIMKL, Spotify, UltraMax.
     override val extensions: AuraExtensions = JvmExtensions(AndroidEnv(app,
         if (app.resources.configuration.smallestScreenWidthDp >= 600) "AuraBox tablet" else "AuraBox phone",
-        if (app.resources.configuration.smallestScreenWidthDp >= 600) AuraConnect.DeviceType.TABLET else AuraConnect.DeviceType.PHONE))
+        // Android AuraBox uses the existing AuraBox peer role at any screen size.
+        AuraConnect.DeviceType.TABLET, localNetworkAccess))
     override val locationSupported = true
     private var permissionResult by mutableStateOf<Boolean?>(null)
     override val locationPermissionResult: Boolean? get() = permissionResult

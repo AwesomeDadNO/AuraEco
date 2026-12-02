@@ -86,6 +86,25 @@ public final class AuraMediaService extends MediaLibraryService {
         }
     };
 
+    private final Runnable widgetProgressTicker=new Runnable(){
+        @Override public void run(){
+            if(player==null||!player.isPlaying())return;
+            if(AuraWidgetEngine.hasAnyWidgets(AuraMediaService.this)){
+                long pos=Math.max(0L,player.getCurrentPosition());
+                long dur=player.getDuration()>0L?player.getDuration():0L;
+                AuraWidgetEngine.syncProgress(AuraMediaService.this,pos,dur,true);
+            }
+            playbackStatsHandler.postDelayed(this,1000L);
+        }
+    };
+
+    private void setWidgetProgressActive(boolean active){
+        playbackStatsHandler.removeCallbacks(widgetProgressTicker);
+        if(active){
+            playbackStatsHandler.postDelayed(widgetProgressTicker,1000L);
+        }
+    }
+
     private void setPlaybackStatsActive(boolean active){
         playbackStatsHandler.removeCallbacks(playbackStatsTicker);
         lastPlaybackStatsTickMs=0L;
@@ -416,47 +435,54 @@ public final class AuraMediaService extends MediaLibraryService {
         PendingIntent pi = PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         session = new MediaLibrarySession.Builder(this, sessionPlayer, carCallback).setSessionActivity(pi).build();
         player.addListener(new Player.Listener() {
-            @Override public void onIsPlayingChanged(boolean state) {storeAndRefresh();setPlaybackStatsActive(state);}
+            @Override public void onIsPlayingChanged(boolean state) {
+                storeAndRefresh();
+                setPlaybackStatsActive(state);
+                setWidgetProgressActive(state);
+            }
             @Override public void onMediaItemTransition(@Nullable MediaItem item,int reason){storeAndRefresh();}
             @Override public void onPlaybackStateChanged(int state){storeAndRefresh();}
+            @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason){
+                storeAndRefresh();
+            }
             @Override public void onPlayerError(androidx.media3.common.PlaybackException error){
                 android.util.Log.e("AuraAmpPlayback","Media3 failed to play the selected source",error);
                 storeAndRefresh();
             }
         });
-        if(player.isPlaying())setPlaybackStatsActive(true);
+        if(player.isPlaying()){
+            setPlaybackStatsActive(true);
+            setWidgetProgressActive(true);
+        }
     }
     private void storeAndRefresh(){
+        if(player==null)return;
         MediaItem item=player.getCurrentMediaItem();
-        String title=item==null?"AURA AMP":String.valueOf(item.mediaMetadata.title==null?"AURA AMP":item.mediaMetadata.title);
-        String artist=item==null?"Ready to play":String.valueOf(item.mediaMetadata.artist==null?"":item.mediaMetadata.artist);
-        getSharedPreferences("aura_widget",MODE_PRIVATE).edit().putString("title",title).putString("artist",artist).putBoolean("playing",player.isPlaying()).apply();
-        AuraWidget.refresh(this);
+        String title=item==null||item.mediaMetadata.title==null?"AURA AMP":String.valueOf(item.mediaMetadata.title);
+        String artist=item==null||item.mediaMetadata.artist==null?"":String.valueOf(item.mediaMetadata.artist);
+        String album=item==null||item.mediaMetadata.albumTitle==null?"":String.valueOf(item.mediaMetadata.albumTitle);
         Uri artwork=item==null?null:item.mediaMetadata.artworkUri;
-        if(artwork!=null&&!artwork.toString().equals(artworkLast)){
-            artworkLast=artwork.toString();
-            String url=artworkLast;
-            new Thread(()->{
-                HttpURLConnection conn=null;
-                try{
-                    if(!url.startsWith("https://"))return;
-                    conn=(HttpURLConnection)new URL(url).openConnection();
-                    conn.setConnectTimeout(6000);conn.setReadTimeout(6000);conn.setInstanceFollowRedirects(false);
-                    if(conn.getResponseCode()!=200||conn.getContentLengthLong()>2_000_000)return;
-                    try(InputStream in=conn.getInputStream()){
-                        Bitmap decoded=BitmapFactory.decodeStream(in);
-                        if(decoded==null)return;
-                        Bitmap thumb=Bitmap.createScaledBitmap(decoded,128,128,true);
-                        try(FileOutputStream out=new FileOutputStream(new File(getFilesDir(),"aura_widget_art.png"))){thumb.compress(Bitmap.CompressFormat.PNG,95,out);}
-                        AuraWidget.refresh(this);
-                    }
-                }catch(Exception ignored){}finally{if(conn!=null)conn.disconnect();}
-            },"AuraWidgetArtwork").start();
-        }
+        Uri mediaUri=(item!=null&&item.localConfiguration!=null)?item.localConfiguration.uri:null;
+        String mimeType=player.getAudioFormat()!=null?player.getAudioFormat().sampleMimeType:null;
+        long pos=Math.max(0L,player.getCurrentPosition());
+        long dur=player.getDuration()>0L?player.getDuration():0L;
+        AuraWidgetEngine.syncFromService(
+                this,
+                title,
+                artist,
+                album,
+                player.isPlaying(),
+                pos,
+                dur,
+                artwork!=null?artwork.toString():null,
+                mediaUri!=null?mediaUri.toString():null,
+                mimeType
+        );
     }
     @Override public MediaLibrarySession onGetSession(MediaSession.ControllerInfo controllerInfo) {return session;}
     @Override public void onDestroy() {
         playbackStatsHandler.removeCallbacks(playbackStatsTicker);
+        playbackStatsHandler.removeCallbacks(widgetProgressTicker);
         lastPlaybackStatsTickMs=0L;
         if(session!=null)session.release();
         if(player!=null)player.release();

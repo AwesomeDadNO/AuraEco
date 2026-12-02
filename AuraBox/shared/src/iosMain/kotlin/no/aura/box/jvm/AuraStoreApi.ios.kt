@@ -93,9 +93,10 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     }
 
     @Composable
-    actual fun ProfileSwitches() {
-        if (installedCount == 0) return
+    actual fun ProfileSwitches(ultraMax: no.aura.box.UltraMaxPluginState?) {
+        if (installedCount == 0 && ultraMax == null) return
         PluginSwitchList {
+            if (ultraMax != null) ProfilePluginSwitch("UltraMax", ultraMax.enabled, ultraMax::setEnabled)
             if (demo) ProfilePluginSwitch("Open Films", "demo" !in disabled) { setEnabled("demo", it) }
             plugins.forEach { plugin ->
                 val id = keyOf(plugin)

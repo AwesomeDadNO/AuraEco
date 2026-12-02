@@ -55,7 +55,7 @@ internal fun PopularPage(
         item("hero") {
             if (featured.isNotEmpty()) {
                 HomeHeroCarousel(featured, tvGenres + genres, menu, entry, { onFocused(it, null) },
-                    listState, liked, onLike, categoryFocus, onOpen)
+                    listState, liked, onLike, categoryFocus, onOpen = onOpen)
             } else PageHero(null, "POPULÆRT NÅ", genres, menu, entry, { onFocused(it, null) }, onOpen,
                 listState = listState)
         }
@@ -130,7 +130,7 @@ internal fun ComingSoonPage(
             return@LazyColumn
         }
         if (hero.isNotEmpty()) item("hero") {
-            HomeHeroCarousel(hero, genres, menu, entry, onFocused, listState, liked, onLike, firstFilter, onOpen)
+            HomeHeroCarousel(hero, genres, menu, entry, onFocused, listState, liked, onLike, firstFilter, onOpen = onOpen)
         }
         if (type != MediaType.TV && movies.isNotEmpty()) item("upcoming-movies") {
             EditorialPosterShelf(EditorialShelf("future-movies", t("Movies"), movies.sortedBy { it.date }), menu, null,

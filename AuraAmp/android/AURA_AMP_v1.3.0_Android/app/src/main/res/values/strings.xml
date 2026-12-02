@@ -1,1 +1,10 @@
-<resources><string name="widget_description">Aura Amp: now playing, play/pause and skip</string><string name="spotify_public_client_id" translatable="false">a9afa6f845ee4b99b0e903186d7e03e3</string></resources>
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="widget_large_label">AuraAmp Focus (4×3)</string>
+    <string name="widget_medium_label">AuraAmp Player (4×2)</string>
+    <string name="widget_compact_label">AuraAmp Pill (4×1)</string>
+    <string name="widget_large_description">Stor fokus-widget med albumcover, kildemerke, liker-knapp, sirkulær scrobbler og tidslinje</string>
+    <string name="widget_description">Mellomstor AuraAmp-spiller med albumcover, fremdrift, liker-knapp og sirkulær scrobbler</string>
+    <string name="widget_compact_description">Kompakt pille-widget med albumcover, sirkulær scrobbler, tittel og neste spor</string>
+    <string name="spotify_public_client_id" translatable="false">a9afa6f845ee4b99b0e903186d7e03e3</string>
+</resources>

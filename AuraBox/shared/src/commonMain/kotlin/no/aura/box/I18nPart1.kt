@@ -4,6 +4,7 @@ package no.aura.box
 internal fun r(vararg s: String): Array<String> = arrayOf(*s)
 
 internal val I18nPart1: Map<String, Array<String>> = mapOf(
+    "Appearance" to r("Utseende", "Darstellung", "Apparence", "Apariencia", "Aparência", "Uiterlijk", "Udseende", "Utseende", "Wygląd", "Оформление", "Оформлення", "外観", "모양", "外观"),
     "Android system settings" to r("Android-systeminnstillinger"),
     "Could not open Android settings." to r("Kunne ikke åpne Android-innstillingene."),
     "AuraCore maintenance" to r("AuraCore-vedlikehold"),

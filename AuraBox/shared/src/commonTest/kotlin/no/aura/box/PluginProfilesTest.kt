@@ -68,6 +68,73 @@ class PluginProfilesTest {
         assertEquals(target.getString(DisabledPluginsKey), receiver.prefs("child").getString(DisabledPluginsKey))
     }
 
+    @Test fun sharingIncludesOnlyTheSelectedPluginsConfiguration() {
+        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val owner = profiles.prefs("p_admin")
+        val recipient = profiles.prefs("child")
+        val url = "https://example.org/manifest.json"
+        val manifest = """{"id":"no.aura.streams","name":"AuraStreams","version":"1.0.0"}"""
+        val registry = no.aura.os.v2.mediaserver.JsonOut.write(listOf(mapOf("url" to url, "manifest" to manifest)))
+        assertTrue(owner.putString("plugins", registry))
+        assertTrue(owner.putString("aurastreams.key.torbox", "test-token"))
+        assertTrue(owner.putString("auraiptv.xtream_pass", "unrelated"))
+        assertNull(recipient.getString("aurastreams.key.torbox"))
+
+        assertTrue(profiles.share("child", url, manifest))
+        assertEquals("test-token", recipient.getString("aurastreams.key.torbox"))
+        assertNull(recipient.getString("auraiptv.xtream_pass"))
+
+        val remote = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        assertTrue(remote.merge("child", assertNotNull(profiles.snapshot("child"))))
+        assertEquals("test-token", remote.prefs("child").getString("aurastreams.key.torbox"))
+        assertTrue(owner.putString("plugins", "[]"))
+        assertTrue(remote.merge("p_admin", assertNotNull(profiles.snapshot("p_admin"))))
+        assertNull(recipient.getString("aurastreams.key.torbox"))
+        assertNull(remote.prefs("child").getString("aurastreams.key.torbox"))
+    }
+
+    @Test fun sharesConfiguredUltraMaxAndKeepsTheRecipientsOwnSwitch() {
+        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val owner = profiles.prefs("p_admin")
+        val recipient = profiles.prefs("recipient")
+        assertFalse(profiles.shareUltraMax("recipient"))
+        assertTrue(owner.putString("ultramax-code", "TEST1234"))
+        assertTrue(owner.putBoolean("ultramax", false))
+        assertTrue(profiles.shareUltraMax("recipient"))
+        assertEquals("TEST1234", recipient.getString("ultramax-code"))
+        assertNull(recipient.getString("ultramax"))
+        assertNull(profiles.prefs("unshared").getString("ultramax-code"))
+        assertTrue(recipient.putBoolean("ultramax", false))
+
+        val remote = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        assertTrue(remote.merge("recipient", assertNotNull(profiles.snapshot("recipient"))))
+        assertEquals("TEST1234", remote.prefs("recipient").getString("ultramax-code"))
+        assertEquals("false", remote.prefs("recipient").getString("ultramax"))
+        assertTrue(owner.putString("ultramax-code", null))
+        assertTrue(remote.merge("p_admin", assertNotNull(profiles.snapshot("p_admin"))))
+        assertNull(recipient.getString("ultramax-code"))
+        assertNull(remote.prefs("recipient").getString("ultramax-code"))
+    }
+
+    @Test fun sharesExternalSettingsByPluginAndOrigin() {
+        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val owner = profiles.prefs("p_admin")
+        val recipient = profiles.prefs("recipient")
+        val url = "https://example.org:8443/manifest.json"
+        val manifest = """{"id":"test.plugin","name":"Test","version":"1.0.0"}"""
+        val registry = no.aura.os.v2.mediaserver.JsonOut.write(listOf(mapOf("url" to url, "manifest" to manifest)))
+        val settingsKey = "remote-settings.test.plugin|https://example.org:8443"
+        assertTrue(owner.putString("plugins", registry))
+        assertTrue(owner.putString(settingsKey, "settings"))
+        assertTrue(owner.putString("remote-settings.test.plugin|https://other.example", "other"))
+        assertTrue(profiles.share("recipient", url, manifest))
+        assertEquals("settings", recipient.getString(settingsKey))
+        assertNull(recipient.getString("remote-settings.test.plugin|https://other.example"))
+        assertTrue(recipient.putString(settingsKey, "own"))
+        assertEquals("own", recipient.getString(settingsKey))
+        assertEquals("settings", owner.getString(settingsKey))
+    }
+
     @Test fun recipientsKeepTheirOwnSwitchesUntilTheOwnerUninstalls() {
         val ownerDevice = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
         val remoteDevice = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
