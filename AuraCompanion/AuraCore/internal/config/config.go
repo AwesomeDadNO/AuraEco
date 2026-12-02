@@ -34,6 +34,8 @@ type Config struct {
 	MediaManager  MediaManager      `json:"media_manager"`
 	Backup        BackupConfig      `json:"backup"`
 	Security      SecurityConfig    `json:"security"`
+	// Modules: each module's on/off switch and its own settings, by module id ("home", "media" …).
+	Modules map[string]ModuleConfig `json:"modules,omitempty"`
 
 	// Core & Engine settings (matches settings dashboard)
 	MusicQuality     string          `json:"music_quality,omitempty"`
@@ -121,6 +123,30 @@ type MediaOrganize struct {
 }
 
 // SecurityConfig is AuraSecurity's settings.
+// ModuleConfig is one module's switch (nil: on) and its own settings, which only that module reads.
+type ModuleConfig struct {
+	Enabled  *bool           `json:"enabled,omitempty"`
+	Settings json.RawMessage `json:"settings,omitempty"`
+}
+
+// ModuleSettings is a module's switch and settings (core.Settings).
+func (s *Store) ModuleSettings(id string) (*bool, json.RawMessage) {
+	m := s.Get().Modules[id]
+	return m.Enabled, m.Settings
+}
+
+// SaveModuleSettings stores a module's switch and settings (core.Settings).
+func (s *Store) SaveModuleSettings(id string, enabled *bool, raw json.RawMessage) error {
+	_, err := s.Update(func(c *Config) error {
+		if c.Modules == nil {
+			c.Modules = map[string]ModuleConfig{}
+		}
+		c.Modules[id] = ModuleConfig{Enabled: enabled, Settings: raw}
+		return nil
+	})
+	return err
+}
+
 type SecurityConfig struct {
 	// RequireTLS refuses Aura devices that talk to AuraCore over plain HTTP on the home network (HTTPS and
 	// Tailscale, which is encrypted, keep working). Off until every app has been updated.
@@ -407,6 +433,7 @@ func (c Config) Clone() Config {
 		c.Admin = &a
 	}
 	c.AuraSync.Tokens = maps.Clone(c.AuraSync.Tokens)
+	c.Modules = maps.Clone(c.Modules) // entries are replaced whole, never changed in place
 	return c
 }
 

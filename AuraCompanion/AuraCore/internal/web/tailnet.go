@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 )
 
@@ -250,6 +251,7 @@ func (s *Server) adminDeviceRemove(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, map[bool]int{true: http.StatusNotFound, false: http.StatusInternalServerError}[err == errNoDevice], err.Error())
 		return
 	}
+	s.emit(core.Event{Source: "core", Kind: "link.removed", Subject: dev.ID, Data: map[string]any{"name": dev.Name, "type": dev.Type}})
 	out := map[string]any{"ok": true}
 	n, err := s.removeFromTailnet(r.Context(), dev)
 	out["removed"] = n

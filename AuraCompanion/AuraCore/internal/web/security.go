@@ -40,7 +40,8 @@ type guard struct {
 	mu        sync.Mutex
 	fails     map[string]*failures
 	events    []SecurityEvent
-	claimMiss []time.Time // wrong pairing codes from anywhere, for the total limit
+	claimMiss []time.Time                     // wrong pairing codes from anywhere, for the total limit
+	onEvent   func(kind, from, detail string) // also writes each security event to the core's event log
 }
 
 func newGuard() *guard { return &guard{fails: map[string]*failures{}} }
@@ -99,8 +100,12 @@ func (g *guard) record(kind, from, detail string) {
 	if len(g.events) > 300 {
 		g.events = g.events[len(g.events)-300:]
 	}
+	hook := g.onEvent
 	g.mu.Unlock()
 	log.Printf("Security: %s from %s %s", kind, from, detail)
+	if hook != nil {
+		hook(kind, from, detail)
+	}
 }
 
 func (g *guard) recent() []SecurityEvent {

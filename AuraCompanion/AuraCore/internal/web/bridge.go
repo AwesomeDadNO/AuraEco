@@ -145,7 +145,7 @@ func (s *Server) runBridge(ctx context.Context) {
 		bs.mu.Unlock()
 		if stale {
 			sctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-			snap := s.home.Snapshot(sctx)
+			snap := s.homeSnapshot(sctx)
 			cancel()
 			bs.mu.Lock()
 			bs.devices, bs.at, bs.dirty = snap.Devices, time.Now(), false

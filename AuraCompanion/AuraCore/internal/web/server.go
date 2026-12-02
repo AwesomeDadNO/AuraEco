@@ -22,6 +22,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/energy"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
@@ -46,6 +47,7 @@ type Server struct {
 	devices       *auth.DeviceManager
 	sessions      *auth.Sessions
 	remoteHub     *remote.Hub
+	kernel        *core.Kernel // event log, home model, modules (nil in tests that do not need it)
 	home          *home.Service
 	matter        MatterControl
 	bridge        BridgeControl
@@ -91,8 +93,10 @@ func New(store *config.Store, db *database.DB) *Server {
 	s.startNestEvents()
 	s.startEnergy()
 	go s.home.RunMQTT(context.Background())
+	s.startCore()
 	s.remoteHub.OnState(func(st remote.SessionState) {
 		s.home.OnPlayback(st.DeviceID, st.IsPlaying, st.MediaID != "" || st.Title != "")
+		s.reportPlayback(st)
 	})
 	return s
 }
@@ -176,6 +180,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerMediaRoutes(mux)
 	s.registerFolderRoutes(mux)
 	s.registerSecurityRoutes(mux)
+	s.registerCoreRoutes(mux)
 	s.registerBackupRoutes(mux)
 	s.registerMaintenance(mux)
 
@@ -449,6 +454,7 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	s.emit(core.Event{Source: "core", Kind: "link.paired", Subject: dev.ID, Data: map[string]any{"name": dev.Name, "type": dev.Type}})
 	cfg := s.store.Get()
 	serverType := "CORE"
 	if strings.HasPrefix(r.URL.Path, "/api/link") && !strings.HasPrefix(r.URL.Path, "/api/v1/link") {

@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 )
 
@@ -102,7 +103,7 @@ func (s *Server) putNestConfig(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(r.Context()))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(r.Context()))
 }
 
 // nestLink sends the owner to Google to allow AuraCore access to their Nest devices.
@@ -147,7 +148,7 @@ func (s *Server) nestUnlink(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(r.Context()))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(r.Context()))
 }
 
 // nestStream starts, extends or stops a WebRTC live view of a Nest camera or doorbell.
@@ -210,6 +211,8 @@ func (s *Server) startNestEvents() {
 			s.remoteHub.Broadcast(payload)
 		}
 		s.home.Logf("Nest: %s – %s", e.DeviceName, e.Kind)
+		s.emit(core.Event{Source: "nest", Kind: "home." + e.Kind, Subject: e.Device, At: e.Time,
+			Data: map[string]any{"device_name": e.DeviceName}})
 	})
 }
 

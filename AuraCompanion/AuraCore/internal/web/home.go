@@ -467,7 +467,7 @@ func (s *Server) putMatter(w http.ResponseWriter, r *http.Request) {
 	} else {
 		s.matter.Stop()
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(r.Context()))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(r.Context()))
 }
 
 // commissionMatter adds a Matter device to AuraCore by its pairing code (shared from Google Home or Apple Home).
@@ -492,7 +492,7 @@ func (s *Server) commissionMatter(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, status, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(ctx))
 }
 
 func (s *Server) removeMatter(w http.ResponseWriter, r *http.Request) {
@@ -507,7 +507,7 @@ func (s *Server) removeMatter(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(ctx))
 }
 
 func (s *Server) discoverHue(w http.ResponseWriter, r *http.Request) {
@@ -549,7 +549,7 @@ func (s *Server) pairHue(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(ctx))
 }
 
 func (s *Server) forgetHue(w http.ResponseWriter, r *http.Request) {
@@ -557,7 +557,7 @@ func (s *Server) forgetHue(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, s.home.Snapshot(r.Context()))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(r.Context()))
 }
 
 // requireAdminOrRemote lets in a logged-in admin, or a paired device that may use remote control.
@@ -582,7 +582,7 @@ func (s *Server) requireAdminOrRemote(h http.HandlerFunc) http.Handler {
 func (s *Server) getHome(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
 	defer cancel()
-	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(ctx))
 }
 
 func (s *Server) homeAction(w http.ResponseWriter, r *http.Request) {
@@ -660,5 +660,5 @@ func (s *Server) putHomeConfig(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	s.home.Forget()
-	writeJSON(w, http.StatusOK, s.home.Snapshot(ctx))
+	writeJSON(w, http.StatusOK, s.homeSnapshot(ctx))
 }

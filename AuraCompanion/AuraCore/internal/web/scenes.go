@@ -80,7 +80,7 @@ func (s *Server) captureScene(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
-	snap := s.home.Snapshot(r.Context())
+	snap := s.homeSnapshot(r.Context())
 	steps := home.Capture(snap.Devices, in.Devices)
 	if steps == nil {
 		steps = []config.SceneStep{}
