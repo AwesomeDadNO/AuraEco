@@ -21,6 +21,10 @@ func (m homeModule) Register(h *core.Host) error {
 	h.Handle("POST", "/action", core.AdminOrRemote, s.homeAction)
 	h.Handle("GET", "/events", core.AdminOrRemote, s.homeEventStream)
 
+	h.Handle("GET", "/rooms/photo", core.AdminOrRemote, s.getRoomPhoto(h))
+	h.Handle("PUT", "/rooms/photo", core.Admin, s.putRoomPhoto(h))
+	h.Handle("DELETE", "/rooms/photo", core.Admin, s.deleteRoomPhoto(h))
+
 	h.Handle("PUT", "/config", core.Admin, s.putHomeConfig)
 	h.Handle("PUT", "/scenes", core.Admin, s.putScene)
 	h.Handle("DELETE", "/scenes/{id}", core.Admin, s.deleteScene)

@@ -123,6 +123,7 @@ func (s *Server) Handler() http.Handler {
 
 	// API Status & Setup
 	mux.HandleFunc("GET /api/v1/state", s.state)
+	mux.Handle("GET /api/v1/system/status", s.requireAdmin(s.getSystemStatus))
 	mux.HandleFunc("POST /api/v1/setup", s.setup)
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)

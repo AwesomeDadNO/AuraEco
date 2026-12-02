@@ -85,6 +85,7 @@ func (s *Server) backupItems() []backup.Item {
 	return append(items,
 		backup.Item{Name: "matter", Dir: filepath.Join(dd, "matter")},
 		backup.Item{Name: "matter-bridge", Dir: filepath.Join(dd, "matter-bridge")},
+		backup.Item{Name: "modules/home/rooms", Dir: filepath.Join(dd, "modules", "home", "rooms")},
 		backup.Item{Name: "media/media-overrides.json", File: filepath.Join(dd, "media", "media-overrides.json")},
 		backup.Item{Name: "media/media-moves.json", File: filepath.Join(dd, "media", "media-moves.json")},
 		backup.Item{Name: "media/tmdb-cache.json", File: filepath.Join(dd, "media", "tmdb-cache.json")},

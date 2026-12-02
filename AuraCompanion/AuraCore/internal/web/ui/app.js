@@ -80,9 +80,40 @@
     ['devices', 'Devices', 'M4 5h16v10H4zM8 19h8M12 15v4'],
     ['sync', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
     ['integrations', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
-    ['security', 'Security', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
+    ['security', 'AuraGuard', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
+  // The menu: six sections (as in AuraBox and AuraAmp), each holding one or more pages shown as tabs under the
+  // title. Filled icons, like the mockups.
+  const GROUPS = [
+    ['overview', 'Overview', 'M5.5 3.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM15.5 3.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM5.5 13.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM15.5 13.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z', ['overview']],
+    ['home', 'Home', 'M12 3.2 2.8 11a1 1 0 0 0 .65 1.76H5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-7.24h1.55A1 1 0 0 0 21.2 11z', ['home', 'power']],
+    ['media', 'Media', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM10 8.2v7.6l6-3.8z', ['media', 'library']],
+    ['security', 'AuraGuard', 'M12 2 4 5v6c0 5.2 3.4 9.6 8 11 4.6-1.4 8-5.8 8-11V5zM10.6 15.6l-3.3-3.3 1.4-1.4 1.9 1.9 4.7-4.7 1.4 1.4z', ['security']],
+    ['devices', 'Devices', 'M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 6v9h16V6zM8 19h8v2H8z', ['devices', 'sync']],
+    ['system', 'System', 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z', ['system', 'integrations']],
+  ];
+  const groupOf = (tab) => GROUPS.find((g) => g[3].includes(tab)) || GROUPS[0];
+  const groupTabs = (g) => tabs().filter(([id]) => g[3].includes(id));
+  const FI = {
+    film: 'M3.5 10.5h17V19a1.5 1.5 0 0 1-1.5 1.5H5A1.5 1.5 0 0 1 3.5 19zM3.3 8.9 2.8 6.4a1.5 1.5 0 0 1 1.2-1.8L17.5 2a1.5 1.5 0 0 1 1.8 1.2l.4 2zM7.2 4.1l2.6 3.1 2.2-.4-2.6-3.1zM12.6 3.1l2.6 3.1 2.2-.4-2.6-3.1z',
+    moon: 'M20.5 13.4A8.6 8.6 0 1 1 10.6 3.5a6.8 6.8 0 0 0 9.9 9.9z',
+    power: 'M10.8 2.5h2.4v9.5h-2.4zM6.6 5.6l1.7 1.7a6.3 6.3 0 1 0 7.4 0l1.7-1.7a8.7 8.7 0 1 1-10.8 0z',
+    star: 'M12 3l2.5 5.5L20 9l-4 4 1 6-5-3-5 3 1-6-4-4 5.5-.5z',
+    prev: 'M6 5h2.2v14H6zM19.5 5.6v12.8L9.6 12z',
+    next: 'M15.8 5H18v14h-2.2zM4.5 5.6 14.4 12l-9.9 6.4z',
+    pause: 'M7 5h3.6v14H7zM13.4 5H17v14h-3.6z',
+    play: 'M8 5.2 19 12 8 18.8z',
+    disk: 'M12 3c4.4 0 8 1.3 8 3s-3.6 3-8 3-8-1.3-8-3 3.6-3 8-3zM4 6v12c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12c0 1.7 3.6 3 8 3s8-1.3 8-3',
+    shield: 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6z',
+    photo: 'M4 8h3l2-3h6l2 3h3v11H4zM12 16.5a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z',
+    chevron: 'M9 6l6 6-6 6',
+    back: 'M15 6l-6 6 6 6',
+    note: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
+  };
+  // fsvg is a filled icon (the menu and the round player buttons); svg is a line icon.
+  const fsvg = (d) => { const s = svg(d); s.classList.add('fill'); s.firstChild.setAttribute('fill-rule', 'evenodd'); return s; };
+
   // Modules are parts of AuraCore the owner switches on and off (System → Modules). Before the list has loaded,
   // everything shows as before.
   const moduleOn = (id) => { const m = store.modules && store.modules.find((x) => x.id === id); return m ? m.enabled : !store.modules; };
@@ -150,6 +181,8 @@
     ]);
     store.modules = mods ? mods.modules || [] : null;
     const home = moduleOn('home') ? await tryApi('/api/v1/home') : null;
+    tryApi('/api/v1/system/status').then((d) => { store.sys = d; if (store.tab === 'overview' && !busyUI()) { renderHero(); renderPage(); } });
+    tryApi('/api/v1/security').then((d) => { if (d) store.security = d; if (store.tab === 'overview' && !busyUI()) renderPage(); });
     const energy = moduleOn('energy') ? await tryApi('/api/v1/energy') : null;
     (settings && settings.media_manager && settings.media_manager.enabled ? api('/api/v1/media') : Promise.reject(new Error('off')))
       .then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
@@ -857,26 +890,26 @@
 
   // ---- Sidebar, top bar & quick menu ---------------------------------------
 
+  // What needs attention: a smart home that does not answer, devices that went offline, a failed backup.
+  function computeAlerts() {
+    const hm = store.home, out = [];
+    if (hm && hm.configured && hm.enabled && !hm.connected) out.push([t('Home Assistant does not answer'), 'home']);
+    if (hm && hm.dirigera && hm.dirigera.configured && !hm.dirigera.connected) out.push([t('The IKEA hub does not answer'), 'integrations']);
+    if (hm && hm.hue && hm.hue.configured && !hm.hue.connected) out.push([t('The Hue bridge does not answer'), 'integrations']);
+    for (const d of (hm && hm.devices) || []) if (d.kind === 'climate' && !d.available) out.push([t('{name} offline', { name: d.name }), 'home']);
+    const bk = store.sys || store.backup;
+    if (bk && (bk.backup_error || bk.last_error)) out.push([t('Backup failed'), 'system']);
+    return out;
+  }
+
+  // The frame around the pages: the server at the bottom of the menu and the dot on the bell.
   function renderHero() {
-    const st = store.state || {}, cfg = store.settings || {}, hm = store.home;
+    const st = store.state || {}, cfg = store.settings || {};
     const name = cfg.server_name || st.server_name || 'AuraCore';
-    const status = (label, value, ok, tab) => h('button', { type: 'button', class: 'status-item', onClick: () => go(tab) },
-      h('span', { class: 'dot' + (ok ? ' ok' : '') }), h('span', { class: 'label' }, label), h('span', { class: 'val' }, value));
-    $('#status-list').replaceChildren(
-      status(t('Devices'), num(st.devices_count), st.devices_count > 0, 'devices'),
-      status(t('Smart home'), homeReady() ? t('On') : hm && (hm.configured || (hm.hue && hm.hue.configured)) ? t('Error') : t('Off'), homeReady(), 'home'),
-      status('Tailscale', onOff(st.tailscale_active), st.tailscale_active, 'integrations'),
-      status(t('Music (AMC)'), onOff(st.amc_active), st.amc_active, 'media'),
-      status('AuraSync', onOff(st.aurasync_active), st.aurasync_active, 'sync'));
-    $('#side-foot').replaceChildren(h('strong', {}, name), h('span', {}, 'AuraCore ' + (st.version || '') + ' · ' + location.host));
-    $('#server-chip').replaceChildren(h('span', { class: 'dot ok' }), h('span', {}, t('{name} online', { name })));
-    // Amber chips for what needs attention: a smart home that does not answer, devices that went offline.
-    const alerts = [];
-    if (hm && hm.configured && hm.enabled && !hm.connected) alerts.push(['Home Assistant ' + t('offline'), 'home']);
-    for (const d of (hm && hm.devices) || []) if (d.kind === 'climate' && !d.available) alerts.push([t('{name} offline', { name: d.name }), 'home']);
-    if (store.backup && store.backup.last_error) alerts.push([t('Backup failed'), 'system']);
-    $('#alerts').replaceChildren(...alerts.slice(0, 2).map(([label, tab]) => h('button', { type: 'button', class: 'alert-chip', onClick: () => go(tab) }, label)));
-    $('#server-chip').title = t('AuraCore {version} is running', { version: st.version || '' });
+    $('#side-foot').replaceChildren(h('span', { class: 'side-dot' }), h('span', {}, h('strong', {}, name), h('small', {}, 'AuraCore ' + (st.version || ''))));
+    const n = computeAlerts().length;
+    $('#bell-badge').hidden = !n;
+    $('#bell').setAttribute('aria-label', n ? t('Notifications ({n} new)', { n: num(n) }) : t('Notifications'));
     renderQuick();
   }
 
@@ -982,16 +1015,22 @@
   }
 
   function toggleQuick(open) {
-    const fab = $('#fab'), quick = $('#quick');
+    const quick = $('#quick');
     open = open ?? quick.hidden;
     quick.hidden = !open;
-    fab.setAttribute('aria-expanded', String(open));
     if (open) { renderQuick(); setTimeout(() => { const i = $('#quick input'); if (i) i.focus(); }, 0); }
   }
 
   function renderTabs() {
-    $('#tabs').replaceChildren(...tabs().map(([id, label, icon]) =>
-      h('button', { type: 'button', class: 'nav-item', 'aria-current': id === store.tab ? 'page' : null, onClick: () => go(id) }, svg(icon), t(label))));
+    const cur = groupOf(store.tab);
+    const items = (cls) => GROUPS.filter((g) => groupTabs(g).length).map((g) =>
+      h('button', { type: 'button', class: cls, 'aria-current': g === cur ? 'page' : null, 'aria-label': t(g[1]), onClick: () => go(groupTabs(g)[0][0]) },
+        fsvg(g[2]), h('span', {}, t(g[1]))));
+    $('#tabs').replaceChildren(...items('nav-item'));
+    $('#bottom-nav').replaceChildren(...items('bottom-item'));
+    const sub = groupTabs(cur);
+    $('#sub-tabs').replaceChildren(...(sub.length > 1 ? sub.map(([id, label]) =>
+      h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(id === store.tab), onClick: () => go(id) }, t(label))) : []));
   }
 
   function go(tab) {
@@ -1015,7 +1054,8 @@
   // The page is drawn again after changes; it keeps its scroll position, so the view does not jump.
   function renderPage() {
     const y = window.scrollY, same = $('#page').dataset.tab === store.tab;
-    $('#page-title').textContent = t(TABS.find(([id]) => id === store.tab)[1]);
+    $('#page-title').textContent = t(groupOf(store.tab)[1]);
+    $('#title-row').hidden = store.tab === 'overview';
     $('#page').dataset.tab = store.tab;
     $('#page').replaceChildren(...PAGES[store.tab]().filter(Boolean));
     layoutGrid();
@@ -1048,7 +1088,7 @@
   // The Overview page is a set of modules the admin can reorder (drag, or the arrows), add and remove,
   // plus shortcut buttons. The layout is saved in AuraCore (/api/v1/dashboard).
 
-  const DEFAULT_MODULES = ['homeclimate', 'nowplaying', 'network', 'quickscenes'];
+  const DEFAULT_MODULES = ['quickscenes', 'weather', 'network'];
   const dash = () => store.dashboard || {};
   const homeModules = () => {
     const saved = (dash().modules || []).filter((id) => MODULES[id]);
@@ -1064,6 +1104,166 @@
     renderPage();
   }
   const homeClimate = () => (store.home ? store.home.devices.filter((d) => d.kind === 'climate') : []);
+
+  // ---- Overview: room hero, now playing, server status ------------------------------------------------------
+  // As in the mockups (and in AuraBox and AuraAmp): the room in a big photo card with the next rooms peeking out
+  // behind it, the rooms as pills, then what plays and how the server is doing, and what needs attention.
+
+  const roomPhoto = (room) => '/api/v1/home/rooms/photo?room=' + encodeURIComponent(room) + '&v=' + (store.photoV || 0);
+  const roomDevices = (room) => ((store.home && store.home.devices) || []).filter((d) => d.room === room);
+  function roomTemp(room) {
+    const list = roomDevices(room);
+    const sensor = list.find((d) => d.kind === 'sensor' && d.value != null && (d.device_class === 'temperature' || /°C/.test(d.unit || '')));
+    const climate = list.find((d) => d.kind === 'climate' && d.value != null);
+    const v = sensor ? sensor.value : climate ? climate.value : null;
+    return v == null ? null : num(v, 0) + ' °C';
+  }
+  const roomFacts = (room) => [roomTemp(room), tn(roomDevices(room).length, '{n} device', '{n} devices')].filter(Boolean).join(' · ');
+  function sceneIcon(name) {
+    const n = (name || '').toLowerCase();
+    return /kino|cinema|film|movie|tv/.test(n) ? FI.film : /natt|night|sleep|sov|god ?natt/.test(n) ? FI.moon : /av$|off|alt av|all off/.test(n) ? FI.power : FI.star;
+  }
+  const roomScenes = (room) => {
+    const all = (store.home && store.home.scenes) || [];
+    const own = all.filter((d) => d.room === room);
+    return (own.length ? own : all.filter((d) => !d.room)).slice(0, 2);
+  };
+  async function runScene(d, el) {
+    if (el) el.classList.add('fired');
+    try { await homeDo(d, 'activate'); setSave(t('{name} started', { name: d.name }), 'ok'); } finally { if (el) setTimeout(() => el.classList.remove('fired'), 1200); }
+  }
+  // A room photo, or (until one is added) a warm evening picture drawn in CSS.
+  function photoLayer(room) {
+    const img = h('img', { class: 'room-img', src: roomPhoto(room), alt: '', loading: 'lazy' });
+    img.addEventListener('error', () => img.replaceWith(h('div', { class: 'room-img art', 'aria-hidden': 'true' })));
+    return img;
+  }
+  function pickRoomPhoto(room) {
+    const f = h('input', { type: 'file', accept: 'image/jpeg,image/png,image/webp', hidden: true });
+    f.addEventListener('change', async () => {
+      const file = f.files && f.files[0];
+      if (!file) return;
+      try {
+        const res = await fetch(roomPhoto(room), { method: 'PUT', body: file, credentials: 'same-origin', headers: { 'Content-Type': file.type } });
+        if (res.status === 401) return showLogin();
+        if (!res.ok) throw new Error((await res.json().catch(() => ({}))).error || res.statusText);
+        store.photoV = Date.now(); setSave(t('Saved'), 'ok'); renderPage();
+      } catch (e) { handleError(e, t('Could not save')); }
+    });
+    document.body.append(f); f.click(); setTimeout(() => f.remove(), 60_000);
+  }
+
+  function roomHero() {
+    const hm = store.home;
+    const rooms = (homeReady() && hm.rooms) || [];
+    if (!rooms.length) {
+      const st = store.state || {}, cfg = store.settings || {};
+      return h('section', { class: 'hero-stack wide-row' },
+        h('div', { class: 'hero' }, h('div', { class: 'room-img art', 'aria-hidden': 'true' }),
+          h('div', { class: 'hero-text' },
+            h('h2', {}, cfg.server_name || st.server_name || 'AuraCore'),
+            h('p', {}, moduleOn('home') ? t('Connect your smart home to see your rooms here.') : t('Everything in one place: films, music and the home.')),
+            h('div', { class: 'hero-actions' }, moduleOn('home') ? h('button', { type: 'button', class: 'btn white', onClick: () => go('integrations') }, t('Set up smart home')) : null))));
+    }
+    const room = rooms.includes(store.heroRoom) ? store.heroRoom : rooms[0];
+    const next = rooms.slice(rooms.indexOf(room) + 1).concat(rooms.slice(0, rooms.indexOf(room))).slice(0, 3);
+    const open = () => { store.room = room; go('home'); };
+    return h('section', { class: 'hero-stack wide-row', 'aria-label': t('Rooms') },
+      next.map((r, i) => h('button', { type: 'button', class: 'hero-peek', style: '--i:' + (i + 1), 'aria-label': r, onClick: () => { store.heroRoom = r; renderPage(); } }, photoLayer(r))).reverse(),
+      h('div', { class: 'hero' },
+        photoLayer(room),
+        h('button', { type: 'button', class: 'icon-btn glass hero-photo', 'aria-label': t('Change the photo of {room}', { room }), title: t('Change photo'), onClick: () => pickRoomPhoto(room) }, svg(FI.photo)),
+        h('div', { class: 'hero-text' },
+          h('h2', {}, room),
+          h('p', {}, roomFacts(room)),
+          h('div', { class: 'hero-actions' },
+            h('button', { type: 'button', class: 'btn white', onClick: open }, t('Open room')),
+            roomScenes(room).map((d) => h('button', { type: 'button', class: 'btn glass', onClick: (ev) => runScene(d, ev.currentTarget) }, fsvg(sceneIcon(d.name)), d.name))))));
+  }
+
+  // The top of a room's page: its photo, name and temperature, and round buttons for its scenes and "All off".
+  function roomHeader(room) {
+    const lights = roomDevices(room).filter((d) => d.kind === 'light' && d.available);
+    const round = (icon, label, fn) => h('button', { type: 'button', class: 'scene-round', onClick: fn }, h('span', {}, fsvg(icon)), label);
+    return h('section', { class: 'wide-row room-head' },
+      h('div', { class: 'hero small' },
+        photoLayer(room),
+        h('button', { type: 'button', class: 'icon-btn glass hero-back', 'aria-label': t('All rooms'), onClick: () => { store.room = ''; renderPage(); } }, svg(FI.back)),
+        h('button', { type: 'button', class: 'icon-btn glass hero-photo', 'aria-label': t('Change the photo of {room}', { room }), title: t('Change photo'), onClick: () => pickRoomPhoto(room) }, svg(FI.photo)),
+        h('div', { class: 'hero-text' }, h('h2', {}, room), h('p', {}, roomFacts(room)))),
+      h('div', { class: 'scene-rounds' },
+        roomScenes(room).map((d) => round(sceneIcon(d.name), d.name, (ev) => runScene(d, ev.currentTarget))),
+        lights.length ? round(FI.power, t('All off'), () => setLights(lights, 0)) : null));
+  }
+
+  function roomPills() {
+    const rooms = (homeReady() && store.home.rooms) || [];
+    if (!rooms.length) return null;
+    const cur = rooms.includes(store.heroRoom) ? store.heroRoom : '';
+    const pill = (label, value) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(cur === value), onClick: () => { store.heroRoom = value; renderPage(); } }, label);
+    return h('div', { class: 'wide-row room-pills', role: 'group', 'aria-label': t('Rooms') }, pill(t('Overview'), ''), rooms.map((r) => pill(r, r)));
+  }
+
+  function nowPlayingCard() {
+    const media = ((store.home && store.home.devices) || []).filter((d) => d.kind === 'media' && d.available && d.media && (d.media.title || d.media.artist));
+    const now = media.find((d) => d.on) || media[0];
+    if (!now) {
+      const lib = store.lib, mh = store.mediaHome;
+      const stats = [lib ? t('{n} tracks', { n: num(lib.tracks) }) : null, mh ? tn(mh.stats.movies || 0, '{n} film', '{n} films') : null].filter(Boolean);
+      return h('div', { class: 'card np2 empty-np' },
+        h('div', { class: 'np2-art' }, fsvg(FI.note)),
+        h('div', { class: 'np2-text' }, h('b', {}, t('Nothing is playing')), h('span', {}, stats.length ? stats.join(' · ') : t('Sonos, Nest speakers and Aura devices show up here.'))),
+        h('div', { class: 'np2-ctl' }, h('button', { type: 'button', class: 'btn glass small', onClick: () => go('media') }, t('Open media'))));
+    }
+    const sonos = now.id.startsWith('sonos:');
+    const ctl = (icon, label, action, cls = '') => h('button', { type: 'button', class: 'round ' + cls, 'aria-label': label, onClick: () => homeDo(now, action) }, fsvg(icon));
+    return h('div', { class: 'card np2' },
+      h('div', { class: 'np2-art' + (now.on ? ' live' : '') }, fsvg(FI.note)),
+      h('div', { class: 'np2-text' }, h('b', {}, now.media.title || now.name), h('span', {}, [now.media.artist, now.name, now.room].filter(Boolean).join(' · '))),
+      h('div', { class: 'np2-ctl' },
+        sonos ? ctl(FI.prev, t('Previous'), 'previous') : null,
+        ctl(now.on ? FI.pause : FI.play, now.on ? t('Pause') : t('Play'), now.on ? 'off' : 'on', 'lead'),
+        sonos ? ctl(FI.next, t('Next'), 'next') : null));
+  }
+
+  const fmtTB = (b) => (b >= 1e12 ? num(b / 1e12, 1) + ' TB' : num(b / 1e9, 0) + ' GB');
+  function lastBackup() {
+    const at = store.sys && store.sys.backup_at;
+    if (!at) return t('No backup yet');
+    const d = new Date(at), today = new Date().toDateString() === d.toDateString();
+    return t('Last backup {time}', { time: today ? hhmm(at) : d.toLocaleDateString(locale(), { day: 'numeric', month: 'short' }) + ' ' + hhmm(at) });
+  }
+  function statusCards() {
+    const sys = store.sys || {}, disk = (sys.disks || []).find((d) => d.media) || (sys.disks || [])[0];
+    const sec = store.security || {}, guard = sec.guard || {}, tls = sec.tls || {};
+    const https = !!(tls.enabled || tls.port || sec.page_encrypted);
+    const tile = (icon, title, line1, line2, tab, tone) => h('button', { type: 'button', class: 'card status-tile' + (tone ? ' ' + tone : ''), onClick: () => go(tab) },
+      h('span', { class: 'status-icon' }, svg(icon)),
+      h('span', { class: 'status-text' }, h('b', {}, title), h('span', { class: 'status-main' }, line1), line2 ? h('small', {}, line2) : null));
+    return [
+      tile(FI.disk, 'AuraCore', disk ? t('{used} of {total}', { used: fmtTB(disk.total - disk.free), total: fmtTB(disk.total) }) : t('Running'), lastBackup(), 'system',
+        disk && disk.free / disk.total < 0.1 ? 'warn' : ''),
+      tile(FI.shield, 'AuraGuard', https ? t('HTTPS active') : t('HTTPS off'), guard.encrypted ? t('Secrets and log encrypted') : null, 'security', https ? '' : 'warn'),
+    ];
+  }
+
+  function alertBar() {
+    const a = computeAlerts()[0];
+    if (!a) return null;
+    return h('button', { type: 'button', class: 'alert-bar wide-row', onClick: () => go(a[1]) },
+      h('span', { class: 'alert-dot' }), h('span', { class: 'alert-text' }, a[0]), h('span', { class: 'alert-link' }, t('See event'), svg(FI.chevron)));
+  }
+
+  function overviewTop() {
+    return [
+      roomHero(),
+      roomPills(),
+      h('section', { class: 'wide-row ov-row' },
+        h('div', { class: 'ov-col np-col' }, h('h2', { class: 'sec-title' }, t('Now playing')), nowPlayingCard()),
+        h('div', { class: 'ov-col st-col' }, h('h2', { class: 'sec-title' }, t('Server status')), h('div', { class: 'status-pair' }, statusCards()))),
+      alertBar(),
+    ];
+  }
 
   const MODULES = {
     homeclimate: {
@@ -2338,7 +2538,7 @@
         h('div', { class: 'rows' }, hidden.map((id) => h('div', { class: 'row' },
           h('div', {}, h('div', { class: 'row-title' }, MODULES[id].name()), h('div', { class: 'row-sub' }, MODULES[id].about())),
           btn(t('Add'), () => saveDashboard({ ...dash(), modules: [...ids, id] }), 'small primary'))))) : null;
-      return [bar, ...cards, add];
+      return [...overviewTop(), bar, ...cards, add];
     },
 
     power() {
@@ -2425,6 +2625,7 @@
         ...list.filter((d) => !known.includes(d.kind)).map(deviceTile),
       ].filter(Boolean);
       return [
+        store.room ? roomHeader(store.room) : null,
         h('div', { class: 'wide-row page-bar' },
           h('div', { class: 'room-pills', role: 'group', 'aria-label': t('Rooms') }, roomPill(t('All rooms'), ''), hm.rooms.map((r) => roomPill(r, r))),
           h('button', { type: 'button', class: 'btn primary', onClick: () => go('integrations') }, svg('M12 5v14M5 12h14'), t('Add device'))),
@@ -2757,15 +2958,112 @@
 
   // ---- Start -----------------------------------------------------------------
 
-  function tick() {
-    $('#clock').textContent = new Date().toLocaleString(locale(), { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' });
+  function tick() {}
+
+  // ---- Top bar: search, notifications, account ----------------------------------------------------------------
+
+  // Search finds pages, rooms, devices, scenes and films. Enter with nothing found asks AuraCore (the assistant).
+  function searchResults(q) {
+    q = q.trim().toLowerCase();
+    if (!q) return [];
+    const hm = store.home || {}, out = [];
+    const has = (x) => (x || '').toLowerCase().includes(q);
+    for (const [id, label] of tabs()) if (has(t(label))) out.push([t(label), t('Page'), () => go(id)]);
+    for (const r of hm.rooms || []) if (has(r)) out.push([r, t('Room'), () => { store.room = r; go('home'); }]);
+    for (const d of hm.scenes || []) if (has(d.name)) out.push([d.name, t('Scene'), () => runScene(d)]);
+    for (const d of hm.devices || []) if (has(d.name)) out.push([d.name, [d.room, homeState(d)].filter(Boolean).join(' · '), () => { store.room = d.room || ''; go('home'); }]);
+    const mh = store.mediaHome;
+    for (const m of mh ? [...(mh.recent_movies || []), ...(mh.recent_shows || [])] : []) if (has(m.title)) out.push([m.title, t('Film or series'), () => { go('library'); openMM(m.id); }]);
+    return out.slice(0, 8);
   }
-  $('#refresh').addEventListener('click', () => { load(); });
-  $('#fab').addEventListener('click', () => toggleQuick());
-  document.addEventListener('click', (ev) => {
-    if (!$('#quick').hidden && !ev.target.closest('#quick, #fab')) toggleQuick(false);
+  function closePops(except) {
+    for (const [pop, btnId] of [['#search-pop', '#search-input'], ['#bell-pop', '#bell'], ['#me-pop', '#me']]) {
+      if (pop === except) continue;
+      $(pop).hidden = true;
+      $(btnId).setAttribute('aria-expanded', 'false');
+    }
+  }
+  function showSearch() {
+    const q = $('#search-input').value, list = searchResults(q), pop = $('#search-pop');
+    if (!q.trim()) { pop.hidden = true; $('#search-input').setAttribute('aria-expanded', 'false'); return; }
+    const pick = (fn) => { $('#search-input').value = ''; pop.hidden = true; fn(); };
+    pop.replaceChildren(
+      ...list.map(([title, sub, fn]) => h('button', { type: 'button', class: 'pop-item', role: 'option', onClick: () => pick(fn) }, h('b', {}, title), h('small', {}, sub))),
+      h('button', { type: 'button', class: 'pop-item ask', onClick: () => pick(() => { toggleQuick(true); ask(q); }) },
+        h('b', {}, t('Ask AuraCore: “{q}”', { q: q.trim() })), h('small', {}, t('Status, devices, music and more'))));
+    closePops('#search-pop');
+    pop.hidden = false;
+    $('#search-input').setAttribute('aria-expanded', 'true');
+  }
+  $('#search-input').addEventListener('input', showSearch);
+  $('#search-input').addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') { ev.target.value = ''; showSearch(); }
+    if (ev.key === 'Enter') { const first = $('#search-pop .pop-item'); if (first) first.click(); }
+    if (ev.key === 'ArrowDown') { const first = $('#search-pop .pop-item'); if (first) { ev.preventDefault(); first.focus(); } }
   });
-  $('#quick').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { toggleQuick(false); $('#fab').focus(); } });
+
+  const EVENT_TEXT = () => ({
+    'home.added': t('New device'), 'home.removed': t('Device removed'), 'home.chime': t('Doorbell rang'), 'home.person': t('Person seen'),
+    'home.motion': t('Motion'), 'media.play': t('Started playing'), 'link.paired': t('Device paired'), 'link.removed': t('Device removed'),
+    'guard.login_failed': t('Wrong password'), 'guard.login_locked': t('Login locked'), 'guard.pairing_failed': t('Wrong pairing code'),
+    'guard.cross_site': t('Request from another site refused'), 'core.module': t('Module switched'),
+  });
+  // eventLine is one event in words: "Module switched · AuraHome on", "New device · Taklampe".
+  function eventLine(e, known) {
+    const d = e.data || {};
+    if (e.kind === 'core.module') {
+      const m = (store.modules || []).find((x) => x.id === e.subject);
+      return known[e.kind] + ' · ' + (m ? m.name : e.subject) + ' ' + (d.enabled ? t('on') : t('off'));
+    }
+    const what = d.device_name || d.name || d.title;
+    return known[e.kind] + (what ? ' · ' + what : '');
+  }
+  async function showBell() {
+    const pop = $('#bell-pop');
+    if (!pop.hidden) { closePops(); return; }
+    closePops('#bell-pop');
+    const draw = (events) => {
+      const alerts = computeAlerts();
+      const known = EVENT_TEXT();
+      const evs = (events || []).filter((e) => known[e.kind]).slice(0, 10);
+      pop.replaceChildren(
+        h('div', { class: 'pop-head' }, t('Notifications')),
+        ...alerts.map(([text, tab]) => h('button', { type: 'button', class: 'pop-item alert', onClick: () => { closePops(); go(tab); } }, h('b', {}, text), h('small', {}, t('Needs attention')))),
+        ...evs.map((e) => h('div', { class: 'pop-item quiet' },
+          h('b', {}, eventLine(e, known)),
+          h('small', {}, fmtDate(e.at)))),
+        !alerts.length && !evs.length ? h('p', { class: 'empty pop-empty' }, t('Nothing new.')) : null,
+        h('button', { type: 'button', class: 'pop-item more', onClick: () => { closePops(); go('security'); } }, h('b', {}, t('See everything in AuraGuard'))));
+    };
+    draw(store.events);
+    pop.hidden = false;
+    $('#bell').setAttribute('aria-expanded', 'true');
+    const d = await tryApi('/api/v1/events?limit=40');
+    if (d) { store.events = d.events; if (!pop.hidden) draw(d.events); }
+  }
+  function showMe() {
+    const pop = $('#me-pop');
+    if (!pop.hidden) { closePops(); return; }
+    closePops('#me-pop');
+    const st = store.state || {}, cfg = store.settings || {};
+    pop.replaceChildren(
+      h('div', { class: 'pop-head' }, h('b', {}, (cfg.admin && cfg.admin.username) || t('Administrator')), h('small', {}, cfg.server_name || st.server_name || 'AuraCore')),
+      h('label', { class: 'pop-field' }, h('span', {}, t('Language')), select(LANGS.map(([c, n]) => [c, n]), lang, setLang)),
+      h('button', { type: 'button', class: 'pop-item', onClick: () => { closePops(); toggleQuick(true); } }, h('b', {}, t('Ask AuraCore'))),
+      h('button', { type: 'button', class: 'pop-item', onClick: () => { closePops(); go('security'); } }, h('b', {}, 'AuraGuard')),
+      h('button', { type: 'button', class: 'pop-item danger', onClick: logout }, h('b', {}, t('Log out'))));
+    pop.hidden = false;
+    $('#me').setAttribute('aria-expanded', 'true');
+  }
+  $('#bell').addEventListener('click', showBell);
+  $('#me').addEventListener('click', showMe);
+  $('#gear').addEventListener('click', () => go('system'));
+  document.addEventListener('click', (ev) => {
+    if (!ev.target.closest('.pop-wrap, .search')) closePops();
+    if (!$('#quick').hidden && !ev.target.closest('#quick, .search, .pop-wrap')) toggleQuick(false);
+  });
+  document.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') closePops(); });
+  $('#quick').addEventListener('keydown', (ev) => { if (ev.key === 'Escape') { toggleQuick(false); $('#search-input').focus(); } });
   window.addEventListener('hashchange', () => go(location.hash.slice(1)));
   { const h0 = OLD_TABS[location.hash.slice(1)] || location.hash.slice(1); store.tab = TABS.some(([id]) => id === h0) ? h0 : 'overview'; if (h0 !== location.hash.slice(1)) history.replaceState(null, '', '#' + store.tab); }
   applyStatic();
