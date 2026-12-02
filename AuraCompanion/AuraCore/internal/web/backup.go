@@ -45,6 +45,10 @@ func (s *Server) registerBackupRoutes(mux *http.ServeMux) {
 func (s *Server) adminOrSetup(h http.HandlerFunc) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if !s.store.Get().SetupComplete {
+			if crossSite(r) && !safeMethod(r.Method) { // the first-start page only works from itself
+				writeErr(w, http.StatusForbidden, "Refused: the request came from another site.")
+				return
+			}
 			h(w, r)
 			return
 		}

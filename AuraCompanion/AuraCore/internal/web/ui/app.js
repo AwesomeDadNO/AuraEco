@@ -80,6 +80,7 @@
     ['devices', 'Devices', 'M4 5h16v10H4zM8 19h8M12 15v4'],
     ['sync', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
     ['integrations', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
+    ['security', 'Security', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
   const ICON = {
@@ -1145,6 +1146,7 @@
     window.scrollTo({ top: 0 });
     if (tab === 'home') refreshHome().then(() => { if (store.tab === 'home') renderPage(); });
     if (tab === 'library') refreshMM(true);
+    if (tab === 'security') refreshSecurity();
   }
 
   function render() { renderHero(); renderTabs(); renderPage(); tick(); }
@@ -2333,7 +2335,68 @@
       btn(t('Browse …'), () => folderPicker(el.value.trim() || value || '', (p) => { el.value = p; el.dataset.touched = '1'; if (onSave) onSave(p); }), 'small'));
   }
 
+  // ---- Security ----------------------------------------------------------------
+
+  async function refreshSecurity() {
+    const d = await tryApi('/api/v1/security');
+    if (store.needLogin) return showLogin();
+    store.security = d;
+    if (store.tab === 'security' && !busyUI()) renderPage();
+  }
+  const SEC_TEXT = () => ({
+    'login:': [t('Login protection'), t('Five wrong passwords lock the sender out, longer each time. Wrong pairing codes do the same, and many of them cancel every open code.')],
+    'browser:': [t('Protection against other websites'), t('Web pages on other sites cannot act as the admin, and a device that only claims to be this machine is refused.')],
+    'lan:https': [t('Encrypted connection'), t('This page is reached over HTTPS.')],
+    'lan:plain': [t('Traffic on the home network is not encrypted'), t('Aura devices and this page talk to AuraCore without encryption on the home network, so someone on the same network could read it. Encryption is being added.')],
+    'remote:off': [t('Not reachable from outside'), t('AuraCore is only reachable on the home network.')],
+    'remote:https': [t('Remote access through Tailscale with HTTPS'), t('From outside, AuraCore is only reachable through Tailscale, encrypted end to end.')],
+    'remote:on': [t('Remote access through Tailscale'), t('From outside, AuraCore is only reachable through Tailscale, which encrypts everything.')],
+    'backup:none': [t('No backup password'), t('Without backups, a broken disk or a break-in can cost you everything. Set a backup password and turn on nightly backups.')],
+    'backup:manual': [t('Nightly backups are off'), t('Turn on nightly backups, preferably to another disk or a NAS.')],
+    'backup:auto': [t('Nightly encrypted backups'), t('Backups are encrypted with your backup password.')],
+  });
+  const SEC_EVENT = () => ({
+    login_failed: t('Wrong password'), login_locked: t('Locked out after wrong passwords'),
+    pairing_failed: t('Wrong pairing code'), pairing_locked: t('Locked out after wrong pairing codes'),
+    codes_cancelled: t('All pairing codes cancelled'), cross_site: t('Refused a request from another website'),
+  });
+  function securityText(c) {
+    if (c.id === 'devices') {
+      const n = c.numbers || {};
+      return [tn(n.devices || 0, '{n} paired device', '{n} paired devices'),
+        t('{remote} may control the home and play to others, {maintain} may restart AuraCore and make backups. Remove devices you no longer use.', { remote: num(n.remote || 0), maintain: num(n.maintain || 0) })];
+    }
+    return SEC_TEXT()[c.id + ':' + (c.variant || '')] || [c.title, c.detail];
+  }
+
   const PAGES = {
+    security() {
+      const d = store.security;
+      if (!d) { refreshSecurity(); return [card({ title: t('Security') }, empty(t('Loading …')))]; }
+      const checks = d.checks || [], events = d.events || [];
+      const good = checks.filter((c) => c.status === 'ok').length;
+      const worst = checks.some((c) => c.status === 'bad') ? 'bad' : checks.some((c) => c.status === 'warn') ? 'warn' : 'ok';
+      const evText = SEC_EVENT();
+      return [
+        card({ title: t('AuraSecurity'), cls: 'wide sec-overview' },
+          h('div', { class: 'sec-score ' + worst },
+            h('span', { class: 'sec-shield', 'aria-hidden': 'true' }, svg('M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4')),
+            h('div', {}, h('b', {}, t('{ok} of {all} in order', { ok: num(good), all: num(checks.length) })),
+              h('span', { class: 'muted' }, worst === 'ok' ? t('Everything AuraCore checks is in order.') : t('Some things need your attention.')))),
+          h('div', { class: 'sec-list' }, checks.map((c) => {
+            const [title, detail] = securityText(c);
+            return h('div', { class: 'sec-check ' + c.status },
+              h('span', { class: 'sec-dot', 'aria-hidden': 'true' }),
+              h('div', {}, h('div', { class: 'row-title' }, title), h('div', { class: 'row-sub' }, detail)),
+              c.status !== 'ok' && c.tab ? btn(t('Fix'), () => go(c.tab), 'small') : c.tab ? btn(t('Open'), () => go(c.tab), 'small') : h('span'));
+          }))),
+        card({ title: t('Recent security events'), sub: t('Refused logins, lock-outs and refused requests'), cls: 'wide' },
+          events.length ? h('div', { class: 'rows' }, events.slice(0, 50).map((e) => h('div', { class: 'row' },
+            h('div', {}, h('div', { class: 'row-title' }, evText[e.kind] || e.kind), h('div', { class: 'row-sub mono' }, e.from + (e.detail ? ' · ' + e.detail : ''))),
+            h('span', { class: 'val' }, fmtDate(e.at))))) : empty(t('Nothing has happened yet.')),
+          h('div', { class: 'actions' }, btn(t('Refresh'), refreshSecurity, 'small'))),
+      ];
+    },
     library() {
       const mm = store.mm;
       if (!mm) { refreshMM(true); return [card({ title: 'AuraMediaManager' }, empty(t('Loading …')))]; }

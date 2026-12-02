@@ -5,6 +5,7 @@ package web
 
 import (
 	"context"
+	"log"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -67,6 +68,10 @@ func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 		} else if dev, ok := signurl.Verify(s.store, r); ok && files {
 			who.dev, who.admin = dev, dev.ID == "admin"
 		} else {
+			if files && r.URL.Query().Get("s") != "" {
+				// A film or picture link that does not check out: expired, or signed for a device that is gone.
+				log.Printf("Media: refused a link from %s for device %q (expired or not valid)", r.RemoteAddr, r.URL.Query().Get("d"))
+			}
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unpaired", "detail": "Pair this device with AuraCore first."})
 			return
 		}
@@ -643,8 +648,17 @@ func (s *Server) mediaFile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) mediaStream(w http.ResponseWriter, r *http.Request) {
 	f := s.media.Index().Files[r.PathValue("id")]
 	if f == nil {
+		log.Printf("Media: %s asked for a file that is not in the library (scan again)", whoFrom(r).dev.Name)
 		writeErr(w, http.StatusNotFound, "No such file.")
 		return
+	}
+	// A player opens a film with many range requests; the start is the request without a range or from byte 0.
+	if rg := r.Header.Get("Range"); rg == "" || strings.HasPrefix(rg, "bytes=0-") {
+		name := whoFrom(r).dev.Name
+		if name == "" {
+			name = "the admin page"
+		}
+		log.Printf("Media: %s plays %q (%s)", name, f.Title, r.RemoteAddr)
 	}
 	fh, err := os.Open(f.Path)
 	if err != nil {

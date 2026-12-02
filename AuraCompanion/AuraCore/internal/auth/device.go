@@ -70,6 +70,13 @@ func (m *DeviceManager) NewCode(creator string) (Code, error) {
 	}
 }
 
+// CancelCodes drops every open pairing code (after many wrong guesses).
+func (m *DeviceManager) CancelCodes() {
+	m.mu.Lock()
+	clear(m.codes)
+	m.mu.Unlock()
+}
+
 // ClaimCode verifies a 6-digit code and issues a permanent device Bearer token.
 func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string) (token string, dev config.Device, err error) {
 	m.mu.Lock()

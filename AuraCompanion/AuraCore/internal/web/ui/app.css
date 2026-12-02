@@ -569,3 +569,18 @@ input.dim:disabled { opacity: .4; }
 .folder-list .folder-row svg { color: var(--brand); flex-shrink: 0; }
 .folder-list .folder-row.up svg { color: var(--text-2); }
 .folder-chosen { overflow-wrap: anywhere; }
+
+/* AuraSecurity */
+.sec-score { display: flex; align-items: center; gap: 18px; padding: 6px 0 10px; }
+.sec-score b { display: block; font-size: 22px; font-weight: 600; }
+.sec-shield { width: 64px; height: 64px; border-radius: 20px; display: grid; place-items: center; flex-shrink: 0; }
+.sec-shield svg { width: 34px; height: 34px; stroke-width: 2; }
+.sec-score.ok .sec-shield { background: rgba(34,197,94,.16); color: var(--green); }
+.sec-score.warn .sec-shield { background: rgba(255,122,26,.16); color: var(--brand); }
+.sec-score.bad .sec-shield { background: rgba(255,77,94,.16); color: var(--red); }
+.sec-list { display: flex; flex-direction: column; gap: 8px; }
+.sec-check { display: grid; grid-template-columns: auto 1fr auto; gap: 14px; align-items: center; padding: 14px 16px; border-radius: 16px; background: var(--nav); }
+.sec-dot { width: 12px; height: 12px; border-radius: 50%; background: var(--green); }
+.sec-check.warn .sec-dot { background: var(--accent); }
+.sec-check.bad .sec-dot { background: var(--red); }
+.sec-check .row-sub { line-height: 1.5; }

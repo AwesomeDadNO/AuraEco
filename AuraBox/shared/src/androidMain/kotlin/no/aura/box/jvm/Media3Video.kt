@@ -60,8 +60,12 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
 
             override fun onPlayerError(error: PlaybackException) {
                 if (player.currentPosition > 0) resume = player.currentPosition
-                if (session.canTry(index + 1)) { index++; message = t("The source failed. Trying the next one …") }
-                else { exhausted = true; message = t("No source could be played.") }
+                // The player's own error code goes with the message, so a failure can be told apart: refused by the
+                // server (IO_BAD_HTTP_STATUS), no connection (IO_NETWORK_…), or a format the device cannot decode.
+                val code = " (" + error.errorCodeName.removePrefix("ERROR_CODE_") + ")"
+                android.util.Log.w("AuraVideo", "playback failed: ${error.errorCodeName}", error)
+                if (session.canTry(index + 1)) { index++; message = t("The source failed. Trying the next one …") + code }
+                else { exhausted = true; message = t("No source could be played.") + code }
             }
             override fun onPlaybackStateChanged(state: Int) {
                 if (state == Player.STATE_READY) {

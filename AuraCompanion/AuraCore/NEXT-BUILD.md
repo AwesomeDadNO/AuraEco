@@ -1,0 +1,80 @@
+# Notes for the next build
+
+Written down 2026-12-02 from the owner's list. Nothing here is started yet.
+
+## Install and connect
+
+- **Windows .exe installer.** Setup wizard, AuraCore as a Windows service (no console window, starts with the
+  PC), Start menu shortcut that opens the admin page, firewall rules set by the installer, data in
+  `C:\ProgramData\AuraCore` (moving what is in `%AppData%\auracore`), updates keep the data, clean uninstall.
+  Built with NSIS on the Mac (needs Homebrew `makensis`). Network shares must be given as `\\nas\share`
+  (a service does not see mapped drives) — the folder picker should say so.
+- **Tailscale: make it clearer that the OAuth client is only needed for HTTPS** (and for giving devices their
+  own keys); plain remote access works without it.
+- **Other ways in than Tailscale?** Candidates: Cloudflare Tunnel (no app on the phone, works in any browser,
+  but traffic passes Cloudflare), WireGuard built in (like Tailscale, without the account), or plain port
+  forwarding with HTTPS (simplest, most exposed). Decide what fits "for everyone".
+
+## Files, backup and photos
+
+- **Upload to the music and video folders** from the admin page (and apps): a file browser for moving
+  music and video files in, so nobody has to use Finder/Explorer or the NAS's own tools.
+- **Backup towards a NAS-like solution**, photos first.
+- **Photo handling per user and device, encrypted, without a separate login.** Identity from the paired
+  device (and Tailscale's identity, or a Cloudflare tunnel for access from outside). Pick what protects best
+  and is easiest to connect.
+- **Sorting photos:** tell screenshots, scans, important photos and ordinary photos apart (a screenshot of a
+  conversation matters; a screenshot of a picture on the web does not), and find duplicates.
+
+## Smart home
+
+- **Scenes must get better — "if this on AuraBox, then that in the living room".** The point: when a film
+  starts on AuraBox on the TV, something happens with the lights. Today a scene cannot be tied to an event.
+  Needs triggers (film starts/pauses/stops on a chosen device, time of day, sunset, a sensor, a door) with
+  conditions (room, who is watching) and actions (a scene, single devices) — automations, not only scenes.
+  Cinema mode today covers only part of this.
+- **Integrations to add:** Yale (locks), Xiaomi / Mi Home (and Aqara), D-Link and similar 2.4 GHz Wi-Fi devices,
+  Bluetooth devices.
+- **More integrations a better smart home platform needs?** To look at: Zigbee directly (a USB stick, without
+  Home Assistant), Z-Wave directly, Sonoff/eWeLink, TP-Link Kasa/Tapo, Somfy (blinds), Verisure/Ajax (alarm),
+  Ring/Arlo/Eufy (cameras), Daikin/Mitsubishi/Panasonic (heat pumps), Ecovacs/Roborock (vacuums),
+  LG/Samsung TVs, Elko/Futurehome/Heatit (Norway), Nexa (433 MHz), weather stations.
+- **A dedicated AuraHome app**, both for control and for making it simple to add new devices.
+
+## AuraSecurity
+
+- **Protection for everyone on the home network:** block viruses/malware, phishing, hacking attempts and ads.
+  The practical core is a DNS filter built into AuraCore (like Pi-hole / AdGuard Home): AuraCore answers
+  DNS for the network and refuses known malware, phishing, tracker and ad domains from maintained block lists,
+  with per-device and per-profile rules (stricter for kids). For it to cover everyone, the router must hand out
+  AuraCore as DNS — needs a simple guide per router, or AuraCore as DHCP server as an option. Add: alerts for
+  new/unknown devices on the network, a list of what each device talks to, blocked-today counts.
+- **All communication encrypted and protected.** Today Aura devices talk to AuraCore over plain HTTP on the home
+  network (tokens and pairing included) — only Tailscale traffic is encrypted. Needs HTTPS on the LAN too
+  (AuraCore's own certificate, pinned by each device at pairing), and AuraConnect/AuraPlay traffic checked.
+- **A server that is hard to hack.** No promise of "unhackable", but: admin login with two-factor, rate limits and
+  lock-out on failed logins, nothing exposed to the internet unless chosen, automatic updates, signed releases,
+  least-privilege service account, a security check page ("what is open, what is exposed"), and an external
+  security review of AuraCore before it is offered to others.
+
+## NAS and Time Machine
+
+- **Media and music folders as NAS disks:** the folders AuraCore already manages (music, films/series, backups)
+  shared on the network so computers can open them like a drive, without NAS software clutter. Simplest route:
+  let AuraCore set up the operating system's own file sharing (SMB) for those folders with one switch each.
+- **Mac Time Machine, switched on and off in "NAS":** one switch that makes a Time Machine destination Macs find
+  on their own, with a size limit. Note: Time Machine over the network needs an SMB server with Apple's Time
+  Machine extensions (Samba "fruit"). That is easy on Linux and macOS, but **Windows' own file sharing is not a
+  supported Time Machine destination** — on the Windows server it needs Samba (e.g. in WSL) or a different plan.
+  Decide before building.
+
+## Design
+
+- **Design, design, design.** The admin page still looks poor; the owner is working out a better direction.
+
+## Still open from this round
+
+- Films do not play on the TV ("No source could be played"): the TV build that shows the player's error code
+  is built; waiting for the code in brackets. AuraCore 1.0.32+ logs film starts and refused links.
+- Not committed yet: AuraSync on Windows fix (file:/// address), scripts/build-windows.sh, the playback
+  diagnostics (Media3 error code, AuraCore film log).

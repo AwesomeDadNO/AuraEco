@@ -8,11 +8,11 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -50,6 +50,7 @@ type Server struct {
 	matter        MatterControl
 	bridge        BridgeControl
 	bridgeState   bridgeState
+	guard         *guard
 	nest          nestStates
 	tailnet       tailnetState
 	energy        *energy.Service
@@ -74,6 +75,7 @@ func New(store *config.Store, db *database.DB) *Server {
 		devices:   auth.NewDeviceManager(store),
 		sessions:  auth.NewSessions(7 * 24 * time.Hour),
 		remoteHub: remote.NewHub(),
+		guard:     newGuard(),
 		home:      home.New(store),
 		energy:    energy.New(store),
 		info:      info.New(store),
@@ -169,6 +171,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerBridgeRoutes(mux)
 	s.registerMediaRoutes(mux)
 	s.registerFolderRoutes(mux)
+	s.registerSecurityRoutes(mux)
 	s.registerBackupRoutes(mux)
 	s.registerMaintenance(mux)
 
@@ -200,7 +203,7 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 
-	return mux
+	return securityHeaders(mux)
 }
 
 // ---- UI Handlers ---------------------------------------------------------
@@ -217,6 +220,7 @@ func (s *Server) serveIndex(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", adminPagePolicy)
 	w.Write(s.versioned(page))
 }
 
@@ -238,6 +242,7 @@ func (s *Server) serveSetup(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Security-Policy", adminPagePolicy)
 	w.Write(s.versioned(setupHTML))
 }
 
@@ -286,12 +291,20 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "Setup is already done.")
 		return
 	}
+	if crossSite(r) { // a web page on another site must never set up the admin account
+		writeErr(w, http.StatusForbidden, "Refused: the request came from another site.")
+		return
+	}
 	var in setupRequest
 	if !readJSON(w, r, &in) {
 		return
 	}
 	if in.Username == "" || in.Password == "" {
 		writeErr(w, http.StatusBadRequest, "Enter a user name and a password.")
+		return
+	}
+	if len(in.Password) < 8 {
+		writeErr(w, http.StatusBadRequest, "The password needs at least 8 characters.")
 		return
 	}
 
@@ -335,18 +348,30 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	ip := clientIP(r)
+	if wait := s.guard.lockedFor("login:" + ip); wait > 0 {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_attempts",
+			"detail": "Too many wrong passwords. Try again in " + wait.String() + "."})
+		return
+	}
 	admin := s.store.Get().Admin
-	if admin == nil || !auth.VerifyPassword(in.Password, admin.PasswordHash, admin.Salt, admin.Iterations) {
+	if admin == nil || !strings.EqualFold(strings.TrimSpace(in.Username), admin.Username) || !auth.VerifyPassword(in.Password, admin.PasswordHash, admin.Salt, admin.Iterations) {
+		s.guard.record("login_failed", ip, "user "+strconv.Quote(truncate(in.Username, 40)))
+		if s.guard.fail("login:"+ip, 5, time.Minute) {
+			s.guard.record("login_locked", ip, "after 5 wrong passwords")
+		}
 		writeErr(w, http.StatusUnauthorized, "Wrong user name or password.")
 		return
 	}
 
+	s.guard.succeed("login:" + clientIP(r))
 	sessID := s.sessions.Create()
 	http.SetCookie(w, &http.Cookie{
 		Name:     "auracore_session",
 		Value:    sessID,
 		Path:     "/",
 		HttpOnly: true,
+		Secure:   r.TLS != nil,
 		SameSite: http.SameSiteStrictMode,
 	})
 
@@ -390,9 +415,25 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &in) {
 		return
 	}
+	ip := clientIP(r)
+	if wait := s.guard.lockedFor("claim:" + ip); wait > 0 {
+		writeJSON(w, http.StatusTooManyRequests, map[string]string{"error": "too_many_attempts",
+			"detail": "Too many wrong pairing codes. Try again in " + wait.String() + "."})
+		return
+	}
 	token, dev, err := s.devices.ClaimCode(in.Code, in.DeviceID, in.Name, in.Type)
 	if err != nil {
 		if errors.Is(err, auth.ErrBadCode) {
+			// A six-digit code can be guessed with enough tries: lock the address out, and cancel every open
+			// code when wrong codes come from many addresses at once.
+			s.guard.record("pairing_failed", ip, "wrong code")
+			if s.guard.fail("claim:"+ip, 8, 5*time.Minute) {
+				s.guard.record("pairing_locked", ip, "after 8 wrong codes")
+			}
+			if s.guard.tooManyClaims() {
+				s.devices.CancelCodes()
+				s.guard.record("codes_cancelled", ip, "30 wrong codes in 10 minutes; make a new code")
+			}
 			writeJSON(w, http.StatusForbidden, map[string]string{
 				"error":  "wrong_code",
 				"detail": "The pairing code is wrong or has expired.",
@@ -739,16 +780,23 @@ type contextKey string
 
 const deviceKey contextKey = "device"
 
+// loggedIn reports whether the request is the admin: a valid session cookie, or someone on this very machine
+// opening AuraCore at a localhost address. A browser request from another site never counts (it would let any
+// web page act as the admin), and neither does a Host header that merely says "localhost": only the
+// connection's own address proves the request comes from this machine.
 func (s *Server) loggedIn(r *http.Request) (string, bool) {
+	cross := crossSite(r)
+	if cross && !safeMethod(r.Method) {
+		if s.guard != nil {
+			s.guard.record("cross_site", clientIP(r), r.Method+" "+r.URL.Path+" from "+r.Header.Get("Origin"))
+		}
+		return "", false
+	}
 	c, err := r.Cookie("auracore_session")
 	if err == nil && s.sessions.Valid(c.Value) {
 		return c.Value, true
 	}
-	host, _, err := net.SplitHostPort(r.RemoteAddr)
-	if err != nil {
-		host = r.RemoteAddr
-	}
-	if host == "127.0.0.1" || host == "::1" || host == "localhost" || strings.HasPrefix(r.Host, "localhost:") || strings.HasPrefix(r.Host, "127.0.0.1:") {
+	if isLoopbackIP(clientIP(r)) && isLoopbackHost(r.Host) && !cross {
 		return "local", true
 	}
 	return "", false
@@ -802,4 +850,11 @@ func writeJSON(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
+}
+
+func truncate(s string, n int) string {
+	if len(s) > n {
+		return s[:n]
+	}
+	return s
 }
