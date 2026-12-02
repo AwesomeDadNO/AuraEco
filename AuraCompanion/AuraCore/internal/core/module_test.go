@@ -183,3 +183,39 @@ type named string
 func (n named) ID() string             { return string(n) }
 func (n named) Name() string           { return string(n) }
 func (n named) Register(h *Host) error { return nil }
+
+// optIn is a module only some homes want: off until switched on, with a route at its own address.
+type optIn struct{}
+
+func (optIn) ID() string             { return "optin" }
+func (optIn) Name() string           { return "Opt-in" }
+func (optIn) EnabledByDefault() bool { return false }
+func (optIn) Register(h *Host) error {
+	h.Handle("GET", "", Public, func(w http.ResponseWriter, r *http.Request) { _, _ = w.Write([]byte("here")) })
+	return nil
+}
+
+func TestModuleCanStartOffAndAnswerAtItsOwnAddress(t *testing.T) {
+	l := testLog(t)
+	h, _ := NewHome(l.db, l)
+	k := NewKernel(l, h, t.TempDir(), testGate, &memSettings{})
+	if err := k.Add(optIn{}); err != nil {
+		t.Fatal(err)
+	}
+	mux := http.NewServeMux()
+	k.Mount(mux)
+	get := func() int {
+		w := httptest.NewRecorder()
+		mux.ServeHTTP(w, httptest.NewRequest("GET", "/api/v1/optin", nil))
+		return w.Code
+	}
+	if k.Enabled("optin") || get() != http.StatusNotFound {
+		t.Fatal("a module that starts off must answer 404")
+	}
+	if err := k.SetEnabled("optin", true); err != nil {
+		t.Fatal(err)
+	}
+	if !k.Enabled("optin") || get() != http.StatusOK {
+		t.Fatal("switched on, it answers at /api/v1/optin")
+	}
+}

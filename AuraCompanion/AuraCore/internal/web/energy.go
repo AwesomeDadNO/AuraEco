@@ -8,27 +8,42 @@ import (
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/energy"
 )
 
-// Power price, Tibber and EV chargers. Reading is open to the admin page and paired devices with
-// remote-control rights (AuraBox, AuraAmp); changing setup and controlling chargers is admin only.
+// energyModule is power price, Tibber and EV chargers: a module, because the prices are for Norway only so far.
+// It is off on a new install and on where it was set up before it became a module; the owner switches it either
+// way under System → Modules. Reading is open to the admin page and paired devices with remote-control rights
+// (AuraBox, AuraAmp); changing setup and controlling chargers is admin only.
+type energyModule struct{ s *Server }
 
-func (s *Server) registerEnergyRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/energy", s.requireAdminOrRemote(s.getEnergy))
-	mux.Handle("PUT /api/v1/energy/price", s.requireAdmin(s.putEnergyPrice))
-	mux.Handle("PUT /api/v1/energy/tibber", s.requireAdmin(s.connectEnergyAccount("tibber")))
-	mux.Handle("PUT /api/v1/energy/easee", s.requireAdmin(s.connectEnergyAccount("easee")))
-	mux.Handle("PUT /api/v1/energy/zaptec", s.requireAdmin(s.connectEnergyAccount("zaptec")))
-	mux.Handle("DELETE /api/v1/energy/{account}", s.requireAdmin(s.forgetEnergyAccount))
-	mux.Handle("POST /api/v1/energy/chargers/{id}/action", s.requireAdmin(s.chargerAction))
-	mux.Handle("PUT /api/v1/energy/chargers/{id}/smart", s.requireAdmin(s.chargerSmart))
+func (energyModule) ID() string   { return "energy" }
+func (energyModule) Name() string { return "Energy" }
+
+func (m energyModule) Register(h *core.Host) error {
+	s := m.s
+	h.Handle("GET", "", core.AdminOrRemote, s.getEnergy)
+	h.Handle("PUT", "/price", core.Admin, s.putEnergyPrice)
+	h.Handle("PUT", "/tibber", core.Admin, s.connectEnergyAccount("tibber"))
+	h.Handle("PUT", "/easee", core.Admin, s.connectEnergyAccount("easee"))
+	h.Handle("PUT", "/zaptec", core.Admin, s.connectEnergyAccount("zaptec"))
+	h.Handle("DELETE", "/{account}", core.Admin, s.forgetEnergyAccount)
+	h.Handle("POST", "/chargers/{id}/action", core.Admin, s.chargerAction)
+	h.Handle("PUT", "/chargers/{id}/smart", core.Admin, s.chargerSmart)
+	return nil
 }
 
-// startEnergy runs smart charging and the Tibber live stream in the background.
-func (s *Server) startEnergy() {
-	go s.energy.RunSmartCharging(context.Background())
-	go s.energy.RunTibberLive(context.Background())
+// EnabledByDefault keeps energy on for a home that had it set up before it became a module.
+func (m energyModule) EnabledByDefault() bool {
+	e := m.s.store.Get().Energy
+	return e.Zone != "" || e.TibberToken != "" || e.EaseeRefresh != "" || e.ZaptecUser != ""
+}
+
+// Run is smart charging and the Tibber live stream, while the module is on.
+func (m energyModule) Run(ctx context.Context) {
+	go m.s.energy.RunSmartCharging(ctx)
+	m.s.energy.RunTibberLive(ctx)
 }
 
 func (s *Server) getEnergy(w http.ResponseWriter, r *http.Request) {

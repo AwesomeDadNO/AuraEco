@@ -40,13 +40,18 @@ Home Assistant or any single integration.
    `PUT /api/v1/modules/{id}`. A year of events is kept; it is part of the database, so backups include it.
    Encryption of the log comes with AuraGuard (step 3).
 2. **AuraHome as the first module.**
-   - Keep: Matter, Hue, IKEA Dirigera, MQTT / Zigbee2MQTT, Home Assistant, scenes, cinema mode.
-   - Move out of AuraCore (they work through Home Assistant instead): Tuya, Gree, Nobø, the heat-pump cloud,
-     Shelly, Google Nest, Airthings / Netatmo, and the Cast and Sonos media controllers.
-   - Before anything is removed: check which of these are set up on the Windows server today, and tell the user
-     in the admin page what to add in Home Assistant instead.
-   - Decide: energy (Tibber, prices, car chargers). Home Assistant covers it well; the suggestion is to move it
-     out too.
+   *Done 2026-12-02.* What stays is what the home actually uses: Matter, Hue, IKEA Dirigera, MQTT / Zigbee2MQTT,
+   Home Assistant, Google Nest (the doorbell), Sonos and Cast (the Nest speakers), scenes, cinema mode and the
+   Matter bridge. Samsung TV goes through Home Assistant. Removed, as they were only ever tested: Tuya, Gree,
+   Nobø, Adax / Mill, Shelly, Airthings / Netatmo (code, settings, admin cards).
+   - AuraHome (`internal/web/homemodule.go`) owns every `/api/v1/home…` route, the MQTT connection and the Nest
+     event feed. It is on by default; switched off, its routes answer 404, cinema mode stops and the Home tab
+     and its home-screen cards are hidden.
+   - Energy (`internal/web/energy.go`) is a module of its own because the prices are Norway only: off on a new
+     install, on where it was already set up (price zone, Tibber, Easee or Zaptec), switchable under
+     System → Modules.
+   - The core gained `AdminOrRemote` access (a paired device with remote rights), a module's own address
+     (`/api/v1/<id>`) and modules that start off (`Defaulter`).
 3. **AuraGuard.** Gather `auth`, the security code in `web`, `tlscert`, `signurl` and `backup` into one part of the
    core with one interface. Then: encryption of stored data, Time Machine / SMB shares, the DNS filter (from
    NEXT-BUILD.md).
@@ -54,7 +59,8 @@ Home Assistant or any single integration.
    the media controllers that are not needed any more. Photo backup is built here later.
 5. **Admin page per module.** The core owns the frame (menu, login, security, system); each module brings its own
    page. Done together with the new design, so `app.js` is replaced rather than patched.
-6. **Switch modules on and off** from the admin page.
+6. **Switch modules on and off** from the admin page. *Started:* System → Modules has the switches; each module
+   still needs its own settings there.
 
 Each step is its own commit and build. Order can change, but 1 comes first: everything else stands on it.
 

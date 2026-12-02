@@ -41,12 +41,6 @@ type bridgeState struct {
 	dirty   bool
 }
 
-func (s *Server) registerBridgeRoutes(mux *http.ServeMux) {
-	mux.Handle("GET /api/v1/home/bridge", s.requireAdmin(s.getBridge))
-	mux.Handle("PUT /api/v1/home/bridge", s.requireAdmin(s.putBridge))
-	mux.Handle("DELETE /api/v1/home/bridge/fabrics", s.requireAdmin(s.resetBridge))
-}
-
 // SetBridge connects the bridge helper and starts it if the bridge is turned on.
 func (s *Server) SetBridge(b BridgeControl) {
 	s.bridge = b

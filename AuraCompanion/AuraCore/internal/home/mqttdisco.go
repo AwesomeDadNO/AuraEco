@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"math"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -469,7 +470,7 @@ func (s *Service) mqttDo(a Action) error {
 			topic, payload = e.ModeCmd, "off"
 			if on {
 				payload = "heat"
-				if indexOf(e.Modes, "heat") < 0 {
+				if !slices.Contains(e.Modes, "heat") {
 					payload = e.Modes[0]
 				}
 			}

@@ -83,6 +83,19 @@
     ['security', 'Security', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
+  // Modules are parts of AuraCore the owner switches on and off (System → Modules). Before the list has loaded,
+  // everything shows as before.
+  const moduleOn = (id) => { const m = store.modules && store.modules.find((x) => x.id === id); return m ? m.enabled : !store.modules; };
+  const TAB_MODULE = { home: 'home', power: 'energy' };
+  const tabs = () => TABS.filter(([id]) => !TAB_MODULE[id] || moduleOn(TAB_MODULE[id]));
+  // Home-screen cards that belong to a module are left out while it is off.
+  const CARD_MODULE = { homeclimate: 'home', quickscenes: 'home', home: 'home', climate: 'home', lights: 'home', scenes: 'home',
+    events: 'home', media: 'home', power: 'energy' };
+  const cardOn = (id) => !CARD_MODULE[id] || moduleOn(CARD_MODULE[id]);
+  const MODULE_TEXT = {
+    home: () => ['AuraHome', t('Lights, climate, scenes, Nest, Sonos and the Matter bridge')],
+    energy: () => [t('Energy'), t('Power price, Tibber and EV charging. The prices are for Norway only so far.')],
+  };
   const ICON = {
     library: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
     logout: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l-5-5 5-5M5 12h11',
@@ -130,11 +143,14 @@
 
   async function load() {
     store.needLogin = false;
-    const [state, settings, lib, ts, profiles, home, dashboard, energy] = await Promise.all([
+    const [state, settings, lib, ts, profiles, , dashboard, mods] = await Promise.all([
       tryApi('/api/v1/state'), tryApi('/api/v1/settings'),
       tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/sync/manage/profiles'),
-      tryApi('/api/v1/home'), tryApi('/api/v1/dashboard'), tryApi('/api/v1/energy'),
+      null, tryApi('/api/v1/dashboard'), tryApi('/api/v1/modules'),
     ]);
+    store.modules = mods ? mods.modules || [] : null;
+    const home = moduleOn('home') ? await tryApi('/api/v1/home') : null;
+    const energy = moduleOn('energy') ? await tryApi('/api/v1/energy') : null;
     (settings && settings.media_manager && settings.media_manager.enabled ? api('/api/v1/media') : Promise.reject(new Error('off')))
       .then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
       .then(() => { if (store.tab === 'overview' && !document.activeElement.matches('input, select')) renderPage(); });
@@ -323,10 +339,7 @@
   const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected)
     || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0)
     || !!(store.home.nest && store.home.nest.connected)
-    || !!(store.home.gree && store.home.gree.devices && store.home.gree.devices.length)
-    || !!(store.home.tuya && store.home.tuya.connected)
-    || ['nobo', 'adax', 'mill', 'dirigera', 'mqtt', 'airthings', 'netatmo'].some((k) => store.home[k] && store.home[k].connected)
-    || !!(store.home.shelly && store.home.shelly.devices && store.home.shelly.devices.length));
+    || ['dirigera', 'mqtt'].some((k) => store.home[k] && store.home[k].connected));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -733,122 +746,6 @@
     return card({ title: 'Matter', sub: t('Add devices that are already in Google Home or Apple Home'), cls, head }, ...body);
   }
 
-  /** Gree heat pumps (EWPE Smart / Gree+): found and paired on the home network, no account needed. */
-  function greeCard(cls = '') {
-    const g = (store.home && store.home.gree && store.home.gree.devices) || [];
-    const out = h('span', { class: 'result' });
-    const head = g.length ? pill(tn(g.length, '{n} heat pump', '{n} heat pumps'), 'ok') : pill(t('Not set up'));
-    const rows = g.map((d) => {
-      const name = input(d.name, null, { placeholder: t('Heat pump') });
-      const room = input(d.room || '', null, { placeholder: t('Room') });
-      return h('div', { class: 'row', style: 'flex-wrap:wrap' },
-        h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.ip, d.available ? t('Online') : t('Unavailable')].join(' · '))),
-        h('div', { class: 'inline' }, name, room,
-          btn(t('Save'), async () => {
-            await api('/api/v1/home/gree/' + encodeURIComponent(d.mac), { method: 'PUT', body: { name: name.value.trim(), room: room.value.trim() } });
-            setSave(t('Saved'), 'ok');
-            await refreshHome(); renderPage();
-          }, 'small'),
-          btn(t('Remove'), async () => {
-            if (!confirm(t('Remove {name} from AuraCore? It keeps working in EWPE Smart.', { name: d.name }))) return;
-            await api('/api/v1/home/gree/' + encodeURIComponent(d.mac), { method: 'DELETE' });
-            await refreshHome(); renderHero(); renderPage();
-          }, 'small danger')));
-    });
-    return card({ title: t('Heat pumps'), sub: 'Gree · EWPE Smart', cls, head },
-      empty(t('AuraCore finds Gree heat pumps on your home network and controls them directly, without an account or the cloud. They keep working in EWPE Smart.')),
-      h('div', { class: 'inline' }, btn(t('Find heat pumps'), async () => {
-        out.className = 'result'; out.textContent = t('Searching …');
-        try {
-          const d = await api('/api/v1/home/gree/scan', { method: 'POST' });
-          const n = (d.devices || []).length;
-          out.className = 'result ' + (n ? 'ok' : 'err');
-          out.textContent = n ? tn(n, '{n} heat pump found', '{n} heat pumps found') : t('No heat pumps found. Check that they are on the same network as AuraCore.');
-          await refreshHome(); renderHero(); renderPage();
-        } catch (e) {
-          if (e instanceof LoginNeeded) return showLogin();
-          out.className = 'result err'; out.textContent = e.message;
-        }
-      }, 'primary'), out),
-      rows.length ? h('div', { class: 'rows' }, rows) : null);
-  }
-
-  /** Norwegian panel heaters: Nobø (local hub), Adax and Mill (cloud). One card each. */
-  function heaterCard(which, title, sub, intro, fields, base = '/api/v1/home/heating/') {
-    const st = (store.home && store.home[which]) || {};
-    const head = st.connected ? pill(tn(st.devices ?? st.zones ?? 0, '{n} device', '{n} devices'), 'ok') : st.configured ? pill(t('Error'), 'err') : pill(t('Not set up'));
-    const out = h('span', { class: 'result' });
-    const inputs = fields.map(([key, label, type, placeholder]) => [key, type === 'password'
-      ? h('input', { class: 'input', type: 'password', autocomplete: 'new-password', 'data-lpignore': 'true', 'data-1p-ignore': '', placeholder: st.configured ? t('Saved – type to replace') : placeholder || '' })
-      : input('', null, { placeholder: placeholder || '' }), label]);
-    return card({ title, sub, head },
-      empty(intro),
-      h('div', { class: 'fields' }, inputs.map(([, el, label]) => field(label, el))),
-      st.error ? h('span', { class: 'result err' }, st.error) : null,
-      h('div', { class: 'actions' },
-        btn(t('Connect'), async () => {
-          out.className = 'result'; out.textContent = t('Connecting …');
-          try {
-            const d = await api(base + which, { method: 'PUT', body: Object.fromEntries(inputs.map(([k, el]) => [k, el.value.trim()])) });
-            out.className = 'result ok'; out.textContent = tn(d.devices, '{n} device found', '{n} devices found');
-            await refreshHome(); renderHero(); renderPage();
-          } catch (e) {
-            if (e instanceof LoginNeeded) return showLogin();
-            out.className = 'result err'; out.textContent = e.message;
-          }
-        }, 'primary'),
-        st.configured ? btn(t('Disconnect'), async () => {
-          await api(base + which, { method: 'DELETE' });
-          await refreshHome(); renderHero(); renderPage();
-        }, 'danger') : null,
-        out));
-  }
-  const indoorCards = () => [
-    heaterCard('airthings', 'Airthings', t('Radon, CO₂ and air quality'), t('On dashboard.airthings.com: Integrations → API → New API client. Copy the client ID and secret.'),
-      [['client_id', t('Client ID'), 'text', ''], ['secret', t('Client secret'), 'password', '']], '/api/v1/home/indoor/'),
-    heaterCard('netatmo', 'Netatmo', t('Weather station and thermostats'), t('On dev.netatmo.com: create an app, then use its token generator with the scopes read_station, read_thermostat and write_thermostat. Paste the app keys and the refresh token.'),
-      [['client_id', t('Client ID'), 'text', ''], ['secret', t('Client secret'), 'password', ''], ['refresh', t('Refresh token'), 'password', '']], '/api/v1/home/indoor/'),
-  ];
-  const heaterCards = () => [
-    heaterCard('nobo', 'Nobø', 'Nobø Energy Control', t('AuraCore finds the Nobø hub on your network. Enter the last three digits of the serial number on the label under the hub.'),
-      [['serial', t('Serial number (last 3 digits)'), 'text', '012'], ['ip', t('IP address (optional)'), 'text', '192.168.1.20']]),
-    heaterCard('adax', 'Adax', t('Panel heaters'), t('In the Adax app: Account → Remote API. Copy the account ID and create a credential.'),
-      [['account_id', t('Account ID'), 'text', '123456'], ['secret', t('Credential'), 'password', '']]),
-    heaterCard('mill', 'Mill', t('Panel heaters'), t('Sign in with the Mill app account. AuraCore keeps only a sign-in token, not the password.'),
-      [['user', t('E-mail'), 'text', ''], ['password', t('Password'), 'password', '']]),
-  ];
-
-  /** Shelly on the home network: find them all, or add one by IP; name, room and remove. */
-  function shellyCard() {
-    const list = (store.home && store.home.shelly && store.home.shelly.devices) || [];
-    const out = h('span', { class: 'result' });
-    const ip = input('', null, { placeholder: '192.168.1.40' });
-    const run = async (fn) => {
-      out.className = 'result'; out.textContent = t('Searching …');
-      try { await fn(); out.textContent = ''; await refreshHome(); renderHero(); renderPage(); } catch (e) {
-        if (e instanceof LoginNeeded) return showLogin();
-        out.className = 'result err'; out.textContent = e.message;
-      }
-    };
-    return card({ title: 'Shelly', sub: t('Relays, plugs, dimmers and shutters'), head: list.length ? pill(tn(list.length, '{n} device', '{n} devices'), 'ok') : pill(t('Not set up')) },
-      empty(t('AuraCore looks for Shelly devices on your home network and controls them directly, without the cloud.')),
-      h('div', { class: 'actions' }, btn(t('Find Shelly devices'), () => run(async () => {
-        const d = await api('/api/v1/home/shelly/scan', { method: 'POST' });
-        setSave(tn((d.devices || []).length, '{n} device found', '{n} devices found'), 'ok');
-      }), 'primary')),
-      h('div', { class: 'inline' }, field(t('Or add by IP address'), ip), btn(t('Add'), () => ip.value.trim() && run(() => api('/api/v1/home/shelly', { method: 'POST', body: { ip: ip.value.trim() } })), 'small')),
-      out,
-      list.length ? h('div', { class: 'rows' }, list.map((d) => {
-        const name = input(d.name, null, { placeholder: t('Name') });
-        const room = input('', null, { placeholder: t('Room') });
-        return h('div', { class: 'row', style: 'flex-wrap:wrap' },
-          h('div', {}, h('div', { class: 'row-title' }, d.name), h('div', { class: 'row-sub' }, [d.model, d.ip, d.locked ? t('Password protected') : d.available ? t('Online') : t('Unavailable')].filter(Boolean).join(' · '))),
-          h('div', { class: 'inline' }, name, room,
-            btn(t('Save'), () => run(() => api('/api/v1/home/shelly/' + encodeURIComponent(d.mac), { method: 'PUT', body: { name: name.value.trim(), room: room.value.trim() } })), 'small'),
-            btn(t('Remove'), () => run(() => api('/api/v1/home/shelly/' + encodeURIComponent(d.mac), { method: 'DELETE' })), 'small danger')));
-      })) : null);
-  }
-
   /** IKEA Dirigera: enter the hub's address, then press the action button on the hub. */
   function dirigeraCard() {
     const st = (store.home && store.home.dirigera) || {};
@@ -908,45 +805,6 @@
           }
         }, 'primary'),
         st.configured ? btn(t('Disconnect'), async () => { await api('/api/v1/home/mqtt', { method: 'DELETE' }); await refreshHome(); renderHero(); renderPage(); }, 'danger') : null,
-        out));
-  }
-
-  /** Tuya (Smart Life): a free Tuya cloud project with the Smart Life account linked; AuraCore uses its keys. */
-  function tuyaCard(cls = '') {
-    const tu = (store.home && store.home.tuya) || {};
-    const head = tu.connected ? pill(tn(tu.devices, '{n} device', '{n} devices'), 'ok') : tu.configured ? pill(t('Error'), 'err') : pill(t('Not set up'));
-    const regions = [['eu', t('Central Europe')], ['eu-west', t('Western Europe')], ['us', t('Western America')], ['us-east', t('Eastern America')], ['cn', t('China')], ['in', t('India')]];
-    const region = select(regions, tu.region || 'eu');
-    const id = input(tu.access_id || '', null, { placeholder: t('Access ID / Client ID') });
-    const sec = secretInput(tu.configured);
-    const out = h('span', { class: 'result' });
-    const steps = [
-      t('Create a free account on iot.tuya.com and a cloud project (Smart Home, the data centre your Smart Life account uses).'),
-      t('Under the project\'s Service API, make sure IoT Core is added.'),
-      t('Under Devices → Link App Account, add your app account by scanning the QR code in Smart Life.'),
-      t('Copy the Access ID and Access Secret from the project overview into the fields here.'),
-    ];
-    return card({ title: 'Tuya', sub: 'Smart Life · Tuya Smart', cls, head },
-      h('ol', { class: 'steps', style: 'margin:0;padding-left:18px;font-size:13px;color:var(--muted)' }, steps.map((x) => h('li', {}, x))),
-      h('div', { class: 'fields' }, field(t('Data centre'), region), field(t('Access ID'), id), field(t('Access secret'), sec)),
-      tu.error ? h('span', { class: 'result err' }, tu.error) : null,
-      h('div', { class: 'actions' },
-        btn(tu.configured ? t('Save and test') : t('Connect'), async () => {
-          out.className = 'result'; out.textContent = t('Connecting …');
-          try {
-            const d = await api('/api/v1/home/tuya', { method: 'PUT', body: { region: region.value, access_id: id.value.trim(), access_secret: sec.value.trim() } });
-            out.className = 'result ok'; out.textContent = tn(d.devices, '{n} device found', '{n} devices found');
-            await refreshHome(); renderHero(); renderPage();
-          } catch (e) {
-            if (e instanceof LoginNeeded) return showLogin();
-            out.className = 'result err'; out.textContent = e.message;
-          }
-        }, 'primary'),
-        tu.configured ? btn(t('Disconnect'), async () => {
-          if (!confirm(t('Disconnect Tuya from AuraCore? The devices keep working in Smart Life.'))) return;
-          await api('/api/v1/home/tuya', { method: 'DELETE' });
-          await refreshHome(); renderHero(); renderPage();
-        }, 'danger') : null,
         out));
   }
 
@@ -1132,13 +990,13 @@
   }
 
   function renderTabs() {
-    $('#tabs').replaceChildren(...TABS.map(([id, label, icon]) =>
+    $('#tabs').replaceChildren(...tabs().map(([id, label, icon]) =>
       h('button', { type: 'button', class: 'nav-item', 'aria-current': id === store.tab ? 'page' : null, onClick: () => go(id) }, svg(icon), t(label))));
   }
 
   function go(tab) {
     tab = OLD_TABS[tab] || tab; // addresses from before the pages had English names (#hjem → #home)
-    if (!TABS.some(([id]) => id === tab)) tab = 'overview';
+    if (!tabs().some(([id]) => id === tab)) tab = 'overview';
     store.tab = tab;
     if (location.hash.slice(1) !== tab) history.replaceState(null, '', '#' + tab);
     renderTabs();
@@ -1149,7 +1007,10 @@
     if (tab === 'security') refreshSecurity();
   }
 
-  function render() { renderHero(); renderTabs(); renderPage(); tick(); }
+  function render() {
+    if (!tabs().some(([id]) => id === store.tab)) { store.tab = 'overview'; history.replaceState(null, '', '#overview'); }
+    renderHero(); renderTabs(); renderPage(); tick();
+  }
 
   // The page is drawn again after changes; it keeps its scroll position, so the view does not jump.
   function renderPage() {
@@ -1194,6 +1055,8 @@
     return saved.length ? saved : DEFAULT_MODULES.filter((id) => MODULES[id]);
   };
   async function saveDashboard(next) {
+    // Cards of a switched-off module are not shown, but stay where they were for when it is switched on again.
+    if (next.modules) next = { ...next, modules: [...next.modules, ...homeModules().filter((id) => !cardOn(id) && !next.modules.includes(id))] };
     try {
       store.dashboard = await api('/api/v1/dashboard', { method: 'PUT', body: { modules: next.modules ?? null, shortcuts: next.shortcuts || [] } });
       setSave(t('Saved'), 'ok');
@@ -1401,8 +1264,9 @@
       },
     },
     power: {
-      name: () => t('Power price'), about: () => t('Price now, the day in bars, and charging'), available: () => true,
+      name: () => t('Power price'), about: () => t('Price now, the day in bars, and charging'), available: () => moduleOn('energy'),
       render() {
+        if (!moduleOn('energy')) return null;
         const e = store.energy;
         if (!e || !e.zone) return card({ title: t('Power price'), sub: t('Spot price per hour') }, empty(t('Pick your price zone to see the price per hour.')), h('div', { class: 'actions' }, btn(t('Set up'), () => go('power'), 'primary')));
         const charging = (e.chargers || []).filter((c) => c.state === 'charging');
@@ -1598,7 +1462,7 @@
     if (editing) {
       const hm = store.home || { scenes: [], devices: [] };
       const options = {
-        page: TABS.map(([id, label]) => [id, t(label)]),
+        page: tabs().map(([id, label]) => [id, t(label)]),
         scene: hm.scenes.map((d) => [d.id, d.name]),
         device: hm.devices.filter((d) => ['light', 'switch', 'fan', 'cover', 'media', 'climate'].includes(d.kind)).map((d) => [d.id, d.name + (d.room ? ' · ' + d.room : '')]),
         action: SHORTCUT_ACTIONS(),
@@ -2447,7 +2311,7 @@
     },
     overview() {
       const editing = !!store.editHome;
-      const ids = homeModules();
+      const ids = homeModules().filter(cardOn);
       const cards = ids.map((id) => {
         const el = MODULES[id] && MODULES[id].render();
         if (el && !editing) {
@@ -2469,7 +2333,7 @@
               await saveDashboard({ modules: null, shortcuts: [] });
             })]
           : btn(t('Edit home screen'), () => { store.editHome = true; renderPage(); }, 'small')));
-      const hidden = Object.keys(MODULES).filter((id) => !ids.includes(id) && MODULES[id].available());
+      const hidden = Object.keys(MODULES).filter((id) => !ids.includes(id) && cardOn(id) && MODULES[id].available());
       const add = editing && hidden.length ? card({ title: t('Add a module'), sub: t('Pick what the home screen shows') },
         h('div', { class: 'rows' }, hidden.map((id) => h('div', { class: 'row' },
           h('div', {}, h('div', { class: 'row-title' }, MODULES[id].name()), h('div', { class: 'row-sub' }, MODULES[id].about())),
@@ -2531,13 +2395,8 @@
           hueSetupCard(),
           matterCard(),
           nestCard(),
-          greeCard(),
-          ...heaterCards(),
-          shellyCard(),
           dirigeraCard(),
           mqttCard(),
-          tuyaCard(),
-          ...indoorCards(),
           mediaCard(),
           bridgeCard(),
           card({ title: t('What you get'), sub: t('AuraCore as the hub for the whole home') },
@@ -2798,13 +2657,8 @@
         hueSetupCard(),
         matterCard(),
         nestCard(),
-        greeCard(),
-        ...heaterCards(),
-        shellyCard(),
         dirigeraCard(),
         mqttCard(),
-        tuyaCard(),
-        ...indoorCards(),
         mediaCard(),
         bridgeCard(),
         infoCard(),
@@ -2844,6 +2698,7 @@
       return [
         backupCard(),
         restoreCard(),
+        modulesCard(),
         card({ title: t('Server'), sub: 'AuraCore ' + (st.version || '') },
           field(t('Name'), input(cfg.server_name, (v) => saveSettings((c) => { c.server_name = v || 'AuraCore'; }))),
           h('div', { class: 'rows' }, row(t('Address'), location.host), row(t('Server ID'), st.server_id || '–')),
@@ -2856,6 +2711,29 @@
       ];
     },
   };
+
+  /** The parts of AuraCore that can be switched on and off. */
+  function modulesCard() {
+    const list = store.modules || [];
+    if (!list.length) return null;
+    return card({ title: t('Modules'), sub: t('Parts of AuraCore you can switch on and off') },
+      ...list.map((m) => {
+        const [name, about] = MODULE_TEXT[m.id] ? MODULE_TEXT[m.id]() : [m.name, ''];
+        return sw(name, m.enabled, async (on) => {
+          try {
+            const d = await api('/api/v1/modules/' + encodeURIComponent(m.id), { method: 'PUT', body: { enabled: on } });
+            store.modules = d.modules || [];
+            if (m.id === 'energy') store.energy = on ? await tryApi('/api/v1/energy') : null;
+            if (m.id === 'home') store.home = on ? await tryApi('/api/v1/home') : null;
+            setSave(t('Saved'), 'ok');
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            setSave(e.message, 'err');
+          }
+          renderTabs(); renderPage();
+        }, about);
+      }));
+  }
 
   // ---- Login -----------------------------------------------------------------
 

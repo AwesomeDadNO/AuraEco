@@ -13,6 +13,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/remote"
@@ -36,6 +37,11 @@ func (s *Server) startCore() {
 		return
 	}
 	s.kernel = core.NewKernel(events, model, filepath.Dir(s.store.Path()), s.moduleGate, s.store)
+	for _, m := range []core.Module{homeModule{s}, energyModule{s}} {
+		if err := s.kernel.Add(m); err != nil {
+			log.Printf("Module %s: %v", m.Name(), err)
+		}
+	}
 	s.guard.onEvent = func(kind, from, detail string) {
 		s.emit(core.Event{Source: "guard", Kind: "guard." + kind, Data: map[string]any{"from": from, "detail": detail}})
 	}
@@ -70,6 +76,22 @@ func (s *Server) moduleGate(a core.Access, fn http.HandlerFunc) http.Handler {
 		return s.requireAdmin(asAdmin)
 	case core.Device:
 		return s.requireDevice(asDevice)
+	case core.AdminOrRemote:
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if _, ok := s.loggedIn(r); ok {
+				asAdmin(w, r)
+				return
+			}
+			dev, ok := s.devices.AuthenticateToken(auth.BearerToken(r))
+			if !ok || !dev.CanRemote {
+				writeErr(w, http.StatusUnauthorized, "Log in first.")
+				return
+			}
+			if !s.deviceTransportOK(w, r, dev) {
+				return
+			}
+			fn(w, r.WithContext(core.WithWho(r.Context(), core.Who{DeviceID: dev.ID, DeviceName: dev.Name, DeviceType: dev.Type})))
+		})
 	default:
 		device := s.requireDevice(asDevice)
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -240,6 +262,9 @@ func (s *Server) watchHome(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
+		}
+		if !s.kernel.Enabled("home") {
+			continue
 		}
 		homeReported.Lock()
 		recent := time.Since(homeReported.at) < 50*time.Second

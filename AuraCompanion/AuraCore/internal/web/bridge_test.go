@@ -11,12 +11,12 @@ func TestBridgeDevices(t *testing.T) {
 	list := bridgeDevices([]home.Device{
 		{ID: "hue:1", Name: "Lamp", Kind: "light", Dimmable: true, Brightness: &b, On: true},
 		{ID: "hue:2", Name: "Off lamp", Kind: "light", Dimmable: true},
-		{ID: "shelly:1", Name: "Plug", Kind: "switch"},
-		{ID: "nobo:1", Name: "Hall", Kind: "sensor", Unit: "°C", Value: &v},
+		{ID: "mqtt:plug", Name: "Plug", Kind: "switch"},
+		{ID: "mqtt:hall", Name: "Hall", Kind: "sensor", Unit: "°C", Value: &v},
 		{ID: "matter:1:2", Name: "Already Matter", Kind: "light"},
 		{ID: "sonos:x", Name: "Speaker", Kind: "media"},
-		{ID: "tuya:1", Name: "Hidden", Kind: "switch"},
-	}, []string{"tuya:1"})
+		{ID: "hue:hidden", Name: "Hidden", Kind: "switch"},
+	}, []string{"hue:hidden"})
 	if len(list) != 4 || *list[0].Level != 30 || *list[1].Level != 100 || list[3].DeviceClass != "temperature" {
 		t.Fatalf("%+v", list)
 	}

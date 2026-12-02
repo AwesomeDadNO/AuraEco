@@ -9,6 +9,7 @@ import (
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/energy"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/remote"
 )
@@ -31,7 +32,7 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	s.db, s.home = db, home.New(s.store)
+	s.db, s.home, s.energy = db, home.New(s.store), energy.New(s.store)
 	s.startCore()
 	if s.kernel == nil {
 		t.Fatal("the core did not start")
@@ -103,6 +104,34 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 	}
 	if w := send(h, "GET", "/api/v1/ping/who", "127.0.0.1:1", "localhost:8989", ""); w.Code != 404 {
 		t.Fatalf("switched-off module: %d", w.Code)
+	}
+
+	// Energy is a module: off on a new install, on once the owner switches it on, and readable only by the admin
+	// or a paired device allowed to control the home (paired devices are, unless the owner said no).
+	if w := send(h, "GET", "/api/v1/energy", "127.0.0.1:1", "localhost:8989", ""); w.Code != 404 {
+		t.Fatalf("energy on a new install: %d", w.Code)
+	}
+	if w := send(h, "PUT", "/api/v1/modules/energy", "127.0.0.1:1", "localhost:8989", `{"enabled":true}`); w.Code != 200 {
+		t.Fatalf("switch energy on: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, "GET", "/api/v1/energy", "127.0.0.1:1", "localhost:8989", ""); w.Code != 200 {
+		t.Fatalf("energy for the admin: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, "GET", "/api/v1/energy", "192.168.1.20:1", "core:8989", "", "Authorization", "Bearer "+token); w.Code != 200 {
+		t.Fatalf("energy for a paired device with remote rights: %d", w.Code)
+	}
+	if w := send(h, "GET", "/api/v1/energy", "192.168.1.20:1", "core:8989", ""); w.Code != 401 {
+		t.Fatalf("energy for nobody: %d", w.Code)
+	}
+	// AuraHome is a module too: on by default, and gone from the API when the owner switches it off.
+	if w := send(h, "GET", "/api/v1/home", "192.168.1.20:1", "core:8989", "", "Authorization", "Bearer "+token); w.Code != 200 {
+		t.Fatalf("home for a paired device: %d %s", w.Code, w.Body)
+	}
+	if w := send(h, "PUT", "/api/v1/modules/home", "127.0.0.1:1", "localhost:8989", `{"enabled":false}`); w.Code != 200 {
+		t.Fatalf("switch home off: %d", w.Code)
+	}
+	if w := send(h, "GET", "/api/v1/home", "127.0.0.1:1", "localhost:8989", ""); w.Code != 404 {
+		t.Fatalf("home switched off: %d", w.Code)
 	}
 	if w := send(h, "DELETE", "/api/v1/events", "127.0.0.1:1", "localhost:8989", ""); w.Code != 200 {
 		t.Fatalf("clear: %d", w.Code)

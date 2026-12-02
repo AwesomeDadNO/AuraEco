@@ -89,13 +89,12 @@ func New(store *config.Store, db *database.DB) *Server {
 	}
 	go s.media.Run(context.Background())
 	go s.runBackups(context.Background())
-	// Cinema mode: Aura playback devices publish their state here; the home module reacts to it.
-	s.startNestEvents()
-	s.startEnergy()
-	go s.home.RunMQTT(context.Background())
 	s.startCore()
+	// Cinema mode: Aura playback devices publish their state here; AuraHome reacts to it when it is on.
 	s.remoteHub.OnState(func(st remote.SessionState) {
-		s.home.OnPlayback(st.DeviceID, st.IsPlaying, st.MediaID != "" || st.Title != "")
+		if s.kernel == nil || s.kernel.Enabled("home") {
+			s.home.OnPlayback(st.DeviceID, st.IsPlaying, st.MediaID != "" || st.Title != "")
+		}
 		s.reportPlayback(st)
 	})
 	return s
@@ -173,10 +172,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/v1/profiles/{id}/tmdb_rules", s.requireDevice(s.putProfileTMDBRules))
 
 	// Smart home (Home Assistant) and cinema mode
-	s.registerHomeRoutes(mux)
-	s.registerEnergyRoutes(mux)
 	s.registerInfoRoutes(mux)
-	s.registerBridgeRoutes(mux)
 	s.registerMediaRoutes(mux)
 	s.registerFolderRoutes(mux)
 	s.registerSecurityRoutes(mux)

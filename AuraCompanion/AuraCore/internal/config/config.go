@@ -225,23 +225,10 @@ type SmartHome struct {
 	// Bridge makes AuraCore's devices available in Google Home, Apple Home and other Matter apps.
 	Bridge MatterBridge `json:"bridge"`
 	Nest   NestConfig   `json:"nest"`
-	// Gree heat pumps and air conditioners (EWPE Smart / Gree+), controlled locally on the home network.
-	Gree []GreeDevice `json:"gree,omitempty"`
-	// Tuya (Smart Life) through a Tuya cloud project.
-	Tuya TuyaConfig `json:"tuya"`
-	// Norwegian panel heaters: Nobø (local hub), Adax and Mill (cloud).
-	Nobo NoboHub     `json:"nobo"`
-	Adax AdaxAccount `json:"adax"`
-	Mill MillAccount `json:"mill"`
-	// Shelly relays, plugs, dimmers and shutters on the home network.
-	Shelly []ShellyDevice `json:"shelly,omitempty"`
 	// IKEA Dirigera hub on the home network.
 	Dirigera DirigeraHub `json:"dirigera"`
 	// MQTT broker for zigbee2mqtt and Z-Wave JS UI (Home Assistant discovery format).
 	MQTT MQTTConfig `json:"mqtt"`
-	// Indoor climate: Airthings and Netatmo.
-	Airthings AirthingsAccount `json:"airthings"`
-	Netatmo   NetatmoAccount   `json:"netatmo"`
 	// Media on the home network: Sonos speakers (addresses) and Chromecast / Google TV devices.
 	Sonos []string     `json:"sonos,omitempty"`
 	Cast  []CastDevice `json:"cast,omitempty"`
@@ -253,19 +240,6 @@ type CastDevice struct {
 	Name  string `json:"name"`
 	Model string `json:"model,omitempty"`
 	IP    string `json:"ip"`
-}
-
-// AirthingsAccount is an API client from dashboard.airthings.com.
-type AirthingsAccount struct {
-	ClientID string `json:"client_id,omitempty"`
-	Secret   string `json:"secret,omitempty"`
-}
-
-// NetatmoAccount is an app from dev.netatmo.com and its (rotating) refresh token.
-type NetatmoAccount struct {
-	ClientID string `json:"client_id,omitempty"`
-	Secret   string `json:"secret,omitempty"`
-	Refresh  string `json:"refresh,omitempty"`
 }
 
 // MQTTConfig is the broker AuraCore reads discovered devices from. Prefix defaults to "homeassistant".
@@ -281,42 +255,6 @@ type DirigeraHub struct {
 	IP          string `json:"ip,omitempty"`
 	Token       string `json:"token,omitempty"`
 	Fingerprint string `json:"fingerprint,omitempty"`
-}
-
-// ShellyDevice is one Shelly found on the home network (Gen 1 or the RPC generations 2+).
-type ShellyDevice struct {
-	MAC   string `json:"mac"`
-	IP    string `json:"ip"`
-	Gen   int    `json:"gen"`
-	Model string `json:"model,omitempty"`
-	Name  string `json:"name,omitempty"`
-	Room  string `json:"room,omitempty"`
-}
-
-// NoboHub is a Nobø Energy Control hub: its 12-digit serial (last 3 digits are printed under it) and address.
-type NoboHub struct {
-	Serial string `json:"serial,omitempty"`
-	IP     string `json:"ip,omitempty"`
-}
-
-// AdaxAccount is the Adax app's account ID and API credential (Account → Remote API).
-type AdaxAccount struct {
-	AccountID string `json:"account_id,omitempty"`
-	Secret    string `json:"secret,omitempty"`
-}
-
-// MillAccount keeps only the Mill refresh token; the password is used once to sign in.
-type MillAccount struct {
-	User    string `json:"user,omitempty"`
-	Refresh string `json:"refresh,omitempty"`
-}
-
-// TuyaConfig is a Tuya cloud project (iot.tuya.com) with the Smart Life account linked to it.
-// Region is one of eu, eu-west, us, us-east, cn, in.
-type TuyaConfig struct {
-	Region       string `json:"region,omitempty"`
-	AccessID     string `json:"access_id,omitempty"`
-	AccessSecret string `json:"access_secret,omitempty"`
 }
 
 // InfoConfig is the weather place (Yr) and the departure boards (Entur).
@@ -369,16 +307,6 @@ type Shortcut struct {
 	Target string `json:"target"` // page id, smart home id, or action name
 }
 
-// GreeDevice is one paired Gree heat pump. Key is its own encryption key from pairing; Cipher "ecb" or "gcm".
-type GreeDevice struct {
-	MAC    string `json:"mac"`
-	Name   string `json:"name"`
-	Room   string `json:"room,omitempty"`
-	IP     string `json:"ip"`
-	Key    string `json:"key"`
-	Cipher string `json:"cipher"`
-}
-
 // NestConfig is Google Nest through Google's Smart Device Management (SDM) API. ProjectID is the
 // Device Access project; ClientID/ClientSecret the Google Cloud OAuth client; Subscription the
 // Pub/Sub subscription (projects/<gcp>/subscriptions/<name>) that receives Nest events.
@@ -398,7 +326,7 @@ type HueBridge struct {
 	Name     string `json:"name,omitempty"`
 }
 
-// AuraScene is a scene made in AuraCore: steps on any device it knows (Hue, Tuya, Shelly, heat pumps,
+// AuraScene is a scene made in AuraCore: steps on any device it knows (Matter, Hue, Zigbee,
 // speakers, Home Assistant …), run together.
 type AuraScene struct {
 	ID    string      `json:"id"`

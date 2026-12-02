@@ -28,6 +28,12 @@ type Runner interface {
 	Run(ctx context.Context)
 }
 
+// Defaulter is a module that decides whether it starts on before the owner has switched it either way (a
+// module only some homes want is off until it is set up).
+type Defaulter interface {
+	EnabledByDefault() bool
+}
+
 // Access says who may call a module's route.
 type Access int
 
@@ -36,6 +42,7 @@ const (
 	Admin                       // the logged-in admin (or this machine)
 	Device                      // a paired Aura device
 	AdminOrDevice               // either
+	AdminOrRemote               // the admin, or a paired device allowed to control the home (AuraBox, AuraAmp)
 )
 
 // Who is the caller of a module route, as the core checked it.
@@ -133,13 +140,26 @@ func (k *Kernel) Add(m Module) error {
 	return nil
 }
 
-// Enabled reports whether a module is switched on. Modules are on unless the owner switched them off.
+// Enabled reports whether a module is switched on: the owner's choice, or else the module's default (on, unless
+// it is a Defaulter that says otherwise).
 func (k *Kernel) Enabled(id string) bool {
-	if k.settings == nil {
-		return true
+	if k.settings != nil {
+		if on, _ := k.settings.ModuleSettings(id); on != nil {
+			return *on
+		}
 	}
-	on, _ := k.settings.ModuleSettings(id)
-	return on == nil || *on
+	k.mu.Lock()
+	var m Module
+	for _, e := range k.modules {
+		if e.module.ID() == id {
+			m = e.module
+		}
+	}
+	k.mu.Unlock()
+	if d, ok := m.(Defaulter); ok {
+		return d.EnabledByDefault()
+	}
+	return true
 }
 
 // Mount puts every module's routes on mux, under /api/v1/<module id>/. A switched-off module answers 404.
@@ -239,9 +259,10 @@ type Host struct {
 	routes []route
 }
 
-// Handle adds a route at /api/v1/<module id><path>, for example Handle("GET", "/status", Admin, fn).
+// Handle adds a route at /api/v1/<module id><path>, for example Handle("GET", "/status", Admin, fn). An empty
+// path is the module's own address, /api/v1/<module id>.
 func (h *Host) Handle(method, path string, access Access, fn http.HandlerFunc) {
-	if !strings.HasPrefix(path, "/") {
+	if path != "" && !strings.HasPrefix(path, "/") {
 		path = "/" + path
 	}
 	h.routes = append(h.routes, route{method: strings.ToUpper(method), path: path, access: access, fn: fn})

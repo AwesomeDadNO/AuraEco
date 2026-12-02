@@ -15,20 +15,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 )
 
-// Google Nest: setup (admin), account linking with OAuth, live view and event images (admin or a
-// paired device with remote rights, such as AuraBox).
-
-func (s *Server) registerNestRoutes(mux *http.ServeMux) {
-	mux.Handle("PUT /api/v1/home/nest/config", s.requireAdmin(s.putNestConfig))
-	mux.Handle("GET /api/v1/home/nest/link", s.requireAdmin(s.nestLink))
-	// No login check here: the admin session cookie is SameSite=Strict and is not sent on Google's redirect.
-	// The single-use state value, only ever handed to the logged-in admin, ties the callback to that admin.
-	mux.HandleFunc("GET /api/v1/home/nest/callback", s.nestCallback)
-	mux.Handle("DELETE /api/v1/home/nest", s.requireAdmin(s.nestUnlink))
-	mux.Handle("POST /api/v1/home/nest/stream", s.requireAdminOrRemote(s.nestStream))
-	mux.Handle("GET /api/v1/home/nest/event-image", s.requireAdminOrRemote(s.nestEventImage))
-	mux.Handle("GET /api/v1/home/events", s.requireAdminOrRemote(s.homeEventStream))
-}
+// Google Nest: setup, account linking with OAuth, live view and event images. The routes are in homemodule.go.
 
 // nestStates remembers OAuth state values for ten minutes so the callback can be matched to its request.
 type nestStates struct {
@@ -205,8 +192,9 @@ func (s *Server) nestEventImage(w http.ResponseWriter, r *http.Request) {
 
 // startNestEvents pulls Nest events for the life of the process and passes doorbell presses and
 // camera events on to every Aura device listening on the remote stream (AuraBox shows them on the TV).
-func (s *Server) startNestEvents() {
-	go s.home.RunNestEvents(context.Background(), func(e home.HomeEvent) {
+// runNestEvents passes doorbell, person, motion and sound events on to Aura devices and the event log.
+func (s *Server) runNestEvents(ctx context.Context) {
+	s.home.RunNestEvents(ctx, func(e home.HomeEvent) {
 		if payload, err := json.Marshal(map[string]any{"type": "HOME_EVENT", "event": e}); err == nil {
 			s.remoteHub.Broadcast(payload)
 		}
