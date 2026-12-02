@@ -49,7 +49,7 @@ private val RemoteText = Color(0xFFEEF3F5)
 
 /** A device's tailnet addresses from AuraCore (empty without AuraCore or Tailscale). Matched by name and type; the
  *  device still has to prove who it is at the address, so a wrong match only fails. */
-private suspend fun tailnetAddresses(context: android.content.Context, name: String, type: String): List<String> =
+internal suspend fun tailnetAddresses(context: android.content.Context, name: String, type: String): List<String> =
     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
         runCatching {
             val base = com.aura.amp.data.UserPreferences.getAuraCoreServerUrl(context).trim().trimEnd('/')

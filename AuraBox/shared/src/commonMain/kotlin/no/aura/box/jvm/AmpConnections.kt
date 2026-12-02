@@ -371,8 +371,20 @@ internal class AmpConnections(private val env: JvmEnv) {
     /** Every paired device we could play on (phones, pads, desktops, TVs — AuraPlay is any-to-any). */
     val playTargets: List<AuraConnect.PairedDevice> get() = if (started) connect.pairedDevices() else emptyList()
 
-    /** Move the music to [device]: our queue continues there from the same second, this device goes quiet. */
+    /**
+     * Move the music to [device]: our queue continues there from the same second, this device goes quiet. The device
+     * is reached first (home network, else Tailscale), so it also works away from home.
+     */
     fun playOn(device: AuraConnect.PairedDevice) {
+        val p = player ?: return
+        if (p.remote != null && remote.target == device.deviceId) return
+        watchScope.launch {
+            runCatching { reach(device.deviceId) }
+            env.callbackExecutor.execute { moveTo(device) }
+        }
+    }
+
+    private fun moveTo(device: AuraConnect.PairedDevice) {
         val p = player ?: return
         if (p.remote != null && remote.target == device.deviceId) return
         if (p.remote != null) remote.release()

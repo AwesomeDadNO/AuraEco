@@ -76,8 +76,8 @@ class LocalProfileArchiveTest {
         val received = restarted.entries[1]
         assertEquals(2, restarted.entries.size)
         assertEquals(ProfileAge.TEEN, restarted.options(received).age)
-        assertTrue(restarted.options(received).canWatch("16", japanese = false, animated = false))
-        assertFalse(restarted.options(received).canWatch("18", japanese = false, animated = false))
+        assertTrue(restarted.options(received).canWatch("15", japanese = false, animated = false))
+        assertFalse(restarted.options(received).canWatch("16", japanese = false, animated = false))
     }
 
     @Test

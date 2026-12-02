@@ -12,6 +12,7 @@ import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.data.UserPreferences
 import com.aura.amp.player.RepeatMode
 import com.aura.amp.ui.model.Track
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -209,8 +210,10 @@ object AuraConnectManager {
             val lastActive = prefs.getString(KEY_ACTIVE_TV, null)
             // Only resume casting if that device actually answers; otherwise play on the phone.
             pairedTvs.value.firstOrNull { it.deviceId == lastActive }?.let { tv ->
-                AuraCortex.connect.call(tv.deviceId, AuraConnectContract.PLAYBACK_STATUS) { res ->
-                    main.post { if (res.ok && connectedDeviceId == null) { activate(tv); applyState(res.data) } }
+                reach(tv) {
+                    AuraCortex.connect.call(tv.deviceId, AuraConnectContract.PLAYBACK_STATUS) { res ->
+                        main.post { if (res.ok && connectedDeviceId == null) { activate(tv); applyState(res.data) } }
+                    }
                 }
             }
         } catch (_: Exception) {}
@@ -269,7 +272,7 @@ object AuraConnectManager {
 
     // ---- switching between this phone and paired TVs (no re-pairing) ------------------------------------------
 
-    data class PairedTv(val deviceId: String, val name: String, val device: Device)
+    data class PairedTv(val deviceId: String, val name: String, val device: Device, val type: String = AuraConnect.DeviceType.TV.name)
 
     private const val KEY_ACTIVE_TV = "active_tv"
     private val _pairedTvs = MutableStateFlow<List<PairedTv>>(emptyList())
@@ -279,7 +282,7 @@ object AuraConnectManager {
     private fun refreshPaired() {
         _pairedTvs.value = AuraCortex.connect.pairedDevices()
             .filter { it.type != AuraConnect.DeviceType.PHONE }
-            .map { PairedTv(it.deviceId, it.name, Device(it.name, hostOf(it.ipAddress), portOf(it.ipAddress) ?: AuraCortex.DEFAULT_PORT)) }
+            .map { PairedTv(it.deviceId, it.name, Device(it.name, hostOf(it.ipAddress), portOf(it.ipAddress) ?: AuraCortex.DEFAULT_PORT), it.type.name) }
     }
 
     private fun activate(tv: PairedTv) {
@@ -297,9 +300,30 @@ object AuraConnectManager {
     fun playOn(tv: PairedTv) {
         if (connectedDeviceId == tv.deviceId) return
         if (connectedDeviceId != null) playOnPhone(handBack = false)
-        AuraCortex.connect.connect(tv.deviceId)
-        activate(tv)
-        onConnected?.invoke()
+        _message.value = "Connecting to ${tv.name} …"
+        reach(tv) {
+            if (connectedDeviceId == tv.deviceId) return@reach
+            activate(tv)
+            onConnected?.invoke()
+        }
+    }
+
+    private val reachScope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.SupervisorJob() + kotlinx.coroutines.Dispatchers.IO)
+
+    /**
+     * Reaches [tv] on the home network first; away from home, through Tailscale at the addresses AuraCore knows for
+     * it. The TV proves who it is at any address, so a wrong one only fails. [then] runs on the main thread either way.
+     */
+    private fun reach(tv: PairedTv, then: () -> Unit) {
+        AuraCortex.connect.connect(tv.deviceId) { local ->
+            val context = app
+            if (local || context == null) { main.post(then); return@connect }
+            reachScope.launch {
+                val addresses = com.aura.amp.ui.components.tailnetAddresses(context, tv.name, tv.type)
+                if (addresses.isEmpty()) main.post(then)
+                else AuraCortex.connect.connectVia(tv.deviceId, addresses) { main.post(then) }
+            }
+        }
     }
 
     /**
