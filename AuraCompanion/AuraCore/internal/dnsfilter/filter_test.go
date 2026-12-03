@@ -327,8 +327,13 @@ func TestNewDeviceAndListen(t *testing.T) {
 	case <-time.After(2 * time.Second):
 		t.Error("no new-device call")
 	}
-	if d := f.Devices(); len(d) != 1 || d[0].IP != "127.0.0.1" {
+	if d := f.Devices(); len(d) != 1 || d[0].IP != "127.0.0.1" || !d[0].New {
 		t.Errorf("devices: %+v", d)
+	}
+	c.Known = []string{"127.0.0.1"}
+	f.Apply(c)
+	if d := f.Devices(); len(d) != 1 || d[0].New {
+		t.Errorf("a known device is still new: %+v", d)
 	}
 	f.clients.save()
 	if _, err := os.Stat(f.clients.path); err != nil {

@@ -61,6 +61,7 @@ func (m dnsModule) Register(h *core.Host) error {
 	h.Handle("GET", "", core.Admin, s.getDNS)
 	h.Handle("PUT", "/settings", core.Admin, s.putDNS)
 	h.Handle("PUT", "/devices", core.Admin, s.putDNSDevice)
+	h.Handle("POST", "/devices/known", core.Admin, s.knownDNSDevices)
 	h.Handle("POST", "/lists/refresh", core.Admin, s.refreshDNSLists)
 	h.Handle("GET", "/queries", core.Admin, s.getDNSQueries)
 	h.Handle("GET", "/check", core.Admin, s.checkDNS)
@@ -91,7 +92,8 @@ func (s *Server) getDNS(w http.ResponseWriter, r *http.Request) {
 		"status":            f.Status(),
 		"stats":             f.Stats(),
 		"devices":           f.Devices(),
-		"addresses":         lanAddresses(),
+		"addresses":         lanAddresses(false),
+		"addresses_v6":      lanAddresses(true),
 		"default_lists":     dnsfilter.DefaultLists(),
 		"default_upstreams": dnsfilter.DefaultUpstreams,
 	})
@@ -155,6 +157,7 @@ func (s *Server) putDNSDevice(w http.ResponseWriter, r *http.Request) {
 	}
 	in.IP, in.Name = a.Unmap().String(), strings.TrimSpace(in.Name)
 	c := s.dnsFilter().Config()
+	c.Known = addKnown(c.Known, in.IP)
 	c.Devices = slices.DeleteFunc(slices.Clone(c.Devices), func(d dnsfilter.Device) bool { return d.IP == in.IP })
 	if in.Mode != "" || in.Name != "" {
 		if in.Mode == "" {
@@ -165,6 +168,47 @@ func (s *Server) putDNSDevice(w http.ResponseWriter, r *http.Request) {
 	if s.saveDNS(w, c) {
 		s.getDNS(w, r)
 	}
+}
+
+// knownDNSDevices marks devices as looked at: {"ips": [...]}, or every device seen so far with {"all": true}.
+func (s *Server) knownDNSDevices(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		IPs []string `json:"ips"`
+		All bool     `json:"all"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	f := s.dnsFilter()
+	if in.All {
+		for _, d := range f.Devices() {
+			in.IPs = append(in.IPs, d.IP)
+		}
+	}
+	c := f.Config()
+	for _, ip := range in.IPs {
+		a, err := netip.ParseAddr(strings.TrimSpace(ip))
+		if err != nil {
+			writeErr(w, http.StatusBadRequest, "Not an IP address.")
+			return
+		}
+		c.Known = addKnown(c.Known, a.Unmap().String())
+	}
+	if s.saveDNS(w, c) {
+		s.getDNS(w, r)
+	}
+}
+
+// addKnown adds ip to the known list once, keeping it at most 2000 long (the oldest go first).
+func addKnown(list []string, ip string) []string {
+	if slices.Contains(list, ip) {
+		return list
+	}
+	list = append(slices.Clone(list), ip)
+	if len(list) > 2000 {
+		list = list[len(list)-2000:]
+	}
+	return list
 }
 
 func (s *Server) refreshDNSLists(w http.ResponseWriter, r *http.Request) {
@@ -195,8 +239,9 @@ func (s *Server) checkDNS(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, s.dnsFilter().Check(name[0], mode))
 }
 
-// lanAddresses are this machine's addresses on the home network: what the router should hand out as DNS.
-func lanAddresses() []string {
+// lanAddresses are this machine's addresses on the home network: what the router should hand out as DNS
+// (IPv4, or the IPv6 local addresses with v6).
+func lanAddresses(v6 bool) []string {
 	var out []string
 	ifs, err := net.Interfaces()
 	if err != nil {
@@ -213,7 +258,7 @@ func lanAddresses() []string {
 				continue
 			}
 			ip := p.Addr()
-			if ip.Is4() && ip.IsPrivate() {
+			if ip.IsPrivate() && (ip.Is4() && !v6 || ip.Is6() && v6) {
 				out = append(out, ip.String())
 			}
 		}

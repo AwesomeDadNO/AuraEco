@@ -43,6 +43,8 @@ type Config struct {
 	DefaultMode string   `json:"default_mode,omitempty"` // for devices not listed: normal (default), strict or off
 	// HideQueries keeps no list of what each device looked up (only counts).
 	HideQueries bool `json:"hide_queries,omitempty"`
+	// Known are devices the owner has looked at (no longer shown as new).
+	Known []string `json:"known,omitempty"`
 }
 
 // DefaultUpstreams are Cloudflare and Quad9 over HTTPS: encrypted, no logging, Quad9 also blocks malware.
@@ -101,7 +103,7 @@ func Check(c Config) error {
 			return fmt.Errorf("Unknown category %q.", l.Category)
 		}
 	}
-	if len(c.Block) > 5000 || len(c.Allow) > 5000 || len(c.Devices) > 500 {
+	if len(c.Block) > 5000 || len(c.Allow) > 5000 || len(c.Devices) > 500 || len(c.Known) > 2000 {
 		return errors.New("Too many entries.")
 	}
 	for _, d := range append(slices.Clone(c.Block), c.Allow...) {
@@ -145,6 +147,7 @@ type Filter struct {
 	cfg       Config
 	modes     map[netip.Addr]string
 	names     map[netip.Addr]string
+	known     map[netip.Addr]bool
 	allow     suffixSet
 	listIDs   []string // bit → list id
 	kidsMask  uint64
@@ -204,6 +207,12 @@ func (f *Filter) Apply(c Config) {
 			if d.Name != "" {
 				f.names[a.Unmap()] = d.Name
 			}
+		}
+	}
+	f.known = map[netip.Addr]bool{}
+	for _, k := range c.Known {
+		if a, err := netip.ParseAddr(k); err == nil {
+			f.known[a.Unmap()] = true
 		}
 	}
 	f.allow = suffixSet{}
@@ -504,6 +513,8 @@ func (f *Filter) Devices() []SeenDevice {
 		if n := f.names[a]; n != "" {
 			list[i].Name = n
 		}
+		_, set := f.modes[a]
+		list[i].New = !set && !f.known[a]
 	}
 	f.mu.Unlock()
 	return list

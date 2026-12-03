@@ -906,3 +906,10 @@ svg.fill { fill: currentColor; stroke: none; }
   .dns-q { grid-template-columns: minmax(0, 1fr) auto auto; gap: 8px; }
   .dns-q > .muted { display: none; }
 }
+.dns-device.new { padding: 10px; margin: -10px; border-radius: 14px; background: rgba(255,122,26,.06); }
+.dns-device-acts { display: flex; gap: 8px; align-items: center; justify-content: flex-end; flex-wrap: wrap; }
+.router-path { text-align: right; font-size: 13px; }
+.qr-box { margin: 10px 0; }
+.qr-box svg { display: block; width: 200px; height: 200px; max-width: 100%; border-radius: 12px; }
+.qr-box svg path { fill: #000; stroke: none; }
+.qr-box svg rect { fill: #fff; stroke: none; }

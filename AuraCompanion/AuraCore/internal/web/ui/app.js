@@ -187,6 +187,7 @@
     if (home) tryApi('/api/v1/home/automations').then((d) => { if (d) { store.autos = d.automations; if (store.tab === 'home' && !busyUI()) renderPage(); } });
     tryApi('/api/v1/system/status').then((d) => { store.sys = d; if (store.tab === 'overview' && !busyUI()) { renderHero(); renderPage(); } });
     tryApi('/api/v1/security').then((d) => { if (d) store.security = d; if (store.tab === 'overview' && !busyUI()) renderPage(); });
+    if (moduleOn('dns')) tryApi('/api/v1/dns').then((d) => { if (d) { store.dns = d; renderHero(); } });
     const energy = moduleOn('energy') ? await tryApi('/api/v1/energy') : null;
     (settings && settings.media_manager && settings.media_manager.enabled ? api('/api/v1/media') : Promise.reject(new Error('off')))
       .then((d) => { store.mediaHome = d; }, () => { store.mediaHome = null; })
@@ -905,6 +906,8 @@
     for (const d of (hm && hm.devices) || []) if (d.kind === 'climate' && !d.available) out.push([t('{name} offline', { name: d.name }), 'home']);
     const bk = store.sys || store.backup;
     if (bk && (bk.backup_error || bk.last_error)) out.push([t('Backup failed'), 'system']);
+    const fresh = moduleOn('dns') && store.dns ? (store.dns.devices || []).filter((d) => d.new).length : 0;
+    if (fresh) out.push([tn(fresh, '{n} new device on the network', '{n} new devices on the network'), 'dnsfilter']);
     return out;
   }
 
@@ -2682,6 +2685,153 @@
     two_factor_on: t('Two-factor login turned on'), two_factor_off: t('Two-factor login turned off'), login_recovery_code: t('Logged in with a recovery code'),
   });
 
+  // ---- QR code -----------------------------------------------------------------------------------------------
+  // A small QR encoder for the authenticator link: byte mode, error correction level M, versions 1–10 (up to 213
+  // bytes). It is made here in the page, so the two-factor secret never goes anywhere else.
+  // QR_M[version] = [error correction codewords per block, [[blocks, data codewords per block], …]].
+  const QR_M = [null, [10, [[1, 16]]], [16, [[1, 28]]], [26, [[1, 44]]], [18, [[2, 32]]], [24, [[2, 43]]], [16, [[4, 27]]],
+    [18, [[4, 31]]], [22, [[2, 38], [2, 39]]], [22, [[3, 36], [2, 37]]], [26, [[4, 43], [1, 44]]]];
+  const QR_ALIGN = [null, [], [6, 18], [6, 22], [6, 26], [6, 30], [6, 34], [6, 22, 38], [6, 24, 42], [6, 26, 46], [6, 28, 50]];
+  function qrMatrix(text) {
+    const bytes = new TextEncoder().encode(text);
+    const capOf = (v) => QR_M[v][1].reduce((a, [n, k]) => a + n * k, 0);
+    let ver = 1;
+    while (ver <= 10 && 4 + (ver < 10 ? 8 : 16) + 8 * bytes.length > capOf(ver) * 8) ver++;
+    if (ver > 10) return null;
+    const [ecLen, groups] = QR_M[ver];
+    const dataCap = capOf(ver);
+
+    // The data: mode, length, bytes, terminator, padding.
+    const bits = [];
+    const put = (v, n) => { for (let i = n - 1; i >= 0; i--) bits.push((v >>> i) & 1); };
+    put(4, 4); put(bytes.length, ver < 10 ? 8 : 16); bytes.forEach((b) => put(b, 8));
+    put(0, Math.min(4, dataCap * 8 - bits.length));
+    while (bits.length % 8) bits.push(0);
+    const data = [];
+    for (let i = 0; i < bits.length; i += 8) data.push(bits.slice(i, i + 8).reduce((a, b) => (a << 1) | b, 0));
+    for (let p = 0; data.length < dataCap; p++) data.push(p % 2 ? 0x11 : 0xec);
+
+    // Reed–Solomon error correction over GF(256).
+    const EXP = new Array(512), LOG = new Array(256);
+    for (let i = 0, x = 1; i < 255; i++) { EXP[i] = x; LOG[x] = i; x <<= 1; if (x & 0x100) x ^= 0x11d; }
+    for (let i = 255; i < 512; i++) EXP[i] = EXP[i - 255];
+    const mul = (a, b) => (a && b ? EXP[LOG[a] + LOG[b]] : 0);
+    let gen = [1];
+    for (let i = 0; i < ecLen; i++) {
+      const next = new Array(gen.length + 1).fill(0);
+      gen.forEach((g, j) => { next[j] ^= g; next[j + 1] ^= mul(g, EXP[i]); });
+      gen = next;
+    }
+    const ecOf = (block) => {
+      const r = block.concat(new Array(ecLen).fill(0));
+      for (let i = 0; i < block.length; i++) { const c = r[i]; if (c) for (let j = 0; j < gen.length; j++) r[i + j] ^= mul(gen[j], c); }
+      return r.slice(block.length);
+    };
+    const blocks = [];
+    let off = 0;
+    for (const [n, k] of groups) for (let b = 0; b < n; b++) { blocks.push(data.slice(off, off + k)); off += k; }
+    const ecs = blocks.map(ecOf);
+    const stream = [];
+    const maxK = Math.max(...blocks.map((b) => b.length));
+    for (let i = 0; i < maxK; i++) blocks.forEach((b) => { if (i < b.length) stream.push(b[i]); });
+    for (let i = 0; i < ecLen; i++) ecs.forEach((e) => stream.push(e[i]));
+
+    // The fixed patterns.
+    const size = ver * 4 + 17;
+    const m = Array.from({ length: size }, () => new Array(size).fill(0));
+    const fn = Array.from({ length: size }, () => new Array(size).fill(false));
+    const set = (r, c, v) => { m[r][c] = v ? 1 : 0; fn[r][c] = true; };
+    const finder = (r, c) => {
+      for (let i = -1; i <= 7; i++) for (let j = -1; j <= 7; j++) {
+        const rr = r + i, cc = c + j;
+        if (rr < 0 || cc < 0 || rr >= size || cc >= size) continue;
+        set(rr, cc, i >= 0 && i <= 6 && j >= 0 && j <= 6 && (i === 0 || i === 6 || j === 0 || j === 6 || (i >= 2 && i <= 4 && j >= 2 && j <= 4)));
+      }
+    };
+    finder(0, 0); finder(0, size - 7); finder(size - 7, 0);
+    for (let i = 8; i < size - 8; i++) { set(6, i, i % 2 === 0); set(i, 6, i % 2 === 0); }
+    const al = QR_ALIGN[ver], first = al[0], last = al[al.length - 1];
+    for (const r of al) for (const c of al) {
+      if ((r === first && c === first) || (r === first && c === last) || (r === last && c === first)) continue;
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) set(r + i, c + j, Math.max(Math.abs(i), Math.abs(j)) !== 1);
+    }
+    const bch = (v, poly, deg) => { let r = v << deg; const top = Math.floor(Math.log2(poly)); for (let i = Math.floor(Math.log2(r || 1)); i >= top; i--) if (r & (1 << i)) r ^= poly << (i - top); return (v << deg) | r; };
+    if (ver >= 7) {
+      const vb = bch(ver, 0x1f25, 12);
+      for (let i = 0; i < 18; i++) { const b = (vb >> i) & 1; set(Math.floor(i / 3), size - 11 + (i % 3), b); set(size - 11 + (i % 3), Math.floor(i / 3), b); }
+    }
+    const drawFormat = (mat, mask) => {
+      const f = bch(mask, 0x537, 10) ^ 0x5412; // level M is 00
+      const b = (i) => (f >> i) & 1;
+      for (let i = 0; i <= 5; i++) mat[i][8] = b(i);
+      mat[7][8] = b(6); mat[8][8] = b(7); mat[8][7] = b(8);
+      for (let i = 9; i < 15; i++) mat[8][14 - i] = b(i);
+      for (let i = 0; i < 8; i++) mat[8][size - 1 - i] = b(i);
+      for (let i = 8; i < 15; i++) mat[size - 15 + i][8] = b(i);
+      mat[size - 8][8] = 1;
+    };
+    drawFormat(m, 0);
+    for (let i = 0; i < 9; i++) { fn[i][8] = fn[8][i] = true; }
+    for (let i = 0; i < 8; i++) { fn[8][size - 1 - i] = true; fn[size - 1 - i][8] = true; }
+
+    // The data, in two-column zigzags from the bottom right.
+    let k = 0;
+    for (let right = size - 1; right >= 1; right -= 2) {
+      if (right === 6) right = 5;
+      for (let vert = 0; vert < size; vert++) for (let j = 0; j < 2; j++) {
+        const x = right - j, up = ((right + 1) & 2) === 0, y = up ? size - 1 - vert : vert;
+        if (!fn[y][x] && k < stream.length * 8) { m[y][x] = (stream[k >>> 3] >> (7 - (k & 7))) & 1; k++; }
+      }
+    }
+
+    // The mask that leaves the fewest confusing patterns.
+    const MASKS = [(x, y) => (x + y) % 2 === 0, (x, y) => y % 2 === 0, (x) => x % 3 === 0, (x, y) => (x + y) % 3 === 0,
+      (x, y) => (Math.floor(x / 3) + Math.floor(y / 2)) % 2 === 0, (x, y) => ((x * y) % 2) + ((x * y) % 3) === 0,
+      (x, y) => (((x * y) % 2) + ((x * y) % 3)) % 2 === 0, (x, y) => (((x + y) % 2) + ((x * y) % 3)) % 2 === 0];
+    const penalty = (mat) => {
+      let p = 0, dark = 0;
+      const lines = [];
+      for (let i = 0; i < size; i++) { lines.push(mat[i].join('')); lines.push(mat.map((r) => r[i]).join('')); }
+      for (const l of lines) {
+        for (const run of l.match(/0+|1+/g)) if (run.length >= 5) p += run.length - 2;
+        p += 40 * ((l.match(/(?=10111010000)/g) || []).length + (l.match(/(?=00001011101)/g) || []).length);
+      }
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+        dark += mat[y][x];
+        if (y < size - 1 && x < size - 1) { const s = mat[y][x] + mat[y][x + 1] + mat[y + 1][x] + mat[y + 1][x + 1]; if (s === 0 || s === 4) p += 3; }
+      }
+      return p + 10 * Math.floor(Math.abs((dark * 100) / (size * size) - 50) / 5);
+    };
+    let best = null, bestP = Infinity;
+    MASKS.forEach((fnMask, mask) => {
+      const mat = m.map((r) => r.slice());
+      for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) if (!fn[y][x] && fnMask(x, y)) mat[y][x] ^= 1;
+      drawFormat(mat, mask);
+      const p = penalty(mat);
+      if (p < bestP) { bestP = p; best = mat; }
+    });
+    return best;
+  }
+  /** The QR code for text as an SVG (dark on white, with the quiet zone around it). */
+  function qrSvg(text, px = 200) {
+    const mat = qrMatrix(text);
+    if (!mat) return null;
+    const n = mat.length + 8;
+    const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    s.setAttribute('viewBox', '0 0 ' + n + ' ' + n);
+    s.setAttribute('width', px); s.setAttribute('height', px);
+    s.setAttribute('shape-rendering', 'crispEdges');
+    s.setAttribute('class', 'qr');
+    let d = '';
+    mat.forEach((row, y) => row.forEach((v, x) => { if (v) d += 'M' + (x + 4) + ' ' + (y + 4) + 'h1v1h-1z'; }));
+    const bg = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+    bg.setAttribute('width', n); bg.setAttribute('height', n); bg.setAttribute('fill', '#fff');
+    const p = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    p.setAttribute('d', d); p.setAttribute('fill', '#000');
+    s.append(bg, p);
+    return s;
+  }
+
   /** Two-factor login: the code from an authenticator app after the password. */
   function twoFactorCard() {
     const a = (store.settings && store.settings.admin) || {};
@@ -2704,7 +2854,8 @@
       return card({ title: t('Two-factor login'), sub: t('Setting up'), cls: 'wide' },
         h('ol', { class: 'steps' },
           h('li', {}, t('Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden …) and add an account.')),
-          h('li', {}, t('Type in this key, or open the link on the phone:'), h('div', { class: 'mono totp-key' }, grouped),
+          h('li', {}, t('Scan this code with the app:'), h('div', { class: 'qr-box' }, qrSvg(store.twoFA.uri, 200)),
+            h('div', { class: 'help' }, t('Or type in this key, or open the link on the phone:')), h('div', { class: 'mono totp-key' }, grouped),
             h('a', { href: store.twoFA.uri, class: 'small' }, t('Open in the authenticator app'))),
           h('li', {}, t('Type the 6-digit code the app shows.'))),
         h('div', { class: 'inline' }, field(t('Code'), code),
@@ -2791,6 +2942,30 @@
   };
   const timeOnly = (s) => new Date(s).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
 
+  // Where the DNS setting is in common routers. Menu names are as the routers show them (often in English).
+  const ROUTERS = [
+    ['ASUS', 'LAN → DHCP Server → DNS Server 1'],
+    ['TP-Link', 'Advanced → Network → DHCP Server → Primary DNS'],
+    ['Netgear', 'Advanced → Setup → LAN Setup (Use Router as DHCP Server) → DNS, or Internet → Domain Name Server'],
+    ['AVM FRITZ!Box', 'Heimnetz → Netzwerk → Netzwerkeinstellungen → IPv4-Einstellungen → Lokaler DNS-Server'],
+    ['Ubiquiti UniFi', 'Settings → Networks → (your network) → DHCP Service Management → DNS Server'],
+    ['Google Nest Wifi', 'Google Home → Wi-Fi → Settings → Advanced networking → DNS → Custom'],
+    ['eero', 'eero app → Settings → Network settings → DNS → Customised DNS'],
+    ['Linksys', 'Connectivity → Local Network → DHCP Server → Static DNS 1'],
+    ['Zyxel', 'Network Setting → Home Networking → LAN Setup → DNS Values'],
+    ['MikroTik', 'IP → DHCP Server → Networks → DNS Servers'],
+  ];
+  function routerGuide(addr, addr6) {
+    return h('details', { class: 'more' }, h('summary', {}, t('Help for your router')),
+      h('p', { class: 'help' }, t('Set the DNS server to {ip}. Roughly where it is; the menus differ between models:', { ip: addr })),
+      h('div', { class: 'rows' }, ROUTERS.map(([brand, path]) => row(brand, h('span', { class: 'router-path' }, path)))),
+      h('p', { class: 'help' }, t('If the router only lets you change the DNS server under Internet/WAN, it still works, but every device shows up as the router and all get the same setting.')),
+      h('p', { class: 'help' }, t('Some routers from internet providers do not let you change DNS at all. Then set the DNS server on each device by hand, or ask the provider to put the router in bridge mode and use your own router.')),
+      h('p', { class: 'help' }, addr6 ? t('If your network uses IPv6, the router may hand out its own IPv6 DNS server too. Turn that off, or set it to {ip}.', { ip: addr6 })
+        : t('If your network uses IPv6, the router may hand out its own IPv6 DNS server too. Turn that off in the router\'s IPv6 settings.')),
+      h('p', { class: 'help' }, t('Browsers and phones with their own encrypted DNS (Secure DNS, Private DNS) go around the filter. Turn it off on the devices you want filtered.')));
+  }
+
   function dnsPage() {
     const d = store.dns;
     if (!d) { refreshDNS(); return [card({ title: t('DNS filter') }, empty(t('Loading …')))]; }
@@ -2799,6 +2974,8 @@
     const pct = today.queries ? Math.round((today.blocked * 100) / today.queries) : 0;
     const maxHour = Math.max(1, ...today.hours.map((x) => x[0]));
     const addr = (d.addresses || [])[0] || location.hostname;
+    const seen = d.devices || [];
+    const onlyRouter = !!s.router && seen.length > 0 && seen.every((x) => x.ip === s.router);
 
     const status = card({ title: t('DNS filter'), sub: t('Blocks ads, trackers, malware and phishing for every device on the network'), cls: 'wide',
       head: pill(running ? t('Running') : t('Not running'), running ? 'ok' : 'err') },
@@ -2823,6 +3000,8 @@
       h('p', { class: 'help' }, t('To try it on one device first, set that device\'s DNS server to {ip} by hand.', { ip: addr })),
       (d.addresses || []).length > 1 ? row(t('This machine\'s addresses'), h('span', { class: 'mono' }, d.addresses.join(', '))) : null,
       h('p', { class: 'help' }, t('Give this machine a fixed address in the router, so the filter keeps working after a restart.')),
+      onlyRouter ? h('p', { class: 'help err' }, t('Every lookup comes from the router, so the filter cannot tell devices apart. The router passes lookups on instead of handing out AuraCore: set the DNS server under DHCP/LAN, not under Internet/WAN.')) : null,
+      routerGuide(addr, (d.addresses_v6 || [])[0]),
       field(t('Router address (optional)'), input(s.router || '', (v) => dnsSave((c) => { c.router = v; })),
         t('Names on the home network (printer.lan, the router\'s own names) are asked there. Without it they are answered as unknown.')));
 
@@ -2855,16 +3034,23 @@
       (d.default_lists || []).length && (s.lists || []).length !== (d.default_lists || []).length || (s.lists || []).some((l, i) => !d.default_lists[i] || d.default_lists[i].url !== l.url)
         ? h('div', { class: 'actions' }, btn(t('Back to the standard lists'), () => confirm(t('Use the standard lists again? Lists you added are removed.')) && dnsSave((c) => { c.lists = d.default_lists; }), 'small')) : null);
 
-    const devs = d.devices || [];
-    const devices = card({ title: t('Devices'), sub: t('Strict blocks adult and gambling sites as well and turns on safe search in Google, Bing, DuckDuckGo and YouTube'), cls: 'wide' },
+    const devs = (d.devices || []).slice().sort((a, b) => (b.new ? 1 : 0) - (a.new ? 1 : 0));
+    const known = async (body) => { store.dns = await api('/api/v1/dns/devices/known', { method: 'POST', body }); setSave(t('Saved'), 'ok'); renderHero(); renderPage(); };
+    const newCount = devs.filter((x) => x.new).length;
+    const devices = card({ title: t('Devices'), sub: t('Strict blocks adult and gambling sites as well and turns on safe search in Google, Bing, DuckDuckGo and YouTube'), cls: 'wide',
+      head: newCount ? btn(t('Mark all as known'), () => known({ all: true }), 'small') : null },
+      newCount ? h('p', { class: 'help' }, t('New devices are marked. Check that you know them; an unknown device may be a neighbour on your Wi-Fi.')) : null,
       field(t('Devices not listed here'), select(DNS_MODES(), s.default_mode, (v) => dnsSave((c) => { c.default_mode = v; }))),
       devs.length ? h('div', { class: 'dns-devices' }, devs.map((x) => {
         const name = input(x.name || '', (v) => api('/api/v1/dns/devices', { method: 'PUT', body: { ip: x.ip, name: v, mode: x.mode || '' } }).then((r) => { store.dns = r; setSave(t('Saved'), 'ok'); renderPage(); }), { placeholder: t('Name') });
         const mode = select([['', t('Default')], ...DNS_MODES()], x.mode || '', (v) => api('/api/v1/dns/devices', { method: 'PUT', body: { ip: x.ip, name: x.name || '', mode: v } }).then((r) => { store.dns = r; setSave(t('Saved'), 'ok'); renderPage(); }));
-        return h('div', { class: 'dns-device' },
-          h('div', {}, name, h('div', { class: 'row-sub mono' }, x.ip + ' · ' + t('last seen {date}', { date: fmtDate(x.last) }))),
+        return h('div', { class: 'dns-device' + (x.new ? ' new' : '') },
+          h('div', {}, name, h('div', { class: 'row-sub mono' }, x.ip + ' · ' + (x.new ? t('first seen {date}', { date: fmtDate(x.first) }) : t('last seen {date}', { date: fmtDate(x.last) })))),
           mode,
-          btn(t('Lookups'), () => { store.dnsFilter = { client: x.ip }; refreshDNS(); }, 'small'));
+          h('div', { class: 'dns-device-acts' },
+            x.new ? pill(t('New'), 'warn') : null,
+            x.new ? btn(t('Known'), () => known({ ips: [x.ip] }), 'small') : null,
+            btn(t('Lookups'), () => { store.dnsFilter = { client: x.ip }; refreshDNS(); }, 'small')));
       })) : empty(t('No device has asked yet. Devices show up here once the router hands out AuraCore as DNS.')));
 
     const own = (() => {
@@ -3519,7 +3705,7 @@
     'home.added': t('New device'), 'home.removed': t('Device removed'), 'home.chime': t('Doorbell rang'), 'home.person': t('Person seen'),
     'home.motion': t('Motion'), 'media.play': t('Started playing'), 'link.paired': t('Device paired'), 'link.removed': t('Device removed'),
     'guard.login_failed': t('Wrong password'), 'guard.login_locked': t('Login locked'), 'guard.pairing_failed': t('Wrong pairing code'),
-    'guard.cross_site': t('Request from another site refused'), 'core.module': t('Module switched'),
+    'guard.cross_site': t('Request from another site refused'), 'core.module': t('Module switched'), 'guard.new_device': t('New device on the network'),
   });
   // eventLine is one event in words: "Module switched · AuraHome on", "New device · Taklampe".
   function eventLine(e, known) {
@@ -3528,7 +3714,7 @@
       const m = (store.modules || []).find((x) => x.id === e.subject);
       return known[e.kind] + ' · ' + (m ? m.name : e.subject) + ' ' + (d.enabled ? t('on') : t('off'));
     }
-    const what = d.device_name || d.name || d.title;
+    const what = d.device_name || d.name || d.title || (e.kind === 'guard.new_device' ? d.ip : '');
     return known[e.kind] + (what ? ' · ' + what : '');
   }
   async function showBell() {
@@ -3542,10 +3728,12 @@
       pop.replaceChildren(
         h('div', { class: 'pop-head' }, t('Notifications')),
         ...alerts.map(([text, tab]) => h('button', { type: 'button', class: 'pop-item alert', onClick: () => { closePops(); go(tab); } }, h('b', {}, text), h('small', {}, t('Needs attention')))),
-        ...evs.map((e) => h('div', { class: 'pop-item quiet' },
-          h('b', {}, eventLine(e, known)),
-          h('small', {}, fmtDate(e.at)))),
-        !alerts.length && !evs.length ? h('p', { class: 'empty pop-empty' }, t('Nothing new.')) : null,
+        ...evs.map((e) => e.kind === 'guard.new_device' && moduleOn('dns')
+          ? h('button', { type: 'button', class: 'pop-item', onClick: () => { closePops(); go('dnsfilter'); } }, h('b', {}, eventLine(e, known)), h('small', {}, fmtDate(e.at)))
+          : h('div', { class: 'pop-item quiet' },
+            h('b', {}, eventLine(e, known)),
+            h('small', {}, fmtDate(e.at)))),
+        !alerts.length && !evs.length ? h('p', { class: 'empty pop-empty' }, t('Nothing new.')) : '',
         h('button', { type: 'button', class: 'pop-item more', onClick: () => { closePops(); go('security'); } }, h('b', {}, t('See everything in AuraGuard'))));
     };
     draw(store.events);

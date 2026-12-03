@@ -73,7 +73,8 @@ The protocol version is `1`; a channel's version goes up when its operations cha
 | | `sync.likes.get` / `.set` / `.remove` | `entity_id`, `entity_type` | `USER_SYNC` |
 | | `sync.playlists.get` / `.create` / `.remove` | `id` for remove | `PLAYLIST_SYNC` |
 | | `sync.playlists.items` / `.items.add` / `.items.remove` | `id`, `itemId` | `PLAYLIST_SYNC` |
-| photos | `photos.list` | `since` (added after, ms), `limit` | `USER_SYNC` |
+| photos | `photos.list` | `since` (added after, ms), `limit`, `kind` (photo, screenshot, document, video), `keep` (1) | `USER_SYNC` |
+| | `photos.sorted` | — | `USER_SYNC` |
 | | `photos.remove` | `id` | `USER_SYNC` |
 | play | `play.state` | this device's state (it is playing) | `PLAYBACK_STATUS` |
 | | `playback.play` / `.pause` / `.seek` / `.next` / `.handoff` | `device` (the target), `position_ms`, `media_id` … | `PLAYBACK_CONTROL` |
@@ -112,6 +113,15 @@ A photo's id is the hex SHA-256 of its bytes, so the same picture from two phone
 | `GET /api/v1/photos/{id}` | the file (byte ranges work, for videos) |
 | `GET` / `PUT /api/v1/photos/{id}/thumb` | a small JPEG; AuraCore makes it for JPEG, PNG and GIF, the phone sends its own for HEIC and video |
 | `DELETE /api/v1/photos/{id}` | removes it |
+| `GET /api/v1/photos/sorted` | counts per kind, how many are not sorted yet, and the groups of nearly the same pictures (`ids`, `keep`: the one to keep, `bytes`: what removing the others frees) |
+
+**Sorting.** AuraCore sorts every photo when it arrives (and the ones kept before, in the background): `kind` is
+`photo`, `screenshot`, `document` (a photographed or scanned sheet of paper) or `video`; `text` marks a screenshot
+with text in it (a conversation, a receipt) as opposed to a screenshot of a picture; `keep` marks what is likely
+worth keeping (documents and screenshots with text). `similar` on a photo in `GET /api/v1/photos` is the best photo
+of its group of nearly the same pictures (a burst, the same picture saved twice). The rules look at the picture,
+its name and its EXIF camera tags, on AuraCore only; they can be wrong, so apps should show them as suggestions.
+A HEIC photo is sorted from the thumbnail the phone sends, so send it.
 
 Photos are not in AuraCore's own settings backup (they would make it huge); they are the backup of the phone.
 

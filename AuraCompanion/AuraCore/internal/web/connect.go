@@ -97,6 +97,7 @@ var connectOps = func() map[string]connectOp {
 
 		"photos.list":   {channel: "photos", perm: permUserSync, method: "GET", path: "/api/v1/photos"},
 		"photos.remove": {channel: "photos", perm: permUserSync, method: "DELETE", path: "/api/v1/photos/{id}"},
+		"photos.sorted": {channel: "photos", perm: permUserSync, method: "GET", path: "/api/v1/photos/sorted"},
 
 		"play.state": {channel: "play", perm: permPlaybackStatus, method: "POST", path: "/api/v1/remote/state"},
 

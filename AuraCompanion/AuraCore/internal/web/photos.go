@@ -53,12 +53,20 @@ type photoMeta struct {
 	TakenAt int64  `json:"taken_at"`
 	AddedAt int64  `json:"added_at"`
 	Thumb   bool   `json:"thumb"`
+	// Sorting (photosort.go): photo, screenshot, document or video; Text is a screenshot with text in it; Keep
+	// marks what is likely worth keeping (documents, screenshots with text); Hash finds nearly the same pictures.
+	Kind string `json:"kind,omitempty"`
+	Text bool   `json:"text,omitempty"`
+	Keep bool   `json:"keep,omitempty"`
+	Hash string `json:"hash,omitempty"`
+	Sort int    `json:"sort,omitempty"`
 }
 
 // photoStore keeps each profile's index in memory once read.
 type photoStore struct {
-	mu    sync.Mutex
-	index map[string]map[string]photoMeta
+	mu      sync.Mutex
+	index   map[string]map[string]photoMeta
+	sorting map[string]bool // profiles whose photos are being sorted
 }
 
 func (s *Server) photosDir(profile string) string {
@@ -119,13 +127,20 @@ func writeFileAtomic(path string, data []byte) error {
 
 func photoPurpose(profile, id, part string) string { return "photo-" + part + ":" + profile + "/" + id }
 
-// GET /api/v1/photos?since=<added_at ms>&limit=: the profile's photos, newest taken first.
+// GET /api/v1/photos?since=<added_at ms>&limit=[&kind=photo|screenshot|document|video][&keep=1]: the profile's
+// photos, newest taken first.
 func (s *Server) photosList(w http.ResponseWriter, r *http.Request) {
 	profile, ok := s.photoProfile(w, r)
 	if !ok {
 		return
 	}
 	since, _ := strconv.ParseInt(r.URL.Query().Get("since"), 10, 64)
+	kind, keepOnly := r.URL.Query().Get("kind"), r.URL.Query().Get("keep") == "1"
+	if kind != "" && kind != kindPhoto && kind != kindScreenshot && kind != kindDocument && kind != kindVideo {
+		writeErr(w, http.StatusBadRequest, "kind is "+describeKinds()+".")
+		return
+	}
+	s.sortPending(profile)
 	limit, _ := strconv.Atoi(r.URL.Query().Get("limit"))
 	if limit <= 0 || limit > 1000 {
 		limit = 500
@@ -136,11 +151,12 @@ func (s *Server) photosList(w http.ResponseWriter, r *http.Request) {
 	list := make([]photoMeta, 0, len(idx))
 	for _, m := range idx {
 		total += m.Size
-		if m.AddedAt > since {
+		if m.AddedAt > since && (kind == "" || m.Kind == kind) && (!keepOnly || m.Keep) {
 			list = append(list, m)
 		}
 	}
 	count := len(idx)
+	similar := similarOf(idx)
 	s.photos.mu.Unlock()
 	sort.Slice(list, func(i, j int) bool {
 		if list[i].TakenAt != list[j].TakenAt {
@@ -157,6 +173,7 @@ func (s *Server) photosList(w http.ResponseWriter, r *http.Request) {
 	rows := make([]photoRow, len(list))
 	for i, m := range list {
 		rows[i].photoMeta = m
+		rows[i].Similar = similar[m.ID]
 		if sign != nil && photoProfilePattern.MatchString(profile) {
 			link := "/api/v1/photo-links/" + profile + "/" + m.ID
 			rows[i].URL = sign.URL(link)
@@ -222,11 +239,13 @@ func (s *Server) photoUpload(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	meta := photoMeta{ID: id, Name: name, Type: typ, Size: int64(len(data)), TakenAt: taken, AddedAt: now}
-	if thumb, ok := makeThumbnail(data); ok {
+	thumb, ok := makeThumbnail(data)
+	if ok {
 		if writeFileAtomic(filepath.Join(dir, id+".thumb"), v.SealBytes(thumb, photoPurpose(profile, id, "thumb"))) == nil {
 			meta.Thumb = true
 		}
 	}
+	meta = classifyPhoto(meta, data, thumb)
 	s.photos.mu.Lock()
 	idx := s.photoIndex(profile)
 	if prev, ok := idx[id]; ok { // sent twice at once: keep the first
@@ -263,6 +282,7 @@ type photoRow struct {
 	photoMeta
 	URL      string `json:"url,omitempty"`
 	ThumbURL string `json:"thumb_url,omitempty"`
+	Similar  string `json:"similar,omitempty"` // the best photo of its group of nearly the same pictures
 }
 
 var photoProfilePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
@@ -375,6 +395,8 @@ func (s *Server) photoPutThumb(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
+	// The phone's thumbnail is what AuraCore sorts HEIC photos by: look again now it is here.
+	go s.sortOne(profile, m.ID, true)
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
 }
 

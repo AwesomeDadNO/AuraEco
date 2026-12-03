@@ -55,6 +55,7 @@ This is the developer reference for **AuraCore** server API endpoints.
 | `POST` | `/api/v1/dns/lists/refresh` | Admin | Download the block lists again now |
 | `GET` | `/api/v1/dns/queries` | Admin | Latest lookups, newest first (`?client=&blocked=1&n=`) |
 | `GET` | `/api/v1/dns/check` | Admin | `?name=&mode=`: would this domain be blocked, and by which list |
+| `GET` | `/api/v1/photos/sorted` | Device | The profile's photos sorted: counts per kind (photo, screenshot, document, video), and groups of nearly the same pictures (see AURACONNECT.md) |
 | `GET` | `/api/v1/remote/stream` | Device | SSE real-time remote session state stream |
 | `POST` | `/api/v1/remote/state` | Device | Publish playback SessionState |
 | `POST` | `/api/v1/remote/command` | Device | Send remote control command to target device |

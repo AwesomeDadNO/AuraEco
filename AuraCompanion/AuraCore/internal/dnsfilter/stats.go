@@ -193,6 +193,7 @@ type SeenDevice struct {
 	First time.Time `json:"first"`
 	Last  time.Time `json:"last"`
 	Mode  string    `json:"mode,omitempty"` // the owner's setting; empty: the default
+	New   bool      `json:"new,omitempty"`  // the owner has not looked at it yet
 }
 
 // clients remembers every device that has asked (kept in clients.json), so a new one can be told about.

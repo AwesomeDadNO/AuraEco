@@ -138,6 +138,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/connect/call", s.connectCall)
 	mux.HandleFunc("GET /api/v1/connect/events", s.connectEvents)
 	mux.HandleFunc("GET /api/v1/photos", s.photosList)
+	mux.HandleFunc("GET /api/v1/photos/sorted", s.photosSorted)
 	mux.HandleFunc("POST /api/v1/photos", s.photoUpload)
 	mux.HandleFunc("GET /api/v1/photos/{id}", s.photoFile)
 	mux.HandleFunc("DELETE /api/v1/photos/{id}", s.photoDelete)

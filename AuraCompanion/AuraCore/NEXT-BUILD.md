@@ -32,6 +32,14 @@ Written down 2026-12-02 from the owner's list. Items marked *Done* were built 20
   and is easiest to connect.
 - **Sorting photos:** tell screenshots, scans, important photos and ordinary photos apart (a screenshot of a
   conversation matters; a screenshot of a picture on the web does not), and find duplicates.
+  *Done in AuraCore 2026-12-03 (`internal/web/photosort.go`):* every photo is sorted when it arrives (older ones in
+  the background) into photo, screenshot (with text, or of a picture), document (photographed or scanned paper)
+  or video, with "worth keeping" on documents and screenshots with text, from the picture itself, its name
+  (English, Norwegian and the other app languages) and its EXIF camera tags. Nearly the same pictures (bursts,
+  re-saved copies) are found with a picture fingerprint and grouped, the largest suggested to keep.
+  `GET /api/v1/photos?kind=…&keep=1`, `GET /api/v1/photos/sorted`, AuraConnect `photos.sorted`. Not done: the
+  apps showing it (AuraAmp/AuraBox photo views), letting people correct a photo's kind, and AI-level
+  understanding (what is in a picture); the rules are simple and can be wrong.
 
 ## Smart home
 
@@ -85,7 +93,7 @@ Written down 2026-12-02 from the owner's list. Items marked *Done* were built 20
 - **A server that is hard to hack.** No promise of "unhackable", but: admin login with two-factor (*done
   2026-12-03*: AuraGuard → Two-factor login, an authenticator app plus 8 one-time recovery codes; the secret is
   encrypted with AuraGuard's key and never shown in the settings, wrong codes lock out like wrong passwords, and
-  this machine still gets in without logging in; no QR code yet: type the key or open the otpauth link), rate limits and
+  this machine still gets in without logging in; a QR code to scan, drawn in the page so the secret goes nowhere else), rate limits and
   lock-out on failed logins, nothing exposed to the internet unless chosen, automatic updates, signed releases,
   least-privilege service account, a security check page ("what is open, what is exposed"), and an external
   security review of AuraCore before it is offered to others.
