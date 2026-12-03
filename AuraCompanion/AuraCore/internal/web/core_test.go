@@ -87,7 +87,7 @@ func TestCoreCollectsEventsAndGatesModules(t *testing.T) {
 	}
 
 	// A module route goes through the same gate as AuraCore's own: admin here, a paired device, nobody else.
-	code, _ := s.devices.NewCode("admin")
+	code, _ := s.devices.NewAdminCode()
 	token, _, _ := s.devices.ClaimCode(code.Code, "tv-1", "Stue-TV", "TV")
 	if w := send(h, "GET", "/api/v1/ping/who", "192.168.1.20:1", "core:8989", "", "Authorization", "Bearer "+token); w.Code != 200 ||
 		!json.Valid(w.Body.Bytes()) || !strings.Contains(w.Body.String(), `"DeviceID":"tv-1"`) {

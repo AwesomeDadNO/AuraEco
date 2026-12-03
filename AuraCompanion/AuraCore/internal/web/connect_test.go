@@ -24,9 +24,9 @@ func connectServer(t *testing.T) (s *Server, h http.Handler, tv, phone string) {
 	s, _ = securityServer(t)
 	s.remoteHub, s.home = remote.NewHub(), home.New(s.store)
 	sync, err := aurasync.New(filepath.Join(t.TempDir(), "sync.db"), func() aurasync.Config { return aurasync.Config{Enabled: true} },
-		func(token string) (string, bool) {
-			_, ok := s.devices.AuthenticateToken(token)
-			return "default", ok
+		func(token string) (aurasync.DeviceScope, bool) {
+			dev, ok := s.devices.AuthenticateToken(token)
+			return aurasync.DeviceScope{ID: dev.ID, Profiles: dev.GrantedSyncProfiles()}, ok
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -34,7 +34,7 @@ func connectServer(t *testing.T) (s *Server, h http.Handler, tv, phone string) {
 	t.Cleanup(func() { sync.Close() })
 	s.AuraSync = sync
 	pair := func(id, typ string) string {
-		code, _ := s.devices.NewCode("admin")
+		code, _ := s.devices.NewAdminCode()
 		token, _, err := s.devices.ClaimCode(code.Code, id, id, typ)
 		if err != nil {
 			t.Fatal(err)

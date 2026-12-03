@@ -144,15 +144,15 @@ func run() string {
 				Enabled: c.AuraSync.Enabled,
 				Tokens:  c.AuraSync.Tokens,
 			}
-		}, func(token string) (string, bool) {
+		}, func(token string) (aurasync.DeviceScope, bool) {
 			c := store.Get()
 			hash := auth.HashToken(token)
 			for _, d := range c.Devices {
 				if d.TokenHash == hash {
-					return "default", true
+					return aurasync.DeviceScope{ID: d.ID, Profiles: d.GrantedSyncProfiles()}, true
 				}
 			}
-			return "", false
+			return aurasync.DeviceScope{}, false
 		})
 		if err != nil {
 			log.Printf("AuraSync could not start: %v", err)

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
+	"slices"
 	"sync"
 	"time"
 
@@ -14,15 +15,17 @@ import (
 const CodeLifetime = 5 * time.Minute
 
 var (
-	ErrBadCode   = errors.New("auth: invalid or expired pairing code")
-	ErrBadDevice = errors.New("auth: invalid device parameters")
+	ErrBadCode      = errors.New("auth: invalid or expired pairing code")
+	ErrBadDevice    = errors.New("auth: invalid device parameters")
+	ErrInviteDenied = errors.New("Only an administrator can replace an existing pairing.")
 )
 
 // Code represents a pending 6-digit pairing code.
 type Code struct {
-	Code      string    `json:"code"`
-	ExpiresAt time.Time `json:"expires_at"`
-	CreatedBy string    `json:"created_by"`
+	Code        string    `json:"code"`
+	ExpiresAt   time.Time `json:"expires_at"`
+	CreatedBy   string    `json:"created_by"`
+	adminIssued bool
 }
 
 // DeviceManager owns pairing codes and device authorization.
@@ -41,12 +44,20 @@ func NewDeviceManager(store *config.Store) *DeviceManager {
 
 // NewCode generates a 6-digit single-use pairing code.
 func (m *DeviceManager) NewCode(creator string) (Code, error) {
+	return m.newCode(creator, false)
+}
+
+func (m *DeviceManager) NewAdminCode() (Code, error) {
+	return m.newCode("admin", true)
+}
+
+func (m *DeviceManager) newCode(creator string, adminIssued bool) (Code, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
 	// Clear older codes from same creator
 	for k, c := range m.codes {
-		if c.CreatedBy == creator || time.Now().After(c.ExpiresAt) {
+		if (c.CreatedBy == creator && c.adminIssued == adminIssued) || time.Now().After(c.ExpiresAt) {
 			delete(m.codes, k)
 		}
 	}
@@ -61,9 +72,10 @@ func (m *DeviceManager) NewCode(creator string) (Code, error) {
 			continue
 		}
 		c := &Code{
-			Code:      s,
-			ExpiresAt: time.Now().Add(CodeLifetime),
-			CreatedBy: creator,
+			Code:        s,
+			ExpiresAt:   time.Now().Add(CodeLifetime),
+			CreatedBy:   creator,
+			adminIssued: adminIssued,
 		}
 		m.codes[s] = c
 		return *c, nil
@@ -108,6 +120,20 @@ func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string) (toke
 	_, err = m.store.Update(func(cfg *config.Config) error {
 		if cfg.Devices == nil {
 			cfg.Devices = map[string]config.Device{}
+		}
+		if !c.adminIssued {
+			inviter, ok := cfg.Devices[c.CreatedBy]
+			if !ok || !inviter.CanInvite {
+				return ErrBadCode
+			}
+			if _, paired := cfg.Devices[deviceID]; paired {
+				return ErrInviteDenied
+			}
+			dev.SyncProfiles = slices.Clone(inviter.GrantedSyncProfiles())
+		} else if previous, paired := cfg.Devices[deviceID]; paired {
+			dev.SyncProfiles = slices.Clone(previous.SyncProfiles)
+			// Re-pairing by an admin rotates the credential; existing explicit profile permissions remain.
+			dev.CanManageProfiles = previous.CanManageProfiles
 		}
 		cfg.Devices[deviceID] = dev
 		return nil

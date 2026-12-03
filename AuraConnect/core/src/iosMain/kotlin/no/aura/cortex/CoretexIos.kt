@@ -283,7 +283,7 @@ internal class KtorTransport(private val port: Int, private val maxFrameBytes: (
 }
 
 /** The iPad's private (RFC 1918) IPv4 addresses on active interfaces, each with its broadcast address. */
-internal fun lanAddresses(): List<Pair<String, String>> = memScoped {
+fun lanAddresses(): List<Pair<String, String>> = memScoped {
     val out = mutableListOf<Pair<String, String>>()
     val list = alloc<CPointerVar<ifaddrs>>()
     if (getifaddrs(list.ptr) != 0) return@memScoped out

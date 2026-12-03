@@ -14,6 +14,10 @@ This is the developer reference for **AuraCore** server API endpoints.
 - **Admin Endpoints:** Admin session cookie (`auracore_session`) or local loopback connection (`localhost` / `127.0.0.1`).
 - **Device Endpoints:** `Authorization: Bearer ac_...` header.
 
+A paired device can use only the profiles granted under **Devices → Profile access**. Existing pairings default to the main profile. The first selected profile is the default when a client omits its profile selector. A configuration token is bound to its configured profile. Profile identifiers in a route, the `X-Profile-ID` header, or query parameters must agree. The same rules cover AuraSync and photos.
+
+Profile management is a separate device permission. Grant it only to an administrator's trusted device. From the admin panel, `PUT /api/v1/admin/devices/{id}/profiles` accepts `{"profiles":["p_admin"],"manage_profiles":false}` with the `X-Aura-Profile-Management: 1` header. An empty profile list revokes data access.
+
 ---
 
 ## Endpoint Reference

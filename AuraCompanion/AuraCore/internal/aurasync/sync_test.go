@@ -21,11 +21,11 @@ func TestAuraSyncFullProfileWorkflow(t *testing.T) {
 				"test_token_123": "p_user1",
 			},
 		}
-	}, func(token string) (string, bool) {
+	}, func(token string) (DeviceScope, bool) {
 		if token == "device_token_abc" {
-			return "p_user1", true
+			return DeviceScope{ID: "test-device", Profiles: []string{"p_user1"}}, true
 		}
-		return "", false
+		return DeviceScope{}, false
 	})
 	if err != nil {
 		t.Fatalf("Failed to init service: %v", err)

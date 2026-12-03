@@ -18,7 +18,7 @@ func TestAllRoutesTogether(t *testing.T) {
 		return nil
 	})
 	sync, err := aurasync.New(filepath.Join(t.TempDir(), "sync.db"), func() aurasync.Config { return aurasync.Config{Enabled: true} },
-		func(string) (string, bool) { return "", false })
+		nil)
 	if err != nil {
 		t.Fatal(err)
 	}

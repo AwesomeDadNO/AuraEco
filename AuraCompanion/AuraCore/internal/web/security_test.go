@@ -87,7 +87,7 @@ func TestLoginAndPairingLockOut(t *testing.T) {
 		t.Fatalf("other address: %d %s", w.Code, w.Body)
 	}
 
-	code, _ := s.devices.NewCode("admin")
+	code, _ := s.devices.NewAdminCode()
 	for i := 0; i < 8; i++ {
 		send(h, "POST", "/api/v1/link/claim", from, "core:8989", `{"code":"000000","device_id":"x","name":"x","type":"TV"}`)
 	}
@@ -95,7 +95,7 @@ func TestLoginAndPairingLockOut(t *testing.T) {
 		t.Fatalf("pairing after 8 wrong codes: %d", w.Code)
 	}
 	// Wrong codes from many addresses cancel the open code.
-	code, _ = s.devices.NewCode("admin")
+	code, _ = s.devices.NewAdminCode()
 	for i := 0; i < 30; i++ {
 		send(h, "POST", "/api/v1/link/claim", "10.0.0."+string(rune('1'+i%9))+":1", "core:8989", `{"code":"000001","device_id":"x","name":"x","type":"TV"}`)
 	}
@@ -129,7 +129,7 @@ func TestSecurityHeaders(t *testing.T) {
 func TestOnlyEncryptedConnections(t *testing.T) {
 	s, _ := securityServer(t)
 	s.TLSPort, s.TLSPin = 8990, "pin"
-	code, _ := s.devices.NewCode("admin")
+	code, _ := s.devices.NewAdminCode()
 	token, _, err := s.devices.ClaimCode(code.Code, "tv-1", "Stue", "TV")
 	if err != nil {
 		t.Fatal(err)

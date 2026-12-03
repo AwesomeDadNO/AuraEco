@@ -15,7 +15,7 @@ func TestTVMaintenance(t *testing.T) {
 	s.registerMaintenance(mux)
 	pair := func(id, kind string) string {
 		t.Helper()
-		code, err := s.devices.NewCode("admin")
+		code, err := s.devices.NewAdminCode()
 		if err != nil {
 			t.Fatal(err)
 		}

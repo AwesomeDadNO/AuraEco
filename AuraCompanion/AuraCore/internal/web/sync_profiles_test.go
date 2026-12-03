@@ -19,7 +19,7 @@ func TestDeletedTeenProfileCanBeReplacedOrRestored(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer db.Close()
-	syncService, err := aurasync.New(filepath.Join(dir, "sync.db"), func() aurasync.Config { return aurasync.Config{Tokens: map[string]string{"test-token": "p_admin"}} }, nil)
+	syncService, err := aurasync.New(filepath.Join(dir, "sync.db"), func() aurasync.Config { return aurasync.Config{Tokens: map[string]string{"test-token": "old"}} }, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

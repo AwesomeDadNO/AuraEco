@@ -176,21 +176,31 @@ type AuraSyncConfig struct {
 
 // Device represents a paired client device (AuraAmp, AuraOS, AuraBox, AuraRemote).
 type Device struct {
-	ID          string    `json:"id"`
-	Name        string    `json:"name"`
-	Type        string    `json:"type"`       // PHONE, TABLET, TV, DESKTOP, AMP, REMOTE
-	TokenHash   string    `json:"token_hash"` // SHA-256 of Bearer token
-	CanInvite   bool      `json:"can_invite"`
-	CanStream   bool      `json:"can_stream"`
-	CanMaintain bool      `json:"can_maintain,omitempty"`
-	CanRemote   bool      `json:"can_remote"`
-	CanDownload bool      `json:"can_download"`
-	PairedAt    time.Time `json:"paired_at"`
-	PairedVia   string    `json:"paired_via"` // "admin" or device ID
+	ID                string    `json:"id"`
+	Name              string    `json:"name"`
+	Type              string    `json:"type"`       // PHONE, TABLET, TV, DESKTOP, AMP, REMOTE
+	TokenHash         string    `json:"token_hash"` // SHA-256 of Bearer token
+	CanInvite         bool      `json:"can_invite"`
+	CanStream         bool      `json:"can_stream"`
+	CanMaintain       bool      `json:"can_maintain,omitempty"`
+	CanManageProfiles bool      `json:"can_manage_profiles,omitempty"`
+	SyncProfiles      []string  `json:"sync_profiles"` // nil preserves the legacy main-profile grant; [] grants no profiles
+	CanRemote         bool      `json:"can_remote"`
+	CanDownload       bool      `json:"can_download"`
+	PairedAt          time.Time `json:"paired_at"`
+	PairedVia         string    `json:"paired_via"` // "admin" or device ID
 	// Built-in Tailscale: the machine name AuraCore gave the device on the tailnet, and whether the
 	// admin has blocked it from getting tailnet access.
 	TailnetHost    string `json:"tailnet_host,omitempty"`
 	TailnetBlocked bool   `json:"tailnet_blocked,omitempty"`
+}
+
+// GrantedSyncProfiles returns the ordered grants. The first is the device's default.
+func (d Device) GrantedSyncProfiles() []string {
+	if d.SyncProfiles == nil {
+		return []string{"p_admin"}
+	}
+	return d.SyncProfiles
 }
 
 // Admin represents the master administrator account.
@@ -403,6 +413,10 @@ type CinemaMode struct {
 // Clone returns a deep copy of c.
 func (c Config) Clone() Config {
 	c.Devices = maps.Clone(c.Devices)
+	for id, d := range c.Devices {
+		d.SyncProfiles = slices.Clone(d.SyncProfiles)
+		c.Devices[id] = d
+	}
 	if c.Admin != nil {
 		a := *c.Admin
 		c.Admin = &a

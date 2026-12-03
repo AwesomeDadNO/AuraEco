@@ -489,7 +489,7 @@ func (s *Server) connectEvents(w http.ResponseWriter, r *http.Request) {
 					case <-ctx.Done():
 						return
 					case e, open := <-ch:
-						if !open {
+						if active, allowed := s.AuraSync.ProfileOf(r); !open || !allowed || active != profile {
 							return
 						}
 						send(connectPush{Op: "sync.event", Args: e})

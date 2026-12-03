@@ -17,12 +17,12 @@ import (
 )
 
 const (
-	saltBytes      = 16
-	keyBytes       = 32
-	defaultIter    = 100_000
-	sessionCookie  = "auracore_session"
-	sessionTTL     = 7 * 24 * time.Hour
-	tokenPrefix    = "ac_"
+	saltBytes     = 16
+	keyBytes      = 32
+	defaultIter   = 100_000
+	sessionCookie = "auracore_session"
+	sessionTTL    = 7 * 24 * time.Hour
+	tokenPrefix   = "ac_"
 )
 
 var (

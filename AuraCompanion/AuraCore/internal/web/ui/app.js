@@ -3134,9 +3134,9 @@
           }))),
         card({ title: t('Encryption on the home network'), sub: d.tls ? t('HTTPS on port {port}', { port: d.tls.port }) : t('HTTPS is off') },
           d.tls ? h('div', { class: 'rows' },
-            row(t('AuraCore\'s key'), h('span', { class: 'mono' }, d.tls.pin.slice(0, 4) + ' ' + d.tls.pin.slice(4, 8) + ' ' + d.tls.pin.slice(8, 12) + ' ' + d.tls.pin.slice(12, 16))),
+            row(t('AuraCore\'s key'), h('span', { class: 'mono' }, d.tls.pin)),
             row(t('This page'), d.page_encrypted ? t('Encrypted') : t('Not encrypted'))) : null,
-          d.tls ? h('p', { class: 'help' }, t('Aura apps remember this key when they pair and refuse anything else, so nobody on the network can pretend to be AuraCore. Browsers do not know the key and show a warning on the encrypted address; that is expected.')) : null,
+          d.tls ? h('p', { class: 'help' }, t('Copy this key from the trusted AuraCore panel into AuraBox when you pair. An HTTPS address with a trusted certificate can also be used.')) : null,
           d.tls && !d.page_encrypted ? h('div', { class: 'actions' }, h('a', { class: 'btn small', href: 'https://' + location.hostname + ':' + d.tls.port + '/#security' }, t('Open the encrypted address'))) : null,
           d.tls ? sw(t('Only encrypted connections'), !!d.require_tls, async (on) => {
             if (on && !confirm(t('Aura devices with an old app lose their connection until the app is updated. Turn on?'))) { renderPage(); return; }
@@ -3379,6 +3379,46 @@
         setSave(r.warning ? t('Done, but Tailscale answered: {error}', { error: r.warning }) : done, r.warning ? 'warn' : 'ok');
         await refreshDevices();
       }
+      async function editProfileAccess(device) {
+        try {
+          const answer = await api('/api/v1/profiles');
+          const profiles = new Map([['p_admin', t('Main profile')]]);
+          for (const profile of answer.profiles || []) profiles.set(profile.profile_id, profile.name);
+          const granted = device.sync_profiles ?? ['p_admin'];
+          const choices = new Map();
+          const items = [...new Set([...granted, ...profiles.keys()])].filter((id) => profiles.has(id)).map((id) => {
+            const checkbox = h('input', { type: 'checkbox', checked: granted.includes(id) });
+            choices.set(id, checkbox);
+            return h('label', { class: 'row' }, checkbox, h('span', {}, profiles.get(id)));
+          });
+          const manage = h('input', { type: 'checkbox', checked: device.can_manage_profiles });
+          const feedback = h('p', { class: 'help', role: 'status' });
+          const dialog = h('dialog', { class: 'card', 'aria-label': t('Profile access') });
+          const save = btn(t('Save'), async () => {
+            save.disabled = true;
+            try {
+              await api('/api/v1/admin/devices/' + encodeURIComponent(device.id) + '/profiles', {
+                method: 'PUT', headers: { 'X-Aura-Profile-Management': '1' },
+                body: { profiles: [...choices].filter(([, box]) => box.checked).map(([id]) => id), manage_profiles: manage.checked },
+              });
+              dialog.close();
+              await refreshDevices();
+              setSave(t('Saved'), 'ok');
+            } catch (e) {
+              feedback.textContent = e.message || t('Could not save');
+              save.disabled = false;
+            }
+          }, 'primary');
+          dialog.append(h('h3', {}, t('Profile access'), ' · ', device.name || device.id),
+            h('p', { class: 'help' }, t('Selected profiles can sync on this device.')),
+            h('div', { class: 'rows' }, items),
+            h('label', { class: 'row' }, manage, h('span', {}, t('Allow this device to manage all profiles'))),
+            feedback, h('div', { class: 'actions' }, btn(t('Cancel'), () => dialog.close()), save));
+          dialog.addEventListener('close', () => dialog.remove(), { once: true });
+          document.body.append(dialog);
+          dialog.showModal();
+        } catch (e) { handleError(e, t('Could not load')); }
+      }
       async function loadTailnet() {
         let d;
         try { d = await api('/api/v1/admin/tailnet/devices'); } catch (e) {
@@ -3421,6 +3461,7 @@
             h('div', { class: 'tags' }, perms(d).map((p) => h('span', { class: 'tag' }, p)),
               d.tailnet_blocked ? h('span', { class: 'tag' }, t('Tailscale blocked')) : null),
             h('div', { class: 'actions' },
+              btn(t('Profile access'), () => editProfileAccess(d), 'small'),
               String(d.type).toUpperCase() === 'TV' ? btn(
                 d.can_maintain ? t('Revoke TV maintenance') : t('Allow TV maintenance'), async () => {
                   if (!d.can_maintain && !confirm(t('Allow this TV to restart AuraCore, make backups and read recent errors?'))) return;

@@ -27,14 +27,25 @@ type Config struct {
 type Service struct {
 	store        *Store
 	cfgProvider  func() Config
-	deviceLookup func(token string) (string, bool)
+	deviceLookup func(token string) (DeviceScope, bool)
 	adminLogged  func(r *http.Request) bool
+	transportOK  func(*http.Request) bool
 
 	hubMu sync.RWMutex
 	hub   map[chan Event]string // channel -> profileID (or "*" for all)
 }
 
-func New(dbPath string, cfgProvider func() Config, deviceLookup func(string) (string, bool)) (*Service, error) {
+// DeviceScope lists the profiles the server granted to a paired device.
+type DeviceScope struct {
+	ID       string
+	Profiles []string
+}
+
+func (s *Service) SetTransportChecker(check func(*http.Request) bool) {
+	s.transportOK = check
+}
+
+func New(dbPath string, cfgProvider func() Config, deviceLookup func(string) (DeviceScope, bool)) (*Service, error) {
 	st, err := Open(dbPath)
 	if err != nil {
 		return nil, err
@@ -124,7 +135,7 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 
 	// High-level Profile State
 	register("GET /api/v1/sync/state", s.authorize(http.HandlerFunc(s.getState)))
-	register("GET /api/v1/sync/profile/{profileId}/state", s.authorize(http.HandlerFunc(s.getProfileState)))
+	register("GET /api/v1/sync/profile/{profileId}/state", s.authorize(http.HandlerFunc(s.getState)))
 
 	// Watchlist
 	register("GET /api/v1/sync/watchlist", s.authorize(http.HandlerFunc(s.getWatchlist)))
@@ -164,56 +175,16 @@ func (s *Service) authorize(next http.Handler) http.Handler {
 		w.Header().Set("Cache-Control", "no-store")
 		w.Header().Set("X-Content-Type-Options", "nosniff")
 
-		authHeader := r.Header.Get("Authorization")
-		token := strings.TrimPrefix(authHeader, "Bearer ")
-		token = strings.TrimSpace(token)
-
-		profile := ""
-		deviceID := "client"
-
-		if token != "" {
-			cfg := s.cfgProvider()
-			sum := sha256.Sum256([]byte(token))
-			hashed := "sha256:" + hex.EncodeToString(sum[:])
-			for candidate, id := range cfg.Tokens {
-				want := token
-				if strings.HasPrefix(candidate, "sha256:") { // stored as a hash by AuraGuard
-					want = hashed
-				}
-				if len(candidate) == len(want) && subtle.ConstantTimeCompare([]byte(candidate), []byte(want)) == 1 {
-					profile = id
-					deviceID = "token_device"
-					break
-				}
-			}
-			if profile == "" && s.deviceLookup != nil {
-				if devProfile, ok := s.deviceLookup(token); ok {
-					profile = devProfile
-					deviceID = "paired_device"
-				}
-			}
-		}
-
-		if profile == "" && s.adminLogged != nil && s.adminLogged(r) {
-			profile = "p_admin"
-			deviceID = "admin_web"
-		}
-
-		if profile == "" {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthorized", "detail": "Pair this device with AuraCore first."})
+		scope, admin, status := s.requestScope(r)
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": http.StatusText(status)})
 			return
 		}
-
-		// Allow client to request a specific profile scope via header or query parameter
-		if reqProfile := r.Header.Get("X-Profile-ID"); reqProfile != "" {
-			profile = strings.TrimSpace(reqProfile)
-		} else if qp := r.URL.Query().Get("profile_id"); qp != "" {
-			profile = strings.TrimSpace(qp)
-		} else if qp := r.URL.Query().Get("profileId"); qp != "" {
-			profile = strings.TrimSpace(qp)
+		profile, status := selectProfile(r, scope.Profiles, admin)
+		if status != http.StatusOK {
+			writeJSON(w, status, map[string]string{"error": http.StatusText(status)})
+			return
 		}
-
-		profile = canonicalProfile(profile)
 		aliases, err := s.ProfileAliases(r.Context())
 		if err != nil {
 			writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
@@ -224,19 +195,92 @@ func (s *Service) authorize(next http.Handler) http.Handler {
 			return
 		}
 		ctx := context.WithValue(r.Context(), profileContextKey{}, profile)
-		ctx = context.WithValue(ctx, deviceContextKey{}, deviceID)
+		ctx = context.WithValue(ctx, deviceContextKey{}, scope.ID)
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
 }
 
+func (s *Service) requestScope(r *http.Request) (DeviceScope, bool, int) {
+	if header := r.Header.Get("Authorization"); header != "" {
+		scheme, token, ok := strings.Cut(header, " ")
+		if !ok || !strings.EqualFold(scheme, "Bearer") || strings.TrimSpace(token) == "" {
+			return DeviceScope{}, false, http.StatusUnauthorized
+		}
+		token = strings.TrimSpace(token)
+		hash := sha256.Sum256([]byte(token))
+		hashed := "sha256:" + hex.EncodeToString(hash[:])
+		var scope DeviceScope
+		for candidate, id := range s.cfgProvider().Tokens {
+			want := token
+			if strings.HasPrefix(candidate, "sha256:") {
+				want = hashed
+			}
+			if id != "" && subtle.ConstantTimeCompare([]byte(candidate), []byte(want)) == 1 {
+				scope = DeviceScope{ID: "token_device", Profiles: []string{id}}
+				break
+			}
+		}
+		if scope.ID == "" && s.deviceLookup != nil {
+			if paired, ok := s.deviceLookup(token); ok {
+				scope = paired
+			}
+		}
+		if scope.ID == "" {
+			return DeviceScope{}, false, http.StatusUnauthorized
+		}
+		if s.transportOK != nil && !s.transportOK(r) {
+			return DeviceScope{}, false, http.StatusUpgradeRequired
+		}
+		return scope, false, http.StatusOK
+	}
+	site := r.Header.Get("Sec-Fetch-Site")
+	if site != "cross-site" && s.adminLogged != nil && s.adminLogged(r) {
+		return DeviceScope{ID: "admin_web", Profiles: []string{MainProfile}}, true, http.StatusOK
+	}
+	return DeviceScope{}, false, http.StatusUnauthorized
+}
+
+func selectProfile(r *http.Request, allowed []string, admin bool) (string, int) {
+	query := r.URL.Query()
+	selectors := append([]string{r.PathValue("profileId")}, r.Header.Values("X-Profile-ID")...)
+	selectors = append(selectors, query["profile_id"]...)
+	selectors = append(selectors, query["profileId"]...)
+	var selected string
+	for _, value := range selectors {
+		value = strings.TrimSpace(value)
+		if value == "" {
+			continue
+		}
+		value = canonicalProfile(value)
+		if !profileIDPattern.MatchString(value) || selected != "" && selected != value {
+			return "", http.StatusBadRequest
+		}
+		selected = value
+	}
+	if selected == "" && len(allowed) > 0 {
+		selected = canonicalProfile(allowed[0])
+	}
+	if profileIDPattern.MatchString(selected) && (admin || AllowsProfile(allowed, selected)) {
+		return selected, http.StatusOK
+	}
+	return "", http.StatusForbidden
+}
+
+var profileIDPattern = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
+
+func AllowsProfile(allowed []string, profile string) bool {
+	id := canonicalProfile(profile)
+	for _, grant := range allowed {
+		if canonicalProfile(grant) == id {
+			return true
+		}
+	}
+	return false
+}
+
 func profileFrom(r *http.Request) string {
-	if profileID := r.PathValue("profileId"); profileID != "" {
-		return profileID
-	}
-	if p, ok := r.Context().Value(profileContextKey{}).(string); ok && p != "" {
-		return p
-	}
-	return MainProfile
+	p, _ := r.Context().Value(profileContextKey{}).(string)
+	return p
 }
 
 func deviceFrom(r *http.Request) string {
@@ -360,9 +404,15 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-ticker.C:
+			if active, ok := s.ProfileOf(r); !ok || active != profile {
+				return
+			}
 			fmt.Fprintf(w, ": ping\n\n")
 			flusher.Flush()
 		case ev := <-ch:
+			if active, ok := s.ProfileOf(r); !ok || active != profile {
+				return
+			}
 			data, err := json.Marshal(ev)
 			if err == nil {
 				fmt.Fprintf(w, "event: sync\ndata: %s\n\n", string(data))
@@ -376,40 +426,6 @@ func (s *Service) stream(w http.ResponseWriter, r *http.Request) {
 
 func (s *Service) getState(w http.ResponseWriter, r *http.Request) {
 	profile := profileFrom(r)
-	aliases, aliasErr := s.ProfileAliases(r.Context())
-	if aliasErr != nil {
-		writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
-		return
-	}
-	if canonical, retired := aliases[profile]; retired {
-		writeJSON(w, 409, map[string]string{"error": "retired_profile", "canonical_profile_id": canonical})
-		return
-	}
-	state, err := s.store.GetProfileState(r.Context(), profile)
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
-		return
-	}
-	writeJSON(w, http.StatusOK, state)
-}
-
-func (s *Service) getProfileState(w http.ResponseWriter, r *http.Request) {
-	profile := r.PathValue("profileId")
-	if profile == "" {
-		profile = r.PathValue("id")
-	}
-	if profile == "" {
-		profile = profileFrom(r)
-	}
-	aliases, aliasErr := s.ProfileAliases(r.Context())
-	if aliasErr != nil {
-		writeJSON(w, 500, map[string]string{"error": "profile_lookup_failed"})
-		return
-	}
-	if canonical, retired := aliases[profile]; retired {
-		writeJSON(w, 409, map[string]string{"error": "retired_profile", "canonical_profile_id": canonical})
-		return
-	}
 	state, err := s.store.GetProfileState(r.Context(), profile)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": err.Error()})
@@ -981,12 +997,16 @@ func (s *Service) Subscribe(profile string) (<-chan Event, func()) {
 	}
 }
 
-// ProfileOf is the profile a request acts for, worked out exactly as the sync routes do (device token, admin
-// login, X-Profile-ID). ok is false when the caller may not use AuraSync.
-func (s *Service) ProfileOf(r *http.Request) (profile string, ok bool) {
+// ProfileOf resolves the scope for an existing subscription.
+func (s *Service) ProfileOf(r *http.Request) (string, bool) {
+	return s.AuthorizeProfile(discard{}, r)
+}
+
+// AuthorizeProfile shares AuraSync authorization with other profile-owned resources.
+func (s *Service) AuthorizeProfile(w http.ResponseWriter, r *http.Request) (profile string, ok bool) {
 	s.authorize(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 		profile, ok = profileFrom(r), true
-	})).ServeHTTP(discard{}, r)
+	})).ServeHTTP(w, r)
 	return profile, ok
 }
 

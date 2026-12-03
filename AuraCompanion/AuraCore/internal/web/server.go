@@ -167,6 +167,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/admin/tailnet/devices", s.requireAdmin(s.adminTailnetDevices))
 	mux.Handle("DELETE /api/v1/admin/tailnet/devices/{id}", s.requireAdmin(s.adminTailnetDelete))
 	mux.Handle("POST /api/v1/admin/devices/{id}/tailnet", s.requireAdmin(s.adminDeviceTailnet))
+	mux.Handle("PUT /api/v1/admin/devices/{id}/profiles", s.requireAdmin(s.adminDeviceProfiles))
 	mux.Handle("DELETE /api/v1/admin/devices/{id}", s.requireAdmin(s.adminDeviceRemove))
 	mux.Handle("POST /api/v1/admin/server/restart", s.requireAdmin(s.adminServerAction("restart")))
 	mux.Handle("POST /api/v1/admin/server/quit", s.requireAdmin(s.adminServerAction("quit")))
@@ -189,6 +190,9 @@ func (s *Server) Handler() http.Handler {
 			_, ok := s.loggedIn(r)
 			return ok
 		})
+		s.AuraSync.SetTransportChecker(func(r *http.Request) bool {
+			return !s.store.Get().Security.RequireTLS || encrypted(r)
+		})
 		s.AuraSync.RegisterRoutes(mux)
 	} else {
 		mux.Handle("GET /api/v1/sync", s.requireDevice(s.getSyncEvents))
@@ -196,16 +200,16 @@ func (s *Server) Handler() http.Handler {
 	}
 
 	// Profiles & TMDB Rules API
-	mux.Handle("GET /api/v1/profiles", s.requireProfileManager(s.listProfiles))
+	mux.Handle("GET /api/v1/profiles", s.requireProfileReader(s.listProfiles))
 	mux.Handle("GET /api/v1/sync/manage/profiles", s.requireProfileManager(s.listManagedProfiles))
 	mux.Handle("DELETE /api/v1/sync/manage/profiles/{id}", s.requireProfileManager(s.manageSyncProfile))
 	mux.Handle("DELETE /api/v1/sync/manage/profiles/{id}/{operation}", s.requireProfileManager(s.manageSyncProfile))
 	mux.Handle("POST /api/v1/sync/manage/profiles/{id}/restore", s.requireProfileManager(s.restoreDeletedSyncProfile))
 	mux.Handle("POST /api/v1/sync/manage/merge", s.requireProfileManager(s.mergeSyncProfiles))
-	mux.Handle("POST /api/v1/profiles", s.requireDevice(s.saveProfile))
-	mux.Handle("PUT /api/v1/profiles/{id}", s.requireDevice(s.putProfile))
-	mux.Handle("GET /api/v1/profiles/{id}/tmdb_rules", s.requireDevice(s.getProfileTMDBRules))
-	mux.Handle("PUT /api/v1/profiles/{id}/tmdb_rules", s.requireDevice(s.putProfileTMDBRules))
+	mux.Handle("POST /api/v1/profiles", s.requireProfileManager(s.saveProfile))
+	mux.Handle("PUT /api/v1/profiles/{id}", s.requireProfileManager(s.putProfile))
+	mux.Handle("GET /api/v1/profiles/{id}/tmdb_rules", s.requireProfileReader(s.getProfileTMDBRules))
+	mux.Handle("PUT /api/v1/profiles/{id}/tmdb_rules", s.requireProfileManager(s.putProfileTMDBRules))
 
 	// Smart home (Home Assistant) and cinema mode
 	s.registerInfoRoutes(mux)
@@ -540,7 +544,7 @@ func (s *Server) deviceNewCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) adminNewCode(w http.ResponseWriter, r *http.Request) {
-	code, err := s.devices.NewCode("admin")
+	code, err := s.devices.NewAdminCode()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -685,7 +689,13 @@ func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 		}
 		profiles = active
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"profiles": profiles})
+	visible := make([]database.UserProfile, 0, len(profiles))
+	for _, p := range profiles {
+		if canReadProfile(r, p.ProfileID) {
+			visible = append(visible, p)
+		}
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"profiles": visible})
 }
 
 func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
@@ -739,6 +749,10 @@ func (s *Server) getProfileTMDBRules(w http.ResponseWriter, r *http.Request) {
 	profileID := strings.TrimSpace(r.PathValue("id"))
 	if profileID == "" || profileID == "me" || profileID == "default" {
 		profileID = "p_admin"
+	}
+	if !canReadProfile(r, profileID) {
+		writeErr(w, http.StatusForbidden, "This device does not have access to that profile.")
+		return
 	}
 	rules, err := s.db.GetProfileTMDBRules(r.Context(), profileID)
 	if err != nil {

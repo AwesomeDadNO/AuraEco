@@ -80,12 +80,7 @@ func (s *Server) photoProfile(w http.ResponseWriter, r *http.Request) (string, b
 		writeErr(w, http.StatusServiceUnavailable, "Photo backup needs AuraSync.")
 		return "", false
 	}
-	profile, ok := s.AuraSync.ProfileOf(r)
-	if !ok {
-		writeErr(w, http.StatusUnauthorized, "Pair this device with AuraCore first.")
-		return "", false
-	}
-	return profile, true
+	return s.AuraSync.AuthorizeProfile(w, r)
 }
 
 // photoIndex returns the profile's index; the caller holds s.photos.mu.

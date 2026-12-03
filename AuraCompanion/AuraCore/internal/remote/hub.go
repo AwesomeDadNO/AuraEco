@@ -11,28 +11,28 @@ import (
 
 // Message types in AuraRemote protocol
 const (
-	TypeSessionState       = "SESSION_STATE"
-	TypeRemoteCommand      = "REMOTE_COMMAND"
-	TypeRequestContextView = "REQUEST_CONTEXT_VIEW"
+	TypeSessionState        = "SESSION_STATE"
+	TypeRemoteCommand       = "REMOTE_COMMAND"
+	TypeRequestContextView  = "REQUEST_CONTEXT_VIEW"
 	TypeContextViewResponse = "CONTEXT_VIEW_RESPONSE"
 )
 
 // SessionState is published continuously by playback devices (TV/AuraBox).
 type SessionState struct {
-	DeviceID        string      `json:"device_id"`
-	DeviceName      string      `json:"device_name"`
-	MediaID         string      `json:"media_id,omitempty"`
-	Title           string      `json:"title,omitempty"`
-	SeriesID        string      `json:"series_id,omitempty"`
-	Season          int         `json:"season,omitempty"`
-	Episode         int         `json:"episode,omitempty"`
-	PositionMS      int64       `json:"position_ms"`
-	DurationMS      int64       `json:"duration_ms"`
-	IsPlaying       bool        `json:"is_playing"`
-	AudioTrack      string      `json:"audio_track,omitempty"`
-	SubtitleTrack   string      `json:"subtitle_track,omitempty"`
-	SmartQueue      []QueueItem `json:"smart_queue,omitempty"`
-	HLCTimestamp    int64       `json:"hlc_timestamp"`
+	DeviceID      string      `json:"device_id"`
+	DeviceName    string      `json:"device_name"`
+	MediaID       string      `json:"media_id,omitempty"`
+	Title         string      `json:"title,omitempty"`
+	SeriesID      string      `json:"series_id,omitempty"`
+	Season        int         `json:"season,omitempty"`
+	Episode       int         `json:"episode,omitempty"`
+	PositionMS    int64       `json:"position_ms"`
+	DurationMS    int64       `json:"duration_ms"`
+	IsPlaying     bool        `json:"is_playing"`
+	AudioTrack    string      `json:"audio_track,omitempty"`
+	SubtitleTrack string      `json:"subtitle_track,omitempty"`
+	SmartQueue    []QueueItem `json:"smart_queue,omitempty"`
+	HLCTimestamp  int64       `json:"hlc_timestamp"`
 }
 
 type QueueItem struct {
@@ -59,9 +59,9 @@ type Client interface {
 // Hub coordinates session states and remote control routing.
 type Hub struct {
 	mu       sync.RWMutex
-	clients  map[string]Client                 // deviceID -> Client
-	states   map[string]*SessionState          // deviceID -> latest SessionState
-	channels map[string]chan []byte            // deviceID -> channel for SSE/WS
+	clients  map[string]Client        // deviceID -> Client
+	states   map[string]*SessionState // deviceID -> latest SessionState
+	channels map[string]chan []byte   // deviceID -> channel for SSE/WS
 	listener func(SessionState)
 }
 

@@ -31,7 +31,7 @@ func TestMergeIntoMainProfile(t *testing.T) {
 		"default", "e1", "phone", "liked-track", "t1", "set", 10, "{}")
 	st.Close()
 
-	s, err := New(path, func() Config { return Config{Enabled: true} }, func(string) (string, bool) { return "default", true })
+	s, err := New(path, func() Config { return Config{Enabled: true} }, func(string) (DeviceScope, bool) { return DeviceScope{ID: "phone", Profiles: []string{"default"}}, true })
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -70,7 +70,7 @@ func TestMergeIntoMainProfile(t *testing.T) {
 		t.Fatalf("named default: %q", p)
 	}
 	r.Header.Set("X-Profile-ID", "p_kid")
-	if p, _ := s.ProfileOf(r); p != "p_kid" {
-		t.Fatalf("other profile: %q", p)
+	if _, ok := s.ProfileOf(r); ok {
+		t.Fatal("device was granted another profile")
 	}
 }

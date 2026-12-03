@@ -32,7 +32,7 @@ func TestMediaAPI(t *testing.T) {
 	s := &Server{store: store, devices: auth.NewDeviceManager(store), sessions: auth.NewSessions(time.Hour), media: media.New(store, data)}
 	mux := http.NewServeMux()
 	s.mountMediaAlone(mux)
-	code, _ := s.devices.NewCode("admin")
+	code, _ := s.devices.NewAdminCode()
 	token, _, err := s.devices.ClaimCode(code.Code, "tv-1", "Stue", "TV")
 	if err != nil {
 		t.Fatal(err)
@@ -141,7 +141,7 @@ func TestMediaAgeLimits(t *testing.T) {
 	}
 	mux := http.NewServeMux()
 	s.mountMediaAlone(mux)
-	code, _ := s.devices.NewCode("admin")
+	code, _ := s.devices.NewAdminCode()
 	token, _, _ := s.devices.ClaimCode(code.Code, "tv-1", "Stue", "TV")
 	get := func(path string) map[string]any {
 		r := httptest.NewRequest("GET", path, nil)
