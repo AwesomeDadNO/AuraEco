@@ -51,7 +51,9 @@ import no.aura.box.ui.*
 import no.aura.compat.JSONArray
 import no.aura.compat.JSONObject
 import no.aura.compat.SecureRandom
-import no.aura.compat.Sha256
+import no.aura.box.jvm.newPortableParentalPin
+import no.aura.box.jvm.validProfilePin
+import no.aura.box.jvm.verifyPortableParentalPin
 import kotlin.io.encoding.Base64
 import kotlinx.coroutines.launch
 import coil3.compose.AsyncImage
@@ -64,8 +66,8 @@ import no.aura.os.v2.tmdb.TmdbTitle
 
 internal data class LocalProfile(val id: String, val name: String, val child: Boolean = false, val avatar: Int = 0)
 
-internal class LocalProfiles(private val store: KeyValueStore,
-    private val verifyImportedPin: (String, String) -> Boolean = { _, _ -> false }) {
+internal class LocalProfiles(private val store: KeyValueStore) {
+    private val pinAttempts = PinAttempts(store::get, store::put)
     var revision by mutableIntStateOf(0)
         private set
     fun reload() { revision++ }
@@ -205,44 +207,42 @@ internal class LocalProfiles(private val store: KeyValueStore,
         return parentalPinVerifier() == verifier
     }
 
-    fun verifyPin(pin: String): Boolean = verifyPinVerifier(parentalPinVerifier(), pin)
+    fun verifyPin(pin: String): Boolean = verifyPinVerifier("profiles.parentPin", pin)
 
     fun hasPersonalPin(id: String): Boolean = store.getSecret("profiles.pin.$id") != null
 
-    fun verifyPersonalPin(id: String, pin: String): Boolean = verifyPinVerifier(store.getSecret("profiles.pin.$id"), pin)
+    fun verifyPersonalPin(id: String, pin: String): Boolean = verifyPinVerifier("profiles.pin.$id", pin)
 
     fun savePersonalPin(id: String, current: String, next: String?): Boolean {
         if (id == "main" || entries.none { it.id == id && !it.child } ||
             hasPersonalPin(id) && !verifyPersonalPin(id, current)) return false
         val verifier = next?.let {
-            if (!validPin(it)) return false
-            val salt = randomId()
-            "$salt:${pinDigest(salt, it)}"
+            if (!validProfilePin(it)) return false
+            runCatching { newPortableParentalPin(it) }.getOrElse { return false }
         }
         store.putSecret("profiles.pin.$id", verifier)
         return store.getSecret("profiles.pin.$id") == verifier
     }
 
-    private fun verifyPinVerifier(verifier: String?, pin: String): Boolean {
-        val stored = verifier ?: return false
-        if (!validPin(pin)) return false
-        if (stored.startsWith("pbkdf2:")) return verifyImportedPin(stored, pin)
-        val salt = stored.substringBefore(':')
-        return stored == "$salt:${pinDigest(salt, pin)}"
-    }
+    private fun verifyPinVerifier(key: String, pin: String): Boolean = runCatching {
+        val verifier = store.getSecret(key) ?: return false
+        pinAttempts.verify(key) {
+            if (!verifyPortableParentalPin(verifier, pin)) return@verify false
+            if (!verifier.startsWith("pbkdf2:")) {
+                runCatching { store.putSecret(key, newPortableParentalPin(pin)) }
+            }
+            true
+        }
+    }.getOrDefault(false)
 
-    fun setPin(pin: String): Boolean {
-        if (!validPin(pin)) return false
-        val salt = randomId()
-        store.putSecret("profiles.parentPin", "$salt:${pinDigest(salt, pin)}")
-        return true
-    }
+    fun setPin(pin: String, replace: Boolean = false): Boolean = runCatching {
+        if (!validProfilePin(pin) || (hasPin && !replace)) return false
+        val verifier = newPortableParentalPin(pin)
+        store.putSecret("profiles.parentPin", verifier)
+        parentalPinVerifier() == verifier
+    }.getOrDefault(false)
 
-    private fun validPin(pin: String) = pin.length in 4..8 && pin.all { it in '0'..'9' }
-
-    private fun randomId() = ByteArray(12).also { SecureRandom().nextBytes(it) }.toHex()
-    private fun pinDigest(salt: String, pin: String) = Sha256.hash("$salt:$pin".encodeToByteArray()).toHex()
-    private fun ByteArray.toHex() = joinToString("") { (it.toInt() and 255).toString(16).padStart(2, '0') }
+    private fun randomId() = ByteArray(12).also { SecureRandom().nextBytes(it) }.toHexString()
 
     fun saveProfile(id: String?, name: String, child: Boolean, avatar: Int): Boolean {
         val cleaned = name.trim().take(28)
@@ -348,11 +348,7 @@ internal fun SharedProfileGate(
         I18n.language = platform.store.get("language")?.let { code -> Language.entries.firstOrNull { it.code == code } }
             ?: Language.EN
     }
-    val profiles = remember(platform) {
-        LocalProfiles(platform.store) { verifier, pin ->
-            platform.extensions?.verifyPortableParentalPin(verifier, pin) == true
-        }
-    }
+    val profiles = remember(platform) { LocalProfiles(platform.store) }
     var active by remember(platform) { mutableStateOf(profiles.lastProfile()) }
     var picker by remember(platform) { mutableStateOf(true) }
     var splash by remember(platform) { mutableStateOf(true) }
@@ -409,7 +405,7 @@ internal fun SharedProfileGate(
         val ext = platform.extensions
         ext?.BindLocalProfiles(profile?.id == "main" && !picker, profiles::backupRows, profiles::archiveByRemoteId,
             profiles::applyArchive, profiles::refreshLocal,
-            parentalPin = ParentalPinAccess(profiles::parentalPinVerifier, profiles::setPin, profiles::importParentalPin),
+            parentalPin = ParentalPinAccess(profiles::parentalPinVerifier, { profiles.setPin(it) }, profiles::importParentalPin),
             updateAge = profiles::updateImportedAge)
         val backupServer = ext?.auraSyncServer
         val autoSync = ext?.auraAutoSync == true
@@ -506,7 +502,8 @@ internal fun SharedProfileGate(
                                     settings = {
                                         AuraPortableSettings(I18n.language, platform.store.get("module.amp") != "false",
                                             false, platform.store.get("module.anime") != "false",
-                                            platform.store.get("module.auraHome") != "false").encode()
+                                            platform.store.get("module.auraHome") != "false",
+                                            platform.store.get("module.auraLibrary") != "false").encode()
                                     },
                                     applySettings = { data ->
                                         val settings = AuraPortableSettings.decode(data)
@@ -515,6 +512,7 @@ internal fun SharedProfileGate(
                                             platform.store.put("module.amp", settings.amp.toString())
                                             platform.store.put("module.anime", settings.anime.toString())
                                             platform.store.put("module.auraHome", settings.auraHome.toString())
+                                            settings.auraLibrary?.let { platform.store.put("module.auraLibrary", it.toString()) }
                                             I18n.language = settings.language
                                             allowMusic = settings.amp
                                             profiles.reload()
@@ -546,7 +544,7 @@ internal fun SharedProfileGate(
         }
         if (creatingPin) {
             ParentPinDialog(setup = true, dismiss = { creatingPin = false; newPinAction = null }) {
-                if (!profiles.setPin(it)) false else {
+                if (!profiles.setPin(it, replace = manage && !personal)) false else {
                     creatingPin = false
                     val next = newPinAction
                     newPinAction = null
@@ -630,21 +628,23 @@ private fun ProfilePicker(
 
 @Composable
 private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Library, player: AuraExtensions?, musicEnabled: Boolean, change: () -> Unit) {
-    val sections = buildList {
+    val availableSections = buildList {
         addAll(listOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes))
         if (policy.allowAnime) add(Destination.Anime)
         if (musicEnabled && player != null) add(Destination.Music)
     }
     val platform = LocalPlatform.current
     val menuOrder = remember(platform.store) { MenuOrder(platform.store) }
+    val sections = availableSections.filter { menuOrder.isVisible(it.name) }
     val homeLabel = t(policy.age.label)
-    val menuItems = menuEntries(sections.sortedBy { if (it == Destination.Home) 0 else if (it == Destination.Likes) 1 else 2 },
+    val menuItems = menuEntries(availableSections.sortedBy { if (it == Destination.Home) 0 else if (it == Destination.Likes) 1 else 2 },
         player?.pluginPages.orEmpty(), homeLabel)
-    val orderedMenu = menuOrder.arrange(menuItems)
+    val orderedMenu = menuOrder.arrange(menuItems.filter { menuOrder.isVisible(it.id) })
     val searchFocus = remember { FocusRequester() }
     var personalSettings by remember { mutableStateOf(false) }
     var editMenu by remember { mutableStateOf(false) }
-    if (editMenu) MenuEditor(menuOrder, menuItems) { editMenu = false }
+    if (editMenu) MenuEditor(menuOrder, menuItems,
+        menuEntries(listOf(Destination.Popular, Destination.ComingSoon), emptyList())) { editMenu = false }
     if (personalSettings) AlertDialog(
         onDismissRequest = { personalSettings = false },
         title = { Text(t("Settings")) },
@@ -713,6 +713,7 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
         pluginKey = null
         showPlugins = false
     }
+    LaunchedEffect(sections, tab) { if (tab !in sections) navigate(Destination.Home) }
     fun openPlugin(page: AuraPluginPage) {
         navigate(Destination.Home)
         pluginKey = page.key

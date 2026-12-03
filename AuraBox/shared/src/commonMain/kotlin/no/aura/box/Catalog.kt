@@ -17,6 +17,29 @@ internal object Catalog {
     private val http = KtorTmdbHttp(config, Net.client)
     private val repo: TmdbRepository = if (config.isConfigured) CachingTmdbRepository(http, config) else NotConfiguredTmdbRepository
     val configured get() = config.isConfigured
+    private val availabilityCache = TtlCache<Pair<TitleRef, String>, Availability>(200)
+    private val serviceCache = TtlCache<String, Map<Int, String>>(4)
+
+    suspend fun watchServices(country: String): Map<Int, String> = coroutineScope {
+        if (!configured) return@coroutineScope emptyMap()
+        serviceCache.get(country)?.let { return@coroutineScope it }
+        val types = MediaType.entries.map { type ->
+            async {
+                val body = http.get("/watch/providers/${type.path}", mapOf("watch_region" to country))
+                val rows = if (body.code in 200..299)
+                    (Json.parse(body.body) as? Map<*, *>)?.get("results") as? List<*> else null
+                rows.orEmpty().mapNotNull { raw ->
+                    val row = raw as? Map<*, *> ?: return@mapNotNull null
+                    val id = (row["provider_id"] as? Number)?.toInt() ?: return@mapNotNull null
+                    val name = row["provider_name"] as? String ?: return@mapNotNull null
+                    id to name
+                }
+            }
+        }
+        types.flatMap { it.await() }.toMap().also {
+            if (it.isNotEmpty()) serviceCache.put(country, it, 60 * 60_000L)
+        }
+    }
 
     suspend fun load(page: Int = 1) = coroutineScope {
         val movies = async { repo.feed(Feed.TRENDING_MOVIE, page) }
@@ -53,6 +76,8 @@ internal object Catalog {
 
     suspend fun availability(ref: TitleRef, country: String): Availability? {
         if (!config.isConfigured) return null
+        val cacheKey = ref to country
+        availabilityCache.get(cacheKey)?.let { return it }
         val response = http.get("/${ref.type.path}/${ref.id}/watch/providers")
         if (response.code !in 200..299) return null
         val results = (Json.parse(response.body) as? Map<*, *>)?.get("results") as? Map<*, *>
@@ -64,10 +89,14 @@ internal object Catalog {
                 val fields = item as? Map<*, *> ?: continue
                 val id = (fields["provider_id"] as? Double)?.toInt() ?: continue
                 val name = fields["provider_name"] as? String ?: continue
-                providers[id] = WatchProvider(id, name, TmdbImages.url("w92", fields["logo_path"] as? String), providers[id]?.offers.orEmpty() + label)
+                val prior = providers[id]
+                providers[id] = WatchProvider(id, name, TmdbImages.url("w92", fields["logo_path"] as? String),
+                    prior?.offers.orEmpty() + label,
+                    included = prior?.included == true || key in setOf("flatrate", "free", "ads"),
+                    rentOrBuy = prior?.rentOrBuy == true || key in setOf("rent", "buy"))
             }
         }
-        return Availability(country, providers.values.toList())
+        return Availability(country, providers.values.toList()).also { availabilityCache.put(cacheKey, it, 30 * 60_000L) }
     }
 }
 
@@ -86,7 +115,8 @@ internal fun TmdbError.message(): String = when (this) {
     TmdbError.SERVER, TmdbError.BAD_RESPONSE -> t("Could not load content from TMDB.")
 }
 
-internal data class WatchProvider(val id: Int, val name: String, val logo: String?, val offers: List<String>)
+internal data class WatchProvider(val id: Int, val name: String, val logo: String?, val offers: List<String>,
+    val included: Boolean, val rentOrBuy: Boolean)
 internal data class Availability(val country: String, val providers: List<WatchProvider>)
 
 internal const val AnimeGenre = -1

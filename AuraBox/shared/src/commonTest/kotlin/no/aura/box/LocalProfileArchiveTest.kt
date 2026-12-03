@@ -107,7 +107,7 @@ class LocalProfileArchiveTest {
         val restarted = LocalProfiles(store)
         assertTrue(restarted.verifyPin("1234"))
         assertFalse(restarted.verifyPin("1111"))
-        assertTrue(sender.setPin("5678"))
+        assertTrue(sender.setPin("5678", replace = true))
         assertFalse(restarted.importParentalPin(assertNotNull(sender.parentalPinVerifier())))
         assertTrue(restarted.verifyPin("1234"))
     }

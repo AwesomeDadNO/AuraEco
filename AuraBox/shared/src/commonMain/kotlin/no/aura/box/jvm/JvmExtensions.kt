@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.compose.AsyncImage
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.IO
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.async
@@ -67,12 +68,16 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override val syncSimklPlayback = true
     internal val auraCore = createAuraCore(env)
     private val coreMedia = no.aura.corelink.CoreMedia(auraCore)
+    private val coreVideoRelay by lazy { StreamProxy() }
+    private fun coreVideoUrl(url: String): String =
+        if (no.aura.compat.AuraTrust.mediaOverTls) url else coreVideoRelay.serve(url, emptyMap())
+
     override val hasAuraCoreMedia get() = auraCore.server != null && !auraStoreRestricted
     override val hasAuraCorePhotos get() = auraCore.server != null
 
     @Composable
     override fun PhotosPage(profileId: String) = AuraPhotosPage(auraCore, profileId) { photo ->
-        photo.url?.let { url -> video = VideoSession(photo.name.ifBlank { t("Video") }, listOf(VideoSource("AuraCore", "", "") { url })) }
+        photo.url?.let { url -> video = VideoSession(photo.name.ifBlank { t("Video") }, listOf(VideoSource("AuraCore", "", "") { coreVideoUrl(url) })) }
     }
     override val sharedVideoActive get() = video != null
     override fun closeSharedVideo() { video = null; videoExpanded = false }
@@ -88,7 +93,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     else -> null
                 }
                 playVideo(VideoSession(file.title.ifBlank { item.title },
-                    listOf(VideoSource("AuraCore", item.title, file.quality) { file.url }),
+                    listOf(VideoSource("AuraCore", item.title, file.quality) { coreVideoUrl(file.url) }),
                     artwork = item.artwork, audioLanguage = audioLanguage.ifBlank { null },
                     subtitleLanguage = subtitleLanguage.ifBlank { null }, playbackMedium = medium))
             }
@@ -104,7 +109,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         return coreMedia.files(item).orEmpty().filter {
             !series || it.season == season && episode != null && it.episode?.let { first -> episode in first..(it.episodeEnd ?: first) } == true
         }.map { file ->
-            no.aura.box.AuraStoreSource(file.quality.ifBlank { "AuraCore" }, "AuraCore", file.height, file.url)
+            no.aura.box.AuraStoreSource(file.quality.ifBlank { "AuraCore" }, "AuraCore", file.height, coreVideoUrl(file.url))
         }
     }
     private val coreSmartHome = object : no.aura.box.SmartHomeLink {
@@ -293,7 +298,9 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override fun PluginPage(page: no.aura.box.AuraPluginPage, entry: Modifier, onSettings: (() -> Unit)?, onPlay: ((String, String) -> Unit)?, onOpenTitle: ((no.aura.os.v2.tmdb.TmdbTitle) -> Unit)?, policy: no.aura.box.ProfileOptions?) {
         if (page !in pluginPages || auraStoreRestricted && policy == null) return
         val iptv = profileIptvSettings
-        if (page.key == no.aura.box.AuraIptvId && iptv != null) {
+        if (page.key == no.aura.box.AuraHomeId) {
+            no.aura.box.ui.SmartHomePage(smartHome)
+        } else if (page.key == no.aura.box.AuraIptvId && iptv != null) {
             SharedIptvPage(page.title, iptv, entry, onSettings) { url, title ->
                 playVideo(VideoSession(title, listOf(VideoSource("Live TV", "", "") { url })))
             }
@@ -304,6 +311,18 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     override val profileIptvSettings get() = activePluginPrefs.takeIf {
         !auraStoreRestricted && auraStore.installed("no.aura.iptv")
+    }
+    override val smartHomePlugin get() = auraStore.installed(no.aura.box.AuraHomeId)
+    override val smartHomeDoorbell get() = smartHomePlugin && AuraHomeProfileSettings(activePluginPrefs).doorbell
+    override fun adoptLegacySmartHome(): Boolean {
+        val main = pluginProfiles.prefs("p_admin")
+        val rows = pluginRows(main)
+        if (rows.any { no.aura.box.pluginJson(it["manifest"] as? String)?.get("id") == no.aura.box.AuraHomeId }) return true
+        if (rows.size >= MaxInstalledPlugins) return false
+        val next = rows + mapOf("url" to no.aura.box.AuraHomeUrl, "manifest" to no.aura.box.AuraHomeManifest)
+        if (!main.putString("plugins", no.aura.os.v2.mediaserver.JsonOut.write(next))) return false
+        if (pluginProfile == "p_admin") reloadPluginProfile()
+        return true
     }
     override val profileUltraMax get() = playback.ultraMax
     override fun profileUltraMaxCode() = if (playback.ultraMax.connected) profileCodeStore(pluginProfile).load()?.value else null
@@ -500,6 +519,26 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     // Video plays inside the app's window: the shell draws [Overlay] over the content (or over everything in fullscreen).
     private var video by mutableStateOf<VideoSession?>(null)
     private var preparingVideo by mutableStateOf<WatchRequest?>(null)
+    data class SystemMusicState(val title: String, val artist: String, val playing: Boolean, val positionMs: Long, val durationMs: Long)
+
+    val systemMusicState: SystemMusicState?
+        get() {
+            if (video != null || no.aura.box.VideoActivity.active) return null
+            val track = player.queue.getOrNull(player.index) ?: return null
+            return SystemMusicState(track.title, track.artist, player.playing, player.position(), player.duration())
+        }
+
+    fun systemMusicCommand(command: Int) {
+        if (systemMusicState == null) return
+        when (command) {
+            1 -> player.toggle()
+            2 -> player.next()
+            3 -> player.previous()
+            4 -> player.resume()
+            5 -> player.pause()
+        }
+    }
+
     private data class WatchRequest(
         val ref: TitleRef, val title: String, val year: String?, val season: Int?, val episode: Int?,
         val episodeTitle: String?, val artwork: String?,
@@ -744,7 +783,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             .put("ultra", pluginProfiles.prefs("p_admin").getString("ultramax-code"))
             .put("tailnet", env.tailnetInvite())
             .put("core", if (source != null && address != null) JSONObject()
-                .put("id", source.id).put("address", source.address).put("code", address).toString() else null)
+                .put("id", source.id).put("address", source.address).put("code", address)
+                .put("tls_pin", auraCore.serverFingerprint).toString() else null)
             .put("simkl", env.simklTokens.get(ServerProfile))
             .put("deezer", amp.arl())
             .put("spotify", spotify.sessionSnapshot())
@@ -775,7 +815,10 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             else {
                 val tail = (data.opt("tailnet") as? String)?.let { runCatching { JSONObject(it) }.getOrNull()?.optString("address") }
                 val addresses = listOfNotNull(tail?.takeIf { env.auraCoreRoute(it) != null }, address).distinct()
-                addresses.any { auraCore.pair(it, code, expectedServer = id) is no.aura.corelink.CoreResult.Ok }
+                val fingerprint = invitation?.optString("tls_pin")?.takeIf(String::isNotBlank)
+                addresses.any {
+                    auraCore.pair(it, code, expectedServer = id, expectedFingerprint = fingerprint) is no.aura.corelink.CoreResult.Ok
+                }
             }
         }
         apply("ultra") { value ->
@@ -926,6 +969,27 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
      * UltraMax is resolved when the preceding sources cannot be played.
      */
     @Composable
+    private fun resumeForTitle(ref: TitleRef): List<ResumeItem> {
+        val history = LocalPlatform.current.store
+        val profile = no.aura.box.LocalAuraRemoteProfile.current
+        val revision = resumeRevision
+        val profileRevision = no.aura.box.LocalAuraProfileRevision.current
+        val local = remember(history, revision, profileRevision) { localResume(history) }
+        val watched = history.get("watched-episodes").orEmpty().split(',').toSet()
+        return (local + peerResume(profile) + auraResume[profile].orEmpty()).filter {
+            it.ref == ref && (it.position > 0 || it.progress > 0f) && it.progress < .95f &&
+                "${ref.key}:s${it.season}:e${it.episode}" !in watched
+        }
+    }
+
+    @Composable
+    override fun resumeEpisode(ref: TitleRef): Pair<Int, Int>? {
+        if (ref.type != MediaType.TV) return null
+        val latest = resumeForTitle(ref).filter { it.season != null && it.episode != null }.maxByOrNull { it.updatedAt }
+        return latest?.let { (it.season ?: return null) to (it.episode ?: return null) }
+    }
+
+    @Composable
     override fun WatchActions(
         ref: TitleRef, title: String, year: String?, seasons: Int?,
         season: Int?, episode: Int?, episodeTitle: String?, artwork: String?,
@@ -942,10 +1006,13 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             value = if (coreMediaSources(title, ref.key, season, episode).isNotEmpty()) "AuraCore"
                 else servers.matches(ref, title, year).firstOrNull { servers.playableMatch(it, season, episode) }?.account?.kind?.title
         }
+        val latestResume = resumeForTitle(ref).filter { it.season == season && it.episode == episode }
+            .maxByOrNull { it.updatedAt }
         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
                 val label = when {
                     loading -> no.aura.box.t("Finding the best source …")
+                    latestResume != null -> no.aura.box.t("Continue watching")
                     preferredServer != null -> no.aura.box.t("Play from %s", preferredServer.orEmpty())
                     series && season != null && episode != null -> "${no.aura.box.t("Watch")} S${season}E${episode}"
                     else -> no.aura.box.t("Watch")
@@ -955,7 +1022,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                         loading = true
                         note = null
                         note = startVideo(WatchRequest(ref, title, year, if (series) season else null,
-                            if (series) episode else null, episodeTitle, artwork, history, syncSimkl = syncSimkl, auraProfile = auraProfile))
+                            if (series) episode else null, episodeTitle, artwork, history, position = latestResume?.position ?: 0L,
+                            fraction = latestResume?.progress ?: 0f, syncSimkl = syncSimkl, auraProfile = auraProfile))
                         loading = false
                     }
                 }
@@ -971,8 +1039,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     if (!amp.reach(tv.deviceId)) { note = no.aura.box.t("%s does not answer. Is it on and on the same network?", tv.name); return@launch }
                     val s = if (series) season else null
                     val e = if (series) episode else null
-                    val startAt = localResume(history).firstOrNull { it.id == "${ref.key}:${s ?: 0}:${e ?: 0}" }
-                        ?.takeIf { it.progress < .95f }?.position ?: 0L
+                    val startAt = latestResume?.position ?: 0L
                     val answer = kotlinx.coroutines.CompletableDeferred<no.aura.cortex.CommandResult>()
                     amp.videoControl.play(tv.deviceId, no.aura.cortex.AuraVideoRequest(ref.key, title, s, e, startAt)) { answer.complete(it) }
                     val result = answer.await()
@@ -985,7 +1052,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     }
                 }
                 Box {
-                    Pill(no.aura.box.t("Play on TV"), Icons.Outlined.Tv) { if (tvs.size == 1) sendTo(tvs.first()) else choose = true }
+                    Pill(no.aura.box.t(if (latestResume != null) "Continue on TV" else "Play on TV"), Icons.Outlined.Tv) { if (tvs.size == 1) sendTo(tvs.first()) else choose = true }
                     DropdownMenu(choose, { choose = false }) {
                         tvs.forEach { tv -> DropdownMenuItem({ Text(tv.name) }, { choose = false; sendTo(tv) }) }
                     }
@@ -1113,6 +1180,12 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     // ---- Fortsett å se (SIMKL) ---------------------------------------------------
 
+    private fun peerResume(profile: String) = localSharedResume(profile).mapNotNull { entry ->
+        val ref = TitleRef.parse(entry.refKey) ?: return@mapNotNull null
+        ResumeItem("lan:${entry.refKey}:${entry.season}:${entry.episode}", entry.title, null, "AuraSync",
+            entry.updatedAtMs, ref, entry.season, entry.episode, entry.positionMs, entry.fraction)
+    }
+
     @Composable
     override fun ContinueRow(vertical: Boolean, portrait: Boolean, open: (TmdbTitle) -> Unit) {
         val store = LocalPlatform.current.store
@@ -1121,11 +1194,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val ownerPlayback = LocalPlatform.current.extensions === this
         val auraProfile = no.aura.box.LocalAuraRemoteProfile.current
         val imported = if (ownerPlayback) simkl.progress else emptyList()
-        val shared = localSharedResume(auraProfile).mapNotNull { entry ->
-            val ref = TitleRef.parse(entry.refKey) ?: return@mapNotNull null
-            ResumeItem("lan:${entry.refKey}:${entry.season}:${entry.episode}", entry.title, null, "AuraSync",
-                entry.updatedAtMs, ref, entry.season, entry.episode, entry.positionMs, entry.fraction)
-        }
+        val shared = peerResume(auraProfile)
         val watched = store.get("watched-episodes").orEmpty().split(',').toSet()
         val items = (local + shared + imported + if (auraAutoSync && auraCore.server != null) auraResume[auraProfile].orEmpty() else emptyList()).filterNot {
             it.season != null && it.episode != null && "${it.ref?.key}:s${it.season}:e${it.episode}" in watched

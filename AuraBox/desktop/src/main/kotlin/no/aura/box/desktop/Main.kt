@@ -110,6 +110,7 @@ fun main() = application {
     val state = rememberWindowState(size = DpSize(1440.dp, 900.dp)).also { MainWindow.state = it }
     val mac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
     Window(onCloseRequest = ::exitApplication, state = state, title = "AuraBox") {
+        DesktopMediaKeys(window, DesktopPlatform.extensions as JvmExtensions)
         var appearance by remember { mutableStateOf(AuraAppearance.Classic) }
         SideEffect {
             window.minimumSize = java.awt.Dimension(420, 560)

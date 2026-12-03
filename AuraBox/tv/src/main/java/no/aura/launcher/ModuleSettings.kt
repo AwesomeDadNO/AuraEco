@@ -9,7 +9,9 @@ internal data class ModuleFlags(
     val amp: Boolean = true,
     val live: Boolean = true,
     val anime: Boolean = true,
+    /** The old AuraHome module switch: only read to move it over to the AuraHome plugin, and kept in backups. */
     val auraHome: Boolean = true,
+    val auraLibrary: Boolean = true,
 )
 
 internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): List<Destination> =
@@ -18,7 +20,7 @@ internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): L
             Destination.Music -> flags.amp
             Destination.Live -> flags.live
             Destination.Anime -> flags.anime
-            Destination.SmartHome -> flags.auraHome
+            Destination.CoreMedia -> flags.auraLibrary
             Destination.MediaServer -> hasVideoServer
             else -> true
         }
@@ -37,16 +39,18 @@ internal class ModuleSettings(context: Context, namespace: String = "aura_module
         live = prefs.getBoolean("live", defaults.live),
         anime = prefs.getBoolean("anime", defaults.anime),
         auraHome = prefs.getBoolean("auraHome", defaults.auraHome),
+        auraLibrary = prefs.getBoolean("auraLibrary", defaults.auraLibrary),
     )
 
     fun setAmp(enabled: Boolean) = update(flags.copy(amp = enabled))
     fun setAnime(enabled: Boolean) = update(flags.copy(anime = enabled))
     fun setLive(enabled: Boolean) = update(flags.copy(live = enabled))
+    fun setAuraLibrary(enabled: Boolean) = update(flags.copy(auraLibrary = enabled))
     fun setAuraHome(enabled: Boolean) = update(flags.copy(auraHome = enabled))
 
     private fun update(next: ModuleFlags) {
         flags = next
         prefs.edit().putBoolean("amp", next.amp).putBoolean("live", next.live).putBoolean("anime", next.anime)
-            .putBoolean("auraHome", next.auraHome).apply()
+            .putBoolean("auraHome", next.auraHome).putBoolean("auraLibrary", next.auraLibrary).apply()
     }
 }

@@ -149,7 +149,8 @@ internal fun SmartHomePage(link: SmartHomeLink?) {
         if (actionFailed) Text(t("AuraCore could not control this device."), color = Orange)
         val current = data
         when {
-            link == null || (failed && current == null) -> { Text(t("Could not reach AuraCore."), color = Muted); return@Column }
+            link == null -> { Text(t("Connect AuraBox to AuraCore to use smart home."), color = Muted); return@Column }
+            failed && current == null -> { Text(t("Could not reach AuraCore."), color = Muted); return@Column }
             current == null -> return@Column
             current.devices.isEmpty() && current.scenes.isEmpty() -> {
                 Text(t("No smart home devices yet. Connect Home Assistant, Philips Hue, Matter or Google Nest in AuraCore under Integrations."), color = Muted)

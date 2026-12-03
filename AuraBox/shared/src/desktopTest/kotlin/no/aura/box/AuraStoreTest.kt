@@ -3,6 +3,9 @@ package no.aura.box.jvm
 import no.aura.box.AuraIptvId
 import no.aura.box.AuraIptvManifest
 import no.aura.box.AuraIptvUrl
+import no.aura.box.AuraHomeId
+import no.aura.box.AuraHomeManifest
+import no.aura.box.AuraHomeUrl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -157,6 +160,29 @@ class AuraStoreTest {
         assertTrue(restored.remove(plugin))
         assertTrue(restored.pages.isEmpty())
         assertNull(store.preview("https://example.org/manifest.json", AuraIptvManifest))
+    }
+
+    @Test fun auraHomeIsAnOfficialPluginWithItsOwnPage() = runBlocking {
+        val prefs = MemoryPrefs()
+        val store = AuraStore(prefs, { null })
+        val plugin = assertNotNull(store.preview(AuraHomeUrl, AuraHomeManifest))
+        assertTrue(store.install(plugin))
+        assertTrue(store.active(AuraHomeId))
+        val page = store.pages.single()
+        assertEquals(AuraHomeId, page.key)
+        assertEquals("Smart home", page.title)
+        assertNull(page.endpoint, "AuraBox draws the smart home page itself")
+        assertFalse(store.supports("tmdb:movie:12"))
+        assertTrue(store.setEnabled(plugin, false))
+        assertFalse(store.active(AuraHomeId))
+        assertTrue(store.pages.isEmpty())
+        // Only the official address may claim AuraHome's id.
+        assertNull(store.preview("https://example.org/manifest.json", AuraHomeManifest))
+        // Its doorbell setting is kept per profile.
+        val settings = AuraHomeProfileSettings(prefs)
+        assertTrue(settings.doorbell)
+        assertNotNull(settings.save(mapOf("home.doorbell" to false)).first)
+        assertFalse(AuraHomeProfileSettings(prefs).doorbell)
     }
 
     @Test fun pluginPageOnlyRendersValidatedSameOriginContent() = runBlocking {

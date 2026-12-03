@@ -36,6 +36,8 @@ private fun String.encoded(): String = encodeToByteArray().joinToString("") { by
     else "%" + c.toString(16).uppercase().padStart(2, '0')
 }
 
+private val loopbackRelay = Regex("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}/[a-f0-9]{48}")
+
 internal class AuraCoreClient(
     private val http: MediaHttp,
     private val events: CoreEventStream,
@@ -46,13 +48,8 @@ internal class AuraCoreClient(
     private val route: (String) -> String? = { null },
     /** Finds AuraCore servers on the home network, to follow this one when it gets a new address. */
     private val discover: suspend () -> List<CoreDiscovery> = { emptyList() },
-    /**
-     * Tells this platform's HTTPS code to trust AuraCore's key (its pin). null: the platform cannot check a pin,
-     * so this device keeps talking plain HTTP on the home network.
-     */
-    private val trust: ((String) -> Unit)? = null,
-    /** Film and music links over HTTPS too (players that go through the platform's HTTPS code); false: plain links. */
-    private val mediaOverTls: Boolean = true,
+    /** Registers a server key for a specific HTTPS address, or removes it when the key is null. */
+    private val trust: ((String, String?) -> Unit)? = null,
 ) {
     /**
      * [address] is where calls go: AuraCore's encrypted port when it has one ([pin] set), else its plain address.
@@ -60,8 +57,16 @@ internal class AuraCoreClient(
      */
     internal class Pairing(val server: CoreServer, val address: ServerAddress, val token: String,
         val plain: ServerAddress = address, val pin: String? = null)
-    val musicSession: Pairing? get() = pairing
-    fun reloadPairing() { pairing = loadPairing() }
+    val musicSession: Pairing? get() = pairing?.takeIf { protectedBase(it.address) != null }
+    val serverFingerprint: String? get() = pairing?.pin
+    val supportsServerFingerprint: Boolean get() = trust != null
+
+    fun reloadPairing() {
+        val previous = pairing
+        val current = loadPairing()
+        if (previous?.pin != null && previous.address != current?.address) trust?.invoke(previous.address.base, null)
+        pairing = current
+    }
 
     private var pairing by mutableStateOf(loadPairing())
     val server: CoreServer? get() = pairing?.server
@@ -77,7 +82,8 @@ internal class AuraCoreClient(
         val id = (data["server_id"] as? String)?.takeIf { it.isNotBlank() } ?: return null
         val pin = (data["pin"] as? String)?.takeIf(::validPin)
         val plain = (data["plain_address"] as? String)?.let(::address) ?: base
-        if (pin != null) trust?.invoke(pin)
+        if (pin != null && (!base.https || trust == null)) return null
+        if (pin != null) trust?.invoke(base.base, pin)
         return Pairing(CoreServer(id, (data["server_name"] as? String).orEmpty(), base.base), base, token, plain, pin)
     }
 
@@ -107,46 +113,75 @@ internal class AuraCoreClient(
     private fun validToken(token: String) = token.length in 16..256 && token.startsWith("ac_") &&
         token.all { it.isLetterOrDigit() || it == '-' || it == '_' }
 
-    suspend fun pair(rawAddress: String, code: String, expectedServer: String? = null): CoreResult {
-        val plain = address(rawAddress) ?: return CoreResult.Error(0, "Skriv inn en gyldig AuraCore-adresse. Bruk HTTPS utenfor hjemmenettet.")
+    suspend fun pair(rawAddress: String, code: String, expectedServer: String? = null,
+        expectedFingerprint: String? = null): CoreResult {
+        val plain = address(rawAddress) ?: return CoreResult.Error(0, "Skriv inn en gyldig AuraCore-adresse.")
         if (!Regex("[0-9]{6}").matches(code)) return CoreResult.Error(0, "Koden må ha seks sifre.")
-        val info = request(plain, "GET", "/link/info")
-        if (info !is CoreResult.Ok) return info
-        val id = info.data["server_id"] as? String
-        if (info.data["type"] != "CORE" || (info.data["api"] as? Number)?.toInt() != 1 || id.isNullOrBlank()) {
-            return CoreResult.Error(0, "Adressen svarte ikke som en kompatibel AuraCore-server.")
+        val previous = pairing
+        val known = previous?.takeIf { plain == it.address || plain == it.plain }
+        val confirmed = expectedFingerprint?.takeIf { it.isNotBlank() }
+        if (confirmed != null && !validPin(confirmed)) return CoreResult.Error(400, "Kontroller AuraCores nøkkel i AuraCore-panelet.")
+
+        var base = plain
+        var pin = if (plain.https && trust != null) confirmed ?: known?.pin else null
+        if (!plain.https && protectedBase(plain) == null) {
+            if (trust == null) return secureConnectionRequired()
+            // Unauthenticated discovery only supplies the port. The key must come from the trusted panel or a paired device.
+            val discovery = request(plain, "GET", "/link/info")
+            if (discovery !is CoreResult.Ok) return discovery
+            val twin = encryptedTwin(plain, discovery.data) ?: return secureConnectionRequired()
+            pin = confirmed ?: known?.pin ?: return CoreResult.Error(428, "Kopier AuraCores nøkkel fra AuraCore-panelet for å bekrefte serveren.")
+            if (pin != twin.second) return fingerprintChanged()
+            base = twin.first
         }
-        if (expectedServer != null && expectedServer != id) return CoreResult.Error(409, "AuraCore-serveren samsvarer ikke.")
-        val name = (info.data["server_name"] as? String)?.takeIf { it.isNotBlank() } ?: "AuraCore"
-        // AuraCore has its own HTTPS port: remember its key now (trust on first use) and send the code, the token and
-        // everything after it encrypted, to the server holding that key only.
-        val twin = encryptedTwin(plain, info.data)
-        val pin = twin?.second
-        if (pin != null) trust?.invoke(pin)
-        val base = twin?.first ?: plain
-        if (twin != null && request(base, "GET", "/link/info") !is CoreResult.Ok) {
-            return CoreResult.Error(0, "AuraCore svarte ikke på den krypterte porten (${base.base}). Sjekk brannmuren på AuraCore-maskinen.")
+
+        if (known?.pin != null && pin != null && known.pin != pin) return fingerprintChanged()
+        if (pin != null) trust?.invoke(base.base, pin)
+        var saved = false
+        try {
+            val info = request(base, "GET", "/link/info")
+            if (info !is CoreResult.Ok) return info
+            val id = coreServerId(info.data) ?: return CoreResult.Error(0, "Adressen svarte ikke som en kompatibel AuraCore-server.")
+            if (expectedServer != null && expectedServer != id || known != null && known.server.id != id) {
+                return CoreResult.Error(409, "AuraCore-serveren samsvarer ikke.")
+            }
+            val name = (info.data["server_name"] as? String)?.takeIf { it.isNotBlank() } ?: "AuraCore"
+            val claim = request(base, "POST", "/link/claim", body = mapOf(
+                "code" to code, "device_id" to deviceId(), "name" to deviceName, "type" to deviceType))
+            if (claim !is CoreResult.Ok) return claim
+            val token = (claim.data["token"] as? String)?.takeIf(::validToken)
+            val claimServer = claim.data["server"] as? Map<*, *>
+            if (token == null || claimServer?.get("server_id") != id || claimServer["type"] != "CORE")
+                return CoreResult.Error(0, "AuraCore returnerte en ugyldig paringsbekreftelse.")
+            val next = Pairing(CoreServer(id, name, base.base), base, token, known?.plain ?: plain, pin)
+            val check = request(base, "GET", "/link/me", token)
+            if (check !is CoreResult.Ok) return check
+            if (!save(next)) return CoreResult.Error(0, "Kunne ikke lagre AuraCore-tilkoblingen.")
+            saved = true
+            pairing = next
+            if (previous?.pin != null && previous.address != base) trust?.invoke(previous.address.base, null)
+            return check
+        } finally {
+            if (!saved && pin != null && (previous?.address != base || previous.pin != pin)) {
+                trust?.invoke(base.base, previous?.pin?.takeIf { previous.address == base })
+            }
         }
-        val claim = request(base, "POST", "/link/claim", body = mapOf(
-            "code" to code, "device_id" to deviceId(), "name" to deviceName, "type" to deviceType))
-        if (claim !is CoreResult.Ok) return claim
-        val token = (claim.data["token"] as? String)?.takeIf(::validToken)
-        val claimServer = claim.data["server"] as? Map<*, *>
-        if (token == null || claimServer?.get("server_id") != id || claimServer?.get("type") != "CORE")
-            return CoreResult.Error(0, "AuraCore returnerte en ugyldig paringsbekreftelse.")
-        val next = Pairing(CoreServer(id, name, base.base), base, token, plain, pin)
-        val check = request(base, "GET", "/link/me", token)
-        if (check !is CoreResult.Ok) return check
-        if (!save(next)) {
-            return CoreResult.Error(0, "Kunne ikke lagre AuraCore-tilkoblingen.")
-        }
-        pairing = next
-        return check
     }
+
+    private fun coreServerId(data: CoreJson): String? = (data["server_id"] as? String)?.takeIf {
+        it.isNotBlank() && data["type"] == "CORE" && (data["api"] as? Number)?.toInt() == 1
+    }
+
+    private fun fingerprintChanged() = CoreResult.Error(409, "AuraCores nøkkel samsvarer ikke. Kontroller nøkkelen i AuraCore-panelet.")
+
+    private fun secureConnectionRequired() =
+        CoreResult.Error(426, "AuraCore krever HTTPS eller en aktiv Tailscale-tilkobling. Par på nytt med en sikker adresse.")
 
     fun forget(): Boolean {
         if (!runCatching { vault.remove("pairing"); vault.get("pairing") == null }.getOrDefault(false)) return false
+        val previous = pairing
         pairing = null
+        if (previous?.pin != null) trust?.invoke(previous.address.base, null)
         return true
     }
 
@@ -210,9 +245,12 @@ internal class AuraCoreClient(
     suspend fun sendRemoteCommand(command: CoreJson) = authenticated("POST", "/remote/command", command)
     suspend fun remoteEvents(onEvent: suspend (CoreJson) -> Unit): Int {
         val current = pairing ?: return 401
-        return events.read(routedBase(current.address.base) + "/api/v1/remote/stream",
+        val base = protectedBase(current.address) ?: return 426
+        return events.read(base + "/api/v1/remote/stream",
             mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
+
+    suspend fun musicLibraryRequest(path: String) = authenticated("GET", "/library$path")
 
     suspend fun mediaRequest(path: String) = authenticated("GET", "/media$path")
 
@@ -222,14 +260,14 @@ internal class AuraCoreClient(
     fun photoLink(path: Any?): String? {
         val p = (path as? String)?.takeIf { it.startsWith("/api/v1/photo-links/") } ?: return null
         val current = pairing ?: return null
-        val base = if (mediaOverTls) current.address.base else current.plain.base
-        return routedBase(base).trimEnd('/') + p
+        val base = protectedBase(current.address) ?: return null
+        return base.trimEnd('/') + p
     }
     suspend fun mediaSearch(query: String) = mediaRequest("/search?q=" + query.take(100).encoded())
     fun mediaUrl(value: Any?, kind: String): String? {
         val current = pairing ?: return null
-        val base = if (mediaOverTls) current.address.base else current.plain.base
-        return coreMediaPath(value, kind)?.let { routedBase(base).trimEnd('/') + it }
+        val base = protectedBase(current.address) ?: return null
+        return coreMediaPath(value, kind)?.let { base.trimEnd('/') + it }
     }
 
     // Smart home on AuraCore (Home Assistant, Hue, Matter, Google Nest): needs remote-control rights.
@@ -244,7 +282,8 @@ internal class AuraCoreClient(
     /** Doorbell presses and camera events as they happen. Returns the HTTP status when the stream ends. */
     suspend fun homeEvents(onEvent: suspend (CoreJson) -> Unit): Int {
         val current = pairing ?: return 401
-        return events.read(routedBase(current.address.base) + "/api/v1/home/events",
+        val base = protectedBase(current.address) ?: return 426
+        return events.read(base + "/api/v1/home/events",
             mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
 
@@ -262,7 +301,13 @@ internal class AuraCoreClient(
         if (tunnelDown?.let { it.elapsedNow() < 60.seconds } == true) return base
         val p = pairing
         val known = if (p != null && base == p.address.base) p.plain.base else base
-        return route(known) ?: base
+        return route(known)?.takeIf(loopbackRelay::matches) ?: base
+    }
+
+    // A plaintext local relay is accepted only from the built-in, authenticated Tailscale route.
+    private fun protectedBase(address: ServerAddress): String? {
+        val routed = routedBase(address.base)
+        return routed.takeIf { address.https || it != address.base }
     }
 
     /**
@@ -272,8 +317,11 @@ internal class AuraCoreClient(
      */
     private suspend fun send(address: ServerAddress, method: String, path: String, headers: Map<String, String>, body: String?): MediaResponse {
         val routed = routedBase(address.base)
+        if (!address.https && routed == address.base && ("Authorization" in headers || path == "/link/claim")) {
+            return MediaResponse(426, null)
+        }
         var reply = http.send(MediaRequest(method, routed + "/api/v1$path", headers, body))
-        if (reply.code == 0 && routed != address.base) {
+        if (reply.code == 0 && routed != address.base && address.https) {
             reply = http.send(MediaRequest(method, address.base + "/api/v1$path", headers, body))
             if (reply.code != 0) tunnelDown = TimeSource.Monotonic.markNow()
         }
@@ -288,6 +336,8 @@ internal class AuraCoreClient(
     /** Looks for this AuraCore (same server id) under a new address on the network and keeps the pairing. */
     private suspend fun relocate(): ServerAddress? {
         val current = pairing ?: return null
+        // Discovery can follow an HTTPS server only when we can verify the previously paired key.
+        val pin = current.pin ?: return null
         if (lastSearch?.let { it.elapsedNow() < 30.seconds } == true) return null
         lastSearch = TimeSource.Monotonic.markNow()
         for (found in runCatching { discover() }.getOrDefault(emptyList())) {
@@ -295,52 +345,37 @@ internal class AuraCoreClient(
             if (base == current.plain) continue
             val info = http.send(MediaRequest("GET", base.base + "/api/v1/link/info"))
             val data = parseCoreJson(info.body)
-            if (info.code !in 200..299 || data?.get("server_id") != current.server.id) continue
-            // Paired with AuraCore's key: the new address must offer that same key, or it is not our server.
-            val twin = encryptedTwin(base, data)
-            if (current.pin != null && twin?.second != current.pin) continue
-            val next = Pairing(CoreServer(current.server.id, current.server.name, (twin?.first ?: base).base),
-                twin?.first ?: base, current.token, base, current.pin)
-            if (!save(next)) return null
+            if (info.code !in 200..299 || data == null || coreServerId(data) != current.server.id) continue
+            val (candidate, advertised) = encryptedTwin(base, data) ?: continue
+            if (advertised != pin) continue
+            trust?.invoke(candidate.base, pin)
+            val verified = http.send(MediaRequest("GET", candidate.base + "/api/v1/link/info"))
+            val verifiedInfo = parseCoreJson(verified.body)
+            if (verified.code !in 200..299 || verifiedInfo == null || coreServerId(verifiedInfo) != current.server.id) {
+                trust?.invoke(candidate.base, null)
+                continue
+            }
+            val next = Pairing(CoreServer(current.server.id, current.server.name, candidate.base),
+                candidate, current.token, base, pin)
+            if (!save(next)) {
+                trust?.invoke(candidate.base, null)
+                return null
+            }
             pairing = next
-            return next.address
+            trust?.invoke(current.address.base, null)
+            return candidate
         }
         return null
     }
 
     private suspend fun authenticated(method: String, path: String, body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {
         val current = pairing ?: return CoreResult.Error(401, "Koble til AuraCore først.")
-        // Only at home (not through Tailscale), on a platform that can check the key, and once per start.
-        if (!upgradeTried && trust != null && current.pin == null && route(current.address.base) == null) {
-            upgradeTried = true
-            upgrade()
-            return request(pairing?.address ?: current.address, method, path, current.token, body, profileId)
-        }
         return request(current.address, method, path, current.token, body, profileId)
-    }
-
-    private var upgradeTried = false
-
-    /**
-     * A pairing from before AuraCore had HTTPS: once per start, ask the server (by its saved address) whether it has an
-     * encrypted port now, check that the token works there, and move the pairing over to it with the key it holds.
-     */
-    private suspend fun upgrade() {
-        val current = pairing ?: return
-        if (current.pin != null) return
-        val info = http.send(MediaRequest("GET", current.address.base + "/api/v1/link/info"))
-        val data = parseCoreJson(info.body) ?: return
-        if (info.code !in 200..299 || data["server_id"] != current.server.id) return
-        val (twin, pin) = encryptedTwin(current.address, data) ?: return
-        trust?.invoke(pin)
-        val check = http.send(MediaRequest("GET", twin.base + "/api/v1/link/me", mapOf("Authorization" to "Bearer ${current.token}")))
-        if (check.code !in 200..299) return
-        val next = Pairing(CoreServer(current.server.id, current.server.name, twin.base), twin, current.token, current.address, pin)
-        if (save(next)) pairing = next
     }
 
     private suspend fun request(address: ServerAddress, method: String, path: String, token: String? = null,
         body: CoreJson? = null, profileId: String = "p_admin"): CoreResult {
+        if ((token != null || path == "/link/claim") && protectedBase(address) == null) return secureConnectionRequired()
         val headers = buildMap {
             if (token != null) put("Authorization", "Bearer $token")
             if (path.startsWith("/sync/") || path.startsWith("/photos")) put("X-Profile-ID", profileId)
@@ -351,6 +386,7 @@ internal class AuraCoreClient(
             400 -> if (path == "/link/claim") "Koden er feil eller utløpt." else "AuraCore avviste forespørselen."
             401 -> "AuraCore-tilkoblingen er utløpt eller fjernet. Par på nytt."
             403 -> "AuraCore avviste tilgangen."
+            426 -> "AuraCore krever HTTPS. Par på nytt via AuraCore-adressen på lokalnettet."
             409 -> when (parseCoreJson(reply.body)?.get("error")) {
                 "retired_profile", "Profilen er fjernet. Oppdater AuraSync-profiler." ->
                     "AuraCore har slått sammen eller slettet denne profilen. Oppdater AuraSync-profiler på enheten."

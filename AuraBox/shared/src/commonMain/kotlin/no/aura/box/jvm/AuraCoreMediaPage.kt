@@ -43,7 +43,7 @@ internal fun AuraCoreMediaPage(media: CoreMedia, entry: Modifier, onPlay: (CoreM
     val itemsPage = (state as? CoreResult.Ok)?.let { media.page(it, kind) }
     val visible = if (filter.length >= 2) found else itemsPage?.items
     Column(Modifier.fillMaxSize().padding(bottom = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(t("AuraCore library"), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
+        Text(t("AuraLibrary"), color = Color.White, fontSize = 27.sp, fontWeight = FontWeight.Bold)
         LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             items(CoreMediaKind.entries) { choice ->
                 FilterButton(t(choice.title), kind == choice, modifier = if (choice == kind) entry else Modifier) {
@@ -53,7 +53,7 @@ internal fun AuraCoreMediaPage(media: CoreMedia, entry: Modifier, onPlay: (CoreM
             }
         }
         OutlinedTextField(query, { query = it.take(100); offset = 0 }, Modifier.fillMaxWidth().widthIn(max = 460.dp),
-            label = { Text(t("Search AuraCore library")) }, singleLine = true)
+            label = { Text(t("Search AuraLibrary")) }, singleLine = true)
         when {
             filter.length < 2 && state is CoreResult.Error -> {
                 val code = (state as CoreResult.Error).status

@@ -13,6 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -21,6 +25,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.PopupProperties
 import no.aura.box.t
+
+@Composable
+private fun Modifier.videoFocusRing(shape: Shape = CircleShape): Modifier {
+    var focused by remember { mutableStateOf(false) }
+    return onFocusChanged { focused = it.isFocused }
+        .border(2.dp, if (focused) Color(0xFFFF7A26) else Color.Transparent, shape)
+}
 
 /** The same compact video bar is used by AuraBox's Android, desktop and iPad players. */
 @Composable
@@ -65,17 +76,17 @@ fun VideoPlayerControls(
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.takeIf(String::isNotBlank)?.let { Text(it, fontSize = 12.sp, color = Color.LightGray) }
             }
-            IconButton(onClick = close) { Icon(Icons.Outlined.Close, t("Close"), tint = Color.White) }
+            IconButton(onClick = close, modifier = Modifier.videoFocusRing()) { Icon(Icons.Outlined.Close, t("Close"), tint = Color.White) }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()
             .background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000), Color(0xED000000))))
             .padding(horizontal = 20.dp, vertical = 15.dp)) {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = skipBack) { Icon(Icons.Outlined.Replay10, t("Back 10 s"), tint = Color.White) }
+                IconButton(onClick = skipBack, modifier = Modifier.videoFocusRing()) { Icon(Icons.Outlined.Replay10, t("Back 10 s"), tint = Color.White) }
                 Column(Modifier.weight(1f)) {
                     Slider(value = seeking ?: progress, onValueChange = { seeking = it }, enabled = durationMs > 0,
                         onValueChangeFinished = { seeking?.let { seekTo((durationMs * it).toLong()) }; seeking = null },
-                        modifier = Modifier.fillMaxWidth().height(30.dp),
+                        modifier = Modifier.fillMaxWidth().height(30.dp).videoFocusRing(RoundedCornerShape(8.dp)),
                         colors = SliderDefaults.colors(thumbColor = Brand, activeTrackColor = Brand,
                             inactiveTrackColor = Color.White.copy(alpha = .3f)))
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -83,7 +94,7 @@ fun VideoPlayerControls(
                         Text(videoClock(durationMs), color = Color.LightGray, fontSize = 11.sp)
                     }
                 }
-                IconButton(onClick = skipForward) { Icon(Icons.Outlined.Forward10, t("Forward 10 s"), tint = Color.White) }
+                IconButton(onClick = skipForward, modifier = Modifier.videoFocusRing()) { Icon(Icons.Outlined.Forward10, t("Forward 10 s"), tint = Color.White) }
             }
             Box(Modifier.fillMaxWidth().heightIn(min = 60.dp), contentAlignment = Alignment.Center) {
                 Row(Modifier.align(Alignment.CenterStart), verticalAlignment = Alignment.CenterVertically) {
@@ -92,7 +103,7 @@ fun VideoPlayerControls(
                     VideoOptionMenu(t("Subtitles"), Icons.Outlined.ClosedCaption,
                         subtitleTracks, selectedSubtitle, t("Nothing to choose in this file."), selectSubtitle, onOptionsChanged)
                 }
-                Box(playButtonModifier.size(54.dp).clip(CircleShape)
+                Box(playButtonModifier.size(54.dp).videoFocusRing().clip(CircleShape)
                     .background(if (playHighlighted) Color.White.copy(alpha = .14f) else Color.Transparent)
                     .hoverable(playInteraction).clickable(interactionSource = playInteraction, indication = null,
                         onClickLabel = if (playing) t("Pause") else t("Play"), onClick = togglePlay),
@@ -102,7 +113,7 @@ fun VideoPlayerControls(
                     Icon(if (playing) Icons.Outlined.Pause else Icons.Outlined.PlayArrow, null, Modifier.size(25.dp), tint = Color.White)
                 }
                 Row(Modifier.align(Alignment.CenterEnd), verticalAlignment = Alignment.CenterVertically) {
-                    if (nextEpisode != null) TextButton(onClick = nextEpisode, contentPadding = PaddingValues(horizontal = 6.dp)) {
+                    if (nextEpisode != null) TextButton(onClick = nextEpisode, modifier = Modifier.videoFocusRing(RoundedCornerShape(12.dp)), contentPadding = PaddingValues(horizontal = 6.dp)) {
                         Text(t("Next episode"), color = Color.White, fontSize = 12.sp, maxLines = 1)
                     }
                     VideoOptionMenu(t("Source"), Icons.Outlined.Settings,
@@ -111,7 +122,7 @@ fun VideoPlayerControls(
                         VideoOptionMenu(t("Aspect ratio"), Icons.Outlined.AspectRatio,
                             aspectRatioOptions, selectedAspectRatio, "", onSelectAspectRatio, onOptionsChanged)
                     }
-                    if (toggleFullscreen != null) IconButton(onClick = toggleFullscreen, modifier = Modifier.size(38.dp)) {
+                    if (toggleFullscreen != null) IconButton(onClick = toggleFullscreen, modifier = Modifier.size(38.dp).videoFocusRing()) {
                         Icon(Icons.Outlined.Fullscreen, t("Fullscreen"), tint = Color.White)
                     }
                 }
@@ -133,16 +144,17 @@ private fun VideoOptionMenu(
     var open by remember(title) { mutableStateOf(false) }
     fun setOpen(value: Boolean) { open = value; onOptionsChanged(value) }
     Box {
-        IconButton(onClick = { setOpen(true) }, modifier = Modifier.size(38.dp)) {
+        IconButton(onClick = { setOpen(true) }, modifier = Modifier.size(38.dp).videoFocusRing()) {
             Icon(icon, title, Modifier.size(23.dp), tint = Color.White)
         }
         DropdownMenu(open, { setOpen(false) }, properties = PopupProperties(focusable = true)) {
             Text(title, Modifier.padding(horizontal = 14.dp, vertical = 7.dp), color = Color.Gray, fontSize = 12.sp)
             if (options.isEmpty()) {
-                DropdownMenuItem(text = { Text(emptyLabel) }, onClick = { setOpen(false) })
+                DropdownMenuItem(text = { Text(emptyLabel) }, modifier = Modifier.videoFocusRing(RoundedCornerShape(8.dp)), onClick = { setOpen(false) })
             } else options.forEach { (id, label) ->
                 DropdownMenuItem(
                     text = { Text((if (id == selected) "✓ " else "") + label.ifBlank { "#$id" }) },
+                    modifier = Modifier.videoFocusRing(RoundedCornerShape(8.dp)),
                     onClick = { setOpen(false); choose(id) },
                 )
             }

@@ -112,6 +112,12 @@ interface AuraExtensions {
         urlField: (@Composable (String, (String) -> Unit) -> Unit)? = null) {}
     /** AuraCore's smart home while AuraBox is paired with AuraCore; null otherwise. */
     val smartHome: SmartHomeLink? get() = null
+    /** The active profile has the official AuraHome plugin installed and switched on (Smart home page, doorbell). */
+    val smartHomePlugin: Boolean get() = false
+    /** AuraHome's "Doorbell alerts" setting for the active profile. */
+    val smartHomeDoorbell: Boolean get() = false
+    /** Moves the old AuraHome module switch over to the plugin: installs AuraHome for the main profile. */
+    fun adoptLegacySmartHome(): Boolean = false
     val hasAuraCoreMedia: Boolean get() = false
     @Composable fun CoreMediaPage(entry: Modifier = Modifier) {}
     /** Photos and videos the profile's phones backed up to AuraCore. */
@@ -169,6 +175,7 @@ interface AuraExtensions {
     /** Send a user-initiated local watchlist addition to connected services. */
     fun watchlistAdded(ref: no.aura.os.v2.tmdb.TitleRef)
     /** "Se nå" on a title page: UltraMax streams (with season/episode for series). */
+    @Composable fun resumeEpisode(ref: no.aura.os.v2.tmdb.TitleRef): Pair<Int, Int>? = null
     @Composable fun WatchActions(
         ref: no.aura.os.v2.tmdb.TitleRef, title: String, year: String?, seasons: Int?,
         season: Int? = null, episode: Int? = null, episodeTitle: String? = null, artwork: String? = null,

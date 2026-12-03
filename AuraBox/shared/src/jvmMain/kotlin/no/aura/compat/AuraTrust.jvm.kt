@@ -1,15 +1,18 @@
 package no.aura.compat
 
+import java.net.InetSocketAddress
 import java.net.Socket
 import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.Certificate
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
 import javax.net.ssl.SSLEngine
+import javax.net.ssl.SSLSocket
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
@@ -29,27 +32,28 @@ internal object JvmAuraTrust {
     fun pinOf(cert: Certificate): String =
         Base64.Default.encode(MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded))
 
-    /** The server's own certificate (first in the chain) holds a paired AuraCore key. */
-    fun pinned(chain: Array<out Certificate>?): Boolean =
-        chain?.firstOrNull()?.let { runCatching { AuraTrust.trusts(pinOf(it)) }.getOrDefault(false) } == true
+    private fun checkPinned(chain: Array<out Certificate>?, host: String?, port: Int): Boolean {
+        val expected = AuraTrust.pin(host, port) ?: return false
+        val cert = chain?.firstOrNull() as? X509Certificate ?: throw CertificateException("Missing AuraCore certificate")
+        cert.checkValidity()
+        if (pinOf(cert) != expected) throw CertificateException("Unexpected AuraCore certificate")
+        return true
+    }
 
-    /**
-     * AuraCore's key is accepted on any address (only AuraCore has it, and its address can change); everything else
-     * goes to the system's own check, host name included.
-     */
     val manager: X509ExtendedTrustManager = object : X509ExtendedTrustManager() {
         private val ext get() = system as? X509ExtendedTrustManager
         override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
-            if (pinned(chain)) return
+            val session = (socket as? SSLSocket)?.handshakeSession
+            val remote = socket?.remoteSocketAddress as? InetSocketAddress
+            if (checkPinned(chain, session?.peerHost ?: remote?.hostString, session?.peerPort ?: remote?.port ?: -1)) return
             ext?.checkServerTrusted(chain, authType, socket) ?: system.checkServerTrusted(chain, authType)
         }
         override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {
-            if (pinned(chain)) return
+            if (checkPinned(chain, engine?.peerHost, engine?.peerPort ?: -1)) return
             ext?.checkServerTrusted(chain, authType, engine) ?: system.checkServerTrusted(chain, authType)
         }
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            if (!pinned(chain)) system.checkServerTrusted(chain, authType)
-        }
+        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) =
+            system.checkServerTrusted(chain, authType)
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
             ext?.checkClientTrusted(chain, authType, socket) ?: system.checkClientTrusted(chain, authType)
         override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
@@ -62,7 +66,8 @@ internal object JvmAuraTrust {
 
     /** The usual host name check, except for AuraCore's own key. */
     fun verifier(usual: HostnameVerifier) = HostnameVerifier { host, session ->
-        runCatching { pinned(session.peerCertificates) }.getOrDefault(false) || usual.verify(host, session)
+        if (AuraTrust.pin(host, session.peerPort) == null) usual.verify(host, session)
+        else runCatching { checkPinned(session.peerCertificates, host, session.peerPort) }.getOrDefault(false)
     }
 
     private val installed = AtomicBoolean(false)

@@ -64,12 +64,10 @@ internal fun StatusText(text: String) = Text(text, color = Color.LightGray, font
 internal fun HomePage(
     catalog: Sections?, genres: Map<Int, String>, ampEnabled: Boolean, library: Library, onRetry: () -> Unit, open: (TmdbTitle) -> Unit,
     selectedGenre: Int = 0, categoryScroll: androidx.compose.foundation.lazy.LazyListState,
-    selectGenre: (Int) -> Unit,
+    selectGenre: (Int) -> Unit, myServices: MyServices,
 ) {
-    val movies = titles(catalog?.movies)
-    val series = titles(catalog?.series)
-    val heroes = remember(movies, series) { homeHeroItems(movies, series) }
-    val popular = remember(movies, series, heroes) { mostViewed(movies, series, skip = heroes) }
+    val allMovies = titles(catalog?.movies)
+    val allSeries = titles(catalog?.series)
     val list = androidx.compose.foundation.lazy.rememberLazyListState()
     val extensions = LocalPlatform.current.extensions?.takeIf { ampEnabled }
     val homeGenres = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, LocalAnimeEnabled.current)
@@ -86,8 +84,8 @@ internal fun HomePage(
         title.ref.type == MediaType.TV -> tvGenreFor(genreId) in title.genreIds
         else -> genreId in title.genreIds
     }
-    val firstMovies = activeGenre?.let { genre -> movies.filter { matchesGenre(it, genre.id) } }.orEmpty()
-    val firstSeries = activeGenre?.let { genre -> series.filter { matchesGenre(it, genre.id) } }.orEmpty()
+    val firstMovies = activeGenre?.let { genre -> allMovies.filter { matchesGenre(it, genre.id) } }.orEmpty()
+    val firstSeries = activeGenre?.let { genre -> allSeries.filter { matchesGenre(it, genre.id) } }.orEmpty()
     val fetchMore = activeGenre != null && catalog != null &&
         (firstMovies.size < 5 || firstSeries.size < 5)
     var extraTrending by remember(activeGenre?.id, I18n.language, catalog) { mutableStateOf<List<Sections>?>(null) }
@@ -102,10 +100,18 @@ internal fun HomePage(
     val trendSeries = firstSeries + extraTrending.orEmpty().flatMap { sections ->
         titles(sections.series).filter { activeGenre != null && matchesGenre(it, activeGenre.id) }
     }
-    val trending = mostViewed(trendMovies, trendSeries, skip = emptyList())
-    val featured = if (activeGenre == null) heroes else remember(trendMovies, trendSeries, genreTitles) {
-        homeHeroItems(trendMovies, trendSeries).ifEmpty {
-            homeHeroItems(genreTitles.filter { it.ref.type == MediaType.MOVIE }, genreTitles.filter { it.ref.type == MediaType.TV })
+    val serviceMatches = rememberServiceMatches(myServices, if (activeGenre == null) allMovies + allSeries else trendMovies + trendSeries + genreTitles)
+    val movies = serviceMatches.filter(allMovies)
+    val series = serviceMatches.filter(allSeries)
+    val heroes = remember(movies, series) { homeHeroItems(movies, series) }
+    val popular = remember(movies, series, heroes) { mostViewed(movies, series, skip = heroes) }
+    val matchedMovies = serviceMatches.filter(trendMovies)
+    val matchedSeries = serviceMatches.filter(trendSeries)
+    val matchedGenre = serviceMatches.filter(genreTitles)
+    val trending = mostViewed(matchedMovies, matchedSeries, skip = emptyList())
+    val featured = if (activeGenre == null) heroes else remember(matchedMovies, matchedSeries, matchedGenre) {
+        homeHeroItems(matchedMovies, matchedSeries).ifEmpty {
+            homeHeroItems(matchedGenre.filter { it.ref.type == MediaType.MOVIE }, matchedGenre.filter { it.ref.type == MediaType.TV })
         }
     }
     LaunchedEffect(activeGenre?.id, heroes.isNotEmpty()) {
@@ -125,18 +131,19 @@ internal fun HomePage(
             HomeCategories(listOf(WheelGenre(0, t("Trending"))) + homeGenres, activeGenre?.id ?: 0,
                 state = categoryScroll) { selectGenre(it.id) }
         }
+        item("my-services") { MyServicesControls(myServices) }
         if (activeGenre != null) {
             item("genre-trending") {
                 if (trending.isNotEmpty()) HomePosters(trending, open, t("Trending"))
                 else Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(t("Trending"), fontSize = 20.sp, fontWeight = FontWeight.SemiBold)
-                    StatusText(if (catalog == null || fetchMore && extraTrending == null || genreRows == null && activeGenre.id == AnimeGenre)
+                    StatusText(if (serviceMatches.loading || catalog == null || fetchMore && extraTrending == null || genreRows == null && activeGenre.id == AnimeGenre)
                         t("Loading …") else t("No titles found."))
                 }
             }
             val rows = genreRows
-            val relevant = rows.orEmpty().filter { it.second.isNotEmpty() }
-            if (rows == null) item("genre-loading") { StatusText(t("Loading %s …", activeGenre.name)) }
+            val relevant = rows.orEmpty().map { (label, items) -> label to serviceMatches.filter(items) }.filter { it.second.isNotEmpty() }
+            if (rows == null || serviceMatches.loading) item("genre-loading") { StatusText(t("Loading %s …", activeGenre.name)) }
             else if (relevant.isEmpty()) item("genre-empty") { StatusText(t("No titles found.")) }
             else relevant.forEach { (name, items) ->
                 item("genre-$name") { HomePosters(items, open, name) }
@@ -357,20 +364,24 @@ internal fun SavedPage(title: String, keys: Set<String>, empty: String, genres: 
 // ---- Søk -------------------------------------------------------------------------
 
 @Composable
-internal fun SearchPage(query: String, onQuery: (String) -> Unit, open: (TmdbTitle) -> Unit) {
+internal fun SearchPage(query: String, onQuery: (String) -> Unit, open: (TmdbTitle) -> Unit, myServices: MyServices) {
     val term = query.trim()
     var results by remember(term) { mutableStateOf<Sections?>(null) }
     LaunchedEffect(term) {
         if (term.length >= 2) { delay(350); results = Catalog.search(term) }
     }
+    val allMovies = titles(results?.movies)
+    val allSeries = titles(results?.series)
+    val matches = rememberServiceMatches(myServices, allMovies + allSeries)
     PageColumn {
-        val movies = titles(results?.movies)
-        val series = titles(results?.series)
+        item("my-services") { MyServicesControls(myServices) }
+        val movies = matches.filter(allMovies)
+        val series = matches.filter(allSeries)
         if (movies.isNotEmpty()) item("movies") { ContentRow(t("Movies"), movies, portrait = true, open = open) }
         if (series.isNotEmpty()) item("series") { ContentRow(t("Series"), series, portrait = true, open = open) }
         if (movies.isEmpty() && series.isEmpty() && term.length >= 2) item("status") {
             val failure = (results?.movies as? TmdbResult.Failure) ?: (results?.series as? TmdbResult.Failure)
-            StatusText(failure?.error?.message() ?: if (results == null) t("Searching …") else t("No results."))
+            StatusText(failure?.error?.message() ?: if (results == null || matches.loading) t("Searching …") else t("No results."))
         }
     }
 }
@@ -819,8 +830,8 @@ private enum class AuraSettingsSection(val label: String, val integration: AuraI
 }
 
 @Composable
-internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnabled: Boolean, animeEnabled: Boolean, auraHomeEnabled: Boolean,
-    onAuraHomeEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onEditMenu: () -> Unit, onWeatherChanged: () -> Unit) {
+internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnabled: Boolean, animeEnabled: Boolean, auraLibraryEnabled: Boolean,
+    onAuraLibraryEnabled: (Boolean) -> Unit, onAnimeEnabled: (Boolean) -> Unit, onAmpEnabled: (Boolean) -> Unit, openPlugins: Boolean = false, onEditMenu: () -> Unit, onWeatherChanged: () -> Unit) {
     val profileSync = LocalAuraProfileSettings.current
     val openUsers = no.aura.box.LocalOpenUsers.current
     val owner = no.aura.box.LocalProfileSettingsAccess.current
@@ -834,7 +845,11 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnab
     } else listOf(AuraSettingsSection.General, AuraSettingsSection.Playback, AuraSettingsSection.About)
     var section by remember { mutableStateOf(AuraSettingsSection.Plugins.takeIf { openPlugins && it in sections } ?: AuraSettingsSection.General) }
     Column(Modifier.fillMaxSize().padding(vertical = 12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Text(t("Settings"), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Text(t("Settings"), color = Color.White, fontSize = 25.sp, fontWeight = FontWeight.Bold)
+            Pill(t("Menu editor"), onClick = onEditMenu)
+        }
         Shelf("") {
             items(sections) { choice ->
                 FilterButton(t(choice.label), section == choice) { section = choice }
@@ -848,8 +863,8 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnab
                     if (section == AuraSettingsSection.Store) item("aurastore") {
                         platform.extensions?.AuraStorePage(listOf(
                             no.aura.box.AuraStoreModule("AuraAmp", "Music library and playback", ampEnabled, toggle = onAmpEnabled),
-                            no.aura.box.AuraStoreModule("AuraHome", "Smart home controls", auraHomeEnabled,
-                                requirement = "Requires AuraCore", toggle = onAuraHomeEnabled),
+                            no.aura.box.AuraStoreModule("AuraLibrary", "Personal movie and series library", auraLibraryEnabled,
+                                requirement = "Requires AuraCore", toggle = onAuraLibraryEnabled),
                         ))
                     }
                     if (section == AuraSettingsSection.Users && openUsers != null) item("users") {
@@ -876,13 +891,10 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, ampEnab
                     if (section == AuraSettingsSection.General) item("modules") {
                         SettingsCard(t("Modules")) {
                             ModuleSwitch(t("Anime"), animeEnabled, onAnimeEnabled)
-                            ModuleSwitch("AuraHome", auraHomeEnabled, onAuraHomeEnabled)
+                            ModuleSwitch("AuraLibrary", auraLibraryEnabled, onAuraLibraryEnabled)
                             Text(t("Requires AuraCore"), color = Muted, fontSize = 13.sp)
                             if (platform.extensions != null) ModuleSwitch(t("AuraAmp and music features"), ampEnabled, onAmpEnabled)
                         }
-                    }
-                    if (section == AuraSettingsSection.General) item("menu-editor") {
-                        Pill(t("Menu editor"), onClick = onEditMenu)
                     }
                     if (section == AuraSettingsSection.General) item("language") {
                         SettingsCard(t("Language")) {

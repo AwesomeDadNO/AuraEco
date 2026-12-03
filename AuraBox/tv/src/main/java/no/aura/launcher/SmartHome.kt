@@ -150,7 +150,7 @@ internal fun SmartHomePage(menu: FocusRequester, entry: FocusRequester) {
         Text(t("Smart home"), fontSize = 38.sp, fontWeight = FontWeight.Bold)
         when {
             core?.server == null || (failed && current == null) -> {
-                Text(t("Could not reach AuraCore."), color = HomeMuted,
+                Text(t(if (core?.server == null) "Connect AuraBox to AuraCore to use smart home." else "Could not reach AuraCore."), color = HomeMuted,
                     modifier = Modifier.focusRequester(entry).focusProperties { left = menu }.homeFocusable())
                 return@Column
             }

@@ -131,6 +131,7 @@ kotlin {
                 dependsOn(commonMain.get())
                 dependencies {
                     implementation("io.ktor:ktor-client-darwin:3.6.1")
+                    implementation("io.ktor:ktor-client-cio:3.6.1")
                     // AuraConnect on iPad: TCP/UDP sockets and the same P-256/AES-GCM crypto as the JVM's JCA (OpenSSL, built in).
                     implementation("io.ktor:ktor-network:3.6.1")
                     implementation("dev.whyoleg.cryptography:cryptography-core:0.6.0")

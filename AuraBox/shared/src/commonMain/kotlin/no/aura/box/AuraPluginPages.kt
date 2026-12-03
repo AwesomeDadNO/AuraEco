@@ -22,12 +22,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import coil3.ImageLoader
 import coil3.compose.AsyncImage
-import coil3.compose.setSingletonImageLoaderFactory
-import coil3.network.ktor3.KtorNetworkFetcherFactory
-import coil3.request.crossfade
-import no.aura.compat.Http
 import no.aura.os.v2.tmdb.Json
 import no.aura.os.v2.tmdb.MediaType
 import no.aura.os.v2.tmdb.TitleRef
@@ -53,6 +48,7 @@ data class AuraPluginPage internal constructor(
 ) {
     val icon get() = when (iconName) {
         "sensors" -> Icons.Rounded.Sensors
+        "home" -> Icons.Rounded.Lightbulb
         "tv" -> Icons.Rounded.Tv
         "movie" -> Icons.Rounded.Movie
         "music" -> Icons.Rounded.MusicNote
@@ -72,6 +68,21 @@ internal const val AuraIptvManifest = """{
   }
 }"""
 
+/** AuraHome: the smart home on AuraCore (Home Assistant, Philips Hue, Matter, Google Nest) as an official plugin.
+ *  AuraBox draws the page itself; the manifest only adds it to AuraStore, the menu and Settings → Plugins. */
+const val AuraHomeId = "no.aura.home"
+internal const val AuraHomeUrl = "https://awesomedadno.github.io/AuraStore/plugins/AuraHome/manifest.json"
+internal const val AuraHomeManifest = """{
+  "id":"no.aura.home","name":"AuraHome","version":"1.0.0","publisher":"AuraSystems",
+  "description":"Smart home from AuraCore: rooms, lights, scenes and the doorbell.",
+  "resources":[],"types":[],"aura":{
+    "page":{"enabled":true,"route":"home","title":"Smart home","icon":"Home","layout":"grid","order":45}
+  }
+}"""
+
+/** Official plugins AuraBox draws itself: only their own manifest address may claim these ids. */
+internal val OfficialPluginUrls = mapOf(AuraIptvId to AuraIptvUrl, AuraHomeId to AuraHomeUrl)
+
 private val pageId = Regex("[a-z][a-z0-9_-]{0,39}")
 private val pagePath = Regex("/[A-Za-z0-9_-]+(?:/[A-Za-z0-9_.-]+)*")
 private fun safePagePath(value: Any?): String? = pluginText(value, 180)
@@ -84,7 +95,7 @@ private fun AuraPluginPage.itemUrl(raw: Any?): String? {
     return safePagePath(path)?.let { origin + it }
 }
 
-private val pageIcons = setOf("apps", "tv", "sensors", "movie", "music", "sports", "star")
+private val pageIcons = setOf("apps", "tv", "sensors", "movie", "music", "sports", "star", "home")
 private val pageLayouts = setOf("channels_epg", "catalog_rows", "grid")
 
 internal fun pluginText(value: Any?, max: Int) =
@@ -109,6 +120,7 @@ internal fun manifestPages(root: Map<String, Any?>, origin: String, pluginId: St
             number.toInt()
         } ?: 100
         if (pluginId == AuraIptvId && layout == "channels_epg") return listOf(iptvPage().copy(title = title, iconName = icon, order = order))
+        if (pluginId == AuraHomeId) return listOf(homePage().copy(title = title, iconName = icon, order = order))
         val path = item["path"]
         val endpoint = if (path != null) {
             safePagePath(path)?.let { origin + it } ?: return null
@@ -136,11 +148,7 @@ internal fun manifestPages(root: Map<String, Any?>, origin: String, pluginId: St
 }
 
 internal fun iptvPage() = AuraPluginPage(AuraIptvId, "Live TV", "sensors", null, "channels_epg", 40)
-
-internal suspend fun publicPluginPage(endpoint: String): String? {
-    val answer = Http.send("GET", endpoint, maxBody = 65_536)
-    return answer.body.takeIf { answer.code in 200..299 }
-}
+internal fun homePage() = AuraPluginPage(AuraHomeId, "Smart home", "home", null, "grid", 45)
 
 private fun tmdbPath(raw: String?): String? {
     if (raw == null) return null
@@ -196,9 +204,6 @@ internal fun PluginDocumentPage(
     onOpenTitle: ((TmdbTitle) -> Unit)? = null,
     policy: ProfileOptions? = null,
 ) {
-    setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
-    }
     var retry by remember(page.key) { mutableIntStateOf(0) }
     var document by remember(page.key) { mutableStateOf<Map<String, Any?>?>(null) }
     var loading by remember(page.key) { mutableStateOf(true) }

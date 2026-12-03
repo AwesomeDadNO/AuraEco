@@ -74,7 +74,10 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         player.addListener(listener)
         onDispose { player.removeListener(listener) }
     }
-    LaunchedEffect(player) {
+    val showCertification = !certification.isNullOrBlank() && time < 20_000L
+    val needsPosition = shown || showCertification
+    LaunchedEffect(player, needsPosition) {
+        if (!needsPosition) return@LaunchedEffect
         while (true) {
             time = player.currentPosition.coerceAtLeast(0L)
             duration = player.duration.coerceAtLeast(0L)
@@ -123,8 +126,13 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         option.group?.let { builder.setOverrideForType(TrackSelectionOverride(it.mediaTrackGroup, option.index)) }
         player.trackSelectionParameters = builder.build()
     }
-    val audio = choices(C.TRACK_TYPE_AUDIO)
-    val text = choices(C.TRACK_TYPE_TEXT)
+    val audio = remember(tracks) { choices(C.TRACK_TYPE_AUDIO) }
+    val text = remember(tracks) { choices(C.TRACK_TYPE_TEXT) }
+    val audioLabels = remember(audio) { audio.mapIndexed { index, track -> index to track.label } }
+    val subtitleLabels = remember(text) { text.mapIndexed { index, track -> index to track.label } }
+    val sourceLabels = remember(streams) {
+        streams.mapIndexed { index, source -> videoSourceLabel(index, source.quality.label, source.label, source.detail) }
+    }
     val resizeOptions = remember {
         listOf(
             androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT to "Tilpass (Original)",
@@ -175,13 +183,13 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         VideoPlayerControls(
             title = selection.title, subtitle = selection.episode?.let { "S${selection.season} · E$it" }, artwork = selection.artwork,
             positionMs = time, durationMs = duration, playing = playing,
-            audioTracks = audio.mapIndexed { index, track -> index to track.label },
+            audioTracks = audioLabels,
             selectedAudio = selected(audio, C.TRACK_TYPE_AUDIO),
             selectAudio = { changeTrack(audio, C.TRACK_TYPE_AUDIO, it) },
-            subtitleTracks = text.mapIndexed { index, track -> index to track.label },
+            subtitleTracks = subtitleLabels,
             selectedSubtitle = selected(text, C.TRACK_TYPE_TEXT),
             selectSubtitle = { changeTrack(text, C.TRACK_TYPE_TEXT, it) },
-            sources = streams.mapIndexed { index, source -> videoSourceLabel(index, source.quality.label, source.label, source.detail) },
+            sources = sourceLabels,
             selectedSource = sourceIndex, selectSource = selectSource,
             aspectRatioOptions = resizeOptions,
             selectedAspectRatio = resizeMode,

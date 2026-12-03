@@ -18,12 +18,27 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import no.aura.box.ui.Brand
+
+private val optionalMenuPages = setOf("Popular", "ComingSoon", "Photos")
 
 data class MenuEntry(val id: String, val label: String, val icon: ImageVector)
 
 class MenuOrder(private val store: KeyValueStore, private val key: String = "menu.order") {
     private var order by mutableStateOf(store.get(key).orEmpty().split('|').filter(String::isNotEmpty).distinct())
+
+    private val hiddenKey = "$key.hidden"
+    private var hidden by mutableStateOf(store.get(hiddenKey).orEmpty().split('|').filter { it in optionalMenuPages }.toSet())
+
+    fun isVisible(id: String): Boolean = id !in hidden
+
+    fun setVisible(id: String, visible: Boolean) {
+        if (id !in optionalMenuPages || isVisible(id) == visible) return
+        hidden = if (visible) hidden - id else hidden + id
+        store.put(hiddenKey, hidden.sorted().joinToString("|").ifEmpty { null })
+    }
 
     fun arrange(entries: List<MenuEntry>): List<MenuEntry> {
         val byId = entries.associateBy { it.id }
@@ -51,12 +66,29 @@ internal fun menuEntries(destinations: List<Destination>, plugins: List<AuraPlug
         plugins.map { MenuEntry("plugin:${it.key}", t(it.title), it.icon) }
 
 @Composable
-fun MenuEditor(order: MenuOrder, entries: List<MenuEntry>, onClose: () -> Unit) {
+fun MenuEditor(order: MenuOrder, entries: List<MenuEntry>, visibilityChoices: List<MenuEntry>, onClose: () -> Unit) {
     AlertDialog(
         onDismissRequest = onClose,
         title = { Text(t("Menu editor")) },
         text = {
             LazyColumn(Modifier.heightIn(max = 420.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (visibilityChoices.isNotEmpty()) {
+                    item("menu-visibility-heading") {
+                        Text(t("Show in menu"), Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleSmall)
+                    }
+                    itemsIndexed(visibilityChoices, key = { _, item -> "visibility:${item.id}" }) { _, item ->
+                        Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            Text(item.label, Modifier.weight(1f))
+                            Switch(checked = order.isVisible(item.id),
+                                onCheckedChange = { order.setVisible(item.id, it) },
+                                modifier = Modifier.menuVisibilityLabel(item.label))
+                        }
+                    }
+                    item("menu-order-heading") {
+                        Text(t("Menu order"), Modifier.padding(vertical = 6.dp), style = MaterialTheme.typography.titleSmall)
+                    }
+                }
                 itemsIndexed(order.arrange(entries), key = { _, item -> item.id }) { index, item ->
                     Surface(shape = RoundedCornerShape(12.dp), color = Color.White.copy(alpha = .06f)) {
                         Row(Modifier.fillMaxWidth().height(52.dp).padding(horizontal = 6.dp),
@@ -96,6 +128,8 @@ fun MenuEditor(order: MenuOrder, entries: List<MenuEntry>, onClose: () -> Unit) 
         dismissButton = { TextButton(order::reset) { Text(t("Reset order")) } },
     )
 }
+
+private fun Modifier.menuVisibilityLabel(label: String): Modifier = semantics { contentDescription = label }
 
 @Composable
 internal fun FloatingMenu(modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {

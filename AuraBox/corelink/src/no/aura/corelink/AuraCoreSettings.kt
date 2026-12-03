@@ -32,6 +32,7 @@ internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> Li
     var code by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<CoreDiscovery>>(emptyList()) }
     var message by remember { mutableStateOf("") }
+    var fingerprint by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var replacing by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -80,19 +81,25 @@ internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> Li
             OutlinedTextField(code, { code = it.filter { c -> c in '0'..'9' }.take(6) }, enabled = !busy, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 label = { Text("Sekssifret kode") })
+            if (client.supportsServerFingerprint) {
+                OutlinedTextField(fingerprint, { fingerprint = it.trim().take(44) }, Modifier.fillMaxWidth(),
+                    enabled = !busy, singleLine = true,
+                    label = { Text("AuraCores nøkkel") },
+                    supportingText = { Text("Kopier nøkkelen fra AuraCore-panelet for en lokal server med eget sertifikat.") })
+            }
             Row {
                 TextButton(enabled = !busy && address.isNotBlank() && code.length == 6, onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            message = when (val result = client.pair(address, code)) {
-                                is CoreResult.Ok -> { code = ""; replacing = false; "AuraCore er tilkoblet." }
+                            message = when (val result = client.pair(address, code, expectedFingerprint = fingerprint.takeIf { it.isNotEmpty() })) {
+                                is CoreResult.Ok -> { code = ""; fingerprint = ""; replacing = false; "AuraCore er tilkoblet." }
                                 is CoreResult.Error -> result.description
                             }
                         } finally { busy = false }
                     }
                 }) { Text(if (busy) "Venter …" else "Par med AuraCore") }
-                if (replacing) TextButton(enabled = !busy, onClick = { replacing = false; code = ""; message = "" }) { Text("Avbryt") }
+                if (replacing) TextButton(enabled = !busy, onClick = { replacing = false; code = ""; fingerprint = ""; message = "" }) { Text("Avbryt") }
             }
         }
         if (message.isNotBlank()) Text(message)

@@ -1,6 +1,7 @@
 package no.aura.launcher
 
 import no.aura.box.t
+import no.aura.corelink.CoreResult
 
 import android.net.Uri
 import androidx.compose.runtime.*
@@ -153,20 +154,20 @@ internal class AmcConnection(private val core: no.aura.corelink.AuraCoreClient) 
 
     suspend fun refresh(query: String = "") {
         val current = session ?: return
-        val base = current.server.address
-        val token = current.token
-        val path = if (query.isBlank()) "/api/v1/library/tracks?limit=100" else "/api/v1/library/search?q=${Uri.encode(query)}&limit=100"
-        val reply = http.send(MediaRequest("GET", base + path, mapOf("Authorization" to "Bearer $token")))
-        if (session !== current) return
-        if (reply.code == 401) {
-            expirePairing(current)
-            return
+        val path = if (query.isBlank()) "/tracks?limit=100" else "/search?q=${Uri.encode(query)}&limit=100"
+        val result = core.musicLibraryRequest(path)
+        val active = session ?: return
+        if (active.server.id != current.server.id || active.token != current.token) return
+        when (result) {
+            is CoreResult.Ok -> {
+                tracks = parseAmcTracks(JSONObject(result.data), core.routedBase(active.server.address))
+                message = null
+            }
+            is CoreResult.Error -> {
+                if (result.status == 401) expirePairing(active)
+                else message = result.description
+            }
         }
-        val body = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (reply.code in 200..299 && body != null) {
-            tracks = parseAmcTracks(body, base)
-            message = null
-        } else message = "Kunne ikke hente musikkbiblioteket."
     }
 
     suspend fun discoverMusic(query: String) {

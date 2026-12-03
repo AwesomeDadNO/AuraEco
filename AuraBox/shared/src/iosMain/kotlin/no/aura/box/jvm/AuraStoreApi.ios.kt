@@ -40,21 +40,11 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
 
     private data class Installed(val url: String, val manifest: String, val id: String, val title: String, val pages: List<AuraPluginPage>)
 
-    private fun manifestUrl(raw: String): Url? {
-        val text = raw.trim().let { if (it.startsWith("stremio://", true)) "https://" + it.drop(10) else it }
-        if (text.length > 8192 || !text.startsWith("https://", ignoreCase = true) || text.any { it.isWhitespace() || it == '\\' }) return null
-        return runCatching { Url(text) }.getOrNull()?.takeIf {
-            it.host.matches(Regex("[a-zA-Z0-9.-]+\\.[a-zA-Z]{2,}")) &&
-                !it.host.endsWith(".localhost", true) && !it.host.endsWith(".local", true) &&
-                it.user == null && it.password == null && it.fragment.isEmpty()
-        }
-    }
-
     private fun candidate(rawUrl: String, manifest: String): Installed? {
-        val url = manifestUrl(rawUrl) ?: return null
+        val url = publicPluginUrl(rawUrl, acceptStremio = true) ?: return null
         val root = pluginJson(manifest) ?: return null
         val id = pluginText(root["id"], 120)?.takeIf { it.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")) } ?: return null
-        if (id == AuraIptvId && url.toString() != AuraIptvUrl) return null
+        OfficialPluginUrls[id]?.let { official -> if (url.toString() != official) return null }
         val name = pluginText(root["name"], 80) ?: return null
         if ("schemaVersion" in root && root["schemaVersion"] != 1.0) return null
         if (pluginText(root["version"], 50)?.matches(Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][A-Za-z0-9.+-]+)?")) != true) return null
@@ -81,7 +71,7 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     }
 
     actual val pages get() = plugins.filter { keyOf(it) !in disabled }.flatMap { it.pages }.distinctBy { it.key }.sortedBy { it.order }
-    actual suspend fun pageDocument(endpoint: String) = publicPluginPage(endpoint)
+    actual suspend fun pageDocument(endpoint: String) = iosStoreJson(endpoint)
 
     actual fun installed(id: String) = plugins.any { it.id == id && keyOf(it) !in disabled }
     actual val installedCount get() = plugins.size + if (demo) 1 else 0
@@ -122,6 +112,10 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
                     val settings = AuraStreamsProfileSettings(activePrefs)
                     PluginSettingsContent(id, "", { settings.load() }, settings::save)
                 }
+                AuraHomeId -> {
+                    val settings = AuraHomeProfileSettings(activePrefs)
+                    PluginSettingsContent(id, "", { settings.load() }, settings::save)
+                }
                 "no.aura.iptv" -> {
                     val settings = AuraIptvProfileSettings(activePrefs)
                     PluginSettingsContent(id, "", { settings.load() }, { settings.save(it) to null })
@@ -147,9 +141,9 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
                 if (request == 0) return@LaunchedEffect
                 fetching = true
                 failure = false
-                val url = manifestUrl(input)?.toString()
+                val url = publicPluginUrl(input, acceptStremio = true)?.toString()
                 preview = url?.let { address ->
-                    val answer = publicPluginPage(address)
+                    val answer = iosStoreJson(address)
                     answer?.let { candidate(address, it) }?.takeIf { it.pages.isNotEmpty() }
                 }
                 failure = preview == null
@@ -161,6 +155,12 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
                     Text("AuraLive / IPTV")
                     OutlinedButton({
                         failure = candidate(AuraIptvUrl, AuraIptvManifest)?.let { save(plugins + it) } != true
+                    }) { Text(t("Install")) }
+                }
+                if (plugins.none { it.id == AuraHomeId }) {
+                    Text("AuraHome · " + t("Smart home"))
+                    OutlinedButton({
+                        failure = candidate(AuraHomeUrl, AuraHomeManifest)?.let { save(plugins + it) } != true
                     }) { Text(t("Install")) }
                 }
                 Text(t("Installed") + " (" + installedCount + ")")

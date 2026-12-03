@@ -9,6 +9,8 @@ import androidx.compose.ui.unit.Density
 import no.aura.box.I18n
 import no.aura.box.Language
 import no.aura.box.t
+import no.aura.box.ui.LocalAuraAppearance
+import no.aura.box.ui.auraBackdrop
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -97,7 +99,7 @@ internal fun SettingsPanel(
         properties = DialogProperties(usePlatformDefaultWidth = false)) {
         CompositionLocalProvider(LocalDensity provides Density(density.density * .82f, density.fontScale),
             no.aura.box.ui.LocalStrongDpadFocus provides true) {
-            Column(Modifier.fillMaxSize().background(Night).padding(horizontal = 30.dp, vertical = 22.dp),
+            Column(Modifier.fillMaxSize().auraBackdrop(LocalAuraAppearance.current).padding(horizontal = 30.dp, vertical = 22.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp)) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically) {
@@ -222,7 +224,7 @@ internal fun SettingsPanel(
                                     }
                                     if (owner) {
                                         val flags = modules.flags
-                                        val enabledModules = listOf(flags.amp, flags.auraHome, flags.anime, flags.live).count { it }
+                                        val enabledModules = listOf(flags.amp, flags.auraLibrary, flags.anime, flags.live).count { it }
                                         val core = auraCore?.server
                                         item { SettingsHeading(t("Quick status")) }
                                         item {
@@ -239,7 +241,7 @@ internal fun SettingsPanel(
                                             SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
                                             SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
                                             SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
-                                            SettingsToggle("AuraHome", modules.flags.auraHome, modules::setAuraHome)
+                                            SettingsToggle("AuraLibrary", modules.flags.auraLibrary, modules::setAuraLibrary)
                                             Text(t("Requires AuraCore"), color = SettingsMuted, fontSize = 13.sp)
                                         }
                                     }

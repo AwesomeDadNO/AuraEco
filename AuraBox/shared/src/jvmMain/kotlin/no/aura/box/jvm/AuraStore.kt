@@ -1,7 +1,6 @@
 package no.aura.box.jvm
 
-import no.aura.box.AuraIptvId
-import no.aura.box.AuraIptvUrl
+import no.aura.box.OfficialPluginUrls
 import no.aura.box.AuraPluginPage
 import no.aura.box.manifestPages
 
@@ -97,7 +96,7 @@ internal object StoreDemo {
 }
 
 internal class AuraStore(
-    private val prefs: JvmPrefs,
+    internal val prefs: JvmPrefs,
     private val fetch: suspend (String) -> String?,
     private val relay: (String) -> String = { it },
     private val stremioRelay: (String) -> String = relay,
@@ -386,8 +385,7 @@ internal class AuraStore(
     }
 
     private fun validatedPages(manifest: HttpUrl, root: Map<String, Any?>, id: String): List<AuraPluginPage>? {
-        val official = storeUrl(AuraIptvUrl)!!
-        if (id == AuraIptvId && manifest != official) return null
+        OfficialPluginUrls[id]?.let { official -> if (manifest != storeUrl(official)) return null }
         val base = manifest.newBuilder().removePathSegment(manifest.pathSize - 1).query(null).build().toString().trimEnd('/')
         return manifestPages(root, manifest.origin(), id, base)
     }

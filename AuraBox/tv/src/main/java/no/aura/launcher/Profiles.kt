@@ -35,14 +35,15 @@ import no.aura.box.ProfileAvatarCount
 import no.aura.box.ProfileAvatarPicker
 import no.aura.box.ProfileStatsCards
 import org.json.JSONObject
-import java.security.SecureRandom
 import java.util.Locale
 import java.time.LocalDate
 import no.aura.box.localId
 import no.aura.box.t
 import java.util.UUID
-import javax.crypto.SecretKeyFactory
-import javax.crypto.spec.PBEKeySpec
+import no.aura.box.PinAttempts
+import no.aura.box.jvm.newPortableParentalPin
+import no.aura.box.jvm.validProfilePin
+import no.aura.box.jvm.verifyPortableParentalPin
 
 internal val LocalProfiles = staticCompositionLocalOf<Profiles?> { null }
 
@@ -57,6 +58,9 @@ internal class Profiles(private val context: Context) {
     private var children by mutableStateOf(users.keys.filter { prefs.getBoolean("child_$it", false) }.toSet())
     private var avatars by mutableStateOf(users.keys.associateWith { prefs.getInt("avatar_$it", 0) })
     private val pinVault = no.aura.cortex.AndroidKeystoreStorage(context, "aura_profile_pin")
+    private val pinAttempts = PinAttempts({ prefs.getString(it, null) }, { key, value ->
+        prefs.edit().putString(key, value).apply()
+    })
     var hasPin by mutableStateOf(prefs.contains("pin_hash") || pinVault.get("parental") != null)
         private set
     var restoreRevision by mutableIntStateOf(0)
@@ -180,7 +184,9 @@ internal class Profiles(private val context: Context) {
     }
 
     private fun verifyPersonalPin(id: String, pin: String): Boolean = runCatching {
-        pinVault.get("profile_$id")?.let { no.aura.box.jvm.verifyPortableParentalPin(it, pin) } == true
+        val key = "profile_$id"
+        val verifier = pinVault.get(key) ?: return false
+        verifyPinVerifier(key, verifier, pin)
     }.getOrDefault(false)
 
     fun savePersonalPin(id: String, current: String, next: String?): Boolean {
@@ -190,19 +196,13 @@ internal class Profiles(private val context: Context) {
             pinVault.remove(key)
             return pinVault.get(key) == null
         }
-        if (!next.matches(Regex("[0-9]{4,8}"))) return false
-        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
-        val verifier = "pbkdf2:${salt.toHexString()}:${hash(next, salt).toHexString()}"
-        pinVault.put(key, verifier)
-        return pinVault.get(key) == verifier
+        return savePinVerifier(key, next)
     }
 
     fun savePin(pin: String, current: String): Boolean {
-        if (!mayCreate() || !pin.matches(Regex("[0-9]{4,8}")) || (hasPin && !verifyPin(current))) return false
-        val salt = ByteArray(16).also(SecureRandom()::nextBytes)
-        prefs.edit().putString("pin_salt", Base64.encodeToString(salt, Base64.NO_WRAP))
-            .putString("pin_hash", Base64.encodeToString(hash(pin, salt), Base64.NO_WRAP)).apply()
-        pinVault.remove("parental")
+        if (!mayCreate() || !validProfilePin(pin) || (hasPin && !verifyPin(current))) return false
+        if (!savePinVerifier("parental", pin)) return false
+        prefs.edit().remove("pin_salt").remove("pin_hash").apply()
         hasPin = true
         return true
     }
@@ -217,18 +217,32 @@ internal class Profiles(private val context: Context) {
     fun importParentalPin(verifier: String): Boolean {
         if (!mayCreate() || hasPin || !no.aura.box.isPortableParentalPin(verifier)) return false
         pinVault.put("parental", verifier)
-        hasPin = true
-        return true
+        hasPin = pinVault.get("parental") == verifier
+        return hasPin
     }
 
-    private fun hash(pin: String, salt: ByteArray): ByteArray {
-        val spec = PBEKeySpec(pin.toCharArray(), salt, 100_000, 256)
-        return try { SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded }
-        finally { spec.clearPassword() }
+    private fun savePinVerifier(key: String, pin: String): Boolean = runCatching {
+        if (!validProfilePin(pin)) return false
+        val verifier = newPortableParentalPin(pin)
+        pinVault.put(key, verifier)
+        pinVault.get(key) == verifier
+    }.getOrDefault(false)
+
+    private fun verifyPinVerifier(key: String, verifier: String, pin: String) = pinAttempts.verify(key) {
+        if (!verifyPortableParentalPin(verifier, pin)) return@verify false
+        if (!verifier.startsWith("pbkdf2:")) savePinVerifier(key, pin)
+        if (key == "parental" && prefs.contains("pin_hash")) {
+            runCatching {
+                if (pinVault.get(key) == null) pinVault.put(key, verifier)
+                if (pinVault.get(key) != null) prefs.edit().remove("pin_salt").remove("pin_hash").apply()
+            }
+        }
+        true
     }
 
     private fun verifyPin(pin: String): Boolean = runCatching {
-        parentalPinVerifier()?.let { no.aura.box.jvm.verifyPortableParentalPin(it, pin) } == true
+        val verifier = parentalPinVerifier() ?: return false
+        verifyPinVerifier("parental", verifier, pin)
     }.getOrDefault(false)
 
     private var appearanceRevision by mutableIntStateOf(0)
@@ -544,7 +558,10 @@ internal fun ProfileControls(profiles: Profiles, manage: Boolean, startup: Boole
         if (!profiles.hasPin && profiles.mayCreate()) Pill(t("Add profile")) { editing = "" }
     } else Column(Modifier.heightIn(max = 460.dp).verticalScroll(scroll),
         verticalArrangement = Arrangement.spacedBy(9.dp)) {
-        if (!manage) Pill(t("My profile")) { stats = profiles.active }
+        if (!manage) {
+            Pill(t("My profile")) { stats = profiles.active }
+            ProfileAppearanceField(profiles.appearance(profiles.active)) { profiles.setAppearance(profiles.active, it) }
+        }
         ordered.forEachIndexed { index, (id, label) ->
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                 ProfileAvatar(profiles.avatar(id))

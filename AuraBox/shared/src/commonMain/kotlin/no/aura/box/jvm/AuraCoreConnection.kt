@@ -37,8 +37,7 @@ internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
         // A new IP address for the AuraCore machine: find the same server again instead of losing the pairing.
         discover = { findAuraCore() },
         // HTTPS on the home network, checked against the key remembered when pairing.
-        trust = if (no.aura.compat.AuraTrust.supported) no.aura.compat.AuraTrust::add else null,
-        mediaOverTls = no.aura.compat.AuraTrust.mediaOverTls)
+        trust = if (no.aura.compat.AuraTrust.supported) no.aura.compat.AuraTrust::setPin else null)
 }
 
 internal suspend fun findAuraCore(): List<CoreDiscovery> =

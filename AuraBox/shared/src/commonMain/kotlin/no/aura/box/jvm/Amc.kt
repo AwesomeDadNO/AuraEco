@@ -11,6 +11,7 @@ import kotlinx.coroutines.IO
 import no.aura.compat.System
 
 import no.aura.box.t
+import no.aura.corelink.CoreResult
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -168,20 +169,20 @@ internal class AmcConnection(private val core: no.aura.corelink.AuraCoreClient) 
 
     suspend fun refresh(query: String = "") {
         val current = session ?: return
-        val base = core.routedBase(current.server.address)
-        val token = current.token
-        val path = if (query.isBlank()) "/api/v1/library/tracks?limit=100" else "/api/v1/library/search?q=${enc(query)}&limit=100"
-        val reply = http.send(MediaRequest("GET", base + path, mapOf("Authorization" to "Bearer $token")))
-        if (session !== current) return
-        if (reply.code == 401) {
-            expirePairing(current)
-            return
+        val path = if (query.isBlank()) "/tracks?limit=100" else "/search?q=${enc(query)}&limit=100"
+        val result = core.musicLibraryRequest(path)
+        val active = session ?: return
+        if (active.server.id != current.server.id || active.token != current.token) return
+        when (result) {
+            is CoreResult.Ok -> {
+                tracks = parseAmcTracks(JSONObject(result.data), core.routedBase(active.server.address))
+                message = null
+            }
+            is CoreResult.Error -> {
+                if (result.status == 401) expirePairing(active)
+                else message = result.description
+            }
         }
-        val body = reply.body?.let { runCatching { JSONObject(it) }.getOrNull() }
-        if (reply.code in 200..299 && body != null) {
-            tracks = parseAmcTracks(body, base)
-            message = null
-        } else message = t("Could not load the music library.")
     }
 
     suspend fun discoverMusic(query: String) {
@@ -352,12 +353,11 @@ internal class AmcConnection(private val core: no.aura.corelink.AuraCoreClient) 
 
     private suspend fun libraryJson(path: String): JSONObject? {
         val current = session ?: return null
-        val base = core.routedBase(current.server.address)
-        val token = current.token
-        val reply = http.send(MediaRequest("GET", base + path, mapOf("Authorization" to "Bearer $token")))
-        if (session !== current) return null
-        if (reply.code == 401) { expirePairing(current); return null }
-        return reply.body?.takeIf { reply.code in 200..299 }?.let { runCatching { JSONObject(it) }.getOrNull() }
+        val result = core.musicLibraryRequest(path.removePrefix("/api/v1/library"))
+        val active = session ?: return null
+        if (current.server.id != active.server.id || current.token != active.token) return null
+        if (result is CoreResult.Error && result.status == 401) expirePairing(active)
+        return (result as? CoreResult.Ok)?.let { JSONObject(it.data) }
     }
 
     private val audioRelay = StreamProxy()

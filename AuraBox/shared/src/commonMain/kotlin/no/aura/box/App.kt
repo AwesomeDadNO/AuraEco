@@ -64,11 +64,10 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
     Music("AuraAmp", "AuraAmp", AuraAmpGlyph),
     Anime("Anime", "Anime", AnimeHeadIcon),
     Servers("Media servers", "Servers", Icons.Rounded.Dns),
-    CoreMedia("AuraCore library", "AuraCore", Icons.Rounded.VideoLibrary),
+    CoreMedia("AuraLibrary", "AuraLibrary", Icons.Rounded.VideoLibrary),
     Photos("Photos", "Photos", Icons.Rounded.PhotoLibrary),
     List("My List", "List", Icons.Rounded.Bookmark),
     Likes("Liked", "Liked", Icons.Rounded.Favorite),
-    SmartHome("Smart home", "Smart home", Icons.Rounded.Lightbulb),
     Apps("All apps", "Apps", Icons.Rounded.Apps),
     Settings("Settings", "Settings", Icons.Rounded.Settings),
     More("More", "More", Icons.Rounded.Menu);
@@ -77,15 +76,22 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
 }
 
 /** Pages this device has. t("All apps") only where the platform can list and start apps. */
-internal fun visibleDestinations(platform: AuraPlatform, ampEnabled: Boolean = true, animeEnabled: Boolean = true, auraHomeEnabled: Boolean = true): List<Destination> =
+internal fun visibleDestinations(platform: AuraPlatform, ampEnabled: Boolean = true, animeEnabled: Boolean = true, auraLibraryEnabled: Boolean = true): List<Destination> =
     Destination.entries.filter {
         it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
             (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
-            (it != Destination.CoreMedia || platform.extensions?.hasAuraCoreMedia == true) &&
+            (it != Destination.CoreMedia || auraLibraryEnabled && platform.extensions?.hasAuraCoreMedia == true) &&
             (it != Destination.Photos || platform.extensions?.hasAuraCorePhotos == true) &&
-            (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled) &&
-            (it != Destination.SmartHome || auraHomeEnabled && platform.extensions?.smartHome != null)
+            (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled)
     }
+
+/** Register the shared image loader before any app screen requests an image. */
+@Composable
+fun ConfigureAuraImages() {
+    setSingletonImageLoaderFactory { context ->
+        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
+    }
+}
 
 /** The whole AuraBox app. Each platform's entry point (window, activity, view controller) calls this. */
 @Composable
@@ -93,9 +99,7 @@ fun AuraBoxApp(
     platform: AuraPlatform, startPage: String? = null, homeRequest: Int = 0,
     onAppearanceChanged: (AuraAppearance) -> Unit = {},
 ) {
-    setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
-    }
+    ConfigureAuraImages()
     CompositionLocalProvider(LocalPlatform provides platform, LocalContentColor provides Color.White) {
         MaterialTheme(colorScheme = darkColorScheme(primary = Orange, background = Night, surface = SurfaceColor),
             typography = Typography().let { defaults ->
@@ -142,9 +146,6 @@ fun SharedAuraAmpSidebar(platform: AuraPlatform) {
 @Composable
 fun SharedAuraAmp(platform: AuraPlatform, modifier: Modifier = Modifier, query: String = "",
     openSettings: () -> Unit) {
-    setSingletonImageLoaderFactory { context ->
-        ImageLoader.Builder(context).components { add(KtorNetworkFetcherFactory(httpClient = { no.aura.compat.Http.images })) }.crossfade(true).build()
-    }
     CompositionLocalProvider(LocalPlatform provides platform) {
         BoxWithConstraints(modifier.fillMaxSize()) {
             CompositionLocalProvider(LocalMetrics provides metricsFor(maxWidth, maxHeight)) {
@@ -190,7 +191,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     val weather = remember(platform) { LocalWeather(platform) }
     var animeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.anime") != "false") }
     var ampEnabled by remember(platform) { mutableStateOf(profileAllowsMusic && platform.store.get("module.amp") != "false") }
-    var auraHomeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.auraHome") != "false") }
+    var auraLibraryEnabled by remember(platform) { mutableStateOf(platform.store.get("module.auraLibrary") != "false") }
     var weatherReload by remember { mutableIntStateOf(0) }
     LaunchedEffect(platform.locationPermissionResult) { if (platform.locationPermissionResult == true) weatherReload++ }
     LaunchedEffect(weather, weatherReload) {
@@ -203,6 +204,13 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     LaunchedEffect(I18n.language) { genres = Catalog.genres(MediaType.TV) + Catalog.genres(MediaType.MOVIE) }
 
     val extensions = platform.extensions
+    // Smart home used to be the AuraHome module switch; it is now the official AuraHome plugin. Once per device:
+    // where the switch was on and AuraBox was already paired with AuraCore, install the plugin for the main profile.
+    LaunchedEffect(extensions) {
+        if (extensions == null || platform.store.get(AuraHomeMovedKey) != null) return@LaunchedEffect
+        val wasOn = platform.store.get("module.auraHome") != "false" && extensions.smartHome != null
+        if (!wasOn || extensions.adoptLegacySmartHome()) platform.store.put(AuraHomeMovedKey, "1")
+    }
     val sharedWatchlist = extensions?.localSharedWatchlist(remoteProfile).orEmpty()
     val savedForAlerts = library.saved + sharedWatchlist + extensions?.importedWatchlist.orEmpty() +
         extensions?.seriesInProgress.orEmpty() + library.watchedEpisodes.map { it.substringBefore(":s") }
@@ -217,17 +225,22 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     var query by remember { mutableStateOf("") }
     var genre by remember { mutableStateOf<Pair<WheelGenre, List<MediaType>>?>(null) }
     var homeGenre by remember { mutableIntStateOf(0) }
+    val myServices = remember(platform.store) { MyServices(platform.store) }
     val homeCategoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     val details = remember { mutableStateListOf<TmdbTitle>() }
 
-    val destinations = visibleDestinations(platform, ampEnabled, animeEnabled, auraHomeEnabled)
-    val menuDestinations = destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Servers, Destination.Settings) }
+    val availableDestinations = visibleDestinations(platform, ampEnabled, animeEnabled, auraLibraryEnabled)
     val menuOrder = remember(platform.store) { MenuOrder(platform.store) }
-    val menuItems = menuEntries(menuDestinations.sortedBy { if (it == Destination.Home) 0 else if (it == Destination.Likes) 1 else 2 }, pluginPages)
-    val orderedMenu = menuOrder.arrange(menuItems)
+    val destinations = availableDestinations.filter { menuOrder.isVisible(it.name) }
+    val excludedFromMenu = setOf(Destination.Movies, Destination.Shows, Destination.Servers, Destination.Settings)
+    val menuDestinations = destinations.filterNot { it in excludedFromMenu }
+    val menuItems = menuEntries(availableDestinations.filterNot { it in excludedFromMenu }
+        .sortedBy { if (it == Destination.Home) 0 else if (it == Destination.Likes) 1 else 2 }, pluginPages)
+    val orderedMenu = menuOrder.arrange(menuItems.filter { menuOrder.isVisible(it.id) })
     var editMenu by remember { mutableStateOf(false) }
     val searchFocus = remember { androidx.compose.ui.focus.FocusRequester() }
-    if (editMenu) MenuEditor(menuOrder, menuItems) { editMenu = false }
+    if (editMenu) MenuEditor(menuOrder, menuItems,
+        menuEntries(listOf(Destination.Popular, Destination.ComingSoon, Destination.Photos), emptyList())) { editMenu = false }
     LaunchedEffect(destinations, page) { if (page !in destinations && page !in setOf(Destination.Home, Destination.More)) page = Destination.Home }
     fun open(title: TmdbTitle) { details.add(title) }
     fun navigate(to: Destination) {
@@ -302,7 +315,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                     TitleDetails(shown, library, onRelated = ::open, onClose = { back() })
                                 }
                             }
-                            search -> SearchPage(query, { query = it }, ::open)
+                            search -> SearchPage(query, { query = it }, ::open, myServices)
                             g != null -> GenreBrowse(g.first, g.second, { genre = null }, ::open)
                             pluginPage != null -> key(pluginPage.key) {
                                 extensions?.PluginPage(pluginPage, onSettings = if (mayManagePlugins) ({
@@ -313,7 +326,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                             else -> when (page) {
                                 Destination.Home -> HomePage(catalog, genres, ampEnabled, library, { catalog = null; reload++ }, ::open,
                                     selectedGenre = homeGenre, categoryScroll = homeCategoryScroll,
-                                    selectGenre = { homeGenre = it })
+                                    selectGenre = { homeGenre = it }, myServices = myServices)
                                 Destination.Popular -> PopularPage(genres, library, ::open) { w, t -> genre = w to t }
                                 Destination.ComingSoon -> ComingSoonPage(genres, library, ::open)
                                 Destination.Movies -> MediaPage(MediaType.MOVIE, genres, library, ::open) { w, t -> genre = w to t }
@@ -325,12 +338,11 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 Destination.Servers -> platform.extensions?.ServersPage(::open) { navigate(Destination.Settings) }
                                 Destination.List -> SavedPage(t("My List"), library.saved + sharedWatchlist + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open, watchlist = true, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
-                                Destination.SmartHome -> no.aura.box.ui.SmartHomePage(platform.extensions?.smartHome)
                                 Destination.Apps -> platform.apps?.let { AppsPage(it) }
-                                Destination.Settings -> SettingsPage(platform, weather, ampEnabled, animeEnabled, auraHomeEnabled,
-                                    onAuraHomeEnabled = { enabled ->
-                                        auraHomeEnabled = enabled
-                                        platform.store.put("module.auraHome", enabled.toString())
+                                Destination.Settings -> SettingsPage(platform, weather, ampEnabled, animeEnabled, auraLibraryEnabled,
+                                    onAuraLibraryEnabled = { enabled ->
+                                        auraLibraryEnabled = enabled
+                                        platform.store.put("module.auraLibrary", enabled.toString())
                                     },
                                     onAnimeEnabled = { animeEnabled = it; platform.store.put("module.anime", it.toString()) },
                                     onAmpEnabled = { enabled ->
@@ -398,13 +410,14 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 if (!ext.videoExpanded && !ext.musicExpanded && platform.device != Device.TV)
                     ext.RemoteButton(if (metrics.compact) 80.dp else 0.dp)
                 ext.ConnectPrompts()
-                if (auraHomeEnabled) no.aura.box.ui.DoorbellAlert(ext.smartHome)
+                if (ext.smartHomeDoorbell) no.aura.box.ui.DoorbellAlert(ext.smartHome)
             }
         }
     }
 }
 
 internal val SideMenuWidth = 264.dp
+internal const val AuraHomeMovedKey = "module.auraHome.plugin"
 
 @Composable
 internal fun SideMenu(destinations: List<Destination>, current: Destination?, navigate: (Destination) -> Unit, homeLabel: String = Destination.Home.label,

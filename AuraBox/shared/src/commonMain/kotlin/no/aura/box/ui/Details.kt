@@ -73,10 +73,20 @@ internal fun TitleDetails(
     val uri = LocalUriHandler.current
     var details by remember(item.ref) { mutableStateOf<TmdbResult<TmdbDetails>?>(null) }
     var availability by remember(item.ref) { mutableStateOf<Availability?>(null) }
+    val extensions = LocalPlatform.current.extensions
+    val resumeEpisode = if (allowPlayback) extensions?.resumeEpisode(item.ref) else null
+    var episodeChosen by remember(item.ref) { mutableStateOf(false) }
     var selectedSeason by remember(item.ref) { mutableIntStateOf(1) }
     var selectedEpisode by remember(item.ref) { mutableIntStateOf(1) }
     var episodes by remember(item.ref, selectedSeason) { mutableStateOf<TmdbResult<List<TmdbEpisode>>?>(null) }
     var episodePrompt by remember(item.ref) { mutableStateOf<Pair<Int, TmdbEpisode>?>(null) }
+    LaunchedEffect(item.ref, resumeEpisode) {
+        if (!episodeChosen && resumeEpisode != null) {
+            selectedSeason = resumeEpisode.first
+            selectedEpisode = resumeEpisode.second
+            episodeChosen = true
+        }
+    }
     LaunchedEffect(item.ref) { details = Catalog.details(item.ref) }
     LaunchedEffect(item.ref, allowDetails == null) { if (allowDetails == null) availability = Catalog.availability(item.ref, "NO") }
     LaunchedEffect(item.ref, selectedSeason, item.ref.type) {
@@ -91,7 +101,6 @@ internal fun TitleDetails(
         }
         return
     }
-    val extensions = LocalPlatform.current.extensions
     val auraProfile = no.aura.box.LocalAuraRemoteProfile.current
     val history = LocalPlatform.current.store
 
@@ -158,24 +167,6 @@ internal fun TitleDetails(
                     }
                 }
             }
-            item("actions") {
-                FlowRow(Modifier.padding(horizontal = metrics.gutter), horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    val trailer = d?.trailerKey
-                    if (allowDetails == null && trailer != null) Pill(t("Watch trailer"), Icons.Outlined.PlayArrow, primary = true) {
-                        runCatching { uri.openUri("https://www.youtube.com/watch?v=$trailer") }
-                    }
-                    val saved = item.ref.key in library.saved
-                    Pill(if (saved) t("In My List") else t("My List"), if (saved) Icons.Outlined.Check else Icons.Outlined.Add) {
-                        library.toggleSaved(item.ref.key)
-                        if (!saved) extensions?.watchlistAdded(item.ref)
-                    }
-                    val liked = item.ref.key in library.liked
-                    Pill(if (liked) t("Liked") else t("Like"), if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder) { library.toggleLiked(item.ref.key) }
-                    if (allowDetails == null) d?.imdbId?.let { id -> Pill("IMDb", Icons.Outlined.OpenInNew) { runCatching { uri.openUri("https://www.imdb.com/title/$id/") } } }
-                    if (device == Device.TV || allowDetails != null) Pill(t("Back"), Icons.AutoMirrored.Outlined.ArrowBack, onClick = onClose)
-                }
-            }
             if (allowPlayback) extensions?.let { ext ->
                 item("watch") {
                     val selected = (episodes as? TmdbResult.Ok)?.value?.firstOrNull { it.number == selectedEpisode }
@@ -188,6 +179,24 @@ internal fun TitleDetails(
                             artwork = d?.posterPath?.let { TmdbImages.url(TmdbImages.DETAIL_POSTER, it) },
                         )
                     }
+                }
+            }
+            item("actions") {
+                FlowRow(Modifier.padding(horizontal = metrics.gutter), horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    val trailer = d?.trailerKey
+                    if (allowDetails == null && trailer != null) Pill(t("Watch trailer"), Icons.Outlined.PlayArrow) {
+                        runCatching { uri.openUri("https://www.youtube.com/watch?v=$trailer") }
+                    }
+                    val saved = item.ref.key in library.saved
+                    Pill(if (saved) t("In My List") else t("My List"), if (saved) Icons.Outlined.Check else Icons.Outlined.Add) {
+                        library.toggleSaved(item.ref.key)
+                        if (!saved) extensions?.watchlistAdded(item.ref)
+                    }
+                    val liked = item.ref.key in library.liked
+                    Pill(if (liked) t("Liked") else t("Like"), if (liked) Icons.Outlined.Favorite else Icons.Outlined.FavoriteBorder) { library.toggleLiked(item.ref.key) }
+                    if (allowDetails == null) d?.imdbId?.let { id -> Pill("IMDb", Icons.Outlined.OpenInNew) { runCatching { uri.openUri("https://www.imdb.com/title/$id/") } } }
+                    if (device == Device.TV || allowDetails != null) Pill(t("Back"), Icons.AutoMirrored.Outlined.ArrowBack, onClick = onClose)
                 }
             }
             val failure = details as? TmdbResult.Failure
@@ -218,10 +227,11 @@ internal fun TitleDetails(
             }
             if (allowPlayback && d != null && d.ref.type == MediaType.TV && (d.seasons ?: 0) > 0) item("seasons") {
                 Seasons(d, library, episodes, selectedSeason, selectedEpisode, LocalPlatform.current.hasMouse,
-                    onSeason = { selectedSeason = it; selectedEpisode = 1 },
-                    onEpisode = { selectedEpisode = it },
+                    onSeason = { episodeChosen = true; selectedSeason = it; selectedEpisode = 1 },
+                    onEpisode = { episodeChosen = true; selectedEpisode = it },
                     onTouchPlay = { episodePrompt = selectedSeason to it },
                     onDirectPlay = { ep ->
+                        episodeChosen = true
                         selectedEpisode = ep.number
                         extensions?.playEpisode(item.ref, d.title, d.year ?: item.year, selectedSeason,
                             ep.number, ep.name, d.posterPath?.let { path -> TmdbImages.url(TmdbImages.DETAIL_POSTER, path) }, history, syncSimkl = extensions.syncSimklPlayback, auraProfile = auraProfile)
@@ -256,6 +266,7 @@ internal fun TitleDetails(
                 confirmButton = {
                     TextButton(onClick = {
                         selectedSeason = seasonNumber
+                        episodeChosen = true
                         selectedEpisode = ep.number
                         extensions?.playEpisode(item.ref, d?.title ?: item.title, d?.year ?: item.year, seasonNumber,
                             ep.number, ep.name, d?.posterPath?.let { TmdbImages.url(TmdbImages.DETAIL_POSTER, it) }, history, syncSimkl = extensions.syncSimklPlayback, auraProfile = auraProfile)

@@ -153,20 +153,4 @@ internal object AuraStoreNetwork {
     }
 }
 
-internal fun publicStoreAddress(address: InetAddress): Boolean {
-    val bytes = address.address.map { it.toInt() and 255 }
-    val (a, b, c) = bytes
-    if (bytes.size == 4) return when {
-        a == 0 || a == 10 || a == 127 || a >= 224 -> false
-        a == 100 && b in 64..127 -> false
-        a == 169 && b == 254 -> false
-        a == 172 && b in 16..31 -> false
-        a == 192 && (b == 168 || b == 0 && c in setOf(0, 2) || b == 88 && c == 99) -> false
-        a == 198 && (b in 18..19 || b == 51 && c == 100) -> false
-        a == 203 && b == 0 && c == 113 -> false
-        else -> true
-    }
-    return a in 0x20..0x3f &&
-        !(a == 0x20 && b == 0x01 && (c <= 1 || c == 0x0d && bytes[3] == 0xb8)) &&
-        !(a == 0x20 && b == 0x02) && !(a == 0x3f && b == 0xff)
-}
+internal fun publicStoreAddress(address: InetAddress): Boolean = publicStoreAddress(address.address)

@@ -8,8 +8,8 @@ AuraBox og AuraOS finner filmer og serier og lar brukeren velge hvor de skal spi
 
 | Type | Hvordan den legges til | Eksempel |
 | --- | --- | --- |
-| Innebygd modul | Aktiveres med eksisterende modulbryter. Appen eier funksjonen og viser eventuelle krav. | AuraAmp, AuraSports, AuraHome. AuraHome krever AuraCore. |
-| Offisiell plugin | Velges fra en Aura-kontrollert katalog. Installeres med samme manifest og klient som andre JSON-plugins. | Åpen demonstrasjonskilde. |
+| Innebygd modul | Aktiveres med eksisterende modulbryter. Appen eier funksjonen og viser eventuelle krav. | AuraAmp, AuraSports. |
+| Offisiell plugin | Velges fra en Aura-kontrollert katalog. Installeres med samme manifest og klient som andre JSON-plugins. | Åpen demonstrasjonskilde, AuraLive / IPTV og AuraHome (smarthjem, krever AuraCore). |
 | Egen plugin | Administrator importerer en HTTPS-lenke til manifestet i appen. QR-kode kan brukes som transport for samme lenke. | En tjeneste brukeren selv drifter, eller en uoffisiell plugin fra en tredjepart. |
 
 En plugin kan starte med statiske JSON-filer eller generere svar dynamisk. AuraBox kjører ingen plugin-kode. Merket **Offisiell** kommer fra Aura-katalogen eller appens innebygde register. Et importert manifest kan ikke tildele seg dette merket.
@@ -83,13 +83,15 @@ Legg til `aura.page` i et AuraStore- eller Stremio-manifest for å vise et menyp
 }
 ```
 
-Plasser objektet ovenfor under nøkkelen `aura`. Bruk små bokstaver, sifre, bindestrek eller understrek i `route`, med en bokstav først. Tillatte ikoner er `Apps`, `TV`, `Sensors`, `Movie`, `Music`, `Sports` og `Star`. `order` er et heltall fra 0 til 1000 (standard 100).
+Plasser objektet ovenfor under nøkkelen `aura`. Bruk små bokstaver, sifre, bindestrek eller understrek i `route`, med en bokstav først. Tillatte ikoner er `Apps`, `TV`, `Sensors`, `Movie`, `Music`, `Sports`, `Star` og `Home`. `order` er et heltall fra 0 til 1000 (standard 100).
 
 `path` peker på JSON hos manifestets origin. En Stremio-plugin kan alternativt deklarere en katalog med `id` lik `route`. Appen henter da `catalog/{type}/{id}.json` relativt til mappen der manifestet ligger.
 
 Side-JSON kan inneholde `description` og en liste `items`. Hvert element har `title` og kan ha `description`, `image`, `stream` og `group`. Angi bilde og strøm med sti på samme origin. Stremio-kataloger kan returnere `metas` med `name` og `poster`. `catalog_rows` fordeler elementer i horisontale rader etter `group`. `grid` viser kort i rutenett. `channels_epg` viser kanalkort med kategorier og feltene `now` og `next` for programinformasjon. Et element med gyldig `stream` kan åpnes i avspilleren.
 
 AuraIPTV bruker sin egen kanal- og programguide med M3U/M3U8, Xtream og HDHomeRun fra brukerens profil.
+
+AuraHome (`no.aura.home`) er smarthjem fra AuraCore som offisiell plugin. AuraBox tegner siden selv (rom, lys, scener, kameraer og ringeklokke), og manifestet legger bare til menypunktet og fanen under **Innstillinger → Plugins**, der varsel fra ringeklokken slås av og på per profil. Bare den offisielle manifestadressen kan bruke ID-ene til AuraIPTV og AuraHome. Den gamle modulbryteren AuraHome er borte: der den var på og enheten allerede var koblet til AuraCore, installeres pluginen én gang for hovedprofilen. AuraAmp får ikke smarthjem; det kommer i en egen mobilapp.
 
 ### Oppslag
 

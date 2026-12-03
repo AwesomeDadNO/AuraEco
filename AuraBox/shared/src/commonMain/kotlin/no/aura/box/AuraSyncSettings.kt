@@ -13,6 +13,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
+import no.aura.os.v2.mediaserver.JsonOut
+import no.aura.os.v2.tmdb.Json
+import no.aura.os.v2.tmdb.obj
 
 @Composable
 fun AuraSyncSettings(
@@ -202,16 +205,29 @@ private fun ProfileSyncChoice(title: String, rows: List<AuraBackupProfile>, all:
         } }, confirmButton = { TextButton(onClick = close) { Text(t("Close")) } })
 }
 
-data class AuraPortableSettings(val language: Language, val amp: Boolean, val sports: Boolean, val anime: Boolean, val auraHome: Boolean = true) {
-    fun encode(): String = org.json.JSONObject().put("language", language.code).put("amp", amp)
-        .put("sports", sports).put("anime", anime).put("auraHome", auraHome).toString()
+data class AuraPortableSettings(val language: Language, val amp: Boolean, val sports: Boolean, val anime: Boolean, val auraHome: Boolean = true, val auraLibrary: Boolean? = null) {
+    fun encode(): String = JsonOut.write(buildMap {
+        put("language", language.code)
+        put("amp", amp)
+        put("sports", sports)
+        put("anime", anime)
+        put("auraHome", auraHome)
+        auraLibrary?.let { put("auraLibrary", it) }
+    })
 
     companion object {
         fun decode(value: String): AuraPortableSettings? {
-            val json = runCatching { org.json.JSONObject(value) }.getOrNull() ?: return null
-            val language = Language.entries.firstOrNull { it.code == json.optString("language") } ?: return null
-            if (listOf("amp", "sports", "anime").any { json.opt(it) !is Boolean }) return null
-            return AuraPortableSettings(language, json.optBoolean("amp"), json.optBoolean("sports"), json.optBoolean("anime"), json.optBoolean("auraHome", true))
+            val json = Json.parse(value).obj() ?: return null
+            val language = Language.entries.firstOrNull { it.code == json["language"] } ?: return null
+            val amp = json["amp"] as? Boolean ?: return null
+            val sports = json["sports"] as? Boolean ?: return null
+            val anime = json["anime"] as? Boolean ?: return null
+            val auraHome = when (val setting = json["auraHome"]) {
+                is Boolean -> setting
+                is String -> !setting.equals("false", ignoreCase = true)
+                else -> true
+            }
+            return AuraPortableSettings(language, amp, sports, anime, auraHome, json["auraLibrary"] as? Boolean)
         }
     }
 }

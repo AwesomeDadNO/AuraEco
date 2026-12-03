@@ -1,5 +1,7 @@
 package no.aura.box
 
+import kotlin.concurrent.Volatile
+
 /**
  * AuraStore's developer switch. Release builds never set [available], so they keep the v1 rule:
  * plugins only on public HTTPS domains. Debug and preview builds may show the switch, and with it on

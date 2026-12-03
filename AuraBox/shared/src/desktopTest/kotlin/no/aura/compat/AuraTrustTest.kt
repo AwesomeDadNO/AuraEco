@@ -13,7 +13,7 @@ import kotlin.io.encoding.Base64
 import kotlin.io.encoding.ExperimentalEncodingApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import kotlin.test.assertNull
 
 /** A stand-in AuraCore: its own self-signed certificate (a throwaway test key, valid for 127.0.0.1 only). */
 class AuraTrustTest {
@@ -37,17 +37,20 @@ class AuraTrustTest {
             val port = server.address.port
             // Not paired yet: a certificate nobody vouches for is refused, as before.
             assertEquals(0, Http.send("GET", "https://127.0.0.1:$port/api/v1/link/me").code)
-            AuraTrust.add("AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
+            val origin = "https://127.0.0.1:$port"
+            AuraTrust.setPin(origin, "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=")
             assertEquals(0, Http.send("GET", "https://127.0.0.1:$port/api/v1/link/me").code, "another key must not help")
-            // Paired with this key: Ktor (the same client as before), HttpURLConnection (players) and other names for the machine.
-            AuraTrust.add(pin)
+            // Both transports recognize the same paired HTTPS endpoint.
+            AuraTrust.setPin(origin, pin)
             assertEquals(200, Http.send("GET", "https://127.0.0.1:$port/api/v1/link/me").code)
-            assertEquals(200, Http.send("GET", "https://localhost:$port/api/v1/link/me").code)
+            assertEquals(0, Http.send("GET", "https://localhost:$port/api/v1/link/me").code)
+            assertNull(AuraTrust.pin("127.0.0.1", port + 1))
             val conn = URL("https://127.0.0.1:$port/api/v1/link/me").openConnection() as HttpsURLConnection
             assertEquals(200, conn.responseCode)
             conn.disconnect()
-            assertTrue(AuraTrust.trusts(pin))
+            assertEquals(pin, AuraTrust.pin("127.0.0.1", port))
         } finally {
+            AuraTrust.setPin("https://127.0.0.1:${server.address.port}", null)
             server.stop(0)
         }
     }

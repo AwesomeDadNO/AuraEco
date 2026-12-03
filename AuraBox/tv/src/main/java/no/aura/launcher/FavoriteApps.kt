@@ -98,7 +98,10 @@ internal fun FavoriteAppsRow(
 }
 
 @Composable
-internal fun EditFavoriteApps(apps: List<TvApp>?, favorites: List<String>, save: (List<String>) -> Unit, close: () -> Unit) {
+internal fun EditFavoriteApps(
+    apps: List<TvApp>?, favorites: List<String>, save: (List<String>) -> Unit,
+    onTop: Boolean, setOnTop: (Boolean) -> Unit, close: () -> Unit,
+) {
     val finish = remember { FocusRequester() }
     val available = apps.orEmpty()
     val byId = remember(available) { available.associateBy(TvApp::packageName) }
@@ -109,6 +112,10 @@ internal fun EditFavoriteApps(apps: List<TvApp>?, favorites: List<String>, save:
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Edit favorite apps"), Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
                 Pill(t("Done"), modifier = Modifier.focusRequester(finish), onClick = close)
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterButton(t("Above hero"), onTop) { setOnTop(true) }
+                FilterButton(t("Below hero"), !onTop) { setOnTop(false) }
             }
             LazyColumn(Modifier.fillMaxWidth().weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 item("ordered") { Text(t("On Home · use the arrows to reorder"), fontWeight = FontWeight.SemiBold) }

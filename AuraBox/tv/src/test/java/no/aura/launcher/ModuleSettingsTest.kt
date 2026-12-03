@@ -18,9 +18,16 @@ class ModuleSettingsTest {
     }
 
     @Test
-    fun `AuraHome is enabled by default and can be hidden`() {
-        assertTrue(Destination.SmartHome in visibleDestinations(ModuleFlags(), hasVideoServer = false))
-        assertFalse(Destination.SmartHome in visibleDestinations(ModuleFlags(auraHome = false), hasVideoServer = true))
+    fun `smart home is the AuraHome plugin, not a menu module`() {
+        assertTrue(Destination.entries.none { it.name == "SmartHome" })
+    }
+
+    @Test
+    fun `AuraLibrary defaults to on and returns home when disabled`() {
+        assertTrue(Destination.CoreMedia in visibleDestinations(ModuleFlags(), hasVideoServer = true))
+        val visible = visibleDestinations(ModuleFlags(auraLibrary = false), hasVideoServer = true)
+        assertFalse(Destination.CoreMedia in visible)
+        assertTrue(safeDestination(Destination.CoreMedia, visible) == Destination.Home)
     }
 
     @Test

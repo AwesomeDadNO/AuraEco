@@ -206,13 +206,13 @@ internal fun TitleDetails(
                                     }
                                     Row(Modifier.focusGroup(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                                         val label = when {
-                                            preferredServer != null -> no.aura.box.t("Play from %s", preferredServer.orEmpty())
-                                            savedPosition != null && episode != null -> "Fortsett S${season}E${episode.number}"
-                                            savedPosition != null -> "Fortsett"
+                                            savedPosition != null && episode != null -> "${t("Continue watching")} S${season}E${episode.number}"
+                                            savedPosition != null -> t("Continue watching")
+                                            preferredServer != null -> t("Play from %s", preferredServer.orEmpty())
                                             episode != null -> "Spill av S${season}E${episode.number}"
                                             else -> t("Play")
                                         }
-                                        val watchApp = installed.firstOrNull().takeUnless { isChild }
+                                        val watchApp = installed.firstOrNull().takeUnless { isChild || savedPosition != null }
                                         fun playInAuraBox() {
                                             val target = selection()
                                             pendingPlay = savedPosition?.let {
@@ -221,7 +221,7 @@ internal fun TitleDetails(
                                         }
 
                                         DetailPlay(
-                                            label = if (watchApp == null) label else t("Watch now on"),
+                                            label = if (watchApp == null) label else t("Open app:"),
                                             modifier = Modifier.focusRequester(primary).focusProperties {
                                                 left = nav
                                                 if (seasonCount > 0) down = firstSeason

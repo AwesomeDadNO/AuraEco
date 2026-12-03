@@ -35,7 +35,7 @@ internal class PluginProfiles(
         "auraiptv.xtream_pass", "auraiptv.hdhomerun_ip", "auraiptv.epg_url",
         "aurastreams.cachedOnly", "aurastreams.samsungFix", "aurastreams.maxResolution",
         "aurastreams.source.torrentio", "aurastreams.source.comet", "aurastreams.source.mediafusion",
-        "aurastreams.torrentioUrl") + listOf("torbox", "realdebrid", "alldebrid", "premiumize").map { "aurastreams.key.$it" }
+        "aurastreams.torrentioUrl", AuraHomeProfileSettings.DoorbellKey) + listOf("torbox", "realdebrid", "alldebrid", "premiumize").map { "aurastreams.key.$it" }
 
     fun prefs(id: String): JvmPrefs = object : JvmPrefs {
         override fun getString(key: String): String? {
@@ -232,7 +232,7 @@ internal class PluginProfiles(
     }
 
     private fun encode(values: Map<String, Field>): String = JsonOut.write(mapOf("version" to 1, "fields" to
-        values.toSortedMap().mapValues { (_, field) -> listOf(field.time, field.value) }))
+        values.entries.sortedBy { it.key }.associate { (key, field) -> key to listOf(field.time, field.value) }))
 
     private fun decode(raw: String): Map<String, Field>? {
         if (raw.length > MaxPluginProfileSize) return null

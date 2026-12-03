@@ -1,6 +1,9 @@
 package no.aura.box.jvm
 
 import no.aura.box.AuraIptvManifest
+import no.aura.box.AuraHomeId
+import no.aura.box.AuraHomeManifest
+import no.aura.box.AuraHomeUrl
 import no.aura.box.AuraIptvUrl
 
 import androidx.compose.foundation.layout.Arrangement
@@ -437,7 +440,16 @@ private val OFFICIAL_PLUGINS = listOf(
         manifestUrl = AuraIptvUrl,
         badge = "Offisiell",
         bundledManifest = AuraIptvManifest,
-    )
+    ),
+    CatalogPluginItem(
+        id = AuraHomeId,
+        name = "AuraHome",
+        publisher = "AuraSystems",
+        description = "Smart home from AuraCore: rooms, lights, scenes and the doorbell. Requires AuraCore.",
+        manifestUrl = AuraHomeUrl,
+        badge = "Offisiell",
+        bundledManifest = AuraHomeManifest,
+    ),
 )
 
 private val COMMUNITY_PLUGINS = listOf(
@@ -480,6 +492,10 @@ internal fun InstalledPluginTabs(store: AuraStore, ultraMax: AuraStoreBuiltInPlu
                 SharePluginButton(plugin.name, plugin.manifestUrl.toString(), plugin.document)
                 when {
                     plugin.local && !store.localPlugins -> Text(t("Enable local plugins on this device first."))
+                    plugin.id == AuraHomeId -> {
+                        val settings = AuraHomeProfileSettings(store.prefs)
+                        PluginSettingsContent(plugin.id, plugin.origin, { settings.load() }, { settings.save(it) })
+                    }
                     plugin.id in setOf("no.aura.streams", "no.aura.iptv") || plugin.settingsPath != null ->
                         PluginSettingsContent(plugin.id, plugin.origin, { store.loadSettings(plugin) }, { store.saveSettings(plugin, it) })
                     else -> Text(t("No configurable options."), color = Color.LightGray)
