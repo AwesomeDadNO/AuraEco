@@ -21,6 +21,7 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/automate"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
@@ -49,6 +50,10 @@ type Server struct {
 	sessions      *auth.Sessions
 	remoteHub     *remote.Hub
 	kernel        *core.Kernel // event log, home model, modules (nil in tests that do not need it)
+	automationsMu sync.Mutex
+	twoFA         twoFactorState
+	automations   *automate.Engine // while AuraHome runs
+	dns           dnsState         // AuraGuard's DNS filter
 	home          *home.Service
 	matter        MatterControl
 	bridge        BridgeControl
@@ -144,6 +149,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /api/v1/setup", s.setup)
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
+	mux.Handle("POST /api/v1/admin/2fa/start", s.requireAdmin(s.twoFactorStart))
+	mux.Handle("POST /api/v1/admin/2fa/confirm", s.requireAdmin(s.twoFactorConfirm))
+	mux.Handle("POST /api/v1/admin/2fa/off", s.requireAdmin(s.twoFactorOff))
+	mux.Handle("GET /api/v1/admin/upload", s.requireAdmin(s.getUploadTargets))
+	mux.Handle("PUT /api/v1/admin/upload", s.requireAdmin(s.uploadFile))
 
 	// Admin API
 	mux.Handle("GET /api/v1/settings", s.requireAdmin(s.getSettings))
@@ -372,6 +382,7 @@ func (s *Server) setup(w http.ResponseWriter, r *http.Request) {
 type loginRequest struct {
 	Username string `json:"username"`
 	Password string `json:"password"`
+	Code     string `json:"code"` // the authenticator code (or a recovery code) when two-factor is on
 }
 
 func (s *Server) login(w http.ResponseWriter, r *http.Request) {
@@ -392,6 +403,9 @@ func (s *Server) login(w http.ResponseWriter, r *http.Request) {
 			s.guard.Record("login_locked", ip, "after 5 wrong passwords")
 		}
 		writeErr(w, http.StatusUnauthorized, "Wrong user name or password.")
+		return
+	}
+	if !s.secondFactor(w, admin, in.Code, ip) {
 		return
 	}
 
@@ -534,7 +548,7 @@ func (s *Server) adminNewCode(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
-	writeJSON(w, http.StatusOK, s.store.Get())
+	writeJSON(w, http.StatusOK, viewSettings(s.store.Get()))
 }
 
 func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
@@ -580,7 +594,7 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 		before.AuthKey != after.AuthKey || before.HTTPS != after.HTTPS) {
 		_ = s.TailscaleNode.UpdateConfig(r.Context(), cfg.Tailscale, s.Handler())
 	}
-	writeJSON(w, http.StatusOK, cfg)
+	writeJSON(w, http.StatusOK, viewSettings(cfg))
 }
 
 func (s *Server) getLogs(w http.ResponseWriter, r *http.Request) {

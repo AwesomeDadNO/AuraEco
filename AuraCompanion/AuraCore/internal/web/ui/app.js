@@ -81,6 +81,7 @@
     ['sync', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
     ['integrations', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
     ['security', 'AuraGuard', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
+    ['dnsfilter', 'DNS filter', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
   // The menu: six sections (as in AuraBox and AuraAmp), each holding one or more pages shown as tabs under the
@@ -89,7 +90,7 @@
     ['overview', 'Overview', 'M5.5 3.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM15.5 3.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM5.5 13.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM15.5 13.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z', ['overview']],
     ['home', 'Home', 'M12 3.2 2.8 11a1 1 0 0 0 .65 1.76H5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-7.24h1.55A1 1 0 0 0 21.2 11z', ['home', 'power']],
     ['media', 'Media', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM10 8.2v7.6l6-3.8z', ['media', 'library']],
-    ['security', 'AuraGuard', 'M12 2 4 5v6c0 5.2 3.4 9.6 8 11 4.6-1.4 8-5.8 8-11V5zM10.6 15.6l-3.3-3.3 1.4-1.4 1.9 1.9 4.7-4.7 1.4 1.4z', ['security']],
+    ['security', 'AuraGuard', 'M12 2 4 5v6c0 5.2 3.4 9.6 8 11 4.6-1.4 8-5.8 8-11V5zM10.6 15.6l-3.3-3.3 1.4-1.4 1.9 1.9 4.7-4.7 1.4 1.4z', ['security', 'dnsfilter']],
     ['devices', 'Devices', 'M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 6v9h16V6zM8 19h8v2H8z', ['devices', 'sync']],
     ['system', 'System', 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z', ['system', 'integrations']],
   ];
@@ -117,7 +118,7 @@
   // Modules are parts of AuraCore the owner switches on and off (System → Modules). Before the list has loaded,
   // everything shows as before.
   const moduleOn = (id) => { const m = store.modules && store.modules.find((x) => x.id === id); return m ? m.enabled : !store.modules; };
-  const TAB_MODULE = { home: 'home', power: 'energy', library: 'media' };
+  const TAB_MODULE = { home: 'home', power: 'energy', library: 'media', dnsfilter: 'dns' };
   const tabs = () => TABS.filter(([id]) => !TAB_MODULE[id] || moduleOn(TAB_MODULE[id]));
   // Home-screen cards that belong to a module are left out while it is off.
   const CARD_MODULE = { homeclimate: 'home', quickscenes: 'home', home: 'home', climate: 'home', lights: 'home', scenes: 'home',
@@ -127,6 +128,7 @@
     home: () => ['AuraHome', t('Lights, climate, scenes, Nest, Sonos and the Matter bridge')],
     media: () => ['AuraMediaEngine', t('Films, series and music: the library, streaming to Aura devices and tidying')],
     energy: () => [t('Energy'), t('Power price, Tibber and EV charging. The prices are for Norway only so far.')],
+    dns: () => [t('DNS filter'), t('Blocks ads, trackers, malware and phishing for the whole home network, like Pi-hole. Stricter for children\'s devices.')],
   };
   const ICON = {
     library: 'M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z',
@@ -182,6 +184,7 @@
     ]);
     store.modules = mods ? mods.modules || [] : null;
     const home = moduleOn('home') ? await tryApi('/api/v1/home') : null;
+    if (home) tryApi('/api/v1/home/automations').then((d) => { if (d) { store.autos = d.automations; if (store.tab === 'home' && !busyUI()) renderPage(); } });
     tryApi('/api/v1/system/status').then((d) => { store.sys = d; if (store.tab === 'overview' && !busyUI()) { renderHero(); renderPage(); } });
     tryApi('/api/v1/security').then((d) => { if (d) store.security = d; if (store.tab === 'overview' && !busyUI()) renderPage(); });
     const energy = moduleOn('energy') ? await tryApi('/api/v1/energy') : null;
@@ -225,6 +228,8 @@
     const d = await tryApi('/api/v1/home');
     if (store.needLogin) return showLogin();
     if (d) store.home = d;
+    const au = await tryApi('/api/v1/home/automations');
+    if (au) store.autos = au.automations;
   }
 
   function handleError(e, prefix) {
@@ -1045,6 +1050,7 @@
     if (tab === 'home') refreshHome().then(() => { if (store.tab === 'home') renderPage(); });
     if (tab === 'library') refreshMM(true);
     if (tab === 'security') refreshSecurity();
+    if (tab === 'dnsfilter') refreshDNS();
   }
 
   function render() {
@@ -2312,6 +2318,254 @@
     draw();
   }
 
+  // ---- Upload to the music and film folders ------------------------------------------
+
+  const KIND_NAME = (k) => ({ music: t('Music'), movies: t('Films'), series: t('Series') }[k] || t('Films and series'));
+  function uploadCard() {
+    if (store.uploads === undefined) {
+      store.uploads = null;
+      tryApi('/api/v1/admin/upload').then((d) => { store.uploads = { targets: (d && d.targets) || [], target: '', dir: '', replace: false, queue: [] }; if (store.tab === 'library' && !busyUI()) renderPage(); });
+    }
+    const U = store.uploads;
+    if (!U) return null;
+    if (!U.targets.length) return card({ title: t('Add files') }, empty(t('Set up a music folder or a film folder first.')));
+    if (!U.targets.some((x) => x.id === U.target)) U.target = U.targets[0].id;
+    const target = U.targets.find((x) => x.id === U.target);
+    const list = h('div', { class: 'upload-list' });
+    const drawList = () => list.replaceChildren(...U.queue.slice(-12).map((f) => h('div', { class: 'upload-row ' + f.state },
+      h('span', { class: 'upload-name' }, f.name),
+      h('span', { class: 'muted small' }, f.state === 'done' ? t('Done') : f.state === 'error' ? f.error : f.state === 'sending' ? Math.round(f.pct) + ' %' : t('Waiting')),
+      h('progress', { max: 100, value: f.state === 'done' ? 100 : Math.round(f.pct || 0) }))));
+    drawList();
+    const send = (f) => new Promise((resolve) => {
+      const q = new URLSearchParams({ target: f.target, dir: f.dir, name: f.name, ...(f.replace ? { replace: '1' } : {}) });
+      const x = new XMLHttpRequest();
+      x.open('PUT', '/api/v1/admin/upload?' + q);
+      x.setRequestHeader('Content-Type', 'application/octet-stream');
+      x.upload.onprogress = (ev) => { if (ev.lengthComputable) { f.pct = (ev.loaded / ev.total) * 100; drawList(); } };
+      x.onload = () => {
+        if (x.status === 200) f.state = 'done';
+        else if (x.status === 401) { f.state = 'error'; f.error = t('Log in first.'); }
+        else { f.state = 'error'; try { f.error = JSON.parse(x.responseText).error; } catch { f.error = 'HTTP ' + x.status; } }
+        drawList(); resolve();
+      };
+      x.onerror = () => { f.state = 'error'; f.error = t('The connection was lost.'); drawList(); resolve(); };
+      f.state = 'sending'; f.pct = 0; drawList();
+      x.send(f.file);
+    });
+    let running = false;
+    async function run() {
+      if (running) return;
+      running = true;
+      for (let f; (f = U.queue.find((x) => x.state === 'waiting'));) await send(f);
+      running = false;
+      const done = U.queue.filter((x) => x.state === 'done').length;
+      if (done) setSave(tn(done, '{n} file added', '{n} files added'), 'ok');
+    }
+    const add = (files) => {
+      for (const file of files) U.queue.push({ file, name: file.name, target: U.target, dir: U.dir.trim(), replace: U.replace, state: 'waiting', pct: 0 });
+      drawList(); run();
+    };
+    const picker = h('input', { type: 'file', multiple: '', hidden: '' });
+    picker.addEventListener('change', () => { add([...picker.files]); picker.value = ''; });
+    const dirIn = input(U.dir, null, { placeholder: target.kind === 'music' ? t('For example "Artist/Album"') : t('For example "Film (2024)"') });
+    dirIn.addEventListener('input', () => { U.dir = dirIn.value; });
+    const drop = h('div', { class: 'upload-drop', tabindex: '0', role: 'button', 'aria-label': t('Choose files') },
+      svg('M12 16V4M7 9l5-5 5 5M4 20h16'), h('b', {}, t('Drop files here or click to choose')),
+      h('span', { class: 'muted small' }, target.kind === 'music' ? t('Music files, covers and lyrics') : t('Video files, subtitles and posters')));
+    drop.addEventListener('click', () => picker.click());
+    drop.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); picker.click(); } });
+    drop.addEventListener('dragover', (ev) => { ev.preventDefault(); drop.classList.add('over'); });
+    drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+    drop.addEventListener('drop', (ev) => { ev.preventDefault(); drop.classList.remove('over'); add([...ev.dataTransfer.files]); });
+    return card({ title: t('Add files'), sub: t('Straight into the folders AuraCore looks after'), cls: 'wide' },
+      h('div', { class: 'fields' },
+        field(t('Folder'), select(U.targets.map((x) => [x.id, KIND_NAME(x.kind) + ' · ' + x.path]), U.target, (v) => { U.target = v; renderPage(); })),
+        field(t('Into the subfolder'), dirIn, t('Made if it is not there. Leave empty for the folder itself.'))),
+      drop, picker,
+      sw(t('Replace files that are already there'), U.replace, (on) => { U.replace = on; }),
+      list);
+  }
+
+  // ---- Automations: "when this happens, do that" ---------------------------------
+
+  const AUTO_TRIGGERS = () => [['media', t('A film or show on an Aura device')], ['device', t('A device changes')], ['time', t('At a time of day')],
+    ['doorbell', t('The doorbell rings')], ['person', t('A person is seen')], ['motion', t('Motion is seen')], ['sound', t('A sound is heard')]];
+  const MEDIA_STATES = () => [['play', t('Starts')], ['pause', t('Pauses')], ['stop', t('Stops')]];
+  const dayName = (i) => new Date(2024, 0, 7 + i).toLocaleDateString(locale(), { weekday: 'short' }); // 7 Jan 2024 was a Sunday
+  const homeName = (id) => { const hm = store.home || { devices: [], scenes: [] }; const d = [...hm.devices, ...hm.scenes].find((x) => x.id === id); return d ? d.name : id; };
+  const auraName = (id) => { const d = devices().find((x) => x.id === id); return d ? d.name : id; };
+
+  /** One line saying when an automation runs. */
+  function autoSummary(a) {
+    const w = a.when || {};
+    let s;
+    switch (w.type) {
+      case 'media': {
+        const device = w.device ? auraName(w.device) : t('any Aura device');
+        s = w.state === 'pause' ? t('When a film pauses on {device}', { device }) : w.state === 'stop' ? t('When a film stops on {device}', { device }) : t('When a film starts on {device}', { device });
+        break;
+      }
+      case 'device': s = w.above != null ? t('When {device} goes above {n}', { device: homeName(w.device), n: w.above }) : w.below != null ? t('When {device} goes below {n}', { device: homeName(w.device), n: w.below })
+        : w.state === 'on' ? t('When {device} turns on', { device: homeName(w.device) }) : w.state === 'off' ? t('When {device} turns off', { device: homeName(w.device) }) : t('When {device} is {state}', { device: homeName(w.device), state: w.state }); break;
+      case 'time': s = t('Every day at {time}', { time: w.at }); break;
+      default: s = (AUTO_TRIGGERS().find(([k]) => k === w.type) || ['', w.type])[1];
+    }
+    const o = a.only || {};
+    const extra = [];
+    if (o.from || o.to) extra.push((o.from || '00:00') + '–' + (o.to || '24:00'));
+    if (o.days && o.days.length && o.days.length < 7) extra.push(o.days.map(dayName).join(' '));
+    if (o.device) extra.push(t('if {device} is {state}', { device: homeName(o.device), state: o.state === 'on' ? t('On').toLowerCase() : o.state === 'off' ? t('Off').toLowerCase() : o.state }));
+    return [s, ...extra].join(' · ');
+  }
+
+  function automationListCard() {
+    const list = store.autos;
+    if (!list) return null;
+    const save = async (a) => { await api('/api/v1/home/automations', { method: 'PUT', body: a }); await refreshHome(); renderPage(); };
+    return card({ title: t('Automations'), sub: t('When something happens, AuraCore does the rest'),
+      head: h('button', { type: 'button', class: 'btn small primary', onClick: () => automationEditor(null) }, svg('M12 5v14M5 12h14'), t('New automation')) },
+      list.length ? h('div', { class: 'ctl-list' }, list.map((a) => h('div', { class: 'ctl-row three' },
+        switchBtn(a.name, a.enabled, (on) => save({ ...a, enabled: on }).catch((e) => handleError(e, t('Error')))),
+        h('div', { class: 'ctl-name' }, h('span', {}, a.name), h('small', {}, autoSummary(a) + ' · ' + tn(a.do.length, '{n} step', '{n} steps'))),
+        h('span', { class: 'inline' },
+          btn(t('Try it'), async () => { await api('/api/v1/home/automations/' + encodeURIComponent(a.id) + '/run', { method: 'POST' }); setSave(t('{name} started', { name: a.name }), 'ok'); }, 'small'),
+          btn(t('Edit'), () => automationEditor(a), 'small')))))
+        : empty(t('For example: when a film starts on the TV in the evening, dim the living room lights.')));
+  }
+
+  function automationEditor(auto) {
+    const hm = store.home;
+    const a = auto ? JSON.parse(JSON.stringify(auto)) : { id: '', name: '', enabled: true, when: { type: 'media', state: 'play' }, only: {}, do: [] };
+    a.only = a.only || {};
+    const targets = hm.devices.filter((d) => SCENE_KINDS.includes(d.kind)).concat(hm.scenes);
+    const steps = new Map(a.do.map((st) => [st.entity_id, { action: st.action, value: st.value, option: st.option || '', delay: st.delay || 0 }]));
+    const playback = devices().filter((d) => ['TV', 'DESKTOP', 'TABLET'].includes(d.type));
+    const cams = hm.devices.filter((d) => d.kind === 'camera' || d.kind === 'doorbell');
+    const things = hm.devices.filter((d) => d.kind !== 'scene');
+    let q = '';
+    const close = () => { document.getElementById('auto-overlay')?.remove(); };
+    const err = h('p', { class: 'error', role: 'alert' });
+    const timeInput = (value, set) => { const el = h('input', { type: 'time', class: 'input', value: value || '' }); el.addEventListener('change', () => set(el.value)); return el; };
+    const numInput = (value, set, opts = {}) => { const el = h('input', { type: 'number', class: 'input step-num', value: value ?? '', ...opts }); el.addEventListener('change', () => set(el.value === '' ? null : Number(el.value))); return el; };
+
+    function whenFields() {
+      const w = a.when;
+      const kind = select(AUTO_TRIGGERS(), w.type, (v) => { a.when = { type: v, ...(v === 'media' ? { state: 'play' } : v === 'device' ? { state: 'on' } : v === 'time' ? { at: '07:00' } : {}) }; draw(); });
+      const out = [field(t('When'), kind)];
+      if (w.type === 'media') {
+        out.push(field(t('Device'), select([['', t('Any Aura device')], ...playback.map((d) => [d.id, d.name])], w.device || '', (v) => { w.device = v; })),
+          field(t('The film'), select(MEDIA_STATES(), w.state || 'play', (v) => { w.state = v; })));
+      } else if (w.type === 'device') {
+        const mode = w.above != null ? 'above' : w.below != null ? 'below' : w.state === 'off' ? 'off' : 'on';
+        out.push(field(t('Device'), select([['', t('Pick a device')], ...things.map((d) => [d.id, d.name + (d.room ? ' · ' + d.room : '')])], w.device || '', (v) => { w.device = v; })),
+          field(t('What happens'), select([['on', t('Turns on')], ['off', t('Turns off')], ['above', t('Reading goes above')], ['below', t('Reading goes below')]], mode, (v) => {
+            delete w.above; delete w.below; delete w.state;
+            if (v === 'above') w.above = 20; else if (v === 'below') w.below = 20; else w.state = v;
+            draw();
+          })));
+        if (mode === 'above') out.push(field(t('Value'), numInput(w.above, (v) => { w.above = v; })));
+        if (mode === 'below') out.push(field(t('Value'), numInput(w.below, (v) => { w.below = v; })));
+      } else if (w.type === 'time') {
+        out.push(field(t('Time'), timeInput(w.at, (v) => { w.at = v; })));
+      } else {
+        out.push(field(t('Device'), select([['', t('Any camera or doorbell')], ...cams.map((d) => [d.id, d.name])], w.device || '', (v) => { w.device = v; })));
+      }
+      return h('div', { class: 'fields' }, out);
+    }
+
+    function onlyFields() {
+      const o = a.only;
+      const days = h('div', { class: 'inline' }, [0, 1, 2, 3, 4, 5, 6].map((i) => {
+        const cb = h('input', { type: 'checkbox', checked: !o.days || !o.days.length || o.days.includes(i) ? '' : null, 'aria-label': dayName(i) });
+        cb.addEventListener('change', () => {
+          const all = [...days.querySelectorAll('input')].map((x, j) => (x.checked ? j : -1)).filter((j) => j >= 0);
+          o.days = all.length === 7 ? [] : all;
+        });
+        return h('label', { class: 'day-pick' }, cb, h('span', {}, dayName(i)));
+      }));
+      return h('div', {},
+        h('div', { class: 'fields' },
+          field(t('From'), timeInput(o.from, (v) => { o.from = v; })),
+          field(t('To'), timeInput(o.to, (v) => { o.to = v; })),
+          field(t('Only when'), select([['', t('Always')], ...things.map((d) => [d.id, d.name])], o.device || '', (v) => { o.device = v; if (v && !o.state) o.state = 'on'; draw(); })),
+          o.device ? field(t('Is'), select([['on', t('On')], ['off', t('Off')]], o.state || 'on', (v) => { o.state = v; })) : null),
+        h('div', { class: 'field day-row' }, h('span', {}, t('Days')), days));
+    }
+
+    function stepControl(d) {
+      const st = steps.get(d.id);
+      const acts = stepActions(d);
+      const act = select(acts, st.action, (v) => { st.action = v; draw(); });
+      if (acts.length === 1) act.disabled = true;
+      let extra = null;
+      if (['brightness', 'volume', 'temperature'].includes(st.action)) {
+        if (st.value == null) st.value = stepDefault(d).value;
+        extra = h('span', { class: 'step-val' }, numInput(st.value, (v) => { st.value = v; }, st.action === 'temperature' ? { min: 5, max: 35, step: 0.5 } : { min: 1, max: 100 }),
+          h('span', { class: 'muted' }, st.action === 'temperature' ? '°C' : '%'));
+      }
+      if (st.action === 'mode') extra = select(d.modes.map((m) => [m, modeName(m)]), st.option || d.modes[0], (v) => { st.option = v; });
+      const delay = h('span', { class: 'step-val' }, h('span', { class: 'muted' }, t('after')), numInput(st.delay, (v) => { st.delay = Math.max(0, Math.min(3600, Math.round(v || 0))); }, { min: 0, max: 3600, 'aria-label': t('Delay in seconds') }), h('span', { class: 'muted' }, t('s')));
+      return h('div', { class: 'step-ctl' }, act, extra, delay);
+    }
+
+    function draw() {
+      const ql = q.toLowerCase();
+      const shown = targets.filter((d) => !ql || d.name.toLowerCase().includes(ql) || (d.room || '').toLowerCase().includes(ql) || steps.has(d.id));
+      const rooms = [...new Set(shown.map((d) => d.room || ''))].sort((x, y) => (x === '') - (y === '') || x.localeCompare(y));
+      const list = h('div', { class: 'scene-devices' }, rooms.map((room) => h('div', { class: 'scene-room' },
+        h('div', { class: 'subhead' }, room || t('No room')),
+        shown.filter((d) => (d.room || '') === room).map((d) => {
+          const on = steps.has(d.id);
+          const cb = h('input', { type: 'checkbox', checked: on ? '' : null, 'aria-label': d.name });
+          cb.addEventListener('change', () => { if (cb.checked) steps.set(d.id, { ...stepDefault(d), delay: 0 }); else steps.delete(d.id); draw(); });
+          return h('div', { class: 'scene-dev' + (on ? ' on' : '') },
+            h('label', { class: 'scene-dev-name' }, cb, h('span', {}, d.name, h('small', {}, d.kind === 'scene' ? t('Scene') : homeState(d)))),
+            on ? stepControl(d) : null);
+        }))));
+      const name = input(a.name, null, { placeholder: t('For example "Film in the evening"') });
+      name.addEventListener('input', () => { a.name = name.value; });
+      const search = input(q, null, { type: 'search', placeholder: t('Search devices') });
+      search.addEventListener('input', () => { q = search.value; const pos = search.selectionStart; draw(); const el = document.querySelector('#auto-overlay input[type=search]'); if (el) { el.focus(); el.setSelectionRange(pos, pos); } });
+      const title = auto ? t('Edit automation') : t('New automation');
+      const panel = h('div', { class: 'mm-panel scene-panel', role: 'dialog', 'aria-modal': 'true', 'aria-label': title, tabindex: '-1' },
+        h('div', { class: 'scene-head' }, h('h2', {}, title),
+          h('button', { type: 'button', class: 'icon-btn', 'aria-label': t('Close'), onClick: close }, svg('M6 6l12 12M18 6L6 18'))),
+        h('div', { class: 'scene-body' },
+          h('div', { class: 'fields' }, field(t('Name'), name)),
+          subhead(t('When')), whenFields(),
+          subhead(t('Only if')), onlyFields(),
+          subhead(t('Do this')),
+          h('p', { class: 'help' }, t('Tick what the automation should change. A delay in seconds lets a step wait, for example lights off a minute after the film stops. Locks can only be locked.')),
+          field(t('Devices and scenes'), search),
+          list,
+          err),
+        h('div', { class: 'scene-foot' },
+          h('span', { class: 'muted small' }, tn(steps.size, '{n} step', '{n} steps')),
+          auto ? btn(t('Delete'), async () => {
+            if (!confirm(t('Delete the automation {name}?', { name: auto.name }))) return;
+            await api('/api/v1/home/automations/' + encodeURIComponent(auto.id), { method: 'DELETE' });
+            close(); await refreshHome(); renderPage();
+          }, 'danger') : null,
+          btn(t('Cancel'), close),
+          btn(t('Save automation'), async () => {
+            err.textContent = '';
+            const body = { ...a, name: a.name.trim(),
+              do: [...steps].map(([id, st]) => ({ entity_id: id, action: st.action, ...(['brightness', 'volume', 'temperature'].includes(st.action) ? { value: Number(st.value) } : {}), ...(st.action === 'mode' ? { option: st.option } : {}), ...(st.delay ? { delay: st.delay } : {}) })) };
+            try {
+              await api('/api/v1/home/automations', { method: 'PUT', body });
+              close(); setSave(t('Saved'), 'ok'); await refreshHome(); renderPage();
+            } catch (e) { if (e instanceof LoginNeeded) showLogin(); else err.textContent = e.message; }
+          }, 'primary')));
+      const overlay = h('div', { class: 'mm-overlay', id: 'auto-overlay' }, panel);
+      overlay.addEventListener('click', (ev) => { if (ev.target === overlay) close(); });
+      overlay.addEventListener('keydown', (ev) => { if (ev.key === 'Escape') close(); });
+      const old = document.getElementById('auto-overlay');
+      if (old) old.replaceWith(overlay); else { document.body.append(overlay); panel.focus(); }
+    }
+    draw();
+  }
+
   // ---- Films and TV: playback, who sees what, display ----------------------------
 
   const AGE_OPTS = () => [[6, t('Up to {n} years', { n: 6 })], [9, t('Up to {n} years', { n: 9 })], [12, t('Up to {n} years', { n: 12 })], [15, t('Up to {n} years', { n: 15 })], [18, t('Up to {n} years', { n: 18 })], [99, t('No limit')]];
@@ -2425,11 +2679,72 @@
     login_failed: t('Wrong password'), login_locked: t('Locked out after wrong passwords'),
     pairing_failed: t('Wrong pairing code'), pairing_locked: t('Locked out after wrong pairing codes'),
     codes_cancelled: t('All pairing codes cancelled'), cross_site: t('Refused a request from another website'),
+    two_factor_on: t('Two-factor login turned on'), two_factor_off: t('Two-factor login turned off'), login_recovery_code: t('Logged in with a recovery code'),
   });
+
+  /** Two-factor login: the code from an authenticator app after the password. */
+  function twoFactorCard() {
+    const a = (store.settings && store.settings.admin) || {};
+    const reload = async () => { store.settings = await api('/api/v1/settings'); renderPage(); };
+    if (store.twoFA && store.twoFA.codes) {
+      const codes = store.twoFA.codes;
+      return card({ title: t('Two-factor login'), sub: t('On'), cls: 'wide' },
+        h('p', { class: 'help' }, t('Save these recovery codes somewhere safe, for example in a password manager. Each one logs in once if the phone is lost. They are shown only now.')),
+        h('div', { class: 'recovery-codes mono' }, codes.map((c) => h('span', {}, c))),
+        h('div', { class: 'actions' },
+          btn(t('Copy'), async () => { await navigator.clipboard.writeText(codes.join('\n')); setSave(t('Copied'), 'ok'); }, 'small'),
+          btn(t('Done'), async () => { store.twoFA = null; await reload(); }, 'small primary')));
+    }
+    if (store.twoFA && store.twoFA.secret) {
+      const code = input('', null, { placeholder: '123456' });
+      code.setAttribute('inputmode', 'numeric');
+      code.setAttribute('autocomplete', 'one-time-code');
+      const err = h('p', { class: 'error', role: 'alert' });
+      const grouped = store.twoFA.secret.match(/.{1,4}/g).join(' ');
+      return card({ title: t('Two-factor login'), sub: t('Setting up'), cls: 'wide' },
+        h('ol', { class: 'steps' },
+          h('li', {}, t('Open an authenticator app on your phone (Google Authenticator, Microsoft Authenticator, 1Password, Bitwarden …) and add an account.')),
+          h('li', {}, t('Type in this key, or open the link on the phone:'), h('div', { class: 'mono totp-key' }, grouped),
+            h('a', { href: store.twoFA.uri, class: 'small' }, t('Open in the authenticator app'))),
+          h('li', {}, t('Type the 6-digit code the app shows.'))),
+        h('div', { class: 'inline' }, field(t('Code'), code),
+          btn(t('Turn on'), async () => {
+            err.textContent = '';
+            try {
+              const d = await api('/api/v1/admin/2fa/confirm', { method: 'POST', body: { code: code.value.trim() } });
+              store.twoFA = { codes: d.recovery_codes }; renderPage();
+            } catch (e) { if (e instanceof LoginNeeded) showLogin(); else err.textContent = e.message; }
+          }, 'primary'),
+          btn(t('Cancel'), () => { store.twoFA = null; renderPage(); })),
+        err);
+    }
+    if (a.two_factor) {
+      return card({ title: t('Two-factor login'), sub: t('On'), head: pill(t('On'), 'ok') },
+        h('p', { class: 'help' }, t('Logging in from another device asks for the code from your authenticator app after the password.')),
+        h('div', { class: 'rows' }, row(t('Recovery codes left'), num(a.recovery_codes_left || 0))),
+        h('div', { class: 'actions' }, btn(t('Turn off'), async () => {
+          const pw = prompt(t('Type your password to turn off two-factor login.'));
+          if (!pw) return;
+          await api('/api/v1/admin/2fa/off', { method: 'POST', body: { password: pw } });
+          setSave(t('Saved'), 'ok'); await reload();
+        }, 'small danger')));
+    }
+    return card({ title: t('Two-factor login'), sub: t('Off'), head: pill(t('Off'), 'warn') },
+      h('p', { class: 'help' }, t('Ask for a code from an authenticator app after the password, so a stolen password is not enough. This computer keeps getting in without logging in.')),
+      h('div', { class: 'actions' }, btn(t('Turn on'), async () => {
+        const d = await api('/api/v1/admin/2fa/start', { method: 'POST' });
+        store.twoFA = { secret: d.secret, uri: d.uri }; renderPage();
+      }, 'small primary')));
+  }
   function securityText(c) {
     if (c.id === 'lan' && c.variant === 'partial') {
       return [t('Some devices are not encrypted yet'), t('Update the Aura app on these devices so they use HTTPS: {names}.', { names: (c.names || []).join(', ') })];
     }
+    if (c.id === 'dns' && c.variant === 'on') {
+      const n = c.numbers || {};
+      return [t('The home network is filtered'), t('AuraGuard\'s DNS filter blocked {blocked} of {queries} lookups today.', { blocked: num(n.blocked || 0), queries: num(n.queries || 0) })];
+    }
+    if (c.id === 'dns') return [t('The DNS filter is not running'), c.detail];
     if (c.id === 'devices') {
       const n = c.numbers || {};
       return [tn(n.devices || 0, '{n} paired device', '{n} paired devices'),
@@ -2438,7 +2753,179 @@
     return SEC_TEXT()[c.id + ':' + (c.variant || '')] || [c.title, c.detail];
   }
 
+  // ---- AuraGuard DNS filter ------------------------------------------------------------------------------------
+
+  async function refreshDNS() {
+    const [d, q] = await Promise.all([tryApi('/api/v1/dns'), tryApi(dnsQueryPath())]);
+    if (store.needLogin) return showLogin();
+    store.dns = d; store.dnsQ = q;
+    if (store.tab === 'dnsfilter' && !busyUI()) renderPage();
+  }
+  const dnsQueryPath = () => {
+    const f = store.dnsFilter || {};
+    return '/api/v1/dns/queries?n=100' + (f.client ? '&client=' + encodeURIComponent(f.client) : '') + (f.blocked ? '&blocked=1' : '');
+  };
+  async function dnsSave(change, done) {
+    const cfg = JSON.parse(JSON.stringify(store.dns.settings));
+    change(cfg);
+    try {
+      store.dns = await api('/api/v1/dns/settings', { method: 'PUT', body: cfg });
+      setSave(done || t('Saved'), 'ok');
+    } catch (e) {
+      if (e instanceof LoginNeeded) return showLogin();
+      setSave(e.message, 'err');
+    }
+    renderPage();
+  }
+  const DNS_MODES = () => [['normal', t('Normal')], ['strict', t('Strict (children)')], ['off', t('Off')]];
+  const DNS_CATS = () => ({ ads: t('Ads and trackers'), malware: t('Malware'), phishing: t('Phishing'), adult: t('Adult sites'), gambling: t('Gambling'), other: t('Other') });
+  const DNS_RESULT = () => ({ ok: [t('Allowed'), ''], cached: [t('Allowed'), ''], blocked: [t('Blocked'), 'err'], safesearch: [t('Safe search'), 'ok'], local: [t('Home network'), ''], failed: [t('Failed'), 'warn'] });
+  const dnsListName = (id) => {
+    if (id === 'custom') return t('Your own block list');
+    const l = ((store.dns && store.dns.settings.lists) || []).find((x) => x.id === id);
+    return l ? l.name : id;
+  };
+  const dnsDeviceName = (ip) => {
+    const d = ((store.dns && store.dns.devices) || []).find((x) => x.ip === ip);
+    return d && d.name ? d.name : ip;
+  };
+  const timeOnly = (s) => new Date(s).toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+
+  function dnsPage() {
+    const d = store.dns;
+    if (!d) { refreshDNS(); return [card({ title: t('DNS filter') }, empty(t('Loading …')))]; }
+    const s = d.settings, st = d.status, today = d.stats;
+    const running = !!st.listening;
+    const pct = today.queries ? Math.round((today.blocked * 100) / today.queries) : 0;
+    const maxHour = Math.max(1, ...today.hours.map((x) => x[0]));
+    const addr = (d.addresses || [])[0] || location.hostname;
+
+    const status = card({ title: t('DNS filter'), sub: t('Blocks ads, trackers, malware and phishing for every device on the network'), cls: 'wide',
+      head: pill(running ? t('Running') : t('Not running'), running ? 'ok' : 'err') },
+      st.error ? h('p', { class: 'help err' }, st.error) : null,
+      h('div', { class: 'dns-numbers' },
+        h('div', {}, big(num(today.queries)), h('span', { class: 'muted' }, t('Lookups today'))),
+        h('div', {}, big(num(today.blocked)), h('span', { class: 'muted' }, t('Blocked today ({pct} %)', { pct: num(pct) }))),
+        h('div', {}, big(num(st.domains)), h('span', { class: 'muted' }, t('Domains on the lists')))),
+      h('div', { class: 'dns-hours', 'aria-label': t('Lookups per hour today') }, today.hours.map((x, i) =>
+        h('div', { class: 'dns-hour', title: i + ':00 · ' + num(x[0]) + ' / ' + num(x[1]) },
+          h('span', { class: 'q', style: 'height:' + Math.round((x[0] * 100) / maxHour) + '%' }),
+          h('span', { class: 'b', style: 'height:' + Math.round((x[1] * 100) / maxHour) + '%' })))),
+      (today.top_blocked || []).length ? subhead(t('Most blocked today')) : null,
+      (today.top_blocked || []).length ? h('div', { class: 'rows' }, today.top_blocked.map((c) => row(h('span', { class: 'mono' }, c.key), num(c.n)))) : null,
+      h('div', { class: 'actions' }, btn(t('Refresh'), refreshDNS, 'small')));
+
+    const setup = card({ title: t('Put the filter to work'), sub: t('Your router tells every device which DNS server to use') },
+      h('ol', { class: 'steps' },
+        h('li', {}, t('Open your router\'s settings and find the DNS server under DHCP or LAN.')),
+        h('li', {}, t('Set it to {ip} and leave the second DNS server empty, or devices go around the filter.', { ip: addr })),
+        h('li', {}, t('Devices pick it up when they reconnect to Wi-Fi or restart.'))),
+      h('p', { class: 'help' }, t('To try it on one device first, set that device\'s DNS server to {ip} by hand.', { ip: addr })),
+      (d.addresses || []).length > 1 ? row(t('This machine\'s addresses'), h('span', { class: 'mono' }, d.addresses.join(', '))) : null,
+      h('p', { class: 'help' }, t('Give this machine a fixed address in the router, so the filter keeps working after a restart.')),
+      field(t('Router address (optional)'), input(s.router || '', (v) => dnsSave((c) => { c.router = v; })),
+        t('Names on the home network (printer.lan, the router\'s own names) are asked there. Without it they are answered as unknown.')));
+
+    const lists = card({ title: t('Block lists'), sub: t('Maintained lists, updated every day'),
+      head: btn(t('Update now'), async () => { await api('/api/v1/dns/lists/refresh', { method: 'POST' }); setSave(t('Updating the lists …'), 'ok'); setTimeout(refreshDNS, 4000); }, 'small') },
+      ...(s.lists || []).map((l, i) => {
+        const ls = st.lists[l.id] || {};
+        const info = [DNS_CATS()[l.category] || l.category, l.enabled ? tn(ls.domains || 0, '{n} domain', '{n} domains') : null,
+          l.enabled && ls.updated ? t('updated {date}', { date: fmtDate(ls.updated) }) : null].filter(Boolean).join(' · ');
+        return h('div', { class: 'dns-list' },
+          sw(l.name, l.enabled, (on) => dnsSave((c) => { c.lists[i].enabled = on; }), info),
+          h('div', { class: 'dns-list-meta' },
+            l.kids_only ? pill(t('Children only'), 'warn') : null,
+            ls.error && l.enabled ? h('span', { class: 'help err' }, ls.error) : null,
+            (d.default_lists || []).some((x) => x.id === l.id) ? null : btn(t('Remove'), () => dnsSave((c) => { c.lists.splice(i, 1); }), 'small danger')));
+      }),
+      (() => {
+        const name = input('', null, { placeholder: t('Name') }), url = input('', null, { placeholder: 'https://…' });
+        const cat = select(Object.entries(DNS_CATS()), 'other');
+        const kids = h('input', { type: 'checkbox' });
+        return h('details', { class: 'more' }, h('summary', {}, t('Add a list')),
+          field(t('Name'), name), field(t('Address of the list'), url, t('Hosts files, plain domain lists and simple Adblock lists work.')),
+          field(t('Category'), cat), h('label', { class: 'check' }, kids, h('span', {}, t('Only for devices set to strict'))),
+          h('div', { class: 'actions' }, btn(t('Add'), () => {
+            const u = url.value.trim();
+            if (!u) return;
+            return dnsSave((c) => { c.lists.push({ id: 'list-' + Date.now().toString(36), name: name.value.trim() || u, url: u, category: cat.value, enabled: true, kids_only: kids.checked }); }, t('Added'));
+          }, 'primary small')));
+      })(),
+      (d.default_lists || []).length && (s.lists || []).length !== (d.default_lists || []).length || (s.lists || []).some((l, i) => !d.default_lists[i] || d.default_lists[i].url !== l.url)
+        ? h('div', { class: 'actions' }, btn(t('Back to the standard lists'), () => confirm(t('Use the standard lists again? Lists you added are removed.')) && dnsSave((c) => { c.lists = d.default_lists; }), 'small')) : null);
+
+    const devs = d.devices || [];
+    const devices = card({ title: t('Devices'), sub: t('Strict blocks adult and gambling sites as well and turns on safe search in Google, Bing, DuckDuckGo and YouTube'), cls: 'wide' },
+      field(t('Devices not listed here'), select(DNS_MODES(), s.default_mode, (v) => dnsSave((c) => { c.default_mode = v; }))),
+      devs.length ? h('div', { class: 'dns-devices' }, devs.map((x) => {
+        const name = input(x.name || '', (v) => api('/api/v1/dns/devices', { method: 'PUT', body: { ip: x.ip, name: v, mode: x.mode || '' } }).then((r) => { store.dns = r; setSave(t('Saved'), 'ok'); renderPage(); }), { placeholder: t('Name') });
+        const mode = select([['', t('Default')], ...DNS_MODES()], x.mode || '', (v) => api('/api/v1/dns/devices', { method: 'PUT', body: { ip: x.ip, name: x.name || '', mode: v } }).then((r) => { store.dns = r; setSave(t('Saved'), 'ok'); renderPage(); }));
+        return h('div', { class: 'dns-device' },
+          h('div', {}, name, h('div', { class: 'row-sub mono' }, x.ip + ' · ' + t('last seen {date}', { date: fmtDate(x.last) }))),
+          mode,
+          btn(t('Lookups'), () => { store.dnsFilter = { client: x.ip }; refreshDNS(); }, 'small'));
+      })) : empty(t('No device has asked yet. Devices show up here once the router hands out AuraCore as DNS.')));
+
+    const own = (() => {
+      const block = h('textarea', { rows: 6, spellcheck: 'false', placeholder: 'example.com' }, (s.block || []).join('\n'));
+      const allow = h('textarea', { rows: 6, spellcheck: 'false', placeholder: 'example.com' }, (s.allow || []).join('\n'));
+      const lines = (el) => el.value.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+      const test = input('', null, { placeholder: 'ads.example.com' });
+      const testMode = select(DNS_MODES().filter((m) => m[0] !== 'off'), s.default_mode === 'strict' ? 'strict' : 'normal');
+      const out = h('p', { class: 'help' });
+      return card({ title: t('Your own rules'), sub: t('One domain per line. Everything under a domain counts too.') },
+        field(t('Always block'), block), field(t('Never block'), allow, t('Put a site here if the filter breaks it.')),
+        h('div', { class: 'actions' }, btn(t('Save'), () => dnsSave((c) => { c.block = lines(block); c.allow = lines(allow); }), 'primary small')),
+        subhead(t('Check a domain')),
+        h('div', { class: 'inline' }, field(t('Domain'), test), field(t('Setting'), testMode),
+          btn(t('Check'), async () => {
+            const v = await api('/api/v1/dns/check?name=' + encodeURIComponent(test.value.trim()) + '&mode=' + testMode.value);
+            out.textContent = v.allowed ? t('Allowed: it is on your never-block list.')
+              : v.blocked ? t('Blocked by {list}.', { list: dnsListName(v.list) })
+              : v.safe_host ? t('Sent to safe search ({host}).', { host: v.safe_host })
+              : t('Allowed.');
+          }, 'small')),
+        out);
+    })();
+
+    const upstream = (() => {
+      const ups = h('textarea', { rows: 3, spellcheck: 'false' }, (s.upstreams || []).join('\n'));
+      const listen = input(s.listen || ':53', null);
+      return card({ title: t('Where lookups go'), sub: t('Names the filter lets through are asked here, encrypted') },
+        field(t('Upstream DNS servers'), ups, t('One per line, tried in order. https:// addresses are encrypted (DNS over HTTPS); a plain IP address is not.')),
+        sw(t('Keep no list of lookups'), !!s.hide_queries, (on) => dnsSave((c) => { c.hide_queries = on; }), t('Only the counts are kept, not which sites each device looked up.')),
+        h('details', { class: 'more' }, h('summary', {}, t('Advanced')),
+          field(t('Answer on'), listen, t('Address and port. :53 is every network on this machine; DNS always uses port 53.'))),
+        h('div', { class: 'actions' },
+          btn(t('Save'), () => dnsSave((c) => { c.upstreams = ups.value.split(/\s+/).filter(Boolean); c.listen = listen.value.trim(); }), 'primary small'),
+          btn(t('Standard servers'), () => dnsSave((c) => { c.upstreams = d.default_upstreams; }), 'small')));
+    })();
+
+    const f = store.dnsFilter || {};
+    const qs = (store.dnsQ && store.dnsQ.queries) || [];
+    const R = DNS_RESULT();
+    const lookups = card({ title: t('Latest lookups'), sub: f.client ? dnsDeviceName(f.client) : t('All devices'), cls: 'wide',
+      head: h('div', { class: 'inline' },
+        f.client ? btn(t('All devices'), () => { store.dnsFilter = { blocked: f.blocked }; refreshDNS(); }, 'small') : null,
+        btn(f.blocked ? t('Show all') : t('Only blocked'), () => { store.dnsFilter = { ...f, blocked: !f.blocked }; refreshDNS(); }, 'small')) },
+      s.hide_queries ? empty(t('Lookups are not kept (see Where lookups go).'))
+        : qs.length ? h('div', { class: 'dns-queries' }, qs.map((q) => {
+          const [label, tone] = R[q.result] || [q.result, ''];
+          const blocked = q.result === 'blocked';
+          return h('div', { class: 'dns-q' },
+            h('span', { class: 'muted mono' }, timeOnly(q.at)),
+            h('span', { class: 'dns-q-name' }, h('span', { class: 'mono' }, q.name), h('span', { class: 'row-sub' }, dnsDeviceName(q.client) + ' · ' + q.type + (q.list ? ' · ' + dnsListName(q.list) : ''))),
+            pill(label, tone),
+            blocked ? btn(t('Allow'), () => dnsSave((c) => { c.allow = [...(c.allow || []), q.name]; }, t('Allowed')), 'small')
+              : q.result === 'ok' || q.result === 'cached' ? btn(t('Block'), () => dnsSave((c) => { c.block = [...(c.block || []), q.name]; }, t('Blocked')), 'small') : h('span'));
+        })) : empty(t('Nothing yet.')));
+
+    return [status, setup, devices, lists, own, upstream, lookups];
+  }
+
   const PAGES = {
+    dnsfilter() { return dnsPage(); },
     security() {
       const d = store.security;
       if (!d) { refreshSecurity(); return [card({ title: t('Security') }, empty(t('Loading …')))]; }
@@ -2470,6 +2957,7 @@
             store.security = await api('/api/v1/security', { method: 'PUT', body: { require_tls: on } });
             setSave(t('Saved'), 'ok'); renderPage();
           }, t('Turn on when every Aura device has the new app (the list above shows which do not).')) : null),
+        twoFactorCard(),
         card({ title: t('Recent security events'), sub: t('Refused logins, lock-outs and refused requests'), cls: 'wide' },
           events.length ? h('div', { class: 'rows' }, events.slice(0, 50).map((e) => h('div', { class: 'row' },
             h('div', {}, h('div', { class: 'row-title' }, evText[e.kind] || e.kind), h('div', { class: 'row-sub mono' }, e.from + (e.detail ? ' · ' + e.detail : ''))),
@@ -2489,7 +2977,7 @@
           h('button', { type: 'button', role: 'tab', class: 'room-pill', 'aria-pressed': String(section === id), 'aria-selected': String(section === id), disabled: !ready && id !== 'settings' ? '' : null,
             onClick: () => { L.section = id; renderPage(); } }, label))));
       if (section === 'tidy') return [tabs, tidyCard(st)];
-      if (section === 'settings') return [tabs, ...mmSettings(st, s), ...(st.enabled ? filmsTvCards() : [])];
+      if (section === 'settings') return [tabs, ...mmSettings(st, s), ...(st.enabled ? filmsTvCards() : []), uploadCard()].filter(Boolean);
 
       const views = [['movies', t('Films'), s.movies], ['shows', t('Series'), s.shows], ['home', t('Home videos'), s.home_videos], ['music', t('Music videos'), s.music_videos], ['unsorted', t('Unsorted'), s.unsorted]];
       const q = input(L.q, null, { type: 'search', placeholder: t('Search') });
@@ -2503,7 +2991,7 @@
           h('span', { class: 'val' }, fmtSize(f.size)))))
         : h('div', { class: 'poster-grid' }, (items || []).map((m) => posterFig(m, () => openMM(m.id))));
       if (L.open && L.detail && !document.getElementById('mm-overlay')) queueMicrotask(showMMDetail);
-      return [tabs, card({ title: t('Library'), cls: 'wide mm-library',
+      return [tabs, uploadCard(), card({ title: t('Library'), cls: 'wide mm-library',
         sub: [tn(s.movies || 0, '{n} film', '{n} films'), tn(s.shows || 0, '{n} series', '{n} series'), fmtSize(s.bytes), st.scanning ? t('Scanning') : ''].filter(Boolean).join(' · '),
         head: h('div', { class: 'mm-search' }, q) },
         L.q.length >= 2 ? null : h('div', { class: 'room-pills' }, views.map(([id, label, n]) => h('button', { type: 'button', class: 'room-pill', 'aria-pressed': String(L.view === id),
@@ -2620,6 +3108,7 @@
         climateCard(of('climate')),
         securityCard(of('lock'), doors, of('camera', 'doorbell')),
         automationsCard(scenes),
+        automationListCard(),
         speakersCard(of('media')),
         sensorsCard(sensors),
         switchesCard(of('switch', 'fan', 'cover')),
@@ -2869,13 +3358,15 @@
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
           field(t('Machine name'), input(tsCfg.hostname, (v) => setTs((x) => { x.hostname = v; }), { placeholder: 'auracore' })),
           secret(t('Auth key'), !!tsCfg.auth_key, (v) => setTs((x) => { x.auth_key = v; })),
-          sw('HTTPS', !!tsCfg.https, (on) => setTs((x) => { x.https = on; })),
-          subhead(t('Built-in Tailscale for Aura devices')),
-          h('div', { class: 'muted', style: 'font-size:13px' }, t('Paired AuraBox devices then reach AuraCore from anywhere without the Tailscale app. In the Tailscale admin console, create an OAuth client under Settings → OAuth clients with write access to Auth Keys and Devices Core, and the device tag.')),
-          field(t('OAuth client ID'), input(tsCfg.oauth_client_id, (v) => setTs((x) => { x.oauth_client_id = v.trim(); }))),
-          secret(t('OAuth client secret'), !!tsCfg.oauth_client_secret, (v) => setTs((x) => { x.oauth_client_secret = v.trim(); })),
-          field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:aurabox' })),
-          h('div', { class: 'inline' }, btn(t('Test'), testOAuth), oauthOut),
+          sw('HTTPS', !!tsCfg.https, (on) => setTs((x) => { x.https = on; }), t('Needs MagicDNS and HTTPS certificates turned on in the Tailscale admin console (the DNS page). No OAuth client is needed for it.')),
+          h('div', { class: 'muted', style: 'font-size:13px' }, t('This is all remote access needs: install the Tailscale app on the phone, tablet or TV and sign in to the same tailnet.')),
+          h('details', { class: 'more', open: tsCfg.oauth_client_id ? '' : null },
+            h('summary', {}, t('Optional: built-in Tailscale for Aura devices')),
+            h('div', { class: 'muted', style: 'font-size:13px' }, t('Only needed if paired AuraBox and AuraAmp devices should reach AuraCore away from home without the Tailscale app. To use it, create an OAuth client in the Tailscale admin console under Settings → OAuth clients with write access to Auth Keys and Devices Core, and the device tag.')),
+            field(t('OAuth client ID'), input(tsCfg.oauth_client_id, (v) => setTs((x) => { x.oauth_client_id = v.trim(); }))),
+            secret(t('OAuth client secret'), !!tsCfg.oauth_client_secret, (v) => setTs((x) => { x.oauth_client_secret = v.trim(); })),
+            field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:aurabox' })),
+            h('div', { class: 'inline' }, btn(t('Test'), testOAuth), oauthOut)),
           ts.running ? h('div', { class: 'rows' }, ts.magic_dns ? row(t('Address'), ts.magic_dns) : null, ts.ip ? row('IP', ts.ip) : null) : null,
           ts.error ? h('span', { class: 'result err' }, ts.error) : null),
       ];
@@ -2929,6 +3420,7 @@
             if (m.id === 'energy') store.energy = on ? await tryApi('/api/v1/energy') : null;
             if (m.id === 'home') store.home = on ? await tryApi('/api/v1/home') : null;
             if (m.id === 'media') await load();
+            if (m.id === 'dns') store.dns = null;
             setSave(t('Saved'), 'ok');
           } catch (e) {
             if (e instanceof LoginNeeded) return showLogin();
@@ -2940,7 +3432,7 @@
       }));
   }
   // Where each module's own settings are.
-  const MODULE_PAGE = { home: 'integrations', media: 'library', energy: 'power' };
+  const MODULE_PAGE = { home: 'integrations', media: 'library', energy: 'power', dns: 'dnsfilter' };
 
   // ---- Login -----------------------------------------------------------------
 
@@ -2954,11 +3446,26 @@
     const f = ev.target;
     $('#login-error').textContent = '';
     try {
-      await api('/api/v1/login', { method: 'POST', body: { username: f.username.value, password: f.password.value } });
+      const res = await fetch('/api/v1/login', { method: 'POST', cache: 'no-store', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ username: f.username.value, password: f.password.value, code: f.code.value.trim() }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        if (data.error === 'code_needed' || data.error === 'wrong_code') {
+          $('#login-code').hidden = false;
+          f.code.value = '';
+          f.code.focus();
+          $('#login-error').textContent = data.error === 'code_needed' ? t('Enter the code from your authenticator app, or a recovery code.') : t('The code is wrong or already used.');
+          return;
+        }
+        $('#login-error').textContent = res.status === 401 ? t('Wrong user name or password.') : (data.detail || data.error || 'HTTP ' + res.status);
+        return;
+      }
       f.password.value = '';
+      f.code.value = '';
+      $('#login-code').hidden = true;
       await load();
     } catch (e) {
-      $('#login-error').textContent = e instanceof LoginNeeded ? t('Wrong user name or password.') : e.message;
+      $('#login-error').textContent = e.message;
     }
   });
 

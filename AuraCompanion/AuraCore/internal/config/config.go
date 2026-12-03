@@ -10,6 +10,7 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"sync"
 	"time"
 )
@@ -198,6 +199,11 @@ type Admin struct {
 	PasswordHash string `json:"password_hash"`
 	Salt         string `json:"salt"`
 	Iterations   int    `json:"iterations"`
+
+	// TOTP is the secret for two-factor login with an authenticator app; empty: two-factor is off.
+	TOTP string `json:"totp,omitempty" secret:"true"`
+	// RecoveryCodes are the hashes of the one-time codes left for when the phone is lost.
+	RecoveryCodes []string `json:"recovery_codes,omitempty"`
 }
 
 // Tailscale controls embedded tsnet mesh VPN settings.
@@ -233,6 +239,9 @@ type SmartHome struct {
 	// Media on the home network: Sonos speakers (addresses) and Chromecast / Google TV devices.
 	Sonos []string     `json:"sonos,omitempty"`
 	Cast  []CastDevice `json:"cast,omitempty"`
+
+	// Automations: "when this happens, do that" (a film starts on the TV → dim the living room).
+	Automations []Automation `json:"automations,omitempty"`
 }
 
 // CastDevice is a Chromecast or Google TV found with mDNS.
@@ -344,6 +353,43 @@ type SceneStep struct {
 	Option   string   `json:"option,omitempty"`
 }
 
+// Automation runs steps when something happens in the home: a film starts on an Aura device, a device turns
+// on or off, a time of day, the doorbell. Only narrows it down (a time window, days, another device's state).
+type Automation struct {
+	ID      string            `json:"id"`
+	Name    string            `json:"name"`
+	Enabled bool              `json:"enabled"`
+	When    AutomationTrigger `json:"when"`
+	Only    AutomationOnly    `json:"only"`
+	Do      []AutomationStep  `json:"do"`
+}
+
+// AutomationTrigger is what starts an automation.
+type AutomationTrigger struct {
+	// media (playback on an Aura device), device (a device in the home), time, doorbell, person, motion, sound
+	Type   string   `json:"type"`
+	Device string   `json:"device,omitempty"` // the Aura device, entity or Nest device; empty: any (not for device)
+	State  string   `json:"state,omitempty"`  // media: play, pause, stop. device: on, off or one of its states
+	Above  *float64 `json:"above,omitempty"`  // device: its reading goes above this
+	Below  *float64 `json:"below,omitempty"`  // device: its reading goes below this
+	At     string   `json:"at,omitempty"`     // time: "HH:MM", AuraCore's local time
+}
+
+// AutomationOnly limits when an automation may run. Zero values mean "always".
+type AutomationOnly struct {
+	From   string `json:"from,omitempty"` // "HH:MM"; with To a window that may pass midnight
+	To     string `json:"to,omitempty"`
+	Days   []int  `json:"days,omitempty"`   // 0 Sunday … 6 Saturday; empty: every day
+	Device string `json:"device,omitempty"` // only when this device …
+	State  string `json:"state,omitempty"`  // … is on, off or in this state
+}
+
+// AutomationStep is one thing an automation does, after an optional delay.
+type AutomationStep struct {
+	SceneStep
+	Delay int `json:"delay,omitempty"` // seconds after the trigger, at most an hour
+}
+
 // CinemaMode runs a Home Assistant scene or script when video playback on an
 // Aura device starts, pauses or stops. Each field is a scene.* or script.* entity id.
 type CinemaMode struct {
@@ -363,6 +409,9 @@ func (c Config) Clone() Config {
 	}
 	c.AuraSync.Tokens = maps.Clone(c.AuraSync.Tokens)
 	c.Modules = maps.Clone(c.Modules) // entries are replaced whole, never changed in place
+	// Scenes and automations are replaced whole, never changed in place.
+	c.SmartHome.Scenes = slices.Clone(c.SmartHome.Scenes)
+	c.SmartHome.Automations = slices.Clone(c.SmartHome.Automations)
 	return c
 }
 

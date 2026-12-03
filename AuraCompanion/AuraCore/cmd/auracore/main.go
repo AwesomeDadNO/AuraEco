@@ -167,6 +167,7 @@ func run() string {
 	if store.Get().AMC.Enabled {
 		amcSvc := amc.New(store, filepath.Dir(store.Path()), version)
 		amcSvc.Port = port
+		amcSvc.Active = srv.MediaOn // the library is only scanned while AuraMediaEngine is on
 		if err := amcSvc.Start(ctx); err != nil {
 			log.Printf("AMC could not start: %v", err)
 		} else {

@@ -1,6 +1,6 @@
 # Notes for the next build
 
-Written down 2026-12-02 from the owner's list. Nothing here is started yet.
+Written down 2026-12-02 from the owner's list. Items marked *Done* were built 2026-12-03.
 
 ## Install and connect
 
@@ -11,6 +11,9 @@ Written down 2026-12-02 from the owner's list. Nothing here is started yet.
   (a service does not see mapped drives) — the folder picker should say so.
 - **Tailscale: make it clearer that the OAuth client is only needed for HTTPS** (and for giving devices their
   own keys); plain remote access works without it.
+  *Done 2026-12-03:* the Tailscale card says the auth key and the Tailscale app are all remote access needs, that
+  HTTPS needs MagicDNS and HTTPS certificates turned on in the Tailscale console (no OAuth client), and the OAuth
+  client sits under "Optional: built-in Tailscale for Aura devices" (only for AuraBox/AuraAmp without the app).
 - **Other ways in than Tailscale?** Candidates: Cloudflare Tunnel (no app on the phone, works in any browser,
   but traffic passes Cloudflare), WireGuard built in (like Tailscale, without the account), or plain port
   forwarding with HTTPS (simplest, most exposed). Decide what fits "for everyone".
@@ -19,6 +22,10 @@ Written down 2026-12-02 from the owner's list. Nothing here is started yet.
 
 - **Upload to the music and video folders** from the admin page (and apps): a file browser for moving
   music and video files in, so nobody has to use Finder/Explorer or the NAS's own tools.
+  *Done for the admin page 2026-12-03:* Media → "Add files": pick the music folder or a film/TV folder and a
+  subfolder, drop files in, see progress. Only music, video, subtitle and cover files, never outside the folder,
+  never overwriting unless "Replace" is on; the library rescans after. Not done: upload from the apps, and a
+  file browser to move or rename what is already there.
 - **Backup towards a NAS-like solution**, photos first.
 - **Photo handling per user and device, encrypted, without a separate login.** Identity from the paired
   device (and Tailscale's identity, or a Cloudflare tunnel for access from outside). Pick what protects best
@@ -33,6 +40,14 @@ Written down 2026-12-02 from the owner's list. Nothing here is started yet.
   Needs triggers (film starts/pauses/stops on a chosen device, time of day, sunset, a sensor, a door) with
   conditions (room, who is watching) and actions (a scene, single devices) — automations, not only scenes.
   Cinema mode today covers only part of this.
+  *Done 2026-12-03 (`internal/automate`, Home → Automations):* triggers are a film starting, pausing or stopping
+  on an Aura device (or any), a device turning on or off or changing state, a reading going above or below a
+  value, a time of day, and Nest doorbell, person, motion and sound. Limits: a time window (may pass midnight),
+  weekdays, and another device being on or off. Steps: any device or scene, each with a delay of up to an hour.
+  Automations never unlock a lock, cannot loop faster than every 5 seconds, and every run is in the event log.
+  Not done: sunrise/sunset (AuraCore has no location yet), "who is watching" (playback does not carry the
+  profile yet), and device triggers wait for the next home poll (up to a minute) for integrations that do not
+  push changes.
 - **Integrations to add:** Yale (locks), Xiaomi / Mi Home (and Aqara), D-Link and similar 2.4 GHz Wi-Fi devices,
   Bluetooth devices.
 - **More integrations a better smart home platform needs?** To look at: Zigbee directly (a USB stick, without
@@ -49,11 +64,28 @@ Written down 2026-12-02 from the owner's list. Nothing here is started yet.
   with per-device and per-profile rules (stricter for kids). For it to cover everyone, the router must hand out
   AuraCore as DNS — needs a simple guide per router, or AuraCore as DHCP server as an option. Add: alerts for
   new/unknown devices on the network, a list of what each device talks to, blocked-today counts.
+  *Done 2026-12-03 (`internal/dnsfilter`, AuraGuard → DNS filter, module `dns`, off until switched on):*
+  AuraCore answers DNS (UDP and TCP, port 53) for the home network only (never an open resolver) and blocks
+  with maintained lists, downloaded daily: ads and trackers (StevenBlack), malware (URLhaus), phishing
+  (Phishing Army) for everyone; adult and gambling (StevenBlack) only for devices set to strict, which also get
+  safe search in Google, Bing, DuckDuckGo and YouTube. Per-device setting (normal, strict, off) by IP address,
+  own block and allow lists, extra lists by URL, trackers hiding behind a CNAME are caught. Everything let through
+  goes on encrypted (DNS over HTTPS to Cloudflare and Quad9 by default, reached without DNS so there is no loop),
+  answers are cached. The page shows lookups and blocks today per hour, the most blocked, every device that has
+  asked, and the latest lookups with Allow/Block buttons (the list can be turned off for privacy). A new device
+  on the network writes `guard.new_device` to the event log; the security page shows whether the filter runs.
+  Not done: AuraCore as DHCP server, a per-router guide, profiles (the setting is per IP address, so devices
+  need a fixed address in the router), blocking DNS over HTTPS that devices do on their own (browsers and phones
+  that use their own encrypted DNS go around any filter like this), and an alert when a new device turns up
+  (it is in the event log, not yet a notification). On Linux, port 53 needs CAP_NET_BIND_SERVICE.
 - **All communication encrypted and protected.** Started 2026-12-02: AuraCore serves HTTPS on the home network
   (HTTP port + 1, its own key, pinned by AuraBox and AuraAmp at pairing; old pairings move over by themselves) and
   can refuse unencrypted device calls. Still open: the iPad (needs the Darwin engine's pin check), desktop VLC film
   links (plain, signed links), AuraAmp music/cover links (plain for Chromecast), and AuraConnect/AuraPlay traffic.
-- **A server that is hard to hack.** No promise of "unhackable", but: admin login with two-factor, rate limits and
+- **A server that is hard to hack.** No promise of "unhackable", but: admin login with two-factor (*done
+  2026-12-03*: AuraGuard → Two-factor login, an authenticator app plus 8 one-time recovery codes; the secret is
+  encrypted with AuraGuard's key and never shown in the settings, wrong codes lock out like wrong passwords, and
+  this machine still gets in without logging in; no QR code yet: type the key or open the otpauth link), rate limits and
   lock-out on failed logins, nothing exposed to the internet unless chosen, automatic updates, signed releases,
   least-privilege service account, a security check page ("what is open, what is exposed"), and an external
   security review of AuraCore before it is offered to others.

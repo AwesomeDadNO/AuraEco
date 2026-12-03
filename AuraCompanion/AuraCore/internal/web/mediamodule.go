@@ -72,6 +72,9 @@ func (s *Server) mountMediaAlone(mux *http.ServeMux) {
 // mediaOn reports whether AuraMediaEngine is switched on (always, before the core is up).
 func (s *Server) mediaOn() bool { return s.kernel == nil || s.kernel.Enabled("media") }
 
+// MediaOn reports whether AuraMediaEngine is switched on, for the music service.
+func (s *Server) MediaOn() bool { return s.mediaOn() }
+
 // gatedMux registers music's routes so they answer 404 while AuraMediaEngine is off.
 type gatedMux struct {
 	mux *http.ServeMux

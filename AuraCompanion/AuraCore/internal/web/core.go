@@ -37,7 +37,7 @@ func (s *Server) startCore() {
 		return
 	}
 	s.kernel = core.NewKernel(events, model, filepath.Dir(s.store.Path()), s.moduleGate, s.store)
-	for _, m := range []core.Module{homeModule{s}, mediaModule{s}, energyModule{s}} {
+	for _, m := range []core.Module{homeModule{s}, mediaModule{s}, energyModule{s}, dnsModule{s}} {
 		if err := s.kernel.Add(m); err != nil {
 			log.Printf("Module %s: %v", m.Name(), err)
 		}

@@ -62,6 +62,7 @@
     <p class="muted" data-i18n="Log in with the AuraCore administrator account.">Log in with the AuraCore administrator account.</p>
     <label class="field"><span data-i18n="User name">User name</span><input name="username" autocomplete="username" required></label>
     <label class="field"><span data-i18n="Password">Password</span><input name="password" type="password" autocomplete="current-password" required></label>
+    <label class="field" id="login-code" hidden><span data-i18n="Code from your authenticator app">Code from your authenticator app</span><input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="12"></label>
     <p class="error" id="login-error" role="alert"></p>
     <button type="submit" class="btn primary" data-i18n="Log in">Log in</button>
   </form>

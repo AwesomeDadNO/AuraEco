@@ -46,8 +46,9 @@ AuraCore $VERSION for Windows
 Start:      double-click AuraCore.exe. The admin page opens at http://localhost:8989
 Settings:   %AppData%\\auracore\\ (config.json, databases, backups, logs)
 Firewall:   allow AuraCore on private networks when Windows asks, so Aura devices can find it
-            (TCP 8989 for the API, UDP 47132 for discovery). With Matter included, Windows also asks
-            about node.exe: allow it on private networks too (Matter uses UDP 5540, 5550 and mDNS 5353).
+            (TCP 8989 for the API, UDP 47132 for discovery, and UDP/TCP 53 when the DNS filter is on).
+            With Matter included, Windows also asks about node.exe: allow it on private networks too
+            (Matter uses UDP 5540, 5550 and mDNS 5353).
 Moving:     on the old AuraCore, System -> Backup -> Download a backup. Here, on the first start,
             choose "Restore from a backup" and point the folders to where the files are on this machine.
 Autostart:  Task Scheduler -> Create Task -> "At log on" or "At startup" -> AuraCore.exe -open never

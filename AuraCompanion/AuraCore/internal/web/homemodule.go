@@ -29,6 +29,10 @@ func (m homeModule) Register(h *core.Host) error {
 	h.Handle("PUT", "/scenes", core.Admin, s.putScene)
 	h.Handle("DELETE", "/scenes/{id}", core.Admin, s.deleteScene)
 	h.Handle("POST", "/scenes/capture", core.Admin, s.captureScene)
+	h.Handle("GET", "/automations", core.Admin, s.getAutomations)
+	h.Handle("PUT", "/automations", core.Admin, s.putAutomation)
+	h.Handle("DELETE", "/automations/{id}", core.Admin, s.deleteAutomation)
+	h.Handle("POST", "/automations/{id}/run", core.Admin, s.runAutomation)
 
 	h.Handle("POST", "/hue/discover", core.Admin, s.discoverHue)
 	h.Handle("POST", "/hue/pair", core.Admin, s.pairHue)
@@ -62,8 +66,10 @@ func (m homeModule) Register(h *core.Host) error {
 	return nil
 }
 
-// Run keeps the Zigbee/Z-Wave (MQTT) connection and the Nest event feed open while AuraHome is on.
+// Run keeps the Zigbee/Z-Wave (MQTT) connection and the Nest event feed open, and runs the automations, while
+// AuraHome is on.
 func (m homeModule) Run(ctx context.Context) {
 	go m.s.home.RunMQTT(ctx)
+	go m.s.runAutomations(ctx)
 	m.s.runNestEvents(ctx)
 }

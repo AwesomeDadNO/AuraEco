@@ -36,6 +36,11 @@ type Service struct {
 
 	deviceFrom  func(r *http.Request) config.Device
 	adminLogged func(r *http.Request) bool
+
+	// Active says whether music is switched on (AuraMediaEngine). The library is only scanned while it is;
+	// nil means always.
+	Active      func() bool
+	activeCheck time.Duration
 }
 
 func New(store *config.Store, dataDir string, version string) *Service {
@@ -51,9 +56,41 @@ func (s *Service) Start(ctx context.Context) error {
 	}, s.dataDir)
 	s.Library = lib
 	lib.OnChange = s.LibraryChanged
-	go lib.Run(ctx, time.Minute, 6*time.Hour)
-	log.Printf("AMC: musikkbibliotek startet")
+	go s.followActive(ctx, func(c context.Context) { lib.Run(c, time.Minute, 6*time.Hour) })
+	log.Printf("AMC: music library started")
 	return nil
+}
+
+// followActive runs run while Active says music is on, stopping it when music is switched off and starting it
+// again when it is switched back on.
+func (s *Service) followActive(ctx context.Context, run func(context.Context)) {
+	every := s.activeCheck
+	if every <= 0 {
+		every = 5 * time.Second
+	}
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	var cancel context.CancelFunc
+	for {
+		on := s.Active == nil || s.Active()
+		if on && cancel == nil {
+			c, stop := context.WithCancel(ctx)
+			cancel = stop
+			go run(c)
+		} else if !on && cancel != nil {
+			cancel()
+			cancel = nil
+			log.Printf("AMC: music library paused (AuraMediaEngine is off)")
+		}
+		select {
+		case <-ctx.Done():
+			if cancel != nil {
+				cancel()
+			}
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 func (s *Service) Close() {

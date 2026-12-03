@@ -205,6 +205,17 @@ ON CONFLICT(id) DO UPDATE SET data = excluded.data, missing_since = excluded.mis
 		k.ID, string(b), missing, logged)
 }
 
+// Thing is one device as the home model knows it now.
+func (h *Home) Thing(id string) (Thing, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	k, ok := h.things[id]
+	if !ok {
+		return Thing{}, false
+	}
+	return k.Thing, true
+}
+
 // Things is the whole home, sorted by room and name.
 func (h *Home) Things() []Thing {
 	h.mu.Lock()

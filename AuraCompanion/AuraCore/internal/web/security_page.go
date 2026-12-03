@@ -71,6 +71,17 @@ func (s *Server) securityChecks(r *http.Request) []securityCheck {
 		checks = append(checks, securityCheck{ID: "remote", Variant: "on", Status: "ok", Title: "Remote access through Tailscale",
 			Detail: "From outside, AuraCore is only reachable through Tailscale, which encrypts everything.", Tab: "integrations"})
 	}
+	if f := s.dnsFilter(); f != nil && s.kernel != nil && s.kernel.Enabled("dns") {
+		st, today := f.Status(), f.Stats()
+		if st.Listening != "" {
+			checks = append(checks, securityCheck{ID: "dns", Variant: "on", Status: "ok", Title: "The home network is filtered",
+				Detail: "AuraGuard's DNS filter blocked " + strconv.Itoa(today.Blocked) + " of " + strconv.Itoa(today.Queries) + " lookups today.",
+				Tab:    "dnsfilter", Numbers: map[string]int{"blocked": today.Blocked, "queries": today.Queries}})
+		} else {
+			checks = append(checks, securityCheck{ID: "dns", Variant: "failing", Status: "bad", Title: "The DNS filter is not running",
+				Detail: st.Error, Tab: "dnsfilter"})
+		}
+	}
 	remote, maintain := 0, 0
 	for _, d := range c.Devices {
 		if d.CanRemote {

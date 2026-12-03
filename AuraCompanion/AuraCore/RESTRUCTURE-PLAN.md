@@ -66,16 +66,17 @@ Home Assistant or any single integration.
    *Second part done 2026-12-02:* AuraSync tokens set in config.json are stored as SHA-256 hashes (they are
    only ever compared; plain ones are hashed on the first start); the HTTPS private key (`tls/key.pem`) is
    encrypted with AuraGuard's key, keeping its pin, and room photos are stored encrypted.
-   Still to do here: Time Machine / SMB shares (needs a decision for Windows, see NEXT-BUILD.md) and the DNS
-   filter. `auth`, `tlscert`, `signurl` and `backup` keep their packages under AuraGuard's rules.
+   The DNS filter is done (2026-12-03) as a module of its own, `dns` (AuraGuard DNS filter), so it can be
+   switched off while AuraGuard itself is always on. Still to do here: Time Machine / SMB shares (needs a
+   decision for Windows, see NEXT-BUILD.md). `auth`, `tlscert`, `signurl` and `backup` keep their packages under AuraGuard's rules.
 4. **AuraMediaEngine.** `media` and `amc` become one module; music stops being a separate "companion". Remove
    the media controllers that are not needed any more. Photo backup is built here later.
    *Done 2026-12-02* (`internal/web/mediamodule.go`): one switch for films, series and music. Films and TV are
    module routes under `/api/v1/media`; music keeps the addresses the apps use (`/api/library…`,
    `/api/v1/music…`, `/library`) behind the same switch. Off: all of it answers 404 and library scanning stops.
-   It starts on wherever films or music were in use. The name AuraMediaManager is gone. Not done: the music
-   service itself still starts with AuraCore when AMC is set up (its routes are closed while the module is
-   off), and removing media controllers that are no longer needed is still to do (which ones is the owner's call).
+   It starts on wherever films or music were in use. The name AuraMediaManager is gone. Since 2026-12-03 the music
+   library is only scanned while the module is on (it stops and starts with the switch). Still to do: removing
+   media controllers that are no longer needed (which ones is the owner's call).
 5. **Admin page per module.** The core owns the frame (menu, login, security, system); each module brings its own
    page. Done together with the new design, so `app.js` is replaced rather than patched.
 6. **Switch modules on and off** from the admin page. *Done 2026-12-02:* System → Modules has a switch per
