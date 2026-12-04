@@ -34,7 +34,6 @@ import no.aura.compat.Http
 import no.aura.compat.hex
 import no.aura.compat.secureRandomBytes
 import no.aura.compat.synchronized
-import no.aura.cortex.lanAddresses
 
 private val selector by lazy { SelectorManager(Dispatchers.IO) }
 
@@ -42,7 +41,7 @@ internal actual suspend fun lanBroadcastProbe(payload: ByteArray, port: Int, win
     val out = mutableListOf<Pair<String, String>>()
     val ds = try { aSocket(selector).udp().bind(InetSocketAddress("0.0.0.0", 0)) { broadcast = true } } catch (e: Exception) { return out }
     try {
-        (lanAddresses().map { it.second } + "255.255.255.255").distinct().forEach { target ->
+        listOf("255.255.255.255").forEach { target ->
             runCatching { ds.send(Datagram(Buffer().apply { write(payload) }, InetSocketAddress(target, port))) }
         }
         withTimeoutOrNull(windowMs) {

@@ -2,8 +2,8 @@ package no.aura.box.jvm
 
 import androidx.compose.runtime.Composable
 import no.aura.box.resources.Res
-import no.aura.cortex.AuraConnect
-import no.aura.cortex.AuraGuard
+import no.aura.connect.model.Platform
+import no.aura.connect.storage.SecureStorage
 import no.aura.os.v2.ultramax.UltraCodeStore
 import no.aura.compat.Executor
 
@@ -21,9 +21,9 @@ interface JvmEnv {
     fun tailnetInvite(): String? = tailnet?.invite()
     suspend fun applyTailnetInvite(data: String): Boolean = tailnet?.acceptInvite(data) ?: false
     val deviceName: String
-    val deviceType: AuraConnect.DeviceType
+    val deviceType: Platform
     /** Encrypted key/value storage for one area (Android Keystore on the tablet). */
-    fun vault(namespace: String): AuraGuard.SecureStorage
+    fun vault(namespace: String): SecureStorage
     /** Plain small settings for one area (playlist lists and such). */
     fun prefs(namespace: String): JvmPrefs
     val ultraCodeStore: UltraCodeStore
@@ -63,16 +63,16 @@ interface SimklTokens {
     fun clear(profileId: String)
 }
 
-/** SIMKL tokens in an [AuraGuard.SecureStorage] (desktop). */
-class VaultSimklTokens(private val vault: AuraGuard.SecureStorage) : SimklTokens {
+/** SIMKL tokens in a [SecureStorage] (desktop). */
+class VaultSimklTokens(private val vault: SecureStorage) : SimklTokens {
     override fun has(profileId: String) = profileId.isNotBlank() && vault.get("profile:$profileId") != null
     override fun get(profileId: String) = vault.get("profile:$profileId")?.takeIf { it.length in 20..1024 }
     override fun save(profileId: String, token: String) = runCatching { vault.put("profile:$profileId", token); true }.getOrDefault(false)
     override fun clear(profileId: String) = vault.remove("profile:$profileId")
 }
 
-/** The UltraMax code in an [AuraGuard.SecureStorage] (desktop). Same contract as the TV's KeystoreUltraCodeStore. */
-class VaultUltraCodeStore(private val vault: AuraGuard.SecureStorage) : UltraCodeStore {
+/** The UltraMax code in a [SecureStorage] (desktop). Same contract as the TV's KeystoreUltraCodeStore. */
+class VaultUltraCodeStore(private val vault: SecureStorage) : UltraCodeStore {
     override fun load() = no.aura.os.v2.ultramax.UltraCode.parse(vault.get("code"))
     override fun save(code: no.aura.os.v2.ultramax.UltraCode) = runCatching { vault.put("code", code.value); true }.getOrDefault(false)
     override fun clear() = vault.remove("code")

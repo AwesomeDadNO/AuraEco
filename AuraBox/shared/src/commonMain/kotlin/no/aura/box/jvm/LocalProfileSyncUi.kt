@@ -113,7 +113,7 @@ internal fun LocalProfileSyncSettings(amp: BoxConnections) {
                     amp.sas?.let { Text(t("Check code: %s", it)) }
                     TextButton(onClick = amp::closePairing) { Text(t("Close pairing code")) }
                 }
-                amp.nearby.filter { it.type.isAuraBoxDevice() }.forEach { device ->
+                amp.nearby.forEach { device ->
                     TextButton(onClick = { amp.pairWith(device) }) { Text(t("Pair with %s", device.name)) }
                 }
                 amp.message?.let { Text(it, color = SyncMuted) }

@@ -1,6 +1,6 @@
 package no.aura.box.jvm
 
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.InMemorySecureStorage
 import kotlin.test.*
 
 class PluginProfilesTest {
@@ -15,7 +15,7 @@ class PluginProfilesTest {
 
     @Test fun profilesMergeDistinctChangesAndPropagateRemoval() {
         var now = 100L
-        fun device() = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { now }
+        fun device() = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { now }
         val mac = device()
         val tv = device()
         assertTrue(mac.prefs("p_admin").putString("ultramax-code", "DEMO-CODE"))
@@ -34,8 +34,8 @@ class PluginProfilesTest {
 
     @Test fun migratesLegacySettingsOnlyForTheMainProfile() {
         val legacy = Prefs().also { it.putString("aurastreams.key.torbox", "test-token") }
-        val registry = AuraGuard.InMemoryStorage().also { it.put("plugins", "[]") }
-        val vault = AuraGuard.InMemoryStorage()
+        val registry = InMemorySecureStorage().also { it.put("plugins", "[]") }
+        val vault = InMemorySecureStorage()
         val profiles = PluginProfiles(vault, legacy, registry) { 100L }
         assertNull(profiles.prefs("other").getString("aurastreams.key.torbox"))
         assertEquals("test-token", profiles.prefs("p_admin").getString("aurastreams.key.torbox"))
@@ -46,7 +46,7 @@ class PluginProfilesTest {
     }
 
     @Test fun sharingStopsAtFiftyAndKeepsPrivateSettingsSeparate() {
-        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val profiles = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         val target = profiles.prefs("child")
         val url = "https://example.org/manifest.json"
         val manifests = (1..51).map { """{"id":"test.plugin$it","name":"Test","version":"1.0.0"}""" }
@@ -62,14 +62,14 @@ class PluginProfilesTest {
         assertEquals(50, pluginRows(target).size)
         assertNull(target.getString("auraiptv.xtream_pass"))
         assertTrue(target.putString(DisabledPluginsKey, """["test.plugin1|https://example.org"]"""))
-        val receiver = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val receiver = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         assertTrue(receiver.merge("child", assertNotNull(profiles.snapshot("child"))))
         assertEquals(50, pluginRows(receiver.prefs("child")).size)
         assertEquals(target.getString(DisabledPluginsKey), receiver.prefs("child").getString(DisabledPluginsKey))
     }
 
     @Test fun sharingIncludesOnlyTheSelectedPluginsConfiguration() {
-        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val profiles = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         val owner = profiles.prefs("p_admin")
         val recipient = profiles.prefs("child")
         val url = "https://example.org/manifest.json"
@@ -84,7 +84,7 @@ class PluginProfilesTest {
         assertEquals("test-token", recipient.getString("aurastreams.key.torbox"))
         assertNull(recipient.getString("auraiptv.xtream_pass"))
 
-        val remote = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val remote = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         assertTrue(remote.merge("child", assertNotNull(profiles.snapshot("child"))))
         assertEquals("test-token", remote.prefs("child").getString("aurastreams.key.torbox"))
         assertTrue(owner.putString("plugins", "[]"))
@@ -94,7 +94,7 @@ class PluginProfilesTest {
     }
 
     @Test fun sharesConfiguredUltraMaxAndKeepsTheRecipientsOwnSwitch() {
-        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val profiles = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         val owner = profiles.prefs("p_admin")
         val recipient = profiles.prefs("recipient")
         assertFalse(profiles.shareUltraMax("recipient"))
@@ -106,7 +106,7 @@ class PluginProfilesTest {
         assertNull(profiles.prefs("unshared").getString("ultramax-code"))
         assertTrue(recipient.putBoolean("ultramax", false))
 
-        val remote = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val remote = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         assertTrue(remote.merge("recipient", assertNotNull(profiles.snapshot("recipient"))))
         assertEquals("TEST1234", remote.prefs("recipient").getString("ultramax-code"))
         assertEquals("false", remote.prefs("recipient").getString("ultramax"))
@@ -117,7 +117,7 @@ class PluginProfilesTest {
     }
 
     @Test fun sharesExternalSettingsByPluginAndOrigin() {
-        val profiles = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val profiles = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         val owner = profiles.prefs("p_admin")
         val recipient = profiles.prefs("recipient")
         val url = "https://example.org:8443/manifest.json"
@@ -136,8 +136,8 @@ class PluginProfilesTest {
     }
 
     @Test fun recipientsKeepTheirOwnSwitchesUntilTheOwnerUninstalls() {
-        val ownerDevice = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
-        val remoteDevice = PluginProfiles(AuraGuard.InMemoryStorage(), Prefs(), AuraGuard.InMemoryStorage()) { 100L }
+        val ownerDevice = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
+        val remoteDevice = PluginProfiles(InMemorySecureStorage(), Prefs(), InMemorySecureStorage()) { 100L }
         val admin = ownerDevice.prefs("p_admin")
         val child = ownerDevice.prefs("child")
         val url = "https://example.org/manifest.json"

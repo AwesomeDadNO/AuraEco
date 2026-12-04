@@ -14,7 +14,6 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import no.aura.corelink.*
-import no.aura.cortex.AndroidKeystoreStorage
 import no.aura.os.v2.mediaserver.UrlConnectionMediaHttp
 
 internal val LocalAuraCore = staticCompositionLocalOf<AuraCoreClient?> { null }

@@ -28,9 +28,9 @@ import androidx.media3.ui.PlayerView
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeoutOrNull
 import no.aura.box.resources.Res
-import no.aura.cortex.AndroidKeystoreStorage
-import no.aura.cortex.AuraConnect
-import no.aura.cortex.AuraGuard
+import no.aura.box.storage.AndroidKeystoreStorage
+import no.aura.connect.model.Platform
+import no.aura.connect.storage.SecureStorage
 import no.aura.os.v2.simkl.SimklProfileTokens
 import no.aura.os.v2.ultramax.KeystoreUltraCodeStore
 import no.aura.os.v2.ultramax.UltraCodeStore
@@ -41,13 +41,13 @@ import java.util.concurrent.Executor
 class AndroidEnv(
     context: Context,
     override val deviceName: String,
-    override val deviceType: AuraConnect.DeviceType,
+    override val deviceType: Platform,
     private val localNetworkAccess: () -> Boolean = { true },
 ) : JvmEnv {
     override val hasLocalNetworkAccess get() = localNetworkAccess()
     private val app = context.applicationContext
     override val tailnet: TailnetLink get() = AndroidTailnet.get(app, deviceName)
-    override fun vault(namespace: String): AuraGuard.SecureStorage = AndroidKeystoreStorage(app, namespace)
+    override fun vault(namespace: String): SecureStorage = AndroidKeystoreStorage(app, namespace)
     override fun prefs(namespace: String): JvmPrefs = object : JvmPrefs {
         private val p = app.getSharedPreferences(namespace, Context.MODE_PRIVATE)
         override fun getString(key: String) = p.getString(key, null)
@@ -64,7 +64,7 @@ class AndroidEnv(
     override val mediaAccounts: no.aura.os.v2.mediaserver.MediaAccountStore = no.aura.os.v2.mediaserver.KeystoreMediaAccountStore(app)
     override val callbackExecutor: no.aura.compat.Executor = no.aura.compat.Executor { block -> app.mainExecutor.execute(block) }
     override val remoteKeys: RemoteKeys? by lazy {
-        (app as? android.app.Application)?.takeIf { deviceType == AuraConnect.DeviceType.TV }?.let(::AndroidRemoteKeys)
+        (app as? android.app.Application)?.takeIf { deviceType == Platform.ANDROID_TV }?.let(::AndroidRemoteKeys)
     }
     @Composable
     override fun RemoteHost() {

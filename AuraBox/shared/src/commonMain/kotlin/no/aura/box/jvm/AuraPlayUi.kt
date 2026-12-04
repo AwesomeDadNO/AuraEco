@@ -1,14 +1,9 @@
 package no.aura.box.jvm
 
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -16,12 +11,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.box.t
 import no.aura.box.ui.Pill
-import no.aura.cortex.AuraConnect
 
 /**
- * AuraConnect prompts that must show wherever the user is (TV, desktop, pad):
- *  - another device asks to pair (one tap on the same network): compare the check number, allow or decline;
- *  - we asked to pair: confirm the check number this screen shows;
+ * AuraConnect pairing prompts displayed globally across AuraBox (TV, desktop, pad).
  */
 @Composable
 internal fun AuraConnectPrompts(amp: BoxConnections) {
@@ -50,5 +42,4 @@ internal fun AuraConnectPrompts(amp: BoxConnections) {
             dismissButton = { Pill(t("No")) { amp.confirmOutgoing(false) } },
         )
     }
-
 }

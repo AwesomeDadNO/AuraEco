@@ -6,7 +6,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.ArtworkPalette
 import no.aura.amp.desktop.model.TrackItem
-import no.aura.cortex.AuraProfileBundle
+import no.aura.connect.model.AuraSnapshot
 
 data class DiscoveredCoreServer(
     val serverId: String,
@@ -92,8 +92,8 @@ interface AuraCoreRepository {
     suspend fun syncProgress(track: TrackItem, positionMs: Long, durationMs: Long, playing: Boolean)
     fun setActiveProfileId(profileId: String) = Unit
     suspend fun syncProfile(profile: UserProfile)
-    suspend fun pushProfileBundle(bundle: AuraProfileBundle): Boolean = false
-    suspend fun pullProfileBundle(profileId: String = "p_admin"): AuraProfileBundle? = null
+    suspend fun pushSnapshot(snapshot: AuraSnapshot): Boolean = false
+    suspend fun pullSnapshot(): AuraSnapshot? = null
     suspend fun observeEvents(onLibraryUpdated: () -> Unit)
     suspend fun unpair()
 }

@@ -2,7 +2,7 @@ package no.aura.amp.desktop.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.Socket
@@ -140,7 +140,7 @@ object AuraCoreTls {
     /**
      * Upgrades an existing plain HTTP pairing to pinned HTTPS if the AuraCore server now exposes TLS.
      */
-    suspend fun upgrade(vault: AuraGuard.SecureStorage) {
+    suspend fun upgrade(vault: SecureStorage) {
         if (upgradeTried) return
         upgradeTried = true
         val url = vault.get(KEY_SERVER_URL).orEmpty()

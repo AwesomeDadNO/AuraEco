@@ -1,9 +1,9 @@
 package no.aura.amp.desktop.core
 
-import no.aura.cortex.AuraGuard
-import no.aura.cortex.FileSecureStorage
+import no.aura.connect.storage.SecureStorage
 import java.io.File
 import java.net.InetAddress
+import java.util.Properties
 
 /**
  * Cross-JVM storage & platform bridge shared between Desktop (macOS/Win/Linux) and Android TV.
@@ -41,11 +41,11 @@ object DesktopStorage {
             InetAddress.getLocalHost().hostName.substringBefore('.')
         }.getOrNull()?.takeIf { it.isNotBlank() } ?: "Desktop")).take(28)
 
-    private val vaults = HashMap<String, AuraGuard.SecureStorage>()
+    private val vaults = HashMap<String, SecureStorage>()
 
     @Synchronized
-    fun vault(namespace: String): AuraGuard.SecureStorage =
-        vaults.getOrPut(namespace) { FileSecureStorage(File(dataDir, "vault/$namespace")) }
+    fun vault(namespace: String): SecureStorage =
+        vaults.getOrPut(namespace) { ScopedFileSecureStorage(File(dataDir, "vault/$namespace.properties")) }
 
     fun openExternalUrl(url: String): Result<Unit> = runCatching {
         val custom = openBrowserHandler
@@ -53,7 +53,6 @@ object DesktopStorage {
             custom(url)
             return@runCatching
         }
-        // Desktop fallback via reflection on java.awt.Desktop (avoids compile dependency on Android)
         val opened = runCatching {
             val desktopCls = Class.forName("java.awt.Desktop")
             val isSupported = desktopCls.getMethod("isDesktopSupported").invoke(null) as Boolean
@@ -65,6 +64,42 @@ object DesktopStorage {
         }.getOrDefault(false)
         if (!opened) {
             ProcessBuilder("open", url).start()
+        }
+    }
+}
+
+private class ScopedFileSecureStorage(private val file: File) : SecureStorage {
+    private val lock = Any()
+    private val props = Properties().also { p ->
+        if (file.exists()) {
+            runCatching { file.inputStream().use { p.load(it) } }
+        }
+    }
+
+    override fun get(key: String): String? = synchronized(lock) { props.getProperty(key) }
+
+    override fun put(key: String, value: String) = synchronized(lock) {
+        props.setProperty(key, value)
+        flushLocked()
+    }
+
+    override fun remove(key: String) = synchronized(lock) {
+        props.remove(key)
+        flushLocked()
+    }
+
+    override fun keys(): Set<String> = synchronized(lock) {
+        props.stringPropertyNames().toSet()
+    }
+
+    private fun flushLocked() {
+        runCatching {
+            file.parentFile?.mkdirs()
+            file.outputStream().use { props.store(it, "AuraAmp Secure Storage") }
+            file.setReadable(false, false)
+            file.setReadable(true, true)
+            file.setWritable(false, false)
+            file.setWritable(true, true)
         }
     }
 }

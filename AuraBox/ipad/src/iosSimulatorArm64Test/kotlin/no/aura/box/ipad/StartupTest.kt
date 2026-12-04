@@ -50,9 +50,12 @@ class StartupTest {
 
     @Test fun auraConnectStartsOnIpad() = runBlocking {
         val env = IosEnv(FakeBridge())
-        no.aura.cortex.AuraCortex.start(no.aura.cortex.AuraCortex.Config(env.vault("aura_cortex"), env.deviceName, env.deviceType))
-        val offer = no.aura.cortex.AuraCortex.connect.startAdvertisingAsReceiver()
-        assertNotNull(offer)
-        no.aura.cortex.AuraCortex.stop()
+        val node = no.aura.connect.AuraConnectNode(
+            device = no.aura.connect.model.DeviceInfo("ipad-test", env.deviceName, env.deviceType, no.aura.connect.model.NodeRole.CLIENT),
+            storage = env.vault("auraconnect_v1"),
+        )
+        val offer = node.startPairingSession()
+        assertNotNull(offer.pin)
+        node.stop()
     }
 }

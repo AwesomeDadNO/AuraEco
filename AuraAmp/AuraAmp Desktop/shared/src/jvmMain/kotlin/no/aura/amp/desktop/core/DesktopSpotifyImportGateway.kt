@@ -9,7 +9,7 @@ import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.paletteForKey
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import org.json.JSONObject
 import java.io.BufferedReader
 import java.io.InputStreamReader
@@ -31,7 +31,7 @@ import java.util.Base64
  *    via ISRC / title+artist to playable Deezer/Eclipse tracks.
  */
 class DesktopSpotifyImportGateway(
-    private val vault: AuraGuard.SecureStorage = DesktopStorage.vault("spotify"),
+    private val vault: SecureStorage = DesktopStorage.vault("spotify"),
 ) : SpotifyImportGateway {
     private val refreshLock = Mutex()
     private val random = SecureRandom()

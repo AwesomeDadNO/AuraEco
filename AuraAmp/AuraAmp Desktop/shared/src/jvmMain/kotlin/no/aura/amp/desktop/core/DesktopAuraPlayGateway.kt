@@ -2,77 +2,136 @@ package no.aura.amp.desktop.core
 
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.paletteForKey
-import no.aura.compat.Executor
-import no.aura.cortex.Approval
-import no.aura.cortex.AuraCapabilities
-import no.aura.cortex.AuraConnect
-import no.aura.cortex.AuraConnectCommandException
-import no.aura.cortex.AuraConnectContract
-import no.aura.cortex.AuraCortex
-import no.aura.cortex.AuraGuard
-import no.aura.cortex.AuraNodeHello
-import no.aura.cortex.AuraPlayController
-import no.aura.cortex.AuraPlayEvents
-import no.aura.cortex.AuraPlaySource
-import no.aura.cortex.AuraPlaybackCommandHandler
-import no.aura.cortex.AuraPlaybackTarget
-import no.aura.cortex.AuraPlaylistPushHandler
-import no.aura.cortex.AuraPlaylistReference
-import no.aura.cortex.AuraPlaylistSink
-import no.aura.cortex.AuraProfileBundle
-import no.aura.cortex.AuraRepeatMode
-import no.aura.cortex.AuraSyncBundleNode
-import no.aura.cortex.AuraTrackReference
-import no.aura.cortex.CallError
-import no.aura.cortex.CommandResult
-import no.aura.cortex.FileSecureStorage
-import no.aura.cortex.Permission
-import no.aura.cortex.canonicalSyncProfileId
-import java.io.File
-import java.net.URI
-import java.net.URLDecoder
-import java.util.concurrent.ConcurrentHashMap
-import kotlin.time.Duration.Companion.minutes
+import no.aura.connect.AuraConnectNode
+import no.aura.connect.handoff.InstalledAuraApp
+import no.aura.connect.handoff.createDefaultLocalHandoffProvider
+import no.aura.connect.model.AuraSnapshot
+import no.aura.connect.model.DeviceInfo
+import no.aura.connect.model.NodeEndpoint
+import no.aura.connect.model.NodeRole
+import no.aura.connect.model.Platform
+import no.aura.connect.modules.backup.AuraBackupModule
+import no.aura.connect.modules.play.AuraPlayModule
+import no.aura.connect.modules.play.CastRequest
+import no.aura.connect.modules.play.PlayAction
+import no.aura.connect.modules.play.PlayCommand
+import no.aura.connect.modules.play.PlayMediaItem
+import no.aura.connect.modules.play.PlaybackState
+import no.aura.connect.modules.play.RepeatModeWire
+import no.aura.connect.modules.remote.AuraRemoteModule
+import no.aura.connect.modules.speaker.AuraSpeakerModule
+import no.aura.connect.modules.speaker.SpeakerStatus
+import no.aura.connect.modules.sync.AuraSyncModule
+import no.aura.connect.modules.sync.ProfileBundle
+import no.aura.connect.modules.sync.SyncedPlaylist
+import no.aura.connect.modules.sync.SyncedTrackRef
+import java.net.Inet4Address
+import java.net.NetworkInterface
+import java.util.UUID
 
 /**
- * Full Desktop & Android TV AuraPlay v2 controller & receiver powered by `AuraCortex`:
- *  - Starts strictly on `Dispatchers.IO` (Android-safe, zero NetworkOnMainThreadException!)
- *  - Advertises presence on LAN (UDP 47132 + TCP 47131/ephemeral) with both 1-tap codeless SAS pairing AND 6-digit pairing code
- *  - Casts queues with `playback.handoff` (catalog/Deezer/AMC/Plex/local) AND serves local Mac MP3/FLAC files
- *    on-demand over LAN via `AuraPlayMediaServer` + `media.open` (IP-locked, 256-bit token, HTTP Range 206)
- *  - Full AuraPlay v2 receiver: playback control, queue add/next/remove/move/clear, playlists.push, and Deezer ARL credential.offer
+ * Clean AuraConnect-powered gateway for AuraAmp Desktop & Android TV.
+ *
+ * Uses a single [AuraConnectNode] with:
+ *  - [AuraSyncModule] (`sync.*` — atomic [AuraSnapshot] + [ProfileBundle] + profile-bound ARL)
+ *  - [AuraPlayModule] (`play.*` — cast, remote control, queue sync, multi-speaker `castToGroup`)
+ *  - [AuraRemoteModule] (`remote.*` — D-pad & text input)
+ *  - [AuraBackupModule] (`backup.*` — encrypted snapshots)
+ *  - [AuraSpeakerModule] (`speaker.*` — multi-room Pi/Linux speakers)
+ *  - [no.aura.connect.handoff.LocalHandoffProvider] (on-device app-to-app handoff)
  */
 class DesktopAuraPlayGateway(
     private val isTvDevice: Boolean = false,
 ) : AuraPlayGateway {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
-    private val mediaServer = AuraPlayMediaServer()
-    private val sharedLocalFiles = ConcurrentHashMap<String, File>()
 
-    @Volatile private var started = false
-    private var controller: AuraPlayController? = null
-    private var receiverEvents: AuraPlayEvents? = null
-    private var syncBundleNode: AuraSyncBundleNode? = null
-    private var pollJob: Job? = null
-    private var incomingTimeoutJob: Job? = null
-    @Volatile private var connectedDeviceId: String? = null
-    @Volatile private var pushing = false
-    @Volatile private var localBridge: LocalAuraPlaybackBridge? = null
-    @Volatile private var arlProviderFn: () -> String = { "" }
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val vault = DesktopStorage.vault("auraconnect_v1")
 
-    private var sasDecision: ((Boolean) -> Unit)? = null
-    private var incomingDecision: ((Approval) -> Unit)? = null
+    private val localDeviceId: String = vault.get("node.deviceId")?.takeIf { it.isNotBlank() }
+        ?: (if (isTvDevice) "auraamp-tv-" else "auraamp-desktop-")
+            .plus(UUID.randomUUID().toString().take(8))
+            .also { vault.put("node.deviceId", it) }
+
+    private val listenPort: Int = if (isTvDevice) NodeEndpoint.DEFAULT_PORT else NodeEndpoint.DEFAULT_PORT + 2
+
+    private var localBridge: LocalAuraPlaybackBridge? = null
+    private var arlSupplier: () -> String = { "" }
+
+    private val node: AuraConnectNode = AuraConnectNode(
+        device = DeviceInfo(
+            id = localDeviceId,
+            name = DesktopStorage.deviceName,
+            platform = if (isTvDevice) Platform.ANDROID_TV else detectDesktopPlatform(),
+            role = NodeRole.CLIENT,
+        ),
+        storage = vault,
+        listenPort = listenPort,
+        handoff = createDefaultLocalHandoffProvider(
+            packageId = if (isTvDevice) "no.aura.amp.tv" else "no.aura.amp",
+            displayName = "AuraAmp",
+        ),
+    )
+
+    private val syncModule: AuraSyncModule = node.register(
+        AuraSyncModule(
+            activeProfileIdProvider = { localBridge?.activeProfileId() ?: ProfileBundle.MAIN_PROFILE_ID },
+            handoffProvider = node.handoff,
+            onBundleApplied = { bundle ->
+                bundle.deezerArl?.takeIf { it.length >= 32 }?.let { arl ->
+                    localBridge?.onReceivedDeezerArl(arl)
+                }
+                if (bundle.playlists.isNotEmpty()) {
+                    localBridge?.onReceivedPlaylists(
+                        bundle.playlists.map { pl ->
+                            UserPlaylist(
+                                id = pl.id,
+                                name = pl.title,
+                                description = pl.description,
+                                tracks = pl.tracks.mapIndexed { idx, ref -> fromSyncedTrack(ref, idx + 1) },
+                            )
+                        }
+                    )
+                }
+            },
+            onSnapshotApplied = { snap ->
+                localBridge?.applyRemoteSnapshot(snap)
+            },
+        )
+    )
+
+    private val playModule: AuraPlayModule = node.register(
+        AuraPlayModule(
+            isReceiver = true,
+            isController = true,
+            localStateProvider = { buildLocalPlaybackState() },
+            onCast = { _, req ->
+                val tracks = req.items.mapIndexed { idx, item -> fromPlayItem(item, idx + 1) }
+                localBridge?.handoffFromRemote(tracks, req.positionMs)
+            },
+            onCommand = { _, cmd -> handleIncomingCommand(cmd) },
+        )
+    )
+
+    private val remoteModule: AuraRemoteModule = node.register(AuraRemoteModule())
+
+    private val backupModule: AuraBackupModule = node.register(
+        AuraBackupModule(
+            snapshotSupplier = { syncModule.bundles.value.values.toList() },
+            onRestoreBundles = { bundles -> bundles.count { syncModule.applyBundleLocally(it) } },
+        )
+    )
+
+    private val speakerModule: AuraSpeakerModule = node.register(
+        AuraSpeakerModule(isSink = false, isController = true)
+    )
 
     private val _pairedDevices = MutableStateFlow<List<AuraPlayDevice>>(emptyList())
     override val pairedDevices: StateFlow<List<AuraPlayDevice>> = _pairedDevices.asStateFlow()
@@ -104,803 +163,498 @@ class DesktopAuraPlayGateway(
     private val _localEndpoint = MutableStateFlow<String?>(null)
     override val localEndpoint: StateFlow<String?> = _localEndpoint.asStateFlow()
 
-    private val seenDiscovered = ConcurrentHashMap<String, AuraPlayDevice>()
+    private val _availableSpeakers = MutableStateFlow<List<SpeakerStatus>>(emptyList())
+    override val availableSpeakers: StateFlow<List<SpeakerStatus>> = _availableSpeakers.asStateFlow()
 
-    override fun attachLocalPlaybackBridge(
-        bridge: LocalAuraPlaybackBridge,
-        arlSupplier: () -> String,
-    ) {
-        localBridge = bridge
-        arlProviderFn = arlSupplier
-        if (started && AuraCortex.isStarted) {
-            scope.launch(Dispatchers.IO) { registerReceiverCommands() }
-        }
-    }
-
-    override fun notifyLocalPlaybackChanged() {
-        val bridge = localBridge ?: return
-        receiverEvents?.changed(bridge.snapshot())
-    }
+    @Volatile
+    private var started = false
 
     override fun start() {
         if (started) return
         started = true
-        scope.launch(Dispatchers.IO) {
+        scope.launch {
             runCatching {
-                val deviceType = if (isTvDevice) AuraConnect.DeviceType.TV else AuraConnect.DeviceType.DESKTOP
-                if (!AuraCortex.isStarted) {
-                    AuraCortex.start(
-                        AuraCortex.Config(
-                            storage = FileSecureStorage(File(DesktopStorage.dataDir, "aura-cortex")),
-                            deviceName = DesktopStorage.deviceName,
-                            deviceType = deviceType,
-                            policy = AuraGuard.GuardPolicy(pairingCodeLifetime = 10.minutes),
-                            callbackExecutor = Executor { block -> scope.launch { block() } },
-                        )
+                node.startAndAwaitReady()
+                _receiverReady.value = true
+                val ip = localLanIpv4() ?: "127.0.0.1"
+                _localEndpoint.value = "$ip:$listenPort"
+                _statusMessage.value = "AuraConnect klar ($ip:$listenPort)"
+            }.onFailure { err ->
+                _statusMessage.value = "AuraConnect start feilet: ${err.message}"
+            }
+        }
+        observeNodeFlows()
+    }
+
+    private fun observeNodeFlows() {
+        scope.launch {
+            node.pairedPeers.collect { peers ->
+                val connectedIds = node.connectedPeers.value.map { it.device.id }.toSet()
+                _pairedDevices.value = peers.map { p ->
+                    AuraPlayDevice(
+                        deviceId = p.device.id,
+                        name = p.device.name,
+                        host = p.lastEndpoint?.host.orEmpty(),
+                        port = p.lastEndpoint?.port ?: NodeEndpoint.DEFAULT_PORT,
+                        type = p.device.platform.name,
+                        isPaired = true,
+                        isConnected = p.device.id in connectedIds,
                     )
                 }
-                AuraCortex.connect.onConfirmSas = { code, decide ->
-                    sasDecision = decide
-                    val targetName = _discoveredDevices.value.firstOrNull()?.name ?: "AuraBox TV"
-                    _pendingSas.value = PendingSasPrompt(targetName, code, isIncoming = false)
-                    _phase.value = AuraPlayPhase.CONFIRM_SAS
-                    _statusMessage.value = "Viser enheten kontrolltallet $code?"
+            }
+        }
+        scope.launch {
+            node.discoveredNodes.collect { found ->
+                val pairedIds = node.pairedPeers.value.map { it.device.id }.toSet()
+                val connectedIds = node.connectedPeers.value.map { it.device.id }.toSet()
+                _discoveredDevices.value = found.map { d ->
+                    AuraPlayDevice(
+                        deviceId = d.deviceId,
+                        name = d.name,
+                        host = d.endpoint.host,
+                        port = d.endpoint.port,
+                        type = d.platform.name,
+                        isPaired = d.deviceId in pairedIds,
+                        isConnected = d.deviceId in connectedIds,
+                    )
                 }
-                AuraCortex.connect.onShowSas = { code ->
-                    val current = _pendingSas.value
-                    if (current == null) {
-                        _statusMessage.value = "Kontrolltall for innkommende paring: $code"
-                    }
-                }
-                AuraCortex.connect.onApprovePairing = { req, decide ->
-                    val allowThisRequest = req.codeless || _pairingCode.value != null
-                    if (!allowThisRequest || _pendingSas.value != null) {
-                        decide(Approval.Deny)
-                    } else {
-                        incomingDecision = decide
-                        _pendingSas.value = PendingSasPrompt(req.name.ifBlank { "AuraAmp Mobil" }, req.sas, isIncoming = true)
-                        _statusMessage.value = "${req.name} ønsker å pare (kontrolltall ${req.sas})"
-                        // Auto-clear after 60s (matches AuraConnect APPROVAL_TIMEOUT_MS) so future pairings never get stuck
-                        incomingTimeoutJob?.cancel()
-                        incomingTimeoutJob = scope.launch {
-                            delay(60_000L)
-                            if (incomingDecision === decide) {
-                                incomingDecision = null
-                                _pendingSas.value = null
-                                runCatching { decide(Approval.Deny) }
-                                _statusMessage.value = "Paringsforespørsel fra ${req.name} utløp."
-                            }
-                        }
-                    }
-                }
-                AuraCortex.connect.onDevicePaired = { paired ->
-                    _pairingCode.value = null
-                    _pendingSas.value = null
-                    incomingDecision = null
-                    incomingTimeoutJob?.cancel()
-                    runCatching {
-                        AuraCortex.connect.setPermissions(paired.deviceId, Permission.DEFAULT_SYNC_PEER)
-                    }
-                    refreshPaired()
-                    syncBundleNode?.handshakeAndPull(paired.deviceId)
-                    _statusMessage.value = "Paret med ${paired.name} — synkroniserer profil & klar for AuraPlay!"
-                }
-                AuraCortex.connect.onDeviceConnected = { connected ->
-                    syncBundleNode?.handshakeAndPull(connected.deviceId)
-                }
-                AuraCortex.connect.onDeviceUnpaired = {
-                    refreshPaired()
-                }
-                AuraCortex.connect.arlProvider = { arlProviderFn().takeIf { it.isNotBlank() } }
-
-                // Controller side: receive play.state pushes from connected TV
-                controller = AuraPlayController(AuraCortex.connect) { deviceId, data ->
-                    if (deviceId == connectedDeviceId) {
-                        applyRemoteState(deviceId, data)
-                    }
-                }.also { it.register() }
-
-                // Local file serving for AuraPlay v2 casting (`media.open`)
-                AuraCortex.connect.registerSimpleCommand(AuraConnectContract.MEDIA_OPEN, null) { ctx ->
-                    val ref = (ctx.args["sourceRef"] as? String)?.trim().orEmpty()
-                    val file = sharedLocalFiles[ref]
-                        ?: throw AuraConnectCommandException(CallError.BAD_REQUEST, "Ukjent lokal lydfil")
-                    val receiverIp = hostOf(ctx.device.ipAddress)
-                    val url = mediaServer.offer(file, receiverIp)
-                        ?: throw AuraConnectCommandException(CallError.FAILED, "Kunne ikke åpne lokal strøm")
-                    mapOf("url" to url)
-                }
-
-                // Receiver side: allow AuraAmp Phone / AuraBox to control AuraAmp Desktop & TV
-                registerReceiverCommands()
-
-                AuraCortex.connect.pairedDevices()
-                    .filter { Permission.USER_SYNC !in it.permissions }
-                    .forEach { AuraCortex.connect.setPermissions(it.deviceId, Permission.DEFAULT_SYNC_PEER) }
-
-                // Start receiver listener + discover actual LAN IP:port (restarts network once if Wi-Fi wasn't ready)
-                AuraCortex.connect.startAdvertisingForPairedDevices()
-                val probeSession = runCatching { AuraCortex.connect.startAdvertisingAsReceiver(deviceType) }.getOrNull()
-                var ep = extractEndpointFromQr(probeSession?.qrData)
-                if (ep == null) {
-                    runCatching { AuraCortex.restartNetwork() }
-                    val retrySession = runCatching { AuraCortex.connect.startAdvertisingAsReceiver(deviceType) }.getOrNull()
-                    ep = extractEndpointFromQr(retrySession?.qrData)
-                    if (retrySession != null) _pairingCode.value = retrySession.code
-                } else if (probeSession != null) {
-                    _pairingCode.value = probeSession.code
-                }
-                _localEndpoint.value = ep
-                if (ep != null) {
-                    _statusMessage.value = "AuraSync / AuraPlay klar på $ep"
-                }
-
-                AuraCortex.connect.reconnectAll()
-                refreshPaired()
-                syncBundlesWithAllPeers()
-                scan()
-            }.onFailure { err ->
-                started = false
-                _statusMessage.value = "AuraConnect startet ikke: ${err.message}"
+            }
+        }
+        scope.launch {
+            playModule.remoteStates.collect { map ->
+                val activeId = _connectedDevice.value?.deviceId ?: return@collect
+                val st = map[activeId] ?: return@collect
+                _remoteState.value = toRemotePlayState(st, _connectedDevice.value?.name.orEmpty())
+            }
+        }
+        scope.launch {
+            speakerModule.speakers.collect { map ->
+                _availableSpeakers.value = map.values.toList()
             }
         }
     }
 
     override fun openPairingWindow() {
-        scope.launch(Dispatchers.IO) {
-            if (!started || !AuraCortex.isStarted) {
-                start()
-                delay(600L)
-            }
-            if (!AuraCortex.isStarted) return@launch
-            runCatching {
-                val deviceType = if (isTvDevice) AuraConnect.DeviceType.TV else AuraConnect.DeviceType.DESKTOP
-                var session = AuraCortex.connect.startAdvertisingAsReceiver(deviceType)
-                var ep = extractEndpointFromQr(session.qrData)
-                if (ep == null) {
-                    runCatching { AuraCortex.restartNetwork() }
-                    session = AuraCortex.connect.startAdvertisingAsReceiver(deviceType)
-                    ep = extractEndpointFromQr(session.qrData)
-                }
-                _pairingCode.value = session.code
-                _localEndpoint.value = ep
-                _statusMessage.value = if (ep != null) {
-                    "Paringskode ${session.code} aktiv på $ep"
-                } else {
-                    "Paringskode ${session.code} aktiv (venter på lokalnett)"
-                }
-            }.onFailure { err ->
-                _statusMessage.value = "Kunne ikke åpne paringskode: ${err.message}"
-            }
-        }
+        val session = node.startPairingSession()
+        _pairingCode.value = session.pin
+        val ep = _localEndpoint.value.orEmpty()
+        _statusMessage.value = "Paringskode: ${session.pin}${if (ep.isNotBlank()) " • $ep" else ""}"
     }
 
     override fun closePairingWindow() {
         _pairingCode.value = null
-        scope.launch(Dispatchers.IO) {
-            runCatching {
-                if (AuraCortex.isStarted) AuraCortex.connect.closePairing()
+    }
+
+    override fun attachLocalPlaybackBridge(bridge: LocalAuraPlaybackBridge, arlSupplier: () -> String) {
+        this.localBridge = bridge
+        this.arlSupplier = arlSupplier
+    }
+
+    override fun notifyLocalPlaybackChanged() {
+        val st = buildLocalPlaybackState() ?: return
+        scope.launch {
+            playModule.publishState(st)
+        }
+    }
+
+    override fun pushSnapshotToPeers(snapshot: AuraSnapshot) {
+        scope.launch {
+            syncModule.pushSnapshot(snapshot)
+        }
+    }
+
+    override fun syncSnapshotsWithAllPeers() {
+        scope.launch {
+            for (peer in node.connectedPeers.value) {
+                syncModule.pullSnapshot(peer.device.id)
             }
         }
     }
 
-    private fun extractEndpointFromQr(qrData: String?): String? {
-        if (qrData.isNullOrBlank()) return null
-        return runCatching {
-            val query = URI(qrData).rawQuery.orEmpty()
-            val params = query.split('&').mapNotNull { kv ->
-                val idx = kv.indexOf('=')
-                if (idx <= 0) null else kv.substring(0, idx) to URLDecoder.decode(kv.substring(idx + 1), "UTF-8")
-            }.toMap()
-            val host = params["host"]?.trim().orEmpty()
-            val port = params["port"]?.trim().orEmpty()
-            if (host.isNotBlank() && port.isNotBlank()) "$host:$port" else null
-        }.getOrNull()
-    }
+    override suspend fun discoverLocalHandoffApps(): List<InstalledAuraApp> =
+        node.handoff.discoverLocalApps()
 
-    private fun registerReceiverCommands() {
-        if (!AuraCortex.isStarted || localBridge == null) return
-        val playbackHandler = AuraPlaybackCommandHandler {
-            localBridge?.let { LocalPlaybackTargetAdapter(it) { notifyLocalPlaybackChanged() } }
+    override suspend fun importFromLocalApp(packageId: String): Result<AuraSnapshot> =
+        node.handoff.importFromApp(packageId).onSuccess { snap ->
+            node.applyImportedPairing(snap)
+            syncModule.applySnapshotLocally(snap, publishToHandoff = true)
         }
-        AuraPlaybackCommandHandler.PLAYBACK_OPERATIONS.forEach { op ->
-            AuraCortex.connect.registerSimpleCommand(op, AuraConnectContract.permissionFor(op)) { ctx ->
-                playbackHandler.execute(ctx)
-            }
-        }
-        // Receive playlists pushed from AuraAmp Phone / AuraBox
-        val playlistHandler = AuraPlaylistPushHandler {
-            val bridge = localBridge ?: return@AuraPlaylistPushHandler null
-            object : AuraPlaylistSink {
-                override fun canReceive(): Boolean = true
-                override fun importOne(playlist: AuraPlaylistReference) {
-                    val tracks = playlist.tracks.mapIndexed { idx, ref ->
-                        fromWireTrack(ref, idx + 1)
-                    }
-                    bridge.onReceivedPlaylists(
-                        listOf(
-                            UserPlaylist(
-                                id = playlist.id.ifBlank { "auraplay_${System.currentTimeMillis()}" },
-                                name = playlist.title.ifBlank { "Importert via AuraPlay" },
-                                description = playlist.description.ifBlank { "Sendt via AuraPlay" },
-                                tracks = tracks,
-                            )
-                        )
-                    )
-                }
-            }
-        }
-        AuraCortex.connect.registerSimpleCommand(
-            AuraConnectContract.PLAYLIST_PUSH,
-            AuraConnectContract.permissionFor(AuraConnectContract.PLAYLIST_PUSH),
-        ) { ctx ->
-            playlistHandler.execute(ctx)
-        }
-        // Receive Deezer ARL offered from AuraAmp Phone during pairing or settings
-        AuraCortex.connect.registerSimpleCommand(AuraConnectContract.CREDENTIAL_OFFER, null) { ctx ->
-            val kind = (ctx.args["kind"] as? String).orEmpty()
-            val token = ((ctx.args["token"] as? String) ?: (ctx.args["value"] as? String)).orEmpty().trim()
-            if (kind == AuraConnectContract.DEEZER_ARL_KIND && token.length >= 32) {
-                localBridge?.onReceivedDeezerArl(token)
-                _statusMessage.value = "Mottok Deezer ARL fra ${ctx.device.name}!"
-                mapOf("accepted" to true)
-            } else {
-                throw AuraConnectCommandException(CallError.BAD_REQUEST, "Ugyldig nøkkel")
-            }
-        }
-        if (receiverEvents == null) {
-            receiverEvents = AuraPlayEvents(AuraCortex.connect, snapshot = { localBridge?.snapshot() })
-                .also { it.register() }
-        }
-        if (syncBundleNode == null) {
-            syncBundleNode = AuraSyncBundleNode(
-                connect = AuraCortex.connect,
-                localHello = {
-                    val activeProf = canonicalSyncProfileId(localBridge?.activeProfileId().orEmpty())
-                    val updatedAt = localBridge?.exportProfileBundle(activeProf)?.updatedAt ?: 0L
-                    AuraNodeHello(
-                        protocolVersion = AuraConnectContract.AURASYNC_PROTOCOL_VERSION,
-                        deviceId = AuraCortex.connect.identity.deviceId,
-                        name = DesktopStorage.deviceName,
-                        role = "client",
-                        deviceType = if (isTvDevice) "TV" else "DESKTOP",
-                        activeProfileId = activeProf,
-                        capabilities = AuraCapabilities.FULL_CLIENT,
-                        bundleUpdatedAt = updatedAt,
-                    )
-                },
-                localBundle = { requestedProfile -> localBridge?.exportProfileBundle(requestedProfile) },
-                onRemoteBundle = { bundle, fromDevice ->
-                    val applied = localBridge?.applyRemoteProfileBundle(bundle) == true
-                    if (applied) {
-                        _statusMessage.value = "AuraSync mottok profil «${bundle.name}» fra ${fromDevice.name}"
-                    }
-                    applied
-                },
-            ).also { it.register() }
-        }
-        _receiverReady.value = true
-    }
 
-    override fun pushProfileBundleToPeers(bundle: AuraProfileBundle) {
-        scope.launch(Dispatchers.IO) {
-            if (!AuraCortex.isStarted) return@launch
-            syncBundleNode?.pushBundleToAllPeers(bundle)
-        }
-    }
-
-    override fun syncBundlesWithAllPeers() {
-        scope.launch(Dispatchers.IO) {
-            if (!AuraCortex.isStarted) return@launch
-            val node = syncBundleNode ?: return@launch
-            AuraCortex.connect.pairedDevices().forEach { peer ->
-                node.handshakeAndPull(peer.deviceId)
-            }
+    override fun castToSpeakerGroup(deviceIds: List<String>, groupId: String, tracks: List<TrackItem>, startIndex: Int) {
+        if (deviceIds.isEmpty() || tracks.isEmpty()) return
+        scope.launch {
+            val items = tracks.map(::toPlayItem)
+            val sent = playModule.castToGroup(
+                targetDeviceIds = deviceIds,
+                groupId = groupId,
+                items = items,
+                startIndex = startIndex.coerceIn(0, items.lastIndex),
+            )
+            _statusMessage.value = if (sent > 0) "Spiller synkronisert på $sent høyttalere" else "Ingen høyttalere svarte"
         }
     }
 
     override fun scan() {
-        if (!AuraCortex.isStarted) return
-        _phase.value = if (connectedDeviceId != null) AuraPlayPhase.CONNECTED else AuraPlayPhase.SCANNING
-        _statusMessage.value = "Søker etter AuraBox / AuraPlay-enheter på lokalnettet…"
-        seenDiscovered.clear()
-        runCatching {
-            AuraCortex.connect.scanForAuraDevices { found ->
-                val host = hostOf(found.ipAddress)
-                val port = portOf(found.ipAddress) ?: AuraCortex.DEFAULT_PORT
-                val dev = AuraPlayDevice(
-                    deviceId = found.deviceId,
-                    name = found.name,
-                    host = host,
-                    port = port,
-                    type = found.type.name,
-                    isPaired = _pairedDevices.value.any { it.deviceId == found.deviceId },
-                    isConnected = connectedDeviceId == found.deviceId,
-                )
-                seenDiscovered["$host:$port"] = dev
-                _discoveredDevices.value = seenDiscovered.values.sortedBy { it.name }
-            }
+        _phase.value = AuraPlayPhase.SCANNING
+        _statusMessage.value = "Søker etter AuraConnect-enheter på LAN & Tailscale…"
+        scope.launch {
+            speakerModule.listSpeakers()
+            _phase.value = if (_connectedDevice.value != null) AuraPlayPhase.CONNECTED else AuraPlayPhase.IDLE
+        }
+    }
+
+    override fun pairDevice(device: AuraPlayDevice, code: String, onConnected: () -> Unit) {
+        val pin = code.filter { it.isDigit() }
+        if (pin.length != 6) {
+            _statusMessage.value = "Skriv inn den 6-sifrede PIN-koden fra ${device.name}"
+            return
         }
         scope.launch {
-            delay(8_000L)
-            runCatching { AuraCortex.connect.stopScanning() }
-            if (_phase.value == AuraPlayPhase.SCANNING) {
-                _phase.value = AuraPlayPhase.IDLE
-                if (_discoveredDevices.value.isEmpty() && _pairedDevices.value.isEmpty()) {
-                    _statusMessage.value = "Ingen AuraBox TV funnet ennå — bruk søk eller oppgi IP manuelt."
-                }
-            }
+            _phase.value = AuraPlayPhase.CONNECTING
+            val ep = NodeEndpoint(host = device.host, port = device.port)
+            node.pairWithPin(ep, pin).fold(
+                onSuccess = { paired ->
+                    val connected = AuraPlayDevice(
+                        deviceId = paired.device.id,
+                        name = paired.device.name,
+                        host = ep.host,
+                        port = ep.port,
+                        type = paired.device.platform.name,
+                        isPaired = true,
+                        isConnected = true,
+                    )
+                    _connectedDevice.value = connected
+                    _phase.value = AuraPlayPhase.CONNECTED
+                    _statusMessage.value = "Paret og tilkoblet ${paired.device.name} (kryptert)"
+                    localBridge?.exportSnapshot()?.let { syncModule.pushSnapshot(it) }
+                    onConnected()
+                },
+                onFailure = { err ->
+                    _phase.value = AuraPlayPhase.FAILED
+                    _statusMessage.value = err.message ?: "Paring feilet"
+                },
+            )
         }
     }
 
     override fun pairManualAddress(hostPort: String, code: String, onConnected: () -> Unit) {
-        val clean = hostPort.trim()
-            .removePrefix("http://")
-            .removePrefix("https://")
-            .substringBefore('/')
-        if (clean.isBlank()) {
-            _phase.value = AuraPlayPhase.FAILED
-            _statusMessage.value = "Oppgi IP-adressen til TV-en (f.eks. 192.168.10.239:47131)."
+        val clean = hostPort.trim().removePrefix("http://").removePrefix("https://").removePrefix("ws://")
+        val host = clean.substringBefore(":").trim()
+        val port = clean.substringAfter(":", "").toIntOrNull() ?: NodeEndpoint.DEFAULT_PORT
+        if (host.isBlank()) {
+            _statusMessage.value = "Skriv inn IP-adresse eller Tailscale-navn"
             return
         }
-        val host = hostOf(clean)
-        val port = portOf(clean) ?: AuraCortex.DEFAULT_PORT
+        node.addManualEndpoint(host, port)
         pairDevice(
-            AuraPlayDevice(
-                deviceId = "manual-$host",
-                name = "TV ($host)",
-                host = host,
-                port = port,
-                type = "TV",
-            ),
+            AuraPlayDevice(deviceId = "$host:$port", name = host, host = host, port = port),
             code = code,
             onConnected = onConnected,
         )
     }
 
-    override fun pairDevice(device: AuraPlayDevice, code: String, onConnected: () -> Unit) {
-        scope.launch(Dispatchers.IO) {
-            if (!started || !AuraCortex.isStarted) {
-                start()
-                delay(700L)
-            }
-            if (!AuraCortex.isStarted) {
-                _phase.value = AuraPlayPhase.FAILED
-                _statusMessage.value = "AuraConnect er ikke klar på lokalnettet."
-                return@launch
-            }
-            val pin = code.filter { it.isDigit() }
-            if (pin.isNotEmpty() && pin.length != 6) {
-                _phase.value = AuraPlayPhase.FAILED
-                _statusMessage.value = "Paringskoden fra TV-en har 6 sifre."
-                return@launch
-            }
-            _phase.value = AuraPlayPhase.CONNECTING
-            _statusMessage.value = if (pin.isEmpty()) "Sammenlign kontrolltallet på ${device.name}…" else "Kobler til ${device.name}…"
-
-            val discovered = AuraConnect.DiscoveredDevice(
-                deviceId = device.deviceId.ifBlank { "tv-${device.host}" },
-                name = device.name,
-                ipAddress = "${device.host}:${device.port}",
-                type = AuraConnect.DeviceType.entries.firstOrNull { it.name == device.type } ?: AuraConnect.DeviceType.TV,
-            )
-            val callback: (Result<AuraConnect.PairedDevice>) -> Unit = { res ->
-                _pendingSas.value = null
-                sasDecision = null
-                if (res.isSuccess) {
-                    val paired = res.getOrNull()
-                    if (paired != null) {
-                        refreshPaired()
-                        activateDevice(paired.deviceId, paired.name, hostOf(paired.ipAddress), portOf(paired.ipAddress) ?: AuraCortex.DEFAULT_PORT, paired.type.name)
-                        onConnected()
-                    }
-                } else {
-                    _phase.value = AuraPlayPhase.FAILED
-                    _statusMessage.value = res.exceptionOrNull()?.message ?: "Paring feilet mot ${device.name}."
-                }
-            }
-            if (pin.isEmpty()) {
-                AuraCortex.connect.pairCodeless(discovered, callback)
-            } else {
-                AuraCortex.connect.pairWithDevice(discovered, pin, null, callback)
-            }
-        }
-    }
-
     override fun confirmSas(matches: Boolean) {
-        val pending = _pendingSas.value ?: return
         _pendingSas.value = null
-        incomingTimeoutJob?.cancel()
-        incomingTimeoutJob = null
-        if (pending.isIncoming) {
-            val decide = incomingDecision ?: return
-            incomingDecision = null
-            decide(if (matches) Approval.Approve("main", Permission.DEFAULT_SYNC_PEER) else Approval.Deny)
-            if (matches) {
-                scope.launch {
-                    delay(1_500L)
-                    refreshPaired()
-                }
-            }
-        } else {
-            val decide = sasDecision ?: return
-            sasDecision = null
-            _phase.value = if (matches) AuraPlayPhase.AWAITING_APPROVAL else AuraPlayPhase.FAILED
-            _statusMessage.value = if (matches) "Godkjenn på ${pending.deviceName}…" else "Paring avbrutt: tallene stemte ikke."
-            decide(matches)
-        }
     }
 
     override fun connectPaired(deviceId: String, onConnected: () -> Unit) {
-        val dev = _pairedDevices.value.firstOrNull { it.deviceId == deviceId } ?: return
-        if (connectedDeviceId == deviceId) {
-            onConnected()
-            return
-        }
-        _phase.value = AuraPlayPhase.CONNECTING
-        _statusMessage.value = "Kobler til ${dev.name} via AuraPlay v2…"
-        AuraCortex.connect.connect(deviceId) { ok ->
-            activateDevice(dev.deviceId, dev.name, dev.host, dev.port, dev.type)
-            if (!ok) {
-                _statusMessage.value = "Kobler til ${dev.name} (prøver på nytt)…"
-            }
-            onConnected()
-        }
-    }
-
-    private fun activateDevice(deviceId: String, name: String, host: String, port: Int, type: String) {
-        connectedDeviceId = deviceId
-        val activeDev = AuraPlayDevice(deviceId, name, host, port, type, isPaired = true, isConnected = true)
-        _connectedDevice.value = activeDev
-        _phase.value = AuraPlayPhase.CONNECTED
-        _statusMessage.value = "Tilkoblet $name (AuraPlay v2)"
-        refreshPaired()
-        startFollowing(deviceId)
-    }
-
-    private fun startFollowing(deviceId: String) {
-        stopFollowing()
-        pushing = false
-        controller?.follow(deviceId) { ok -> pushing = ok }
-        pollJob = scope.launch {
-            while (isActive && connectedDeviceId == deviceId) {
-                val current = _remoteState.value
-                val staleLimit = if (current?.playing == true) 20_000L else 40_000L
-                val isStale = current == null || System.currentTimeMillis() - current.updatedAtMs > staleLimit
-                if (!pushing || isStale) {
-                    AuraCortex.connect.call(deviceId, AuraConnectContract.PLAYBACK_STATUS, emptyMap()) { res ->
-                        if (res.ok) {
-                            applyRemoteState(deviceId, res.data)
-                        } else if (isTransientError(res) && connectedDeviceId == deviceId) {
-                            AuraCortex.connect.connect(deviceId)
-                            controller?.renewNow()
-                        }
+        scope.launch {
+            _phase.value = AuraPlayPhase.CONNECTING
+            node.connectToPairedPeer(deviceId).fold(
+                onSuccess = { peer ->
+                    val dev = AuraPlayDevice(
+                        deviceId = peer.device.id,
+                        name = peer.device.name,
+                        host = peer.endpoint?.host.orEmpty(),
+                        port = peer.endpoint?.port ?: NodeEndpoint.DEFAULT_PORT,
+                        type = peer.device.platform.name,
+                        isPaired = true,
+                        isConnected = true,
+                    )
+                    _connectedDevice.value = dev
+                    _phase.value = AuraPlayPhase.CONNECTED
+                    _statusMessage.value = "Tilkoblet ${peer.device.name} via AuraConnect"
+                    playModule.requestState(peer.device.id)?.let { st ->
+                        _remoteState.value = toRemotePlayState(st, peer.device.name)
                     }
-                }
-                delay(if (pushing) 10_000L else 2_000L)
-            }
+                    onConnected()
+                },
+                onFailure = { err ->
+                    _phase.value = AuraPlayPhase.FAILED
+                    _statusMessage.value = err.message ?: "Kunne ikke koble til enhet"
+                },
+            )
         }
-    }
-
-    private fun stopFollowing() {
-        pollJob?.cancel()
-        pollJob = null
-        controller?.stop()
-        pushing = false
     }
 
     override fun disconnectRemote(pauseRemote: Boolean) {
-        val id = connectedDeviceId ?: return
-        if (pauseRemote) {
-            AuraCortex.connect.call(id, AuraConnectContract.PLAYBACK_PAUSE) { }
+        val target = _connectedDevice.value?.deviceId
+        if (pauseRemote && target != null) {
+            scope.launch { playModule.sendCommand(target, PlayCommand(PlayAction.PAUSE)) }
         }
-        stopFollowing()
-        mediaServer.revokeAll()
-        sharedLocalFiles.clear()
-        connectedDeviceId = null
         _connectedDevice.value = null
         _remoteState.value = null
         _phase.value = AuraPlayPhase.IDLE
-        _statusMessage.value = "Spiller lokalt på denne Mac-en"
-        refreshPaired()
+        _statusMessage.value = "Koblet fra ekstern enhet"
     }
 
     override fun forgetDevice(deviceId: String) {
-        if (connectedDeviceId == deviceId) disconnectRemote(pauseRemote = false)
-        runCatching { AuraCortex.connect.unpair(deviceId) }
-        refreshPaired()
+        scope.launch {
+            node.unpairPeer(deviceId)
+            if (_connectedDevice.value?.deviceId == deviceId) {
+                _connectedDevice.value = null
+                _remoteState.value = null
+            }
+        }
     }
 
     override fun handoffQueue(tracks: List<TrackItem>, startIndex: Int, positionMs: Long) {
-        val id = connectedDeviceId ?: return
-        val playable = tracks.filter { it.title.isNotBlank() }
-        if (playable.isEmpty()) return
-        val start = startIndex.coerceIn(0, playable.lastIndex)
-        val ordered = (playable.drop(start) + playable.take(start)).take(200)
-
-        // Register local MP3/FLAC files so the TV can fetch them securely via `media.open`
-        sharedLocalFiles.clear()
-        val wire = ordered.map { track ->
-            val ref = toWireTrack(track)
-            if (track.origin == "local" && track.localPath.isNotBlank()) {
-                val f = File(track.localPath)
-                if (f.isFile) sharedLocalFiles[ref.sourceRef ?: track.id] = f
-            }
-            ref.toWire()
-        }
-
-        AuraCortex.connect.call(
-            id,
-            AuraConnectContract.PLAYBACK_HANDOFF,
-            mapOf(
-                "track" to wire.first(),
-                "upcoming" to wire.drop(1),
-                "positionMs" to positionMs.coerceAtLeast(0L),
-            ),
-        ) { res ->
-            if (res.ok) {
-                applyRemoteState(id, res.data)
-                _statusMessage.value = "Sender «${ordered.first().title}» til ${_connectedDevice.value?.name ?: "TV"}"
-            } else {
-                _statusMessage.value = res.message ?: "Mottakeren godtok ikke køen."
-            }
+        val target = _connectedDevice.value?.deviceId ?: return
+        if (tracks.isEmpty()) return
+        scope.launch {
+            val items = tracks.map(::toPlayItem)
+            playModule.cast(
+                targetId = target,
+                request = CastRequest(
+                    items = items,
+                    startIndex = startIndex.coerceIn(0, items.lastIndex),
+                    positionMs = positionMs.coerceAtLeast(0L),
+                    autoPlay = true,
+                ),
+            )
         }
     }
 
     override fun sendPlaylists(playlists: List<UserPlaylist>, likedTracks: List<TrackItem>) {
-        val id = connectedDeviceId ?: run {
-            _statusMessage.value = "Koble til en AuraBox TV først for å sende spillelister."
-            return
-        }
-        val payload = buildList {
-            if (likedTracks.isNotEmpty()) {
-                add(
-                    AuraPlaylistReference(
-                        id = "aura_liked",
-                        title = "Likte sanger",
-                        description = "Synkronisert fra AuraAmp Desktop",
-                        tracks = likedTracks.take(500).map(::toWireTrack),
-                    ).toWire()
+        val snap = localBridge?.exportSnapshot()
+        if (snap != null) {
+            pushSnapshotToPeers(snap)
+        } else {
+            scope.launch {
+                val bundle = ProfileBundle(
+                    profileId = localBridge?.activeProfileId() ?: ProfileBundle.MAIN_PROFILE_ID,
+                    name = DesktopStorage.deviceName,
+                    playlists = playlists.map { pl ->
+                        SyncedPlaylist(
+                            id = pl.id,
+                            title = pl.name,
+                            description = pl.description,
+                            tracks = pl.tracks.map(::toSyncedTrack),
+                        )
+                    },
+                    likedTracks = likedTracks.map(::toSyncedTrack),
                 )
-            }
-            playlists.take(20).forEach { pl ->
-                add(
-                    AuraPlaylistReference(
-                        id = pl.id,
-                        title = pl.name,
-                        description = pl.description,
-                        tracks = pl.tracks.take(500).map(::toWireTrack),
-                    ).toWire()
-                )
-            }
-        }
-        if (payload.isEmpty()) {
-            _statusMessage.value = "Ingen spillelister å sende."
-            return
-        }
-        AuraCortex.connect.call(
-            id,
-            AuraConnectContract.PLAYLIST_PUSH,
-            mapOf("playlists" to payload),
-        ) { res ->
-            _statusMessage.value = if (res.ok) {
-                "Sendte ${payload.size} spillelister til ${_connectedDevice.value?.name ?: "TV"}."
-            } else {
-                res.message ?: "Kunne ikke sende spillelister til TV."
+                syncModule.pushBundle(bundle)
             }
         }
     }
 
     override fun sendDeezerArl(arl: String) {
-        val id = connectedDeviceId ?: run {
-            _statusMessage.value = "Koble til en AuraBox TV først."
-            return
-        }
         val clean = arl.trim()
-        if (clean.length < 32) {
-            _statusMessage.value = "Ingen gyldig Deezer ARL lagret i Eclipse ennå."
-            return
-        }
-        AuraCortex.connect.call(
-            id,
-            AuraConnectContract.CREDENTIAL_OFFER,
-            mapOf(
-                "kind" to AuraConnectContract.DEEZER_ARL_KIND,
-                "token" to clean,
-            ),
-        ) { res ->
-            _statusMessage.value = if (res.ok) {
-                "Deezer ARL overført kryptert til ${_connectedDevice.value?.name ?: "TV"}."
-            } else {
-                res.message ?: "TV-en må først åpne mottak av Deezer-nøkkel i AuraBox-innstillinger."
+        if (clean.length < 32) return
+        val snap = localBridge?.exportSnapshot()
+        if (snap != null) {
+            pushSnapshotToPeers(snap)
+        } else {
+            scope.launch {
+                val pid = localBridge?.activeProfileId() ?: ProfileBundle.MAIN_PROFILE_ID
+                val cur = syncModule.getBundle(pid) ?: ProfileBundle(profileId = pid, name = "Hovedprofil")
+                syncModule.pushBundle(cur.withDeezerArl(clean))
             }
         }
     }
 
-    override fun play() = sendCommand(AuraConnectContract.PLAYBACK_PLAY)
-    override fun pause() = sendCommand(AuraConnectContract.PLAYBACK_PAUSE)
-    override fun togglePlay() = if (_remoteState.value?.playing == true) pause() else play()
-    override fun next() = sendCommand(AuraConnectContract.PLAYBACK_NEXT)
-    override fun previous() = sendCommand(AuraConnectContract.PLAYBACK_PREVIOUS)
-    override fun seekTo(positionMs: Long) = sendCommand(AuraConnectContract.PLAYBACK_SEEK, mapOf("positionMs" to positionMs.coerceAtLeast(0L)))
-    override fun setShuffle(enabled: Boolean) = sendCommand(AuraConnectContract.PLAYBACK_SHUFFLE, mapOf("on" to enabled))
-    override fun setRepeatMode(mode: RepeatMode) {
-        val wire = when (mode) {
-            RepeatMode.OFF -> AuraRepeatMode.OFF
-            RepeatMode.ALL -> AuraRepeatMode.ALL
-            RepeatMode.ONE -> AuraRepeatMode.ONE
-        }
-        sendCommand(AuraConnectContract.PLAYBACK_REPEAT, mapOf("on" to (mode != RepeatMode.OFF), "mode" to wire))
-    }
-    override fun removeFromQueue(index: Int) = sendCommand(AuraConnectContract.QUEUE_REMOVE, mapOf("index" to index.coerceAtLeast(0)))
-
-    private fun sendCommand(op: String, args: Map<String, Any?> = emptyMap()) {
-        val id = connectedDeviceId ?: return
-        AuraCortex.connect.call(id, op, args) { res ->
-            if (res.ok) {
-                applyRemoteState(id, res.data)
-            } else if (isTransientError(res) && connectedDeviceId == id) {
-                AuraCortex.connect.connect(id)
-                controller?.renewNow()
-            } else {
-                _statusMessage.value = res.message ?: "AuraPlay-kommando feilet."
-            }
-        }
-    }
-
-    private fun applyRemoteState(deviceId: String, data: Map<String, Any?>) {
-        val rows = (data["queue"] as? List<*>)?.mapNotNull { it as? Map<*, *> }.orEmpty()
-        val repeatWire = AuraRepeatMode.normalize(data["repeatMode"] as? String, data["repeat"] as? Boolean)
-        val repeatMode = when (repeatWire) {
-            AuraRepeatMode.ONE -> RepeatMode.ONE
-            AuraRepeatMode.ALL -> RepeatMode.ALL
-            else -> RepeatMode.OFF
-        }
-        val devName = _connectedDevice.value?.name ?: "AuraBox TV"
-        _remoteState.value = AuraPlayRemoteState(
-            deviceId = deviceId,
-            deviceName = devName,
-            title = data["title"] as? String ?: "",
-            artist = data["artist"] as? String ?: "",
-            album = data["album"] as? String ?: "",
-            coverUrl = data["cover"] as? String ?: "",
-            positionMs = (data["positionMs"] as? Number)?.toLong() ?: 0L,
-            durationMs = (data["durationMs"] as? Number)?.toLong() ?: 0L,
-            playing = data["playing"] as? Boolean ?: false,
-            active = true,
-            shuffle = data["shuffle"] as? Boolean ?: false,
-            repeatMode = repeatMode,
-            index = (data["index"] as? Number)?.toInt() ?: -1,
-            queueItems = rows.map {
-                AuraPlayQueueItem(
-                    id = it["id"] as? String ?: "",
-                    title = it["title"] as? String ?: "",
-                    artist = it["artist"] as? String ?: "",
-                    coverUrl = it["cover"] as? String ?: "",
-                )
+    override fun play() = sendRemoteCommand(PlayCommand(PlayAction.PLAY))
+    override fun pause() = sendRemoteCommand(PlayCommand(PlayAction.PAUSE))
+    override fun togglePlay() = sendRemoteCommand(PlayCommand(PlayAction.TOGGLE))
+    override fun next() = sendRemoteCommand(PlayCommand(PlayAction.NEXT))
+    override fun previous() = sendRemoteCommand(PlayCommand(PlayAction.PREVIOUS))
+    override fun seekTo(positionMs: Long) = sendRemoteCommand(PlayCommand(PlayAction.SEEK, positionMs = positionMs))
+    override fun setShuffle(enabled: Boolean) = sendRemoteCommand(PlayCommand(PlayAction.SET_SHUFFLE, shuffle = enabled))
+    override fun setRepeatMode(mode: RepeatMode) = sendRemoteCommand(
+        PlayCommand(
+            PlayAction.SET_REPEAT,
+            repeatMode = when (mode) {
+                RepeatMode.OFF -> RepeatModeWire.OFF
+                RepeatMode.ALL -> RepeatModeWire.ALL
+                RepeatMode.ONE -> RepeatModeWire.ONE
             },
-            auraplayVersion = (data["auraplay"] as? Number)?.toInt() ?: 2,
-            updatedAtMs = System.currentTimeMillis(),
         )
-    }
-
-    private fun toWireTrack(t: TrackItem): AuraTrackReference {
-        val (source, ref) = when (t.origin) {
-            "amc" -> AuraPlaySource.AMC to t.sourceRef.ifBlank { t.id.removePrefix("amc:") }
-            "deezer" -> AuraPlaySource.DEEZER to t.sourceRef.ifBlank { t.id.removePrefix("deezer:") }
-            "plex" -> AuraPlaySource.PLEX to t.sourceRef.ifBlank { t.id }
-            "jellyfin" -> AuraPlaySource.JELLYFIN to t.sourceRef.ifBlank { t.id }
-            "emby" -> AuraPlaySource.EMBY to t.sourceRef.ifBlank { t.id }
-            "local" -> AuraPlaySource.LOCAL to t.id.replace(Regex("[^a-zA-Z0-9._:-]"), "_")
-            else -> AuraPlaySource.CATALOG to null
-        }
-        return AuraTrackReference(
-            id = t.id,
-            title = t.title,
-            artist = t.artist,
-            durationMs = t.durationSec * 1000L,
-            cover = t.coverUrl.takeIf { it.startsWith("https://") },
-            album = t.album.ifBlank { null },
-            source = source,
-            sourceRef = ref,
-        )
-    }
-
-    private fun refreshPaired() {
-        val devices = runCatching { AuraCortex.connect.pairedDevices() }.getOrDefault(emptyList())
-        _pairedDevices.value = devices.map {
-            AuraPlayDevice(
-                deviceId = it.deviceId,
-                name = it.name,
-                host = hostOf(it.ipAddress),
-                port = portOf(it.ipAddress) ?: AuraCortex.DEFAULT_PORT,
-                type = it.type.name,
-                isPaired = true,
-                isConnected = it.deviceId == connectedDeviceId,
-            )
-        }
-    }
+    )
+    override fun removeFromQueue(index: Int) = sendRemoteCommand(PlayCommand(PlayAction.QUEUE_REMOVE, fromIndex = index))
 
     override fun stop() {
-        stopFollowing()
-        mediaServer.stop()
-        receiverEvents?.unregister()
-        receiverEvents = null
-        runCatching { AuraCortex.connect.stopScanning() }
+        scope.launch { node.stop() }
         started = false
     }
 
-    private fun isTransientError(res: CommandResult): Boolean =
-        !res.ok && res.error in setOf(CallError.UNREACHABLE, CallError.TIMEOUT)
+    private fun sendRemoteCommand(command: PlayCommand) {
+        val target = _connectedDevice.value?.deviceId ?: return
+        scope.launch { playModule.sendCommand(target, command) }
+    }
 
-    private fun hostOf(address: String): String {
-        val a = address.trim()
-        return when {
-            a.startsWith("[") -> a.substring(1).substringBefore(']')
-            a.count { it == ':' } == 1 -> a.substringBefore(':')
-            else -> a.substringBefore('%')
+    private fun handleIncomingCommand(cmd: PlayCommand) {
+        val bridge = localBridge ?: return
+        when (cmd.action) {
+            PlayAction.PLAY -> bridge.resume()
+            PlayAction.PAUSE -> bridge.pause()
+            PlayAction.TOGGLE -> {
+                val playing = bridge.snapshot()["playing"] as? Boolean ?: false
+                if (playing) bridge.pause() else bridge.resume()
+            }
+            PlayAction.NEXT -> bridge.next()
+            PlayAction.PREVIOUS -> bridge.previous()
+            PlayAction.SEEK -> cmd.positionMs?.let { bridge.seek(it) }
+            PlayAction.SET_SHUFFLE -> bridge.setShuffle(cmd.shuffle)
+            PlayAction.SET_REPEAT -> {
+                val mode = when (cmd.repeatMode) {
+                    RepeatModeWire.ONE -> RepeatMode.ONE
+                    RepeatModeWire.ALL -> RepeatMode.ALL
+                    else -> RepeatMode.OFF
+                }
+                bridge.setRepeatMode(mode)
+            }
+            PlayAction.QUEUE_ADD -> cmd.item?.let { bridge.addToQueue(fromPlayItem(it, 1), cmd.playNext) }
+            PlayAction.QUEUE_REMOVE -> cmd.fromIndex?.let { bridge.removeFromQueue(it) }
+            PlayAction.QUEUE_MOVE -> {
+                val from = cmd.fromIndex
+                val to = cmd.toIndex
+                if (from != null && to != null) bridge.moveInQueue(from, to)
+            }
+            PlayAction.QUEUE_CLEAR -> bridge.clearQueue()
+            PlayAction.SET_VOLUME -> Unit
         }
     }
 
-    private fun portOf(address: String): Int? {
-        val a = address.trim()
-        return when {
-            a.startsWith("[") -> a.substringAfter("]", "").removePrefix(":").toIntOrNull()
-            a.count { it == ':' } == 1 -> a.substringAfter(':').toIntOrNull()
-            else -> null
+    private fun buildLocalPlaybackState(): PlaybackState? {
+        val bridge = localBridge ?: return null
+        val snap = bridge.snapshot()
+        @Suppress("UNCHECKED_CAST")
+        val rawQueue = (snap["queue"] as? List<Map<String, Any?>>).orEmpty()
+        val queue = rawQueue.map { q ->
+            PlayMediaItem(
+                id = q["id"]?.toString().orEmpty(),
+                title = q["title"]?.toString().orEmpty(),
+                artist = q["artist"]?.toString().orEmpty(),
+                coverUrl = q["cover"]?.toString()?.takeIf { it.isNotBlank() },
+            )
         }
+        val idx = (snap["index"] as? Number)?.toInt() ?: 0
+        val current = queue.getOrNull(idx) ?: PlayMediaItem(
+            id = "now",
+            title = snap["title"]?.toString().orEmpty(),
+            artist = snap["artist"]?.toString().orEmpty(),
+            album = snap["album"]?.toString().orEmpty(),
+            coverUrl = snap["cover"]?.toString()?.takeIf { it.isNotBlank() },
+        )
+        val rep = when (snap["repeatMode"]?.toString()?.lowercase()) {
+            "one" -> RepeatModeWire.ONE
+            "all" -> RepeatModeWire.ALL
+            else -> RepeatModeWire.OFF
+        }
+        return PlaybackState(
+            deviceId = localDeviceId,
+            playing = snap["playing"] as? Boolean ?: false,
+            currentItem = current,
+            queue = queue,
+            currentIndex = idx,
+            positionMs = (snap["positionMs"] as? Number)?.toLong() ?: 0L,
+            durationMs = (snap["durationMs"] as? Number)?.toLong() ?: 0L,
+            shuffle = snap["shuffle"] as? Boolean ?: false,
+            repeatMode = rep,
+        )
     }
 
-    private fun fromWireTrack(ref: AuraTrackReference, number: Int): TrackItem = TrackItem(
-        id = ref.id.ifBlank { "auraplay_${number}_${System.currentTimeMillis()}" },
-        number = number,
+    private fun toRemotePlayState(st: PlaybackState, name: String): AuraPlayRemoteState = AuraPlayRemoteState(
+        deviceId = st.deviceId,
+        deviceName = name.ifBlank { st.deviceId },
+        title = st.currentItem?.title.orEmpty(),
+        artist = st.currentItem?.artist.orEmpty(),
+        album = st.currentItem?.album.orEmpty(),
+        coverUrl = st.currentItem?.coverUrl.orEmpty(),
+        positionMs = st.positionMs,
+        durationMs = st.durationMs,
+        playing = st.playing,
+        active = st.currentItem != null,
+        shuffle = st.shuffle,
+        repeatMode = when (st.repeatMode) {
+            RepeatModeWire.ONE -> RepeatMode.ONE
+            RepeatModeWire.ALL -> RepeatMode.ALL
+            RepeatModeWire.OFF -> RepeatMode.OFF
+        },
+        index = st.currentIndex,
+        queueItems = st.queue.map { AuraPlayQueueItem(it.id, it.title, it.artist, it.coverUrl.orEmpty()) },
+        auraplayVersion = 3,
+        updatedAtMs = st.updatedAtMs,
+    )
+
+    private fun toPlayItem(t: TrackItem): PlayMediaItem = PlayMediaItem(
+        id = t.id,
+        title = t.title,
+        artist = t.artist,
+        album = t.album,
+        durationMs = t.durationSec * 1000L,
+        coverUrl = t.coverUrl.takeIf { it.startsWith("http") },
+        streamUrl = t.streamUrl.takeIf { it.startsWith("http") },
+        source = t.origin.ifBlank { "catalog" },
+        sourceRef = t.sourceRef.ifBlank { null },
+    )
+
+    private fun fromPlayItem(item: PlayMediaItem, num: Int): TrackItem = TrackItem(
+        id = item.id.ifBlank { "ap_$num" },
+        number = num,
+        title = item.title.ifBlank { "Ukjent spor" },
+        artist = item.artist.ifBlank { "Ukjent artist" },
+        album = item.album,
+        durationSec = (item.durationMs / 1000L).toInt().coerceAtLeast(180),
+        qualityLabel = "AuraConnect",
+        artwork = paletteForKey("${item.artist}|${item.album}"),
+        coverUrl = item.coverUrl.orEmpty(),
+        streamUrl = item.streamUrl.orEmpty(),
+        origin = item.source,
+        sourceRef = item.sourceRef.orEmpty(),
+    )
+
+    private fun toSyncedTrack(t: TrackItem): SyncedTrackRef = SyncedTrackRef(
+        id = t.id,
+        title = t.title,
+        artist = t.artist,
+        album = t.album,
+        durationMs = t.durationSec * 1000L,
+        coverUrl = t.coverUrl.takeIf { it.startsWith("http") },
+        source = t.origin.ifBlank { "catalog" },
+        sourceRef = t.sourceRef.ifBlank { null },
+    )
+
+    private fun fromSyncedTrack(ref: SyncedTrackRef, num: Int): TrackItem = TrackItem(
+        id = ref.id,
+        number = num,
         title = ref.title.ifBlank { "Ukjent spor" },
         artist = ref.artist.ifBlank { "Ukjent artist" },
-        album = ref.album.orEmpty(),
+        album = ref.album,
         durationSec = (ref.durationMs / 1000L).toInt().coerceAtLeast(180),
-        qualityLabel = "AuraPlay • Innkommende",
-        artwork = paletteForKey("${ref.artist}|${ref.album.orEmpty()}"),
-        coverUrl = ref.cover.orEmpty(),
-        origin = ref.source ?: "catalog",
+        qualityLabel = "AuraSync",
+        artwork = paletteForKey("${ref.artist}|${ref.album}"),
+        coverUrl = ref.coverUrl.orEmpty(),
+        origin = ref.source,
         sourceRef = ref.sourceRef.orEmpty(),
     )
 
-    private inner class LocalPlaybackTargetAdapter(
-        private val bridge: LocalAuraPlaybackBridge,
-        private val onChanged: () -> Unit,
-    ) : AuraPlaybackTarget {
-        override fun resume() { bridge.resume(); onChanged() }
-        override fun pause() { bridge.pause(); onChanged() }
-        override fun next() { bridge.next(); onChanged() }
-        override fun previous() { bridge.previous(); onChanged() }
-        override fun seek(positionMs: Long) { bridge.seek(positionMs); onChanged() }
-        override fun setShuffle(on: Boolean?) { bridge.setShuffle(on); onChanged() }
-        override fun setRepeat(on: Boolean?) {
-            bridge.setRepeatMode(if (on == true) RepeatMode.ALL else RepeatMode.OFF)
-            onChanged()
+    private fun detectDesktopPlatform(): Platform {
+        val os = System.getProperty("os.name").orEmpty().lowercase()
+        return when {
+            "mac" in os -> Platform.DESKTOP_MACOS
+            "win" in os -> Platform.DESKTOP_WINDOWS
+            else -> Platform.DESKTOP_LINUX
         }
-        override fun setRepeatMode(mode: String) {
-            bridge.setRepeatMode(
-                when (mode) {
-                    AuraRepeatMode.ONE -> RepeatMode.ONE
-                    AuraRepeatMode.ALL -> RepeatMode.ALL
-                    else -> RepeatMode.OFF
-                }
-            )
-            onChanged()
-        }
-        override fun add(track: AuraTrackReference, position: String) {
-            bridge.addToQueue(fromWireTrack(track, 1), playNext = position.equals("next", ignoreCase = true))
-            onChanged()
-        }
-        override fun removeFromQueue(index: Int) { bridge.removeFromQueue(index); onChanged() }
-        override fun moveInQueue(from: Int, to: Int) { bridge.moveInQueue(from, to); onChanged() }
-        override fun clearQueue() { bridge.clearQueue(); onChanged() }
-        override fun handoff(track: AuraTrackReference, upcoming: List<AuraTrackReference>, positionMs: Long) {
-            val all = (listOf(track) + upcoming).mapIndexed { i, ref -> fromWireTrack(ref, i + 1) }
-            bridge.handoffFromRemote(all, positionMs)
-            onChanged()
-        }
-        override fun snapshot(): Map<String, Any?> = bridge.snapshot()
     }
+
+    private fun localLanIpv4(): String? = runCatching {
+        NetworkInterface.getNetworkInterfaces()?.toList().orEmpty()
+            .filter { it.isUp && !it.isLoopback && !it.isVirtual }
+            .flatMap { it.inetAddresses.toList() }
+            .filterIsInstance<Inet4Address>()
+            .firstOrNull { !it.isLoopbackAddress && !it.isLinkLocalAddress }
+            ?.hostAddress
+    }.getOrNull()
 }

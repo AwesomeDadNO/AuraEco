@@ -68,11 +68,15 @@ import no.aura.amp.desktop.model.paletteForKey
 import no.aura.amp.desktop.theme.AuraAmpDesktopTheme
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.ConfigureAuraImageLoader
-import no.aura.cortex.AuraFollowedArtistWire
-import no.aura.cortex.AuraPlaylistReference
-import no.aura.cortex.AuraProfileBundle
-import no.aura.cortex.AuraTrackReference
-import no.aura.cortex.canonicalSyncProfileId
+import no.aura.connect.model.AuraProfile
+import no.aura.connect.model.AuraSnapshot
+import no.aura.connect.model.CoreBundle
+import no.aura.connect.model.GlobalPreferences
+import no.aura.connect.model.ProfileCredentials
+import no.aura.connect.model.ProfileRole
+import no.aura.connect.modules.bundles.AuraAmpBundle
+import no.aura.connect.modules.sync.AuraSyncModule
+import no.aura.connect.util.currentTimeMillis
 
 /**
  * Shared root composable for AuraAmp Desktop & TV.
@@ -191,128 +195,107 @@ fun AuraAmpApp(
     val engineMuted by engine.isMuted.collectAsState()
     var lastBundleUpdatedAt by remember { mutableStateOf(0L) }
 
-    fun toBundleTrackRef(t: TrackItem): AuraTrackReference = AuraTrackReference(
-        id = t.id,
-        title = t.title,
-        artist = t.artist,
-        durationMs = t.durationSec * 1000L,
-        cover = t.coverUrl.takeIf { it.startsWith("https://") },
-        album = t.album.ifBlank { null },
-        source = t.origin.ifBlank { "catalog" },
-        sourceRef = t.sourceRef.ifBlank { null },
-    )
-
-    fun fromBundleTrackRef(ref: AuraTrackReference, num: Int, liked: Boolean = false): TrackItem = TrackItem(
-        id = ref.id,
-        number = num,
-        title = ref.title.ifBlank { "Ukjent spor" },
-        artist = ref.artist.ifBlank { "Ukjent artist" },
-        album = ref.album.orEmpty(),
-        durationSec = (ref.durationMs / 1000L).toInt().coerceAtLeast(180),
-        qualityLabel = "AuraSync",
-        isLiked = liked,
-        artwork = paletteForKey("${ref.artist}|${ref.album.orEmpty()}"),
-        coverUrl = ref.cover.orEmpty(),
-        origin = ref.source ?: "catalog",
-        sourceRef = ref.sourceRef.orEmpty(),
-    )
-
-    fun buildCurrentProfileBundle(updatedAt: Long = lastBundleUpdatedAt.coerceAtLeast(1L), arlOverride: String? = null): AuraProfileBundle {
+    fun buildCurrentSnapshot(updatedAt: Long = lastBundleUpdatedAt.coerceAtLeast(1L), arlOverride: String? = null): AuraSnapshot {
         val prof = userProfileStore.activeProfile.value
+        val activeId = AuraSyncModule.canonicalProfileId(prof.id)
         val activeArl = (arlOverride ?: catalog.currentArl()).trim().takeIf { it.length >= 32 }
         val likes = (state.syncedLikedTracks + state.allTracks.filter { it.isLiked }).distinctBy { it.id }
-        val pls = playlistStore.playlists.value
         val follows = userProfileStore.followedArtists.value
-        return AuraProfileBundle(
-            profileId = canonicalSyncProfileId(prof.id),
-            name = prof.name,
-            avatarIndex = prof.avatarIndex,
-            customPhotoBase64 = prof.customPhotoBase64,
-            preferredQuality = prof.preferredQuality.name,
-            screensaverIdleMinutes = prof.screensaverIdleMinutes,
-            deezerArl = activeArl,
-            likedTracks = likes.take(500).map(::toBundleTrackRef),
-            followedArtists = follows.take(300).map { AuraFollowedArtistWire(it.name, it.artistId, it.imageUrl) },
-            playlists = pls.take(50).map { pl ->
-                AuraPlaylistReference(pl.id, pl.name, pl.description, pl.tracks.take(300).map(::toBundleTrackRef))
-            },
-            updatedAt = updatedAt,
+        val coreProfiles = userProfileStore.profiles.value.map { p ->
+            val pid = AuraSyncModule.canonicalProfileId(p.id)
+            val isAct = pid == activeId
+            AuraProfile(
+                id = pid,
+                name = p.name,
+                role = if (p.isKids) ProfileRole.GUEST else if (pid == "p_admin") ProfileRole.ADMIN else ProfileRole.MEMBER,
+                avatarKey = "avatar_${p.avatarIndex}",
+                customAvatarBase64 = p.customPhotoBase64,
+                updatedAt = updatedAt,
+                credentials = if (isAct && activeArl != null) {
+                    ProfileCredentials(deezerArl = activeArl, updatedAt = updatedAt)
+                } else {
+                    ProfileCredentials()
+                },
+            )
+        }
+        return AuraSnapshot(
+            snapshotId = "amp_$updatedAt",
+            createdAt = updatedAt,
+            sourceApp = if (state.isTvMode) "no.aura.amp.tv" else "no.aura.amp",
+            sourceDeviceId = if (state.isTvMode) "auraamp-tv" else "auraamp-desktop",
+            core = CoreBundle(
+                activeProfileId = activeId,
+                profiles = coreProfiles,
+                globalPreferences = GlobalPreferences(
+                    screensaverIdleSeconds = prof.screensaverIdleMinutes * 60,
+                    updatedAt = updatedAt,
+                ),
+            ),
+        ).withModule(
+            AuraAmpBundle.MODULE_KEY,
+            AuraAmpBundle(
+                preferredAudioQuality = prof.preferredQuality.name,
+                likedTrackIds = likes.take(500).map { it.id },
+                followedArtistIds = follows.take(300).map { it.artistId.ifBlank { "name:${it.name}" } },
+                updatedAt = updatedAt,
+            ),
         )
     }
 
-    fun applyIncomingProfileBundle(bundle: AuraProfileBundle): Boolean {
-        if (bundle.updatedAt <= lastBundleUpdatedAt && lastBundleUpdatedAt > 0L) return false
-        lastBundleUpdatedAt = bundle.updatedAt
-        val quality = no.aura.amp.desktop.core.PreferredAudioQuality.entries.firstOrNull {
-            it.name.equals(bundle.preferredQuality, ignoreCase = true)
+    fun applyIncomingSnapshot(snapshot: AuraSnapshot): Boolean {
+        if (snapshot.createdAt <= lastBundleUpdatedAt && lastBundleUpdatedAt > 0L) return false
+        lastBundleUpdatedAt = snapshot.createdAt
+        val ampMod = snapshot.decodeModule<AuraAmpBundle>(AuraAmpBundle.MODULE_KEY)
+        val activeProf = snapshot.core.profiles.firstOrNull { it.id == snapshot.core.activeProfileId }
+            ?: snapshot.core.profiles.firstOrNull()
+        val quality = ampMod?.preferredAudioQuality?.let { q ->
+            no.aura.amp.desktop.core.PreferredAudioQuality.entries.firstOrNull {
+                it.name.equals(q, ignoreCase = true)
+            }
         }
+        val avatarIdx = activeProf?.avatarKey?.filter { it.isDigit() }?.toIntOrNull()
+        val idleMins = (snapshot.core.globalPreferences.screensaverIdleSeconds / 60).takeIf { it > 0 }
         userProfileStore.updateActiveProfile(
-            name = bundle.name.takeIf { it.isNotBlank() },
-            avatarIndex = bundle.avatarIndex,
-            customPhotoBase64 = bundle.customPhotoBase64,
+            name = activeProf?.name?.takeIf { it.isNotBlank() },
+            avatarIndex = avatarIdx,
+            customPhotoBase64 = activeProf?.customAvatarBase64,
             preferredQuality = quality,
-            screensaverIdleMinutes = bundle.screensaverIdleMinutes,
+            screensaverIdleMinutes = idleMins,
         )
-        if (bundle.followedArtists.isNotEmpty()) {
-            userProfileStore.mergeFollowedArtists(
-                bundle.followedArtists.map { FollowedArtist(it.name, it.imageUrl, it.artistId) }
-            )
-        }
-        if (bundle.playlists.isNotEmpty()) {
-            playlistStore.mergeRemote(
-                bundle.playlists.map { pl ->
-                    UserPlaylist(
-                        id = pl.id,
-                        name = pl.title,
-                        description = pl.description,
-                        tracks = pl.tracks.mapIndexed { idx, ref -> fromBundleTrackRef(ref, idx + 1) },
-                    )
-                }
-            )
-        }
-        if (bundle.likedTracks.isNotEmpty()) {
-            val remoteLiked = bundle.likedTracks.mapIndexed { idx, ref -> fromBundleTrackRef(ref, idx + 1, liked = true) }
-            state = state.copy(
-                syncedLikedTracks = (remoteLiked + state.syncedLikedTracks).distinctBy { it.id }
-            )
-        }
-        val remoteArl = bundle.deezerArl?.trim().orEmpty()
+        val remoteArl = activeProf?.credentials?.deezerArl?.trim().orEmpty()
         if (remoteArl.length >= 32 && remoteArl != catalog.currentArl().trim()) {
             scope.launch {
                 catalog.validateAndSaveArl(remoteArl)
             }
         }
-        transientNotice = "AuraSync oppdaterte «${bundle.name}»${if (remoteArl.length >= 32) " (+ Deezer ARL)" else ""}"
+        val profLabel = activeProf?.name?.ifBlank { "Hovedprofil" } ?: "Hovedprofil"
+        transientNotice = "AuraConnect oppdaterte «$profLabel»${if (remoteArl.length >= 32) " (+ Deezer ARL)" else ""}"
         return true
     }
 
     fun broadcastProfileBundle(arlOverride: String? = null) {
-        val now = no.aura.compat.System.currentTimeMillis()
+        val now = currentTimeMillis()
         lastBundleUpdatedAt = now
-        val bundle = buildCurrentProfileBundle(updatedAt = now, arlOverride = arlOverride)
+        val snap = buildCurrentSnapshot(updatedAt = now, arlOverride = arlOverride)
         scope.launch {
-            // 1. Always sync to AuraCore first if connected
             if (auraCoreInfo.connected) {
-                auraCore.pushProfileBundle(bundle)
+                auraCore.pushSnapshot(snap)
             }
-            // 2. Fan out atomically to all paired AuraSync peers (LAN / Tailscale)
-            auraPlay.pushProfileBundleToPeers(bundle)
+            auraPlay.pushSnapshotToPeers(snap)
         }
     }
 
     fun syncBundleWithAuraCore() {
         if (!auraCoreInfo.connected) return
         scope.launch {
-            val activeId = canonicalSyncProfileId(userProfileStore.activeProfile.value.id)
-            val remote = auraCore.pullProfileBundle(activeId)
-            if (remote != null && remote.updatedAt > lastBundleUpdatedAt) {
-                applyIncomingProfileBundle(remote)
-                // Also propagate newer hub bundle to any directly paired peers
-                auraPlay.pushProfileBundleToPeers(remote)
+            val remote = auraCore.pullSnapshot()
+            if (remote != null && remote.createdAt > lastBundleUpdatedAt) {
+                applyIncomingSnapshot(remote)
+                auraPlay.pushSnapshotToPeers(remote)
             } else if (lastBundleUpdatedAt > 0L || catalog.currentArl().length >= 32) {
-                val now = lastBundleUpdatedAt.takeIf { it > 0L } ?: no.aura.compat.System.currentTimeMillis()
+                val now = lastBundleUpdatedAt.takeIf { it > 0L } ?: currentTimeMillis()
                 lastBundleUpdatedAt = now
-                auraCore.pushProfileBundle(buildCurrentProfileBundle(updatedAt = now))
+                auraCore.pushSnapshot(buildCurrentSnapshot(updatedAt = now))
             }
         }
     }
@@ -432,11 +415,11 @@ fun AuraAmpApp(
                 override fun onReceivedPlaylists(playlists: List<UserPlaylist>) {
                     playlistStore.mergeRemote(playlists)
                 }
-                override fun activeProfileId(): String = canonicalSyncProfileId(userProfileStore.activeProfile.value.id)
-                override fun exportProfileBundle(profileId: String?): AuraProfileBundle =
-                    buildCurrentProfileBundle(updatedAt = lastBundleUpdatedAt.coerceAtLeast(1L))
-                override fun applyRemoteProfileBundle(bundle: AuraProfileBundle): Boolean =
-                    applyIncomingProfileBundle(bundle)
+                override fun activeProfileId(): String = AuraSyncModule.canonicalProfileId(userProfileStore.activeProfile.value.id)
+                override fun exportSnapshot(): AuraSnapshot =
+                    buildCurrentSnapshot(updatedAt = lastBundleUpdatedAt.coerceAtLeast(1L))
+                override fun applyRemoteSnapshot(snapshot: AuraSnapshot): Boolean =
+                    applyIncomingSnapshot(snapshot)
                 override fun snapshot(): Map<String, Any?> {
                     val tr = engine.currentTrack.value ?: state.currentTrack
                     val q = engine.queue.value.ifEmpty { state.activeQueueTracks }.ifEmpty { listOf(tr) }
@@ -2169,7 +2152,7 @@ fun AuraAmpApp(
                     auraCore.loadLibrary().onSuccess { lib ->
                         applyAuraCoreLibrary(lib)
                         syncBundleWithAuraCore()
-                        auraPlay.syncBundlesWithAllPeers()
+                        auraPlay.syncSnapshotsWithAllPeers()
                         coreFeedback = "Oppdatert: ${lib.tracks.size} spor, ${lib.albums.size} album."
                     }.onFailure { err ->
                         coreFeedback = "Synkronisering feilet: ${err.message}"

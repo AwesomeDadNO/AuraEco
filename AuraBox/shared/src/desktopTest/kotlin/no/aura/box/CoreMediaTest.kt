@@ -1,7 +1,7 @@
 package no.aura.corelink
 
 import kotlinx.coroutines.runBlocking
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.InMemorySecureStorage
 import no.aura.os.v2.mediaserver.MediaHttp
 import no.aura.os.v2.mediaserver.MediaRequest
 import no.aura.os.v2.mediaserver.MediaResponse
@@ -35,7 +35,7 @@ class CoreMediaTest {
     }
 
     private fun client(calls: MutableList<MediaRequest>, respond: (MediaRequest) -> String?): AuraCoreClient {
-        val vault = AuraGuard.InMemoryStorage()
+        val vault = InMemorySecureStorage()
         vault.put("pairing", """{"address":"https://core.example","token":"ac_fixture_token_12345","server_id":"fixture","server_name":"Fixture"}""")
         val http = object : MediaHttp {
             override suspend fun send(request: MediaRequest): MediaResponse {

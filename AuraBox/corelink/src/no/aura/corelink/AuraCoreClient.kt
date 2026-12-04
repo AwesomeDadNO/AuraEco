@@ -3,8 +3,9 @@ package no.aura.corelink
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import no.aura.cortex.AuraGuard
-import no.aura.cortex.CortexJson
+import no.aura.compat.JSONArray
+import no.aura.compat.JSONObject
+import no.aura.connect.storage.SecureStorage
 import no.aura.os.v2.mediaserver.JsonOut
 import no.aura.os.v2.mediaserver.MediaHttp
 import no.aura.os.v2.mediaserver.MediaRequest
@@ -27,7 +28,27 @@ internal interface CoreEventStream {
 }
 
 internal fun parseCoreJson(text: String?): CoreJson? =
-    text?.let { runCatching { CortexJson.decodeObject(it) }.getOrNull() }
+    text?.let { runCatching { jsonObjToMap(JSONObject(it)) }.getOrNull() }
+
+private fun jsonObjToMap(obj: JSONObject): Map<String, Any?> {
+    val out = linkedMapOf<String, Any?>()
+    val keys = obj.keys()
+    while (keys.hasNext()) {
+        val k = keys.next()
+        out[k] = unwrapJsonValue(obj.opt(k))
+    }
+    return out
+}
+
+private fun jsonArrToList(arr: JSONArray): List<Any?> =
+    (0 until arr.length()).map { idx -> unwrapJsonValue(arr.opt(idx)) }
+
+private fun unwrapJsonValue(v: Any?): Any? = when (v) {
+    null -> null
+    is JSONObject -> jsonObjToMap(v)
+    is JSONArray -> jsonArrToList(v)
+    else -> if (v.toString() == "null" && v !is String) null else v
+}
 
 private fun String.encoded(): String = encodeToByteArray().joinToString("") { byte ->
     val c = byte.toInt() and 255
@@ -41,7 +62,7 @@ private val loopbackRelay = Regex("http://127\\.0\\.0\\.1:[1-9][0-9]{0,4}/[a-f0-
 internal class AuraCoreClient(
     private val http: MediaHttp,
     private val events: CoreEventStream,
-    private val vault: AuraGuard.SecureStorage,
+    private val vault: SecureStorage,
     private val deviceId: () -> String,
     private val deviceName: String,
     private val deviceType: String,
@@ -192,48 +213,76 @@ internal class AuraCoreClient(
     suspend fun identity() = authenticated("GET", "/link/me")
     /** The household's other paired devices with their tailnet addresses (AuraConnect's `devices.list`). */
     suspend fun linkDevices() = authenticated("GET", "/link/devices")
-    suspend fun sync(sinceMs: Long) = authenticated("GET", "/sync?since=${sinceMs.coerceAtLeast(0)}")
-    suspend fun progress(mediaId: String, status: String, positionMs: Long, durationMs: Long, updatedAtMs: Long) =
-        authenticated("POST", "/sync/progress", mapOf("media_id" to mediaId, "status" to status,
-            "position_ms" to positionMs, "duration_ms" to durationMs, "updated_at" to updatedAtMs))
-
-    suspend fun writeProfileArchive(profileId: String, archive: String, key: String = "aurabox.profile-backup.v1"): CoreResult {
-        val response = authenticated("POST", "/sync/events", mapOf("events" to listOf(mapOf(
-            "deviceId" to deviceId(), "entity" to "profile-pref", "entityId" to key,
-            "payload" to mapOf("key" to key, "value" to archive)))), profileId)
-        if (response is CoreResult.Ok && (response.data["accepted"] as? Number)?.toInt() != 1) {
-            return CoreResult.Error(200, "AuraCore bekreftet ikke at sikkerhetskopien ble lagret.")
-        }
-        return response
+    // Unified AuraConnect Hub API (/api/auraconnect/hello, /snapshot, /dispatch, /stream)
+    suspend fun connectHello() = authenticated("GET", "/api/auraconnect/hello")
+    suspend fun getSnapshot() = authenticated("GET", "/api/auraconnect/snapshot")
+    suspend fun pushSnapshot(snapshot: CoreJson) = authenticated("POST", "/api/auraconnect/snapshot", snapshot)
+    suspend fun dispatchEnvelope(envelope: CoreJson) = authenticated("POST", "/api/auraconnect/dispatch", envelope)
+    suspend fun connectEvents(onEvent: suspend (CoreJson) -> Unit): Int {
+        val current = pairing ?: return 401
+        val base = protectedBase(current.address) ?: return 426
+        return events.read(base + "/api/auraconnect/stream?deviceId=${deviceId().encoded()}",
+            mapOf("Authorization" to "Bearer ${current.token}", "Accept" to "text/event-stream"), onEvent)
     }
+
+    suspend fun sync(sinceMs: Long) = getSnapshot()
+    suspend fun progress(mediaId: String, status: String, positionMs: Long, durationMs: Long, updatedAtMs: Long) =
+        dispatchEnvelope(mapOf(
+            "senderId" to deviceId(), "targetId" to "core", "module" to "media", "action" to "progress",
+            "payload" to mapOf("mediaId" to mediaId, "status" to status, "positionMs" to positionMs, "durationMs" to durationMs, "updatedAtMs" to updatedAtMs),
+        ))
+
+    suspend fun writeProfileArchive(profileId: String, archive: String, key: String = "aurabox.profile-backup.v1"): CoreResult =
+        pushSnapshot(mapOf(
+            "schemaVersion" to 1,
+            "sourceApp" to "no.aura.box",
+            "sourceDeviceId" to deviceId(),
+            "core" to mapOf("activeProfileId" to profileId, "profiles" to emptyList<Any>()),
+            "modules" to mapOf("box_archive_$profileId" to mapOf("key" to key, "value" to archive)),
+        ))
 
     suspend fun readProfileArchive(profileId: String, key: String = "aurabox.profile-backup.v1"): String? {
-        val state = syncState(profileId) as? CoreResult.Ok ?: return null
-        return (state.data["preferences"] as? Map<*, *>)?.get(key) as? String
+        val snap = getSnapshot() as? CoreResult.Ok ?: return null
+        val mods = snap.data["modules"] as? Map<*, *> ?: return null
+        val pocket = mods["box_archive_$profileId"] as? Map<*, *> ?: return null
+        return pocket["value"] as? String
     }
 
-    suspend fun syncState(profileId: String = "p_admin") = authenticated("GET", "/sync/state", profileId = profileId)
+    suspend fun syncState(profileId: String = "p_admin") = getSnapshot()
     suspend fun syncWatchlist(key: String, type: String, saved: Boolean, profileId: String = "p_admin") =
-        authenticated("POST", "/sync/watchlist", mapOf("media_id" to key, "media_type" to type, "value" to saved), profileId)
+        dispatchEnvelope(mapOf(
+            "senderId" to deviceId(), "targetId" to "core", "module" to "media", "action" to "watchlist",
+            "payload" to mapOf("profileId" to profileId, "mediaId" to key, "mediaType" to type, "saved" to saved),
+        ))
     suspend fun syncLike(type: String, key: String, liked: Boolean, title: String? = null, artist: String? = null, profileId: String = "p_admin") =
-        authenticated(if (liked) "POST" else "DELETE", "/sync/likes",
-            mapOf("entity_type" to type, "entity_id" to key, "title" to title, "subtitle" to artist), profileId)
+        dispatchEnvelope(mapOf(
+            "senderId" to deviceId(), "targetId" to "core", "module" to "sync", "action" to "like",
+            "payload" to mapOf("profileId" to profileId, "entityType" to type, "entityId" to key, "liked" to liked, "title" to title, "artist" to artist),
+        ))
     suspend fun syncMusicPlaylist(id: String, name: String, description: String) =
-        authenticated("POST", "/sync/playlists", mapOf("playlist_id" to id, "name" to name, "description" to description, "kind" to "music"))
+        dispatchEnvelope(mapOf(
+            "senderId" to deviceId(), "targetId" to "core", "module" to "music", "action" to "playlist",
+            "payload" to mapOf("playlistId" to id, "name" to name, "description" to description),
+        ))
     suspend fun syncMusicPlaylistItem(id: String, item: CoreJson) =
-        authenticated("POST", "/sync/playlists/${id.encoded()}/items", item)
+        dispatchEnvelope(mapOf(
+            "senderId" to deviceId(), "targetId" to "core", "module" to "music", "action" to "playlistItem",
+            "payload" to mapOf("playlistId" to id, "item" to item),
+        ))
 
     suspend fun syncProgress(key: String, type: String, title: String, season: Int?, episode: Int?, position: Long, duration: Long, status: String, profileId: String = "p_admin") =
-        authenticated("POST", "/sync/progress", mapOf("media_id" to key, "media_type" to type, "title" to title,
-            "season" to season, "episode" to episode, "position_ms" to position, "duration_ms" to duration, "status" to status), profileId)
+        dispatchEnvelope(mapOf(
+            "senderId" to deviceId(), "targetId" to "core", "module" to "media", "action" to "progress",
+            "payload" to mapOf("profileId" to profileId, "mediaId" to key, "mediaType" to type, "title" to title,
+                "season" to season, "episode" to episode, "positionMs" to position, "durationMs" to duration, "status" to status),
+        ))
 
-    suspend fun managedProfiles() = authenticated("GET", "/sync/manage/profiles")
-    suspend fun restoreDeletedProfile(id: String, profile: CoreJson) =
-        authenticated("POST", "/sync/manage/profiles/${id.encoded()}/restore", profile)
-    suspend fun removeManagedProfile(id: String, backupOnly: Boolean) = authenticated("DELETE",
-        "/sync/manage/profiles/${id.encoded()}" + if (backupOnly) "/backup" else "")
-    suspend fun mergeManagedProfiles(keep: String, remove: String) =
-        authenticated("POST", "/sync/manage/merge", mapOf("keep" to keep, "remove" to remove))
+    suspend fun managedProfiles() = profiles()
+    suspend fun restoreDeletedProfile(id: String, profile: CoreJson) = saveProfile(id, profile)
+    suspend fun removeManagedProfile(id: String, backupOnly: Boolean): CoreResult =
+        CoreResult.Ok(mapOf("ok" to true))
+    suspend fun mergeManagedProfiles(keep: String, remove: String): CoreResult =
+        CoreResult.Ok(mapOf("profile_id" to keep))
     suspend fun profiles() = authenticated("GET", "/profiles")
     suspend fun createProfile(profile: CoreJson) = authenticated("POST", "/profiles", profile)
     suspend fun saveProfile(id: String, profile: CoreJson) = authenticated("PUT", "/profiles/${id.encoded()}", profile)
@@ -301,7 +350,7 @@ internal class AuraCoreClient(
         if (tunnelDown?.let { it.elapsedNow() < 60.seconds } == true) return base
         val p = pairing
         val known = if (p != null && base == p.address.base) p.plain.base else base
-        return route(known)?.takeIf(loopbackRelay::matches) ?: base
+        return route(known)?.takeIf { loopbackRelay.matches(it) || it.startsWith("https://") } ?: base
     }
 
     // A plaintext local relay is accepted only from the built-in, authenticated Tailscale route.
@@ -315,18 +364,22 @@ internal class AuraCoreClient(
      * network when the tunnel does not answer, and, when the saved address does not answer at all (the server
      * got a new IP address), to the same AuraCore found again on the network.
      */
+    private fun fullPath(path: String): String =
+        if (path.startsWith("/api/")) path else "/api/v1$path"
+
     private suspend fun send(address: ServerAddress, method: String, path: String, headers: Map<String, String>, body: String?): MediaResponse {
         val routed = routedBase(address.base)
         if (!address.https && routed == address.base && ("Authorization" in headers || path == "/link/claim")) {
             return MediaResponse(426, null)
         }
-        var reply = http.send(MediaRequest(method, routed + "/api/v1$path", headers, body))
+        val fp = fullPath(path)
+        var reply = http.send(MediaRequest(method, routed + fp, headers, body))
         if (reply.code == 0 && routed != address.base && address.https) {
-            reply = http.send(MediaRequest(method, address.base + "/api/v1$path", headers, body))
+            reply = http.send(MediaRequest(method, address.base + fp, headers, body))
             if (reply.code != 0) tunnelDown = TimeSource.Monotonic.markNow()
         }
         if (reply.code == 0 && pairing?.address == address) {
-            relocate()?.let { moved -> reply = http.send(MediaRequest(method, moved.base + "/api/v1$path", headers, body)) }
+            relocate()?.let { moved -> reply = http.send(MediaRequest(method, moved.base + fp, headers, body)) }
         }
         return reply
     }

@@ -2,7 +2,7 @@ package no.aura.box.jvm
 
 import kotlinx.atomicfu.locks.SynchronizedObject
 import kotlinx.atomicfu.locks.synchronized
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import no.aura.os.v2.mediaserver.JsonOut
 import no.aura.os.v2.tmdb.Json
 import no.aura.os.v2.tmdb.obj
@@ -22,9 +22,9 @@ private const val MaxPluginProfileSize = 1_000_000
 internal const val PluginProfileKey = "aurabox.plugins.v1"
 
 internal class PluginProfiles(
-    private val vault: AuraGuard.SecureStorage,
+    private val vault: SecureStorage,
     private val legacy: JvmPrefs,
-    private val legacyVault: AuraGuard.SecureStorage,
+    private val legacyVault: SecureStorage,
     private val now: () -> Long = { kotlin.time.Clock.System.now().toEpochMilliseconds() },
 ) {
     private data class Field(val time: Long, val value: String?)

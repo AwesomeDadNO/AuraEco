@@ -50,8 +50,6 @@ import no.aura.compat.JSONObject
 import no.aura.box.resources.*
 import no.aura.box.ui.*
 import no.aura.corelink.coreMediaId
-import no.aura.cortex.AuraConnect
-import no.aura.cortex.AuraPlaySource
 import no.aura.os.v2.simkl.SimklPin
 import no.aura.os.v2.simkl.SimklPinStatus
 import no.aura.os.v2.tmdb.MediaType
@@ -782,22 +780,15 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             val playable = !series || (season != null && episode != null)
             if (tvs.isNotEmpty() && playable) {
                 var choose by remember(ref) { mutableStateOf(false) }
-                fun sendTo(tv: no.aura.cortex.AuraConnect.PairedDevice) = scope.launch {
+                fun sendTo(tv: BoxPairedDevice) = scope.launch {
                     note = no.aura.box.t("Sending to %s …", tv.name)
                     if (!amp.reach(tv.deviceId)) { note = no.aura.box.t("%s does not answer. Is it on and on the same network?", tv.name); return@launch }
                     val s = if (series) season else null
                     val e = if (series) episode else null
                     val startAt = latestResume?.position ?: 0L
-                    val answer = kotlinx.coroutines.CompletableDeferred<no.aura.cortex.CommandResult>()
-                    amp.videoControl.play(tv.deviceId, no.aura.cortex.AuraVideoRequest(ref.key, title, s, e, startAt)) { answer.complete(it) }
-                    val result = answer.await()
-                    note = when {
-                        result.ok -> no.aura.box.t("Playing on %s.", tv.name)
-                        result.error == no.aura.cortex.CallError.NOT_ALLOWED ->
-                            no.aura.box.t("This device may not control %s. Allow it on the TV under AuraConnect.", tv.name)
-                        result.error == no.aura.cortex.CallError.UNKNOWN_OPERATION -> no.aura.box.t("Update AuraBox on %s to play films there.", tv.name)
-                        else -> no.aura.box.t("%s could not play it.", tv.name)
-                    }
+                    val ok = amp.sendVideo(tv.deviceId, no.aura.box.RemoteVideo(ref.key, title, s, e, startAt), queueOnly = false)
+                    note = if (ok) no.aura.box.t("Playing on %s.", tv.name)
+                    else no.aura.box.t("%s could not play it.", tv.name)
                 }
                 Box {
                     Pill(no.aura.box.t(if (latestResume != null) "Continue on TV" else "Play on TV"), Icons.Outlined.Tv) { if (tvs.size == 1) sendTo(tvs.first()) else choose = true }

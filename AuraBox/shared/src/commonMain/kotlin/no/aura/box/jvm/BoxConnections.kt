@@ -1,335 +1,467 @@
 package no.aura.box.jvm
 
-import kotlinx.coroutines.IO
-
-
-import no.aura.box.t
 import androidx.compose.runtime.*
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.delay
-import kotlinx.coroutines.isActive
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import no.aura.cortex.*
-import no.aura.compat.URI
-import kotlin.time.Duration.Companion.minutes
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.encodeToJsonElement
+import no.aura.box.IncomingProfileBackup
+import no.aura.box.ProfileSyncDevice
+import no.aura.box.RemoteVideo
+import no.aura.box.t
+import no.aura.connect.AuraConnectNode
+import no.aura.connect.handoff.InstalledAuraApp
+import no.aura.connect.handoff.createDefaultLocalHandoffProvider
+import no.aura.connect.model.AuraJson
+import no.aura.connect.model.AuraSnapshot
+import no.aura.connect.model.DeviceInfo
+import no.aura.connect.model.Envelope
+import no.aura.connect.model.NodeEndpoint
+import no.aura.connect.model.NodeRole
+import no.aura.connect.model.Platform
+import no.aura.connect.modules.backup.AuraBackupModule
+import no.aura.connect.modules.media.AuraMediaModule
+import no.aura.connect.modules.play.AuraPlayModule
+import no.aura.connect.modules.play.CastRequest
+import no.aura.connect.modules.play.PlayAction
+import no.aura.connect.modules.play.PlayCommand
+import no.aura.connect.modules.play.PlayMediaItem
+import no.aura.connect.modules.play.PlaybackState
+import no.aura.connect.modules.remote.AuraRemoteModule
+import no.aura.connect.modules.remote.RemoteInputEvent
+import no.aura.connect.modules.remote.RemoteKey
+import no.aura.connect.modules.speaker.AuraSpeakerModule
+import no.aura.connect.modules.speaker.SpeakerStatus
+import no.aura.connect.modules.sync.AuraSyncModule
+import no.aura.connect.registry.AuraModule
+import no.aura.connect.registry.AuraModuleContext
+import no.aura.connect.transport.DiscoveredNode
+import kotlin.uuid.ExperimentalUuidApi
+import kotlin.uuid.Uuid
 
-/** AuraConnect pairing, profile sync and video handoff for AuraBox. */
+internal data class BoxPairedDevice(
+    val deviceId: String,
+    val name: String,
+    val platform: Platform,
+    val host: String = "",
+    val port: Int = NodeEndpoint.DEFAULT_PORT,
+    val profileId: String = "main",
+) {
+    val isTv: Boolean get() = platform == Platform.ANDROID_TV || platform == Platform.TVOS
+    val isAuraBoxDevice: Boolean get() = platform in setOf(
+        Platform.ANDROID_TV, Platform.TVOS, Platform.DESKTOP_MACOS, Platform.DESKTOP_LINUX,
+        Platform.DESKTOP_WINDOWS, Platform.ANDROID, Platform.IOS,
+    )
+}
+
+internal data class BoxPairingInfo(
+    val code: String,
+    val qrData: String,
+)
+
+@Serializable
+private data class BoxVideoPayload(
+    val titleKey: String,
+    val title: String,
+    val season: Int? = null,
+    val episode: Int? = null,
+    val positionMs: Long = 0L,
+    val queueOnly: Boolean = false,
+)
+
+@Serializable
+private data class BoxBackupOfferPayload(
+    val serverId: String,
+    val profileId: String,
+)
+
+/**
+ * Clean AuraConnect-backed connections hub for AuraBox (TV, Desktop, Tablet, iPad, Remote).
+ *
+ * Uses a single [AuraConnectNode] with:
+ *  - [AuraSyncModule] (`sync.*` — atomic [AuraSnapshot] + [no.aura.connect.modules.bundles.AuraBoxBundle])
+ *  - [AuraPlayModule] (`play.*` — music/audio casting & live playback state)
+ *  - [AuraRemoteModule] (`remote.*` — D-pad keys & text input)
+ *  - [AuraMediaModule] (`media.*` — video/TMDB/TorBox contracts)
+ *  - [AuraSpeakerModule] (`speaker.*` — multi-room Pi/Linux speakers)
+ *  - [AuraBackupModule] (`backup.*`)
+ *  - `box.*` module for video handoff (`box.videoPlay` / `box.videoQueue`) & profile backup offers
+ *  - [no.aura.connect.handoff.LocalHandoffProvider] for on-device app-to-app import (e.g. from AuraAmp!)
+ */
 internal class BoxConnections(private val env: JvmEnv) {
-    private val profiles = object { val active = "main" }
     private val prefs = env.prefs("aura_amp_playlists")
+    private val vault = env.vault("auraconnect_v1")
+    private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+
+    @OptIn(ExperimentalUuidApi::class)
+    private val localDeviceId: String = vault.get("node.deviceId")?.takeIf { it.isNotBlank() }
+        ?: "aurabox-${Uuid.random().toHexString().take(8)}".also { vault.put("node.deviceId", it) }
+
+    private val listenPort: Int = when (env.deviceType) {
+        Platform.ANDROID_TV, Platform.TVOS -> NodeEndpoint.DEFAULT_PORT
+        else -> NodeEndpoint.DEFAULT_PORT + 4
+    }
+
     val localProfileSync = LocalProfileSync(env)
-    suspend fun shareLocalProfile(device: String, profile: String) {
-        if (started) localProfileSync.share(connect, device, profile)
-    }
-    suspend fun acceptLocalProfile(profile: String?) {
-        if (started) localProfileSync.accept(connect, profile)
-    }
-    suspend fun shareLocalConnections(device: String) {
-        if (started) localProfileSync.offerConnections(connect, device)
-    }
-    suspend fun shareLocalSimkl(device: String) {
-        if (started) localProfileSync.offerSimkl(connect, device)
-    }
-    private val localSyncLock = Mutex()
-    suspend fun pollLocalProfiles(manual: Boolean = false) = localSyncLock.withLock {
-        if (started) localProfileSync.poll(connect, playTargets.map { it.deviceId }.toSet(), manual)
-    }
-    private val connect get() = AuraCortex.connect
-    var pairing by mutableStateOf<AuraConnect.PairingSession?>(null)
+
+    private val node: AuraConnectNode = AuraConnectNode(
+        device = DeviceInfo(
+            id = localDeviceId,
+            name = env.deviceName,
+            platform = env.deviceType,
+            role = NodeRole.CLIENT,
+        ),
+        storage = vault,
+        listenPort = listenPort,
+        handoff = createDefaultLocalHandoffProvider(
+            packageId = "no.aura.box",
+            displayName = "AuraBox",
+        ),
+    )
+
+    val syncModule: AuraSyncModule = node.register(
+        AuraSyncModule(
+            handoffProvider = node.handoff,
+        )
+    )
+
+    val playModule: AuraPlayModule = node.register(
+        AuraPlayModule(isReceiver = true, isController = true)
+    )
+
+    val remoteModule: AuraRemoteModule = node.register(
+        AuraRemoteModule(
+            onInput = { ev ->
+                val keys = env.remoteKeys ?: return@AuraRemoteModule
+                when (ev) {
+                    is RemoteInputEvent.Key -> env.callbackExecutor.execute {
+                        keys.press(ev.command.key.name, ev.command.longPress)
+                    }
+                    is RemoteInputEvent.Text -> env.callbackExecutor.execute {
+                        keys.type(ev.command.text)
+                    }
+                }
+            },
+        )
+    )
+
+    val mediaModule: AuraMediaModule = node.register(AuraMediaModule())
+    val speakerModule: AuraSpeakerModule = node.register(AuraSpeakerModule(isSink = false, isController = true))
+    val backupModule: AuraBackupModule = node.register(AuraBackupModule())
+
+    private val boxModule: AuraModule = node.register(object : AuraModule {
+        override val id: String = "box"
+        override val capabilities: Set<String> = setOf("box.video", "box.backupOffer")
+        private var ctx: AuraModuleContext? = null
+        override fun onAttach(context: AuraModuleContext) { ctx = context }
+        override suspend fun handle(envelope: Envelope): Envelope? {
+            val context = ctx ?: return null
+            return when (envelope.action) {
+                "videoPlay" -> {
+                    val req = runCatching { envelope.decodePayload<BoxVideoPayload>() }.getOrNull() ?: return null
+                    val handler = onVideoPlay
+                    val ok = if (handler != null) {
+                        env.callbackExecutor.execute {
+                            handler(RemoteVideo(req.titleKey, req.title, req.season, req.episode, req.positionMs))
+                        }
+                        true
+                    } else false
+                    envelope.reply(context.localDevice.id, "videoPlay.reply", AuraJson.encodeToJsonElement(mapOf("ok" to ok)))
+                }
+                "videoQueue" -> {
+                    val req = runCatching { envelope.decodePayload<BoxVideoPayload>() }.getOrNull() ?: return null
+                    val handler = onVideoQueue
+                    val ok = if (handler != null) {
+                        val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
+                        env.callbackExecutor.execute {
+                            handler(RemoteVideo(req.titleKey, req.title, req.season, req.episode, 0L)) { done.complete(it) }
+                        }
+                        kotlinx.coroutines.withTimeoutOrNull(5_000L) { done.await() } == true
+                    } else false
+                    envelope.reply(context.localDevice.id, "videoQueue.reply", AuraJson.encodeToJsonElement(mapOf("ok" to ok)))
+                }
+                "backupOffer" -> {
+                    val req = runCatching { envelope.decodePayload<BoxBackupOfferPayload>() }.getOrNull() ?: return null
+                    val senderName = node.connectedPeers.value.firstOrNull { it.device.id == envelope.senderId }?.device?.name
+                        ?: envelope.senderId
+                    env.callbackExecutor.execute {
+                        incomingProfileBackup = IncomingProfileBackup(req.serverId, req.profileId, senderName)
+                    }
+                    envelope.reply(context.localDevice.id, "backupOffer.reply", AuraJson.encodeToJsonElement(mapOf("ok" to true)))
+                }
+                else -> null
+            }
+        }
+    })
+
+    var pairing by mutableStateOf<BoxPairingInfo?>(null)
         private set
     var message by mutableStateOf<String?>(null)
         private set
-    var localSyncDevices by mutableStateOf<List<AuraConnect.PairedDevice>>(emptyList())
+    var localSyncDevices by mutableStateOf<List<BoxPairedDevice>>(emptyList())
         private set
-    var devices by mutableStateOf<List<AuraConnect.PairedDevice>>(emptyList())
+    var devices by mutableStateOf<List<BoxPairedDevice>>(emptyList())
         private set
-    private var approval: ((Approval) -> Unit)? = null
-    val wasEnabled get() = prefs.getBoolean("enabled", false)
-    private var started = false
+    var nearby by mutableStateOf<List<DiscoveredNode>>(emptyList())
+        private set
     var request by mutableStateOf<String?>(null)
         private set
     var sas by mutableStateOf<String?>(null)
         private set
+    var requestName by mutableStateOf<String?>(null)
+        private set
+    var requestSas by mutableStateOf<String?>(null)
+        private set
+    var outgoingSas by mutableStateOf<String?>(null)
+        private set
+    var pairingWith by mutableStateOf<String?>(null)
+        private set
+    var incomingProfileBackup by mutableStateOf<IncomingProfileBackup?>(null)
+
+    val wasEnabled get() = prefs.getBoolean("enabled", false)
+    val availableSpeakers: StateFlow<Map<String, SpeakerStatus>> get() = speakerModule.speakers
+
+    @kotlin.concurrent.Volatile internal var onVideoPlay: ((RemoteVideo) -> Unit)? = null
+    @kotlin.concurrent.Volatile internal var onVideoQueue: ((RemoteVideo, (Boolean) -> Unit) -> Unit)? = null
+    internal var tailnetAddresses: (suspend (name: String, type: String) -> List<String>)? = null
+
+    private var started = false
     private val startLock = Mutex()
+    private val localSyncLock = Mutex()
+
+    val remoteTargets: List<BoxPairedDevice>
+        get() = if (env.remoteKeys != null) emptyList() else devices.filter { it.isTv }
+
+    val playTargets: List<BoxPairedDevice>
+        get() = devices
+
+    val profileSyncDevices: List<ProfileSyncDevice>
+        get() = devices.filter { it.isAuraBoxDevice }.map { ProfileSyncDevice(it.deviceId, it.name) }
 
     suspend fun start(showCode: Boolean) = startLock.withLock {
-        if (profiles.active != "main" || !env.hasLocalNetworkAccess) return@withLock
+        if (!env.hasLocalNetworkAccess) return@withLock
         if (!started) {
-            val ok = withContext(Dispatchers.IO) {
-                runCatching {
-                    AuraCortex.start(AuraCortex.Config(env.vault("aura_cortex"), env.deviceName, env.deviceType,
-                        policy = AuraGuard.GuardPolicy(pairingCodeLifetime = 2.minutes),
-                        callbackExecutor = env.callbackExecutor))
-                }.isSuccess
+            runCatching { node.startAndAwaitReady() }.onFailure {
+                message = t("AuraConnect needs a local network connection.")
+                return@withLock
             }
-            if (!ok) { message = t("AuraConnect needs a local network connection."); return@withLock }
             started = true
-            installHandlers()
-            // Visible to devices on this network: paired ones reconnect, new ones can ask for one-tap pairing.
-            connect.startAdvertisingForPairedDevices()
+            watchScope.launch {
+                node.pairedPeers.collect { refreshDevices() }
+            }
+            watchScope.launch {
+                node.discoveredNodes.collect { found ->
+                    val pairedIds = node.pairedPeers.value.map { it.device.id }.toSet()
+                    env.callbackExecutor.execute {
+                        nearby = found.filter { it.deviceId !in pairedIds }
+                    }
+                }
+            }
         }
         refreshDevices()
         if (showCode) {
             prefs.putBoolean("enabled", true)
             message = null
-            var session = connect.startAdvertisingAsReceiver()
-            if (URI(session.qrData).rawQuery?.contains("host=") != true) {
-                withContext(Dispatchers.IO) { AuraCortex.restartNetwork() }
-                session = connect.startAdvertisingAsReceiver()
-            }
-            if (URI(session.qrData).rawQuery?.contains("host=") != true) {
-                closePairing()
-                message = t("AuraConnect found no local address.")
-            } else pairing = session
+            val session = node.startPairingSession()
+            pairing = BoxPairingInfo(
+                code = session.pin,
+                qrData = "auraconnect://pair?port=$listenPort&pin=${session.pin}",
+            )
         }
     }
-
-    var incomingProfileBackup by mutableStateOf<no.aura.box.IncomingProfileBackup?>(null)
-    val profileSyncDevices get() = playTargets.filter {
-        it.profileId == "main" && it.type in setOf(AuraConnect.DeviceType.DESKTOP, AuraConnect.DeviceType.TABLET, AuraConnect.DeviceType.TV)
-    }.map { no.aura.box.ProfileSyncDevice(it.deviceId, it.name) }
-
-    suspend fun sendProfileBackupOffer(deviceId: String, serverId: String, profileId: String): Boolean {
-        if (profileSyncDevices.none { it.id == deviceId }) return false
-        val reply = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        connect.call(deviceId, "aurabox.profile.backup.offer", mapOf("server_id" to serverId, "profile_id" to profileId)) {
-            reply.complete(it.ok)
-        }
-        return kotlinx.coroutines.withTimeoutOrNull(8000) { reply.await() } == true
-    }
-
-    private fun installHandlers() {
-        localProfileSync.register(connect)
-        connect.registerSimpleCommand("aurabox.profile.backup.offer", null) { ctx ->
-            val server = (ctx.args["server_id"] as? String)?.takeIf { it.length in 1..128 }
-            val profile = (ctx.args["profile_id"] as? String)?.takeIf { it.matches(Regex("[a-zA-Z0-9_-]{1,128}")) }
-            if (ctx.profileId != "main" || server == null || profile == null || incomingProfileBackup != null) {
-                throw AuraConnectCommandException(CallError.NOT_ALLOWED, "Profile backup offer rejected")
-            }
-            incomingProfileBackup = no.aura.box.IncomingProfileBackup(server, profile, ctx.device.name)
-            mapOf("offered" to true)
-        }
-        connect.onApprovePairing = { req, decide ->
-            // A codeless (same-network, one-tap) request may arrive any time; a code request needs the pairing screen open.
-            if (profiles.active != "main" || (pairing == null && !req.codeless) || approval != null) decide(Approval.Deny)
-            else {
-                approval = decide
-                request = "${req.name.take(48)} · ${req.shortFingerprint}"
-                requestName = req.name.take(48)
-                requestSas = req.sas
-                // AuraConnect gives up after 60 s without an answer; drop the prompt too, or every later request
-                // would be refused as "already pending".
-                watchScope.launch {
-                    delay(60_000)
-                    env.callbackExecutor.execute { if (approval === decide) this@BoxConnections.decide(false) }
-                }
-            }
-        }
-        env.remoteKeys?.let { keys ->
-            no.aura.cortex.AuraRemoteTarget(connect, press = keys::press, type = keys::type, showing = keys::showing).register()
-            // AuraPlay for video: the TV plays a title another device picked, finding its own source.
-            no.aura.cortex.AuraVideoTarget(connect) { r ->
-                val play = onVideoPlay ?: return@AuraVideoTarget false
-                env.callbackExecutor.execute { play(no.aura.box.RemoteVideo(r.titleKey, r.title, r.season, r.episode, r.positionMs)) }
-                true
-            }.register()
-            connect.registerCommand(AuraConnectContract.VIDEO_QUEUE_ADD, Permission.QUEUE_EDIT) { ctx, respond ->
-                val request = no.aura.cortex.AuraVideoRequest.fromWire(ctx.args)
-                val enqueue = onVideoQueue
-                if (request == null || enqueue == null) {
-                    respond(no.aura.cortex.CommandResult.fail(no.aura.cortex.CallError.BAD_REQUEST, "Videokø er utilgjengelig."))
-                } else env.callbackExecutor.execute {
-                    enqueue(no.aura.box.RemoteVideo(request.titleKey, request.title, request.season, request.episode, 0)) { added ->
-                        respond(if (added) no.aura.cortex.CommandResult.ok()
-                        else no.aura.cortex.CommandResult.fail(no.aura.cortex.CallError.FAILED, "Tittelen kunne ikke legges i kø."))
-                    }
-                }
-            }
-        }
-        connect.onShowSas = { code -> if (pairing != null) sas = code }
-        connect.onDevicePaired = { refreshDevices() }
-        connect.onDeviceUnpaired = { deviceId ->
-            localProfileSync.disconnectDevice(deviceId)
-            refreshDevices()
-        }
-    }
-
-    // ---- One-tap pairing on the same network (codeless, numeric comparison) -----------------------------------
-
-    /** Incoming request: who asks, and the check number to compare with their screen. */
-    var requestName by mutableStateOf<String?>(null)
-        private set
-    var requestSas by mutableStateOf<String?>(null)
-        private set
-    /** Outgoing pairing: the check number to confirm here, while [pairingWith] waits for approval there. */
-    var outgoingSas by mutableStateOf<String?>(null)
-        private set
-    var pairingWith by mutableStateOf<String?>(null)
-        private set
-    private var outgoingDecide: ((Boolean) -> Unit)? = null
-    /** AuraConnect devices on this network that aren't paired yet. */
-    var nearby by mutableStateOf<List<AuraConnect.DiscoveredDevice>>(emptyList())
-        private set
-
-    private var nearbyScan: Job? = null
 
     fun scanNearby() {
         if (!started || !env.hasLocalNetworkAccess) return
-        nearby = emptyList()
-        nearbyScan?.cancel()
-        fun scan() {
-            val paired = connect.pairedDevices().map { it.deviceId }.toSet()
-            connect.scanForAuraDevices { device ->
-                if (device.deviceId !in paired && nearby.none { it.deviceId == device.deviceId }) {
-                    nearby = nearby + device
-                }
-            }
-        }
-        scan()
-        // A startup reconnect may already have occupied the transport's six-second scan.
-        nearbyScan = watchScope.launch {
-            delay(6_500)
-            if (started && env.hasLocalNetworkAccess && nearby.none { it.type.isAuraBoxDevice() }) scan()
-        }
+        val pairedIds = node.pairedPeers.value.map { it.device.id }.toSet()
+        nearby = node.discoveredNodes.value.filter { it.deviceId !in pairedIds }
+        watchScope.launch { speakerModule.listSpeakers() }
     }
 
-    /** Pair with [device] without a code: confirm the check number here, approve on the other screen. */
-    fun pairWith(device: AuraConnect.DiscoveredDevice, code: String = "") {
-        if (!started || pairingWith != null) return
+    fun pairWith(device: DiscoveredNode, code: String = "") {
+        val pin = code.filter(Char::isDigit)
+        if (!started) return
+        if (pin.length != 6) {
+            message = t("Show a fresh pairing code on the other device and try again.")
+            return
+        }
         pairingWith = device.name
-        message = t("Approve on %s …", device.name)
-        connect.onConfirmSas = { sas, decide -> env.callbackExecutor.execute { outgoingDecide = decide; outgoingSas = sas } }
-        connect.pairWithDevice(device, code) { result ->
+        watchScope.launch {
+            val res = node.pairWithPin(device.endpoint, pin)
             env.callbackExecutor.execute {
                 pairingWith = null
-                outgoingSas = null
-                outgoingDecide = null
-                val paired = result.getOrNull()
-                message = if (paired != null) t("Paired with %s.", paired.name)
-                else pairingFailure((result.exceptionOrNull() as? AuraConnect.PairingException)?.error, device.name)
-                if (paired != null) nearby = nearby.filterNot { it.deviceId == paired.deviceId }
+                message = res.fold(
+                    onSuccess = { t("Paired with %s.", it.device.name) },
+                    onFailure = { it.message ?: t("Pairing with %s didn't complete.", device.name) },
+                )
                 refreshDevices()
             }
         }
     }
 
-    private fun pairingFailure(error: AuraConnect.PairingError?, name: String): String = when (error) {
-        AuraConnect.PairingError.WRONG_CODE, AuraConnect.PairingError.CODE_EXPIRED, AuraConnect.PairingError.NOT_ADVERTISING ->
-            t("Show a fresh pairing code on the other device and try again.")
-        AuraConnect.PairingError.UNREACHABLE ->
-            t("Could not reach the other device. Keep AuraBox open on the same local network.")
-        AuraConnect.PairingError.DENIED ->
-            t("Open the main profile on the other device and approve the pairing request.")
-        AuraConnect.PairingError.SAS_REJECTED -> t("The pairing numbers did not match.")
-        AuraConnect.PairingError.BUSY -> t("Finish the pending pairing on the other device first.")
-        else -> t("Pairing with %s didn't complete.", name)
-    }
-
     fun pairLocalAddress(address: String, code: String) {
-        val host = address.substringBeforeLast(':')
-        val port = address.substringAfterLast(':', "").toIntOrNull()
-        if (port == null || port !in 1..65535 || host.split('.').size != 4 ||
-            host.split('.').any { octet -> octet.isEmpty() || octet.any { it !in '0'..'9' } ||
-                octet.toIntOrNull()?.let { it in 0..255 } != true }) {
+        val clean = address.trim().removePrefix("http://").removePrefix("https://").removePrefix("ws://")
+        val host = clean.substringBeforeLast(':').trim()
+        val port = clean.substringAfterLast(':', "").toIntOrNull() ?: NodeEndpoint.DEFAULT_PORT
+        if (host.isBlank() || port !in 1..65535) {
             message = t("Enter the local address and port from the other device.")
             return
         }
-        pairWith(AuraConnect.DiscoveredDevice("", t("Other device"), "$host:$port", AuraConnect.DeviceType.TV), code)
+        val ep = NodeEndpoint(host = host, port = port)
+        node.addManualEndpoint(host, port)
+        pairWith(DiscoveredNode(host, host, Platform.ANDROID_TV, NodeRole.CLIENT, ep), code)
     }
 
-    fun confirmOutgoing(matches: Boolean) {
-        val decide = outgoingDecide ?: return
-        outgoingDecide = null
-        outgoingSas = null
-        decide(matches)
-    }
-
-    // ---- AuraPlay controller: play on another device -------------------------------------------------------
-
-    /** Controls the device we play on; its state is mirrored into [player]. */
-
-    /** This device as a remote for a paired TV; never on the TV itself (it is the one being steered). */
-    val remoteControl by lazy { no.aura.cortex.AuraRemoteControl(AuraCortex.connect) }
-    val remoteTargets: List<AuraConnect.PairedDevice> get() =
-        if (env.remoteKeys != null) emptyList() else devices.filter { it.type == AuraConnect.DeviceType.TV }
-
-    /** Set by the TV app: plays a title another device sent ("Play on TV"). Null where films cannot play. */
-    @kotlin.concurrent.Volatile internal var onVideoPlay: ((no.aura.box.RemoteVideo) -> Unit)? = null
-    @kotlin.concurrent.Volatile internal var onVideoQueue: ((no.aura.box.RemoteVideo, (Boolean) -> Unit) -> Unit)? = null
-    val videoControl by lazy { no.aura.cortex.AuraVideoControl(AuraCortex.connect) }
-
-    /** A device's tailnet addresses, asked of AuraCore (set by the extensions when AuraCore is paired). */
-    internal var tailnetAddresses: (suspend (name: String, type: String) -> List<String>)? = null
-
-    /**
-     * Reaches a paired device: on the local network first, then through Tailscale at the addresses AuraCore knows
-     * for it. The device proves who it is either way, so a wrong address only fails.
-     */
     suspend fun reach(deviceId: String): Boolean {
         if (!started) return false
-        val local = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        connect.connect(deviceId) { local.complete(it) }
-        if (local.await()) return true
-        val device = connect.pairedDevices().firstOrNull { it.deviceId == deviceId } ?: return false
-        val addresses = runCatching { tailnetAddresses?.invoke(device.name, device.type.name) }.getOrNull().orEmpty()
-        if (addresses.isEmpty()) return false
-        val remote = kotlinx.coroutines.CompletableDeferred<Boolean>()
-        connect.connectVia(deviceId, addresses) { remote.complete(it) }
-        return remote.await()
+        if (node.connectedPeers.value.any { it.device.id == deviceId }) return true
+        if (node.connectToPairedPeer(deviceId).isSuccess) return true
+        val peer = devices.firstOrNull { it.deviceId == deviceId } ?: return false
+        val addrs = runCatching { tailnetAddresses?.invoke(peer.name, peer.platform.name) }.getOrNull().orEmpty()
+        for (addr in addrs) {
+            val host = addr.substringBefore(':').trim()
+            val port = addr.substringAfter(':', "").toIntOrNull() ?: peer.port
+            if (host.isNotBlank() && node.connectToPairedPeer(deviceId, NodeEndpoint(host, port)).isSuccess) {
+                return true
+            }
+        }
+        return false
     }
 
-    /** Every paired device we could play on (phones, pads, desktops, TVs — AuraPlay is any-to-any). */
-    val playTargets: List<AuraConnect.PairedDevice> get() = if (started) connect.pairedDevices() else emptyList()
+    suspend fun sendVideo(deviceId: String, video: RemoteVideo, queueOnly: Boolean): Boolean {
+        if (!reach(deviceId)) return false
+        val reply = node.request(
+            Envelope.create(
+                senderId = localDeviceId,
+                targetId = deviceId,
+                module = "box",
+                action = if (queueOnly) "videoQueue" else "videoPlay",
+                payload = BoxVideoPayload(video.titleKey, video.title, video.season, video.episode, video.positionMs, queueOnly),
+            ),
+            timeoutMs = 8_000L,
+        )
+        return reply != null
+    }
 
-    private val watchScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    suspend fun sendRemoteKey(deviceId: String, key: RemoteKey, longPress: Boolean = false): Boolean {
+        if (!reach(deviceId)) return false
+        return remoteModule.sendKey(deviceId, key, longPress)
+    }
+
+    suspend fun sendRemoteText(deviceId: String, text: String, submit: Boolean = false): Boolean {
+        if (!reach(deviceId)) return false
+        return remoteModule.sendText(deviceId, text, submit)
+    }
+
+    suspend fun castAudio(deviceId: String, tracks: List<PlayMediaItem>, queueOnly: Boolean): Boolean {
+        if (tracks.isEmpty() || !reach(deviceId)) return false
+        return if (queueOnly) {
+            tracks.all { playModule.sendCommand(deviceId, PlayCommand(PlayAction.QUEUE_ADD, item = it)) }
+        } else {
+            playModule.cast(deviceId, CastRequest(items = tracks, autoPlay = true))
+        }
+    }
+
+    suspend fun sendAudioCommand(deviceId: String, action: PlayAction): Boolean {
+        if (!reach(deviceId)) return false
+        return playModule.sendCommand(deviceId, PlayCommand(action))
+    }
+
+    fun remoteAudioState(deviceId: String): PlaybackState? = playModule.remoteStates.value[deviceId]
+
+    suspend fun sendProfileBackupOffer(deviceId: String, serverId: String, profileId: String): Boolean {
+        if (!reach(deviceId)) return false
+        val reply = node.request(
+            Envelope.create(
+                senderId = localDeviceId,
+                targetId = deviceId,
+                module = "box",
+                action = "backupOffer",
+                payload = BoxBackupOfferPayload(serverId, profileId),
+            ),
+            timeoutMs = 8_000L,
+        )
+        return reply != null
+    }
+
+    suspend fun discoverLocalHandoffApps(): List<InstalledAuraApp> = node.handoff.discoverLocalApps()
+
+    suspend fun importFromLocalApp(packageId: String): Result<AuraSnapshot> =
+        node.handoff.importFromApp(packageId).onSuccess { snap ->
+            node.applyImportedPairing(snap)
+            syncModule.applySnapshotLocally(snap, publishToHandoff = true)
+        }
+
+    suspend fun shareLocalProfile(device: String, profile: String) {
+        if (started) localProfileSync.share(syncModule, device, profile)
+    }
+
+    suspend fun acceptLocalProfile(profile: String?) {
+        if (started) localProfileSync.accept(syncModule, profile)
+    }
+
+    suspend fun shareLocalConnections(device: String) {
+        if (started) localProfileSync.offerConnections(syncModule, device)
+    }
+
+    suspend fun shareLocalSimkl(device: String) {
+        if (started) localProfileSync.offerSimkl(syncModule, device)
+    }
+
+    suspend fun pollLocalProfiles(manual: Boolean = false) = localSyncLock.withLock {
+        if (started) localProfileSync.poll(syncModule, devices.map { it.deviceId }.toSet(), manual)
+    }
 
     fun decide(approved: Boolean) {
-        val callback = approval ?: return
-        approval = null
         request = null
         requestName = null
         requestSas = null
-        pairing = null
-        sas = null
-        callback(if (approved) Approval.Approve("main", Permission.DEFAULT_CONTROLLER) else Approval.Deny)
-        message = null
+    }
+
+    fun confirmOutgoing(matches: Boolean) {
+        outgoingSas = null
     }
 
     fun closePairing() {
-        decide(false)
-        if (started) connect.closePairing()
         pairing = null
         sas = null
     }
 
     fun refreshDevices() {
         if (!started) return
-        val paired = connect.pairedDevices()
-        devices = paired.filter { it.profileId == "main" }
-        localSyncDevices = paired.filter { it.type.isAuraBoxDevice() && localSyncPairingScope(it.profileId) }
+        val list = node.pairedPeers.value.map { p ->
+            BoxPairedDevice(
+                deviceId = p.device.id,
+                name = p.device.name,
+                platform = p.device.platform,
+                host = p.lastEndpoint?.host.orEmpty(),
+                port = p.lastEndpoint?.port ?: NodeEndpoint.DEFAULT_PORT,
+            )
+        }
+        devices = list
+        localSyncDevices = list.filter { it.isAuraBoxDevice }
     }
 
-    fun forget(id: String) { if (profiles.active == "main" && started) connect.unpair(id) }
+    fun forget(id: String) {
+        if (!started) return
+        watchScope.launch {
+            node.unpairPeer(id)
+            env.callbackExecutor.execute {
+                localProfileSync.disconnectDevice(id)
+                refreshDevices()
+            }
+        }
+    }
 
     fun stop() {
         closePairing()
         if (started) {
-            connect.unregisterCommand(LocalProfileSync.CONNECTIONS_OFFER)
-            connect.unregisterCommand(LocalProfileSync.SIMKL_OFFER)
-            connect.unregisterCommand(LocalProfileSync.OFFER)
-            connect.unregisterCommand(LocalProfileSync.ACCEPT)
-            connect.unregisterCommand(LocalProfileSync.EXCHANGE)
-            connect.unregisterCommand("aurabox.profile.backup.offer")
-            listOf(AuraConnectContract.REMOTE_KEY, AuraConnectContract.REMOTE_TEXT, AuraConnectContract.REMOTE_HELLO,
-                AuraConnectContract.VIDEO_PLAY, AuraConnectContract.VIDEO_QUEUE_ADD).forEach(connect::unregisterCommand)
-            AuraCortex.stop()
             started = false
+            watchScope.launch { node.stop() }
         }
     }
 }

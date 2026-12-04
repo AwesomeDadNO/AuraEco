@@ -5,25 +5,24 @@ import (
 	"testing"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auraconnect"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 )
 
 // Every module on at once, as on a real AuraCore: two parts registering the same address make Go's router
-// panic at start, and AuraCore stops before it serves anything (1.0.40: the event log and AMC's events).
+// panic at start, and AuraCore stops before it serves anything.
 func TestAllRoutesTogether(t *testing.T) {
 	s, _ := securityServer(t)
 	_, _ = s.store.Update(func(c *config.Config) error {
-		c.AMC.Enabled, c.AuraSync.Enabled, c.MediaManager.Enabled = true, true, true
+		c.AMC.Enabled, c.MediaManager.Enabled = true, true
 		return nil
 	})
-	sync, err := aurasync.New(filepath.Join(t.TempDir(), "sync.db"), func() aurasync.Config { return aurasync.Config{Enabled: true} },
-		nil)
+	acStore, err := auraconnect.Open(filepath.Join(t.TempDir(), "auraconnect.db"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { sync.Close() })
-	s.AuraSync = sync
+	t.Cleanup(func() { acStore.Close() })
+	s.AuraConnect = auraconnect.NewHub(acStore)
 	s.AMC = amc.New(s.store, t.TempDir(), "test")
 	defer func() {
 		if r := recover(); r != nil {

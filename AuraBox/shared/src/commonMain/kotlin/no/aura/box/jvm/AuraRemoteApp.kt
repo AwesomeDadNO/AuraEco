@@ -31,12 +31,15 @@ import coil3.compose.AsyncImage
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import no.aura.box.*
 import no.aura.box.ui.Pill
 import no.aura.corelink.CoreResult
-import no.aura.cortex.*
+import no.aura.connect.modules.play.PlayAction
+import no.aura.connect.modules.play.PlayMediaItem
+import no.aura.connect.modules.remote.RemoteKey
 import no.aura.os.v2.tmdb.*
 
 private val RemoteOrange = Color(0xFFFF831F)
@@ -46,6 +49,7 @@ private enum class RemoteSection(val label: String) { Box("AuraBox"), Amp("AuraA
 
 @Composable
 fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -> Unit) {
+    val scope = rememberCoroutineScope()
     val connections = runtime.amp
     val prefs = remember { runtime.env.prefs("aura_remote_ui") }
     var section by rememberSaveable { mutableStateOf(RemoteSection.Box) }
@@ -55,21 +59,18 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
     var targetId by remember(section) { mutableStateOf(prefs.getString("target.${section.name}")) }
     val devices = connections.devices.filter {
         when (section) {
-            RemoteSection.Box, RemoteSection.Core -> it.type == AuraConnect.DeviceType.TV
-            RemoteSection.Amp -> it.type in setOf(AuraConnect.DeviceType.AMP, AuraConnect.DeviceType.PHONE, AuraConnect.DeviceType.DESKTOP, AuraConnect.DeviceType.TABLET)
+            RemoteSection.Box, RemoteSection.Core -> it.isTv
+            RemoteSection.Amp -> !it.isTv || it.isAuraBoxDevice
         }
     }
     val target = devices.firstOrNull { it.deviceId == targetId } ?: devices.singleOrNull()
     var transportVideo by remember { mutableStateOf<RemoteVideo?>(null) }
-    var ampState by remember { mutableStateOf<AuraPlayRemote.State?>(null) }
-    val audio = remember {
-        AuraPlayRemote(AuraCortex.connect) { state -> runtime.env.callbackExecutor.execute { ampState = state } }
-    }
+    val remoteStates by connections.playModule.remoteStates.collectAsState()
+    val ampState = target?.deviceId?.let { remoteStates[it] }
     var ready by remember { mutableStateOf(false) }
     LaunchedEffect(network) {
         if (network) {
             connections.start(showCode = false)
-            audio.register()
             ready = true
             while (true) {
                 connections.refreshDevices()
@@ -79,39 +80,37 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
     }
     LaunchedEffect(section, target?.deviceId, ready) {
         if (ready && target != null) {
-            if (section == RemoteSection.Amp) audio.select(target.deviceId)
-            else connections.reach(target.deviceId)
+            connections.reach(target.deviceId)
         }
-    }
-    DisposableEffect(audio) { onDispose { audio.release() } }
-    fun result(result: CommandResult) {
-        runtime.env.callbackExecutor.execute { feedback = if (result.ok) null else result.message ?: "Enheten svarte ikke." }
     }
     fun sendVideo(video: RemoteVideo, queue: Boolean) {
         val id = target?.deviceId ?: run { devicesOpen = true; return }
-        val request = runCatching { AuraVideoRequest(video.titleKey, video.title, video.season, video.episode, video.positionMs) }.getOrNull() ?: return
         feedback = null
-        if (queue) connections.videoControl.enqueue(id, request) { reply ->
-            runtime.env.callbackExecutor.execute {
-                feedback = when {
-                    reply.ok -> "Lagt i videokø."
-                    reply.error == CallError.UNKNOWN_OPERATION -> "Oppdater AuraBox på TV-en for å bruke videokø fra mobilen."
-                    else -> reply.message ?: "Kunne ikke legge tittelen i videokø."
+        scope.launch {
+            val ok = connections.sendVideo(id, video, queueOnly = queue)
+            feedback = when {
+                ok && queue -> "Lagt i videokø."
+                ok -> {
+                    transportVideo = video
+                    null
                 }
+                else -> "Enheten svarte ikke."
             }
-        } else connections.videoControl.play(id, request) { reply ->
-            result(reply)
-            if (reply.ok) runtime.env.callbackExecutor.execute { transportVideo = video }
         }
     }
-    fun tvKey(key: String) {
+    fun tvKey(key: RemoteKey) {
         val id = target?.deviceId ?: run { devicesOpen = true; return }
-        connections.remoteControl.press(id, key, onResult = ::result)
+        scope.launch {
+            val ok = connections.sendRemoteKey(id, key)
+            if (!ok) feedback = "Enheten svarte ikke."
+        }
     }
-    fun sendMusic(tracks: List<AuraTrackReference>, queue: Boolean) {
+    fun sendMusic(tracks: List<PlayMediaItem>, queue: Boolean) {
         val device = target ?: run { devicesOpen = true; return }
-        audio.select(device.deviceId)
-        if (queue) tracks.forEach { audio.add(it) } else audio.handoff(tracks, onDone = ::result)
+        scope.launch {
+            val ok = connections.castAudio(device.deviceId, tracks, queueOnly = queue)
+            if (!ok) feedback = "Enheten svarte ikke."
+        }
     }
 
     MaterialTheme(colorScheme = darkColorScheme(primary = RemoteOrange, background = Color(0xFF0D0D0F), surface = RemoteSurface)) {
@@ -140,13 +139,22 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
                 }
             }
             if (target != null) {
-                val caption = if (section == RemoteSection.Amp) ampState?.title else transportVideo?.title
+                val caption = if (section == RemoteSection.Amp) ampState?.currentItem?.title else transportVideo?.title
                 Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(RemoteMenu).padding(8.dp)) {
                     caption?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
-                        TextButton(onClick = { if (section == RemoteSection.Amp) audio.previous() else tvKey(AuraRemoteKey.PREVIOUS) }) { Text("Forrige") }
-                        TextButton(onClick = { if (section == RemoteSection.Amp) audio.toggle() else tvKey(AuraRemoteKey.PLAY_PAUSE) }) { Text("Spill / pause") }
-                        TextButton(onClick = { if (section == RemoteSection.Amp) audio.next() else tvKey(AuraRemoteKey.NEXT) }) { Text("Neste") }
+                        TextButton(onClick = {
+                            if (section == RemoteSection.Amp) scope.launch { connections.sendAudioCommand(target.deviceId, PlayAction.PREVIOUS) }
+                            else tvKey(RemoteKey.PREVIOUS)
+                        }) { Text("Forrige") }
+                        TextButton(onClick = {
+                            if (section == RemoteSection.Amp) scope.launch { connections.sendAudioCommand(target.deviceId, PlayAction.TOGGLE) }
+                            else tvKey(RemoteKey.PLAY_PAUSE)
+                        }) { Text("Spill / pause") }
+                        TextButton(onClick = {
+                            if (section == RemoteSection.Amp) scope.launch { connections.sendAudioCommand(target.deviceId, PlayAction.NEXT) }
+                            else tvKey(RemoteKey.NEXT)
+                        }) { Text("Neste") }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -166,7 +174,7 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
 
 @Composable
 private fun RemoteDeviceChooser(
-    connections: BoxConnections, devices: List<AuraConnect.PairedDevice>, network: Boolean,
+    connections: BoxConnections, devices: List<BoxPairedDevice>, network: Boolean,
     requestNetwork: () -> Unit, close: () -> Unit, select: (String) -> Unit,
 ) {
     var address by remember { mutableStateOf("") }
@@ -362,12 +370,12 @@ private fun RemoteCoreFeed(runtime: JvmExtensions, query: String, play: (RemoteV
 }
 
 @Composable
-private fun RemoteMusicFeed(runtime: JvmExtensions, query: String, play: (List<AuraTrackReference>, Boolean) -> Unit) {
+private fun RemoteMusicFeed(runtime: JvmExtensions, query: String, play: (List<PlayMediaItem>, Boolean) -> Unit) {
     val server = runtime.auraCore.server
     val sync by produceState<Map<String, Any?>>(emptyMap(), server) {
         if (server != null) value = (runtime.auraCore.syncState() as? CoreResult.Ok)?.data.orEmpty()
     }
-    val search by produceState(emptyList<AuraTrackReference>(), server, query) {
+    val search by produceState(emptyList<PlayMediaItem>(), server, query) {
         value = emptyList()
         if (server != null && query.isNotBlank()) {
             delay(300)
@@ -411,19 +419,25 @@ private fun RemoteMusicFeed(runtime: JvmExtensions, query: String, play: (List<A
 
 private fun Any?.maps(): List<Map<*, *>> = (this as? List<*>)?.filterIsInstance<Map<*, *>>().orEmpty()
 
-private fun remoteTrack(row: Map<*, *>, fromCoreLibrary: Boolean = false): AuraTrackReference? {
+private fun remoteTrack(row: Map<*, *>, fromCoreLibrary: Boolean = false): PlayMediaItem? {
     fun text(vararg names: String) = names.firstNotNullOfOrNull { row[it] as? String }.orEmpty()
     val id = text("track_id", "entity_id", "id", "media_id").ifBlank { return null }
     val title = text("title", "name").ifBlank { return null }
-    val source = if (fromCoreLibrary) "amc" else id.substringBefore(':').lowercase().takeIf { it in AuraPlaySource.ALL }
-    val sourceRef = if (fromCoreLibrary) id else source?.let { id.substringAfter(':') }
-    return AuraTrackReference(if (fromCoreLibrary) "amc:$id" else id, title, text("artist", "subtitle", "artist_name"),
-        (row["duration_ms"] as? Number)?.toLong() ?: 0L, isrc = text("isrc").ifBlank { null },
-        album = text("album", "album_name").ifBlank { null }, source = source, sourceRef = sourceRef)
+    val source = if (fromCoreLibrary) "amc" else id.substringBefore(':').lowercase().ifBlank { "catalog" }
+    val sourceRef = if (fromCoreLibrary) id else id.substringAfter(':', "")
+    return PlayMediaItem(
+        id = if (fromCoreLibrary) "amc:$id" else id,
+        title = title,
+        artist = text("artist", "subtitle", "artist_name"),
+        album = text("album", "album_name"),
+        durationMs = (row["duration_ms"] as? Number)?.toLong() ?: 0L,
+        source = source,
+        sourceRef = sourceRef.ifBlank { null },
+    )
 }
 
 @Composable
-private fun TrackRow(track: AuraTrackReference, play: (List<AuraTrackReference>, Boolean) -> Unit) {
+private fun TrackRow(track: PlayMediaItem, play: (List<PlayMediaItem>, Boolean) -> Unit) {
     Row(Modifier.fillMaxWidth().clip(RoundedCornerShape(15.dp)).background(RemoteSurface).padding(start = 12.dp),
         verticalAlignment = Alignment.CenterVertically) {
         Column(Modifier.weight(1f).clickable { play(listOf(track), false) }.padding(vertical = 10.dp)) {

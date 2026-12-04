@@ -28,5 +28,5 @@ rootProject.name = "AuraAmp Desktop"
 
 include(":shared", ":desktop", ":androidTv")
 
-// Shared AuraConnect / AuraGuard / AuraPlay v2 core (no.aura.connect:auraconnect-core:4.0.0)
-includeBuild("../../AuraConnect/core")
+// Clean AuraConnect KMP core (no.aura.connect:AuraConnect:1.0.0)
+includeBuild("../../AuraConnect")

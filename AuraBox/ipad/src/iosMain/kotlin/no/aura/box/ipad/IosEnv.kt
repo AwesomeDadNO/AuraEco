@@ -9,8 +9,8 @@ import no.aura.box.jvm.VaultUltraCodeStore
 import no.aura.box.jvm.VideoSession
 import no.aura.compat.Executor
 import no.aura.compat.synchronized
-import no.aura.cortex.AuraConnect
-import no.aura.cortex.AuraGuard
+import no.aura.connect.model.Platform
+import no.aura.connect.storage.SecureStorage
 import platform.Foundation.NSUserDefaults
 import platform.darwin.dispatch_async
 import platform.darwin.dispatch_get_main_queue
@@ -21,10 +21,10 @@ import platform.darwin.dispatch_get_main_queue
  */
 class IosEnv(private val bridge: NativeBridge) : JvmEnv {
     override val deviceName = "AuraBox iPad"
-    override val deviceType = AuraConnect.DeviceType.TABLET
-    private val vaults = HashMap<String, AuraGuard.SecureStorage>()
+    override val deviceType = Platform.IOS
+    private val vaults = HashMap<String, SecureStorage>()
 
-    override fun vault(namespace: String): AuraGuard.SecureStorage = synchronized(this) {
+    override fun vault(namespace: String): SecureStorage = synchronized(this) {
         vaults.getOrPut(namespace) { KeychainStorage(bridge, "no.aura.box.$namespace") }
     }
 
@@ -48,8 +48,9 @@ class IosEnv(private val bridge: NativeBridge) : JvmEnv {
 }
 
 /** AuraGuard storage in the Keychain, one service per area. */
-internal class KeychainStorage(private val bridge: NativeBridge, private val service: String) : AuraGuard.SecureStorage {
+internal class KeychainStorage(private val bridge: NativeBridge, private val service: String) : SecureStorage {
     override fun get(key: String): String? = bridge.keychainGet(service, key)
     override fun put(key: String, value: String) { check(bridge.keychainSet(service, key, value)) { "Keychain write failed" } }
     override fun remove(key: String) = bridge.keychainRemove(service, key)
+    override fun keys(): Set<String> = emptySet()
 }

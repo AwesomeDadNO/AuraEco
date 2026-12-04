@@ -9,7 +9,7 @@ import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.ArtistSummary
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.paletteForKey
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -26,7 +26,7 @@ import java.util.concurrent.ConcurrentHashMap
  *  - **iTunes RSS** (`itunes.apple.com/no/rss/topsongs` & `topalbums`) for Norwegian top charts
  */
 class DesktopCatalogGateway(
-    private val vault: AuraGuard.SecureStorage = DesktopStorage.vault("eclipse"),
+    private val vault: SecureStorage = DesktopStorage.vault("eclipse"),
 ) : CatalogGateway {
 
     private data class DeezerSession(

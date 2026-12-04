@@ -54,7 +54,7 @@ import com.aura.amp.data.DetailNavigator
 import com.aura.amp.data.FollowManager
 import com.aura.amp.data.PlaylistManager
 import com.aura.amp.data.UserPreferences
-import no.aura.cortex.AuraDailyQuoteClient
+import com.aura.amp.data.AuraDailyQuoteClient
 import com.aura.amp.player.AudioPlayerManager
 import com.aura.amp.player.RepeatMode
 import com.aura.amp.ui.components.ContextMenuNavigator

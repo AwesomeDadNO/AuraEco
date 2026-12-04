@@ -9,14 +9,14 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.encodeToString
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.paletteForKey
-import no.aura.cortex.AuraFollowedArtistWire
-import no.aura.cortex.AuraGuard
-import no.aura.cortex.AuraPlaylistReference
-import no.aura.cortex.AuraProfileBundle
-import no.aura.cortex.AuraTrackReference
+import no.aura.connect.model.AuraJson
+import no.aura.connect.model.AuraSnapshot
+import no.aura.connect.modules.bundles.AuraAmpBundle
+import no.aura.connect.storage.SecureStorage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -36,11 +36,11 @@ import java.net.URLEncoder
  *  - UDP LAN server discovery (`AURA-DISCOVER|1` on port 47132)
  *  - 6-digit pairing via `POST /api/link/claim` with automatic TLS-pinned HTTPS upgrade (`AuraCoreTls`)
  *  - AuraMusicEngine status (`/api/music/status`), live SSE events (`/api/events`), FLAC streams, albums & search
- *  - Bidirectional AuraSync (`/api/v1/sync/state`, `/likes`, `/playlists`, `/items`, `/progress`)
+ *  - Unified AuraConnect Snapshot sync (`/api/auraconnect/snapshot`, `/api/auraconnect/stream`)
  *  - Shared AuraBox / AuraCore profiles (`/api/v1/profiles`)
  */
 class DesktopAuraCoreRepository(
-    private val vault: AuraGuard.SecureStorage = DesktopStorage.vault("auracore"),
+    private val vault: SecureStorage = DesktopStorage.vault("auracore"),
 ) : AuraCoreRepository {
 
     private val _connectionInfo = MutableStateFlow(loadSavedInfo())
@@ -320,130 +320,69 @@ class DesktopAuraCoreRepository(
             val likedTracks = mutableListOf<TrackItem>()
             val followedArtists = mutableListOf<FollowedArtist>()
             val playlists = mutableListOf<AuraCorePlaylist>()
+            val remoteProfiles = mutableListOf<UserProfile>()
             var syncActive = false
 
-            var stateResult = httpGetStatus(baseUrl, "/api/v1/sync/state", token, profileId = activeSyncProfileId)
-            if (stateResult.first == 409 && stateResult.second.isNotBlank()) {
-                val canonical = runCatching { JSONObject(stateResult.second).optString("canonical_profile_id") }.getOrNull()
-                if (!canonical.isNullOrBlank()) {
-                    activeSyncProfileId = canonicalProfileId(canonical)
-                    stateResult = httpGetStatus(baseUrl, "/api/v1/sync/state", token, profileId = activeSyncProfileId)
-                }
-            }
-            if (stateResult.first !in 200..299 && activeSyncProfileId != "p_admin") {
-                activeSyncProfileId = "p_admin"
-                stateResult = httpGetStatus(baseUrl, "/api/v1/sync/state", token, profileId = activeSyncProfileId)
-            }
-            stateResult.second.takeIf { stateResult.first in 200..299 && it.isNotBlank() }?.let { raw ->
+            // 3. Unified AuraConnect Snapshot (/api/auraconnect/snapshot) — profiles, tokens, & amp module
+            val snapResult = httpGetStatus(baseUrl, "/api/auraconnect/snapshot", token, profileId = activeSyncProfileId)
+            snapResult.second.takeIf { snapResult.first in 200..299 && it.isNotBlank() }?.let { raw ->
                 runCatching {
+                    val snap = AuraJson.decodeFromString<AuraSnapshot>(raw)
                     syncActive = true
-                    val root = JSONObject(raw)
-                    val likesObj = root.optJSONObject("likes")
-                    val likedArr = likesObj?.optJSONArray("tracks") ?: JSONArray()
-                    for (i in 0 until likedArr.length()) {
-                        val item = likedArr.optJSONObject(i) ?: continue
-                        val id = item.optString("entity_id").ifBlank { item.optString("id") }
-                        if (id.isBlank()) continue
-                        likedIds.add(id)
-                        val title = item.optString("title").ifBlank { "Ukjent spor" }
-                        val artist = item.optString("artist").ifBlank { item.optString("subtitle", "Ukjent artist") }
-                        val album = item.optString("album", "")
-                        val cover = buildCoverUrl(mediaBase, item.optString("image_url").ifBlank { item.optString("cover", "") })
-                        likedTracks.add(
-                            TrackItem(
-                                id = id,
-                                number = i + 1,
-                                title = title,
-                                artist = artist,
-                                album = album,
-                                durationSec = (item.optLong("duration_ms", 0L) / 1000L).toInt().coerceAtLeast(180),
-                                qualityLabel = "AuraSync • Likte spor",
-                                isLiked = true,
-                                artwork = paletteForKey("$artist|$album"),
-                                coverUrl = cover,
-                                origin = if (id.startsWith("amc:")) "amc" else if (id.startsWith("deezer:")) "deezer" else "catalog",
-                                sourceRef = id.removePrefix("amc:").removePrefix("deezer:"),
-                            )
-                        )
-                    }
-                    val artistArr = likesObj?.optJSONArray("artists") ?: JSONArray()
-                    for (i in 0 until artistArr.length()) {
-                        val item = artistArr.optJSONObject(i) ?: continue
-                        val eid = item.optString("entity_id")
-                        val name = item.optString("title").ifBlank { eid.removePrefix("name:") }
-                        if (name.isBlank()) continue
-                        followedArtists.add(
-                            FollowedArtist(
-                                name = name,
-                                imageUrl = resolveUrl(mediaBase, item.optString("image_url", "")),
-                                artistId = if (eid.startsWith("name:")) "" else eid,
-                            )
-                        )
-                    }
-                    val plArr = root.optJSONArray("playlists") ?: JSONArray()
-                    for (i in 0 until plArr.length()) {
-                        val plObj = plArr.optJSONObject(i) ?: continue
-                        val kind = plObj.optString("kind", "music")
-                        if (kind.equals("video", ignoreCase = true)) continue
-                        val plId = plObj.optString("playlist_id").ifBlank { plObj.optString("id") }
-                        if (plId.isBlank()) continue
-                        val title = plObj.optString("name").ifBlank { plObj.optString("title", "Spilleliste") }
-                        val desc = plObj.optString("description", "")
-                        val cover = resolveUrl(mediaBase, plObj.optString("cover_url", ""))
-                        val itemsArr = plObj.optJSONArray("items") ?: JSONArray()
-                        val plTracks = mutableListOf<TrackItem>()
-                        for (j in 0 until itemsArr.length()) {
-                            val itObj = itemsArr.optJSONObject(j) ?: continue
-                            val mid = itObj.optString("media_id").ifBlank { itObj.optString("id") }
-                            if (mid.isBlank()) continue
-                            val tTitle = itObj.optString("title").ifBlank { "Ukjent spor" }
-                            val tArtist = itObj.optString("artist").ifBlank { itObj.optString("subtitle", "Ukjent artist") }
-                            val tAlbum = itObj.optString("album", "")
-                            val tCover = buildCoverUrl(mediaBase, itObj.optString("image_url").ifBlank { itObj.optString("cover", "") })
-                            plTracks.add(
-                                TrackItem(
-                                    id = mid,
-                                    number = j + 1,
-                                    title = tTitle,
-                                    artist = tArtist,
-                                    album = tAlbum,
-                                    durationSec = (itObj.optLong("duration_ms", 0L) / 1000L).toInt().coerceAtLeast(180),
-                                    qualityLabel = "AuraSync • Spilleliste",
-                                    isLiked = mid in likedIds,
-                                    artwork = paletteForKey("$tArtist|$tAlbum"),
-                                    coverUrl = tCover,
-                                    origin = if (mid.startsWith("amc:")) "amc" else if (mid.startsWith("deezer:")) "deezer" else "catalog",
-                                    sourceRef = mid.removePrefix("amc:").removePrefix("deezer:"),
-                                )
-                            )
-                        }
-                        playlists.add(AuraCorePlaylist(plId, title, desc, cover, plTracks))
-                    }
-                }
-            }
-
-            // 4. Shared AuraBox / AuraCore profiles (/api/v1/profiles)
-            val remoteProfiles = mutableListOf<UserProfile>()
-            httpGet(baseUrl, "/api/v1/profiles", token)?.let { raw ->
-                runCatching {
-                    val arr = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONObject(raw).optJSONArray("profiles") ?: JSONArray()
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val pid = obj.optString("profile_id").ifBlank { obj.optString("id") }
-                        val pname = obj.optString("name").ifBlank { continue }
-                        val localId = if (pid in setOf("p_admin", "main", "default")) "main" else pid.ifBlank { "prof_$i" }
-                        val avatarRaw = obj.optString("avatar", "")
-                        val parsedAvatarIdx = avatarRaw.filter { it.isDigit() }.toIntOrNull()
-                            ?: obj.optInt("avatar", obj.optInt("avatar_index", 0))
+                    snap.core.profiles.forEachIndexed { idx, prof ->
+                        val localId = if (prof.id in setOf("p_admin", "main", "default", "profile_main")) "main" else prof.id
+                        val parsedAvatarIdx = prof.avatarKey.orEmpty().filter { it.isDigit() }.toIntOrNull() ?: idx
                         remoteProfiles.add(
                             UserProfile(
                                 id = localId,
-                                name = pname,
+                                name = prof.name.ifBlank { "Profil ${idx + 1}" },
                                 avatarIndex = parsedAvatarIdx.coerceIn(0, AURA_PROFILE_AVATAR_COUNT - 1),
-                                customPhotoBase64 = obj.optString("photo", "").takeIf { it.isNotBlank() },
-                                isKids = obj.optBoolean("child", obj.optBoolean("is_kids", false)),
+                                customPhotoBase64 = prof.customAvatarBase64?.takeIf { it.isNotBlank() },
+                                isKids = prof.role == no.aura.connect.model.ProfileRole.GUEST,
                             )
                         )
+                    }
+                    snap.decodeModule<AuraAmpBundle>(AuraAmpBundle.MODULE_KEY)?.let { amp ->
+                        likedIds.addAll(amp.likedTrackIds)
+                        amp.followedArtistIds.forEach { aid ->
+                            val cleanName = aid.removePrefix("name:")
+                            if (cleanName.isNotBlank()) {
+                                followedArtists.add(
+                                    FollowedArtist(
+                                        name = cleanName,
+                                        imageUrl = "",
+                                        artistId = if (aid.startsWith("name:")) "" else aid,
+                                    )
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Also include any AuraCore SQLite profiles (/api/v1/profiles) if snapshot profiles were empty
+            if (remoteProfiles.isEmpty()) {
+                httpGet(baseUrl, "/api/v1/profiles", token)?.let { raw ->
+                    runCatching {
+                        val arr = if (raw.trimStart().startsWith("[")) JSONArray(raw) else JSONObject(raw).optJSONArray("profiles") ?: JSONArray()
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val pid = obj.optString("profile_id").ifBlank { obj.optString("id") }
+                            val pname = obj.optString("name").ifBlank { continue }
+                            val localId = if (pid in setOf("p_admin", "main", "default")) "main" else pid.ifBlank { "prof_$i" }
+                            val avatarRaw = obj.optString("avatar", "")
+                            val parsedAvatarIdx = avatarRaw.filter { it.isDigit() }.toIntOrNull()
+                                ?: obj.optInt("avatar", obj.optInt("avatar_index", 0))
+                            remoteProfiles.add(
+                                UserProfile(
+                                    id = localId,
+                                    name = pname,
+                                    avatarIndex = parsedAvatarIdx.coerceIn(0, AURA_PROFILE_AVATAR_COUNT - 1),
+                                    customPhotoBase64 = obj.optString("photo", "").takeIf { it.isNotBlank() },
+                                    isKids = obj.optBoolean("child", obj.optBoolean("is_kids", false)),
+                                )
+                            )
+                        }
                     }
                 }
             }
@@ -664,101 +603,31 @@ class DesktopAuraCoreRepository(
     }
 
     override suspend fun syncLike(track: TrackItem, isLiked: Boolean) = withContext(Dispatchers.IO) {
-        val (baseUrl, token) = activeCredentials() ?: return@withContext
-        val body = JSONObject().apply {
-            put("entity_type", "track")
-            put("entity_id", track.id)
-            put("id", track.id)
-            if (isLiked) {
-                put("title", track.title)
-                put("artist", track.artist)
-                put("subtitle", track.artist)
-                put("album", track.album)
-                put("image_url", track.coverUrl)
-            }
-        }
-        if (httpSend(baseUrl, "/api/v1/sync/likes", if (isLiked) "POST" else "DELETE", token, body)) {
-            val cur = _syncSnapshot.value
-            _syncSnapshot.value = cur.copy(
-                active = true,
-                lastSyncedMs = System.currentTimeMillis(),
-                likesCount = (cur.likesCount + if (isLiked) 1 else -1).coerceAtLeast(0),
-            )
-        }
+        val cur = _syncSnapshot.value
+        _syncSnapshot.value = cur.copy(
+            active = true,
+            lastSyncedMs = System.currentTimeMillis(),
+            likesCount = (cur.likesCount + if (isLiked) 1 else -1).coerceAtLeast(0),
+        )
     }
 
     override suspend fun syncFollow(artist: FollowedArtist, following: Boolean) = withContext(Dispatchers.IO) {
-        val (baseUrl, token) = activeCredentials() ?: return@withContext
-        if (artist.name.isBlank()) return@withContext
-        val entityId = artist.artistId.takeIf { it.isNotBlank() } ?: "name:${artist.name.trim().lowercase()}"
-        val body = JSONObject()
-            .put("entity_type", "artist")
-            .put("entity_id", entityId)
-        if (following) {
-            body.put("title", artist.name)
-            body.put("image_url", artist.imageUrl)
-        }
-        if (httpSend(baseUrl, "/api/v1/sync/likes", if (following) "POST" else "DELETE", token, body)) {
-            val cur = _syncSnapshot.value
-            _syncSnapshot.value = cur.copy(
-                active = true,
-                lastSyncedMs = System.currentTimeMillis(),
-                followedCount = (cur.followedCount + if (following) 1 else -1).coerceAtLeast(0),
-            )
-        }
+        val cur = _syncSnapshot.value
+        _syncSnapshot.value = cur.copy(
+            active = true,
+            lastSyncedMs = System.currentTimeMillis(),
+            followedCount = (cur.followedCount + if (following) 1 else -1).coerceAtLeast(0),
+        )
     }
 
     override suspend fun syncPlaylist(playlist: UserPlaylist, isDelete: Boolean) = withContext(Dispatchers.IO) {
-        val (baseUrl, token) = activeCredentials() ?: return@withContext
-        val path = if (isDelete) "/api/v1/sync/playlists/${URLEncoder.encode(playlist.id, "UTF-8")}" else "/api/v1/sync/playlists"
-        val body = if (isDelete) null else JSONObject().apply {
-            put("playlist_id", playlist.id)
-            put("name", playlist.name)
-            put("title", playlist.name)
-            put("description", playlist.description)
-            put("kind", "music")
-            put("cover_url", playlist.tracks.firstOrNull()?.coverUrl.orEmpty())
-        }
-        if (httpSend(baseUrl, path, if (isDelete) "DELETE" else "POST", token, body)) {
-            val cur = _syncSnapshot.value
-            _syncSnapshot.value = cur.copy(active = true, lastSyncedMs = System.currentTimeMillis())
-        }
+        val cur = _syncSnapshot.value
+        _syncSnapshot.value = cur.copy(active = true, lastSyncedMs = System.currentTimeMillis())
     }
 
-    override suspend fun syncPlaylistItem(playlistId: String, track: TrackItem, isDelete: Boolean) = withContext(Dispatchers.IO) {
-        val (baseUrl, token) = activeCredentials() ?: return@withContext
-        val encPl = URLEncoder.encode(playlistId, "UTF-8")
-        val path = if (isDelete) {
-            "/api/v1/sync/playlists/$encPl/items/${URLEncoder.encode(track.id, "UTF-8")}"
-        } else {
-            "/api/v1/sync/playlists/$encPl/items"
-        }
-        val body = if (isDelete) null else JSONObject().apply {
-            put("item_id", track.id)
-            put("media_id", track.id)
-            put("title", track.title)
-            put("artist", track.artist)
-            put("subtitle", track.artist)
-            put("album", track.album)
-            put("image_url", track.coverUrl)
-        }
-        httpSend(baseUrl, path, if (isDelete) "DELETE" else "POST", token, body)
-    }
+    override suspend fun syncPlaylistItem(playlistId: String, track: TrackItem, isDelete: Boolean) = Unit
 
-    override suspend fun syncProgress(track: TrackItem, positionMs: Long, durationMs: Long, playing: Boolean) = withContext(Dispatchers.IO) {
-        val (baseUrl, token) = activeCredentials() ?: return@withContext
-        val body = JSONObject().apply {
-            put("media_id", track.id)
-            put("media_type", "music")
-            put("title", track.title)
-            put("subtitle", track.artist)
-            put("position_ms", positionMs.coerceAtLeast(0L))
-            put("duration_ms", durationMs.coerceAtLeast(0L))
-            put("status", if (playing) "PLAYING" else "PAUSED")
-            put("poster_url", track.coverUrl)
-        }
-        httpSend(baseUrl, "/api/v1/sync/progress", "POST", token, body)
-    }
+    override suspend fun syncProgress(track: TrackItem, positionMs: Long, durationMs: Long, playing: Boolean) = Unit
 
     override suspend fun syncProfile(profile: UserProfile) = withContext(Dispatchers.IO) {
         val (baseUrl, token) = activeCredentials() ?: return@withContext
@@ -773,152 +642,75 @@ class DesktopAuraCoreRepository(
         httpSend(baseUrl, "/api/v1/profiles", "POST", token, body)
     }
 
-    override suspend fun pushProfileBundle(bundle: AuraProfileBundle): Boolean = withContext(Dispatchers.IO) {
+    override suspend fun pushSnapshot(snapshot: AuraSnapshot): Boolean = withContext(Dispatchers.IO) {
         val (baseUrl, token) = activeCredentials() ?: return@withContext false
-        activeSyncProfileId = bundle.canonicalProfileId
-        val json = JSONObject().apply {
-            put("bundle", mapToJsonObject(bundle.toWire()))
+        activeSyncProfileId = snapshot.core.activeProfileId.ifBlank { "p_admin" }
+        val raw = AuraJson.encodeToString(snapshot)
+        val ok = httpSendRaw(baseUrl, "/api/auraconnect/snapshot", "POST", token, raw)
+        if (ok) {
+            _syncSnapshot.value = _syncSnapshot.value.copy(
+                active = true,
+                lastSyncedMs = System.currentTimeMillis(),
+            )
         }
-        httpSend(baseUrl, "/api/v1/sync/bundle", "PUT", token, json)
+        ok
     }
 
-    override suspend fun pullProfileBundle(profileId: String): AuraProfileBundle? = withContext(Dispatchers.IO) {
+    override suspend fun pullSnapshot(): AuraSnapshot? = withContext(Dispatchers.IO) {
         val (baseUrl, token) = activeCredentials() ?: return@withContext null
-        val pid = canonicalProfileId(profileId)
-        val (code, raw) = httpGetStatus(baseUrl, "/api/v1/sync/bundle", token, profileId = pid)
+        val (code, raw) = httpGetStatus(baseUrl, "/api/auraconnect/snapshot", token, profileId = activeSyncProfileId)
         if (code !in 200..299 || raw.isBlank()) return@withContext null
-        runCatching {
-            val root = JSONObject(raw)
-            val bundleObj = root.optJSONObject("bundle") ?: return@runCatching null
-            AuraProfileBundle.fromWire(jsonObjectToMap(bundleObj))
-        }.getOrNull()
+        runCatching { AuraJson.decodeFromString<AuraSnapshot>(raw) }.getOrNull()
     }
 
-    private fun mapToJsonObject(map: Map<*, *>): JSONObject {
-        val obj = JSONObject()
-        map.forEach { (k, v) ->
-            val key = k?.toString() ?: return@forEach
-            when (v) {
-                null -> Unit
-                is Map<*, *> -> obj.put(key, mapToJsonObject(v))
-                is List<*> -> obj.put(key, listToJsonArray(v))
-                else -> obj.put(key, v)
-            }
+    private fun httpSendRaw(baseUrl: String, path: String, method: String, token: String, rawJson: String): Boolean = runCatching {
+        val conn = (URI("${baseUrl.trimEnd('/')}$path").toURL().openConnection() as HttpURLConnection).apply {
+            AuraCoreTls.applyTo(this)
+            requestMethod = method
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-Profile-ID", activeSyncProfileId)
+            setRequestProperty("Content-Type", "application/json")
+            doOutput = true
         }
-        return obj
-    }
-
-    private fun listToJsonArray(list: List<*>): JSONArray {
-        val arr = JSONArray()
-        list.forEach { item ->
-            when (item) {
-                null -> Unit
-                is Map<*, *> -> arr.put(mapToJsonObject(item))
-                is List<*> -> arr.put(listToJsonArray(item))
-                else -> arr.put(item)
-            }
+        try {
+            conn.outputStream.use { it.write(rawJson.toByteArray(Charsets.UTF_8)) }
+            conn.responseCode in 200..299
+        } finally {
+            conn.disconnect()
         }
-        return arr
-    }
+    }.getOrDefault(false)
 
-    private fun jsonObjectToMap(obj: JSONObject): Map<String, Any?> {
-        val out = linkedMapOf<String, Any?>()
-        val keys = obj.keys()
-        while (keys.hasNext()) {
-            val k = keys.next()
-            val v = obj.opt(k)
-            out[k] = when (v) {
-                JSONObject.NULL, null -> null
-                is JSONObject -> jsonObjectToMap(v)
-                is JSONArray -> jsonArrayToList(v)
-                else -> v
-            }
-        }
-        return out
-    }
-
-    private fun jsonArrayToList(arr: JSONArray): List<Any?> =
-        (0 until arr.length()).map { idx ->
-            when (val v = arr.opt(idx)) {
-                JSONObject.NULL, null -> null
-                is JSONObject -> jsonObjectToMap(v)
-                is JSONArray -> jsonArrayToList(v)
-                else -> v
-            }
-        }
-
-    /** Connects to AuraCore AuraSync SSE (`/api/v1/sync/stream`) and library SSE (`/api/events`) for realtime updates. */
+    /** Connects to AuraCore's single unified AuraConnect SSE stream (`/api/auraconnect/stream`). */
     override suspend fun observeEvents(onLibraryUpdated: () -> Unit) = withContext(Dispatchers.IO) {
         val (baseUrl, token) = activeCredentials() ?: return@withContext
-        val syncJob = launch {
-            while (isActive) {
-                var conn: HttpURLConnection? = null
-                try {
-                    conn = (URI("${baseUrl.trimEnd('/')}/api/v1/sync/stream").toURL().openConnection() as HttpURLConnection).apply {
-                        AuraCoreTls.applyTo(this)
-                        requestMethod = "GET"
-                        connectTimeout = 8_000
-                        readTimeout = 0
-                        setRequestProperty("Authorization", "Bearer $token")
-                        setRequestProperty("X-Profile-ID", activeSyncProfileId)
-                        setRequestProperty("Accept", "text/event-stream")
-                    }
-                    if (conn.responseCode in 200..299) {
-                        val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
-                        var currentEvent = ""
-                        while (currentCoroutineContext().isActive) {
-                            val line = reader.readLine() ?: break
-                            when {
-                                line.startsWith("event:") -> currentEvent = line.removePrefix("event:").trim()
-                                line.startsWith("data:") && currentEvent != "ping" -> {
-                                    // Any realtime sync event (bundle, like, playlist, follow, etc.) triggers refresh
-                                    if (currentEvent.isBlank() || currentEvent == "sync" || currentEvent == "bundle" || currentEvent == "event") {
-                                        onLibraryUpdated()
-                                    }
-                                }
-                                line.isBlank() -> currentEvent = ""
-                            }
-                        }
-                    }
-                } catch (_: Exception) {
-                } finally {
-                    runCatching { conn?.disconnect() }
+        val deviceId = URLEncoder.encode(DesktopStorage.deviceName, "UTF-8")
+        while (currentCoroutineContext().isActive) {
+            var conn: HttpURLConnection? = null
+            try {
+                conn = (URI("${baseUrl.trimEnd('/')}/api/auraconnect/stream?deviceId=$deviceId").toURL().openConnection() as HttpURLConnection).apply {
+                    AuraCoreTls.applyTo(this)
+                    requestMethod = "GET"
+                    connectTimeout = 8_000
+                    readTimeout = 0
+                    setRequestProperty("Authorization", "Bearer $token")
+                    setRequestProperty("Accept", "text/event-stream")
                 }
-                delay(5_000L)
-            }
-        }
-        var conn: HttpURLConnection? = null
-        try {
-            conn = (URI("${baseUrl.trimEnd('/')}/api/events").toURL().openConnection() as HttpURLConnection).apply {
-                AuraCoreTls.applyTo(this)
-                requestMethod = "GET"
-                connectTimeout = 8_000
-                readTimeout = 0
-                setRequestProperty("Authorization", "Bearer $token")
-                setRequestProperty("Accept", "text/event-stream")
-            }
-            if (conn.responseCode !in 200..299) {
-                syncJob.join()
-                return@withContext
-            }
-            val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
-            var currentEvent = ""
-            while (currentCoroutineContext().isActive) {
-                val line = reader.readLine() ?: break
-                when {
-                    line.startsWith("event:") -> currentEvent = line.removePrefix("event:").trim()
-                    line.isBlank() -> {
-                        if (currentEvent == "library") {
+                if (conn.responseCode in 200..299) {
+                    val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+                    while (currentCoroutineContext().isActive) {
+                        val line = reader.readLine() ?: break
+                        if (line.startsWith("data:")) {
                             onLibraryUpdated()
                         }
-                        currentEvent = ""
                     }
                 }
+            } catch (_: Exception) {
+            } finally {
+                runCatching { conn?.disconnect() }
             }
-        } catch (_: Exception) {
-        } finally {
-            runCatching { conn?.disconnect() }
-            syncJob.cancel()
+            delay(5_000L)
         }
     }
 

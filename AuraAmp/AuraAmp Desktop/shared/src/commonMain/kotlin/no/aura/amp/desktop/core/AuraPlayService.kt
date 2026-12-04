@@ -5,7 +5,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
-import no.aura.cortex.AuraProfileBundle
+import no.aura.connect.handoff.InstalledAuraApp
+import no.aura.connect.model.AuraSnapshot
+import no.aura.connect.modules.speaker.SpeakerStatus
 
 data class AuraPlayDevice(
     val deviceId: String,
@@ -76,8 +78,8 @@ interface LocalAuraPlaybackBridge {
     fun onReceivedDeezerArl(arl: String) = Unit
     fun onReceivedPlaylists(playlists: List<UserPlaylist>) = Unit
     fun activeProfileId(): String = "p_admin"
-    fun exportProfileBundle(profileId: String? = null): AuraProfileBundle? = null
-    fun applyRemoteProfileBundle(bundle: AuraProfileBundle): Boolean = false
+    fun exportSnapshot(): AuraSnapshot? = null
+    fun applyRemoteSnapshot(snapshot: AuraSnapshot): Boolean = false
     fun snapshot(): Map<String, Any?>
 }
 
@@ -92,12 +94,16 @@ interface AuraPlayGateway {
     val receiverReady: StateFlow<Boolean>
     val pairingCode: StateFlow<String?>
     val localEndpoint: StateFlow<String?>
+    val availableSpeakers: StateFlow<List<SpeakerStatus>> get() = MutableStateFlow(emptyList())
 
     fun start()
     fun openPairingWindow() = Unit
     fun closePairingWindow() = Unit
-    fun pushProfileBundleToPeers(bundle: AuraProfileBundle) = Unit
-    fun syncBundlesWithAllPeers() = Unit
+    fun pushSnapshotToPeers(snapshot: AuraSnapshot) = Unit
+    fun syncSnapshotsWithAllPeers() = Unit
+    suspend fun discoverLocalHandoffApps(): List<InstalledAuraApp> = emptyList()
+    suspend fun importFromLocalApp(packageId: String): Result<AuraSnapshot> = Result.failure(UnsupportedOperationException())
+    fun castToSpeakerGroup(deviceIds: List<String>, groupId: String, tracks: List<TrackItem>, startIndex: Int = 0) = Unit
     fun attachLocalPlaybackBridge(bridge: LocalAuraPlaybackBridge, arlSupplier: () -> String = { "" })
     fun notifyLocalPlaybackChanged()
     fun scan()

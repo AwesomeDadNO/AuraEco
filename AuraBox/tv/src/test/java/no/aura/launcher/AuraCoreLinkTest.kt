@@ -2,7 +2,7 @@ package no.aura.launcher
 
 import kotlinx.coroutines.runBlocking
 import no.aura.corelink.*
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.InMemorySecureStorage
 import no.aura.os.v2.mediaserver.MediaHttp
 import no.aura.os.v2.mediaserver.MediaRequest
 import no.aura.os.v2.mediaserver.MediaResponse
@@ -11,7 +11,7 @@ import kotlin.test.*
 class AuraCoreLinkTest {
     @Test
     fun pairingConfirmsServerAndPersistsCredentialsForDeviceRoutes() = runBlocking {
-        val vault = AuraGuard.InMemoryStorage()
+        val vault = InMemorySecureStorage()
         val requests = mutableListOf<MediaRequest>()
         val token = "ac_test_token_for_aura_core"
         val client = AuraCoreClient(object : MediaHttp {
@@ -58,7 +58,7 @@ class AuraCoreLinkTest {
 
     @Test
     fun fallsBackFromTunnelAndFollowsANewAddress() = runBlocking {
-        val vault = AuraGuard.InMemoryStorage()
+        val vault = InMemorySecureStorage()
         val token = "ac_test_token_for_aura_core"
         val relay = "http://127.0.0.1:4000/" + "ab".repeat(24)
         val reachable = mutableSetOf("https://192.168.1.20:8989")
@@ -100,7 +100,7 @@ class AuraCoreLinkTest {
 
     @Test
     fun pairsOverHttpsWithTheServersKeyAndKeepsIt() = runBlocking {
-        val vault = AuraGuard.InMemoryStorage()
+        val vault = InMemorySecureStorage()
         val token = "ac_test_token_for_aura_core"
         val pin = "b4rQETbD7RVGbVCo+UZuRoYkjiorUoWLXJ+pKT10zSM="
         val otherPin = "47DEQpj8HBSa+/TImW+5JCeuQeRkm5NMpJWZG3hSuFU="
@@ -169,7 +169,7 @@ class AuraCoreLinkTest {
 
     @Test
     fun legacyUnencryptedPairingRequiresReconfirmation() = runBlocking {
-        val vault = AuraGuard.InMemoryStorage()
+        val vault = InMemorySecureStorage()
         vault.put("pairing", """{"server_id":"core-one","server_name":"Home","address":"http://192.168.1.20:8989","token":"ac_test_token_for_aura_core"}""")
         val client = AuraCoreClient(object : MediaHttp {
             override suspend fun send(request: MediaRequest): MediaResponse = error("Credential requests require a protected route")

@@ -4,9 +4,9 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import no.aura.box.jvm.*
-import no.aura.cortex.AuraConnect
-import no.aura.cortex.AuraGuard
-import no.aura.cortex.FileSecureStorage
+import no.aura.connect.model.Platform
+import no.aura.connect.storage.LocalSecureStorage
+import no.aura.connect.storage.SecureStorage
 import java.awt.Desktop
 import java.io.File
 import java.net.InetAddress
@@ -51,10 +51,17 @@ internal object DesktopEnv : JvmEnv {
     }
 
     override val deviceName = "AuraBox " + (runCatching { InetAddress.getLocalHost().hostName.substringBefore('.') }.getOrNull() ?: "PC").take(30)
-    override val deviceType = AuraConnect.DeviceType.DESKTOP
-    private val vaults = HashMap<String, AuraGuard.SecureStorage>()
-    @Synchronized override fun vault(namespace: String): AuraGuard.SecureStorage =
-        vaults.getOrPut(namespace) { FileSecureStorage(File(dataDir, "vault/$namespace")) }
+    override val deviceType = when {
+        "mac" in System.getProperty("os.name").lowercase() -> Platform.DESKTOP_MACOS
+        "win" in System.getProperty("os.name").lowercase() -> Platform.DESKTOP_WINDOWS
+        else -> Platform.DESKTOP_LINUX
+    }
+    private val vaults = HashMap<String, SecureStorage>()
+    @Synchronized override fun vault(namespace: String): SecureStorage =
+        vaults.getOrPut(namespace) {
+            System.setProperty("aura.connect.storage.dir", File(dataDir, "vault").absolutePath)
+            LocalSecureStorage(namespace)
+        }
     override fun prefs(namespace: String): JvmPrefs = object : JvmPrefs {
         private val node = Preferences.userRoot().node("no/aura/box/$namespace")
         override fun getString(key: String): String? = node.get(key, null)

@@ -56,8 +56,8 @@ import com.aura.amp.ui.model.Track
 import com.aura.amp.ui.theme.*
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import no.aura.cortex.AuraLyricsClient
-import no.aura.cortex.AuraLyricsLookup
+import com.aura.amp.data.AuraLyricsClient
+import com.aura.amp.data.AuraLyricsLookup
 
 @Composable
 fun PlayerScreen(

@@ -7,7 +7,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.paletteForKey
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import org.json.JSONArray
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -19,7 +19,7 @@ import java.net.URLEncoder
  * keeping each server's credentials isolated in [FileSecureStorage].
  */
 class DesktopMediaServersGateway(
-    private val vault: AuraGuard.SecureStorage = DesktopStorage.vault("media_servers"),
+    private val vault: SecureStorage = DesktopStorage.vault("media_servers"),
 ) : MediaServersGateway {
 
     private val _plexStatus = MutableStateFlow(loadStatus(MediaServerKind.PLEX))

@@ -79,8 +79,8 @@ func (s *Server) backupItems() []backup.Item {
 	if s.db != nil {
 		items = append(items, backup.Item{Name: "auracore.db", Make: s.db.BackupTo})
 	}
-	if s.AuraSync != nil {
-		items = append(items, backup.Item{Name: "aurasync.db", Make: s.AuraSync.BackupTo})
+	if s.AuraConnect != nil && s.AuraConnect.Store() != nil {
+		items = append(items, backup.Item{Name: "auraconnect.db", Make: s.AuraConnect.Store().BackupTo})
 	}
 	return append(items,
 		backup.Item{Name: "matter", Dir: filepath.Join(dd, "matter")},

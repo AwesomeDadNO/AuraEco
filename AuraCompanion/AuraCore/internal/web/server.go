@@ -6,7 +6,6 @@ import (
 	"embed"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -19,7 +18,7 @@ import (
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auraconnect"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/automate"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
@@ -69,8 +68,8 @@ type Server struct {
 	AMC           *amc.Service
 	// root is the whole handler, so an AuraConnect operation is carried out exactly as its route would be.
 	root     atomic.Pointer[http.Handler]
-	photos   photoStore
-	AuraSync *aurasync.Service
+	photos      photoStore
+	AuraConnect *auraconnect.Hub
 
 	Port                    int
 	TLSPort                 int    // HTTPS on the home network (0: off)
@@ -133,10 +132,11 @@ func (s *Server) Handler() http.Handler {
 
 	// API Status & Setup
 	mux.HandleFunc("GET /api/v1/state", s.state)
-	// AuraConnect: hello, operations and pushes for every channel (AURACONNECT.md).
-	mux.HandleFunc("GET /api/v1/connect", s.connectHello)
-	mux.HandleFunc("POST /api/v1/connect/call", s.connectCall)
-	mux.HandleFunc("GET /api/v1/connect/events", s.connectEvents)
+	// Unified AuraConnect Hub API (/api/auraconnect/hello, /snapshot, /dispatch, /stream)
+	if s.AuraConnect != nil {
+		s.AuraConnect.SetAuthorizer(s.authorizeAuraConnect)
+		s.AuraConnect.RegisterRoutes(mux)
+	}
 	mux.HandleFunc("GET /api/v1/photos", s.photosList)
 	mux.HandleFunc("GET /api/v1/photos/sorted", s.photosSorted)
 	mux.HandleFunc("POST /api/v1/photos", s.photoUpload)
@@ -184,28 +184,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/link/me", s.requireDevice(s.linkMe))
 	mux.Handle("GET /api/v1/link/devices", s.requireDevice(s.linkDevices))
 
-	// Delta Sync API & AuraSync Module
-	if s.AuraSync != nil {
-		s.AuraSync.SetAdminChecker(func(r *http.Request) bool {
-			_, ok := s.loggedIn(r)
-			return ok
-		})
-		s.AuraSync.SetTransportChecker(func(r *http.Request) bool {
-			return !s.store.Get().Security.RequireTLS || encrypted(r)
-		})
-		s.AuraSync.RegisterRoutes(mux)
-	} else {
-		mux.Handle("GET /api/v1/sync", s.requireLegacySync(s.getSyncEvents))
-		mux.Handle("POST /api/v1/sync/progress", s.requireLegacySync(s.postProgress))
-	}
-
 	// Profiles & TMDB Rules API
 	mux.Handle("GET /api/v1/profiles", s.requireProfileReader(s.listProfiles))
-	mux.Handle("GET /api/v1/sync/manage/profiles", s.requireProfileManager(s.listManagedProfiles))
-	mux.Handle("DELETE /api/v1/sync/manage/profiles/{id}", s.requireProfileManager(s.manageSyncProfile))
-	mux.Handle("DELETE /api/v1/sync/manage/profiles/{id}/{operation}", s.requireProfileManager(s.manageSyncProfile))
-	mux.Handle("POST /api/v1/sync/manage/profiles/{id}/restore", s.requireProfileManager(s.restoreDeletedSyncProfile))
-	mux.Handle("POST /api/v1/sync/manage/merge", s.requireProfileManager(s.mergeSyncProfiles))
 	mux.Handle("POST /api/v1/profiles", s.requireProfileManager(s.saveProfile))
 	mux.Handle("PUT /api/v1/profiles/{id}", s.requireProfileManager(s.putProfile))
 	mux.Handle("GET /api/v1/profiles/{id}/tmdb_rules", s.requireProfileReader(s.getProfileTMDBRules))
@@ -319,8 +299,8 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 		"devices":          devs,
 		"tailscale_active": tsActive,
 		"version":          s.Version,
-		"amc_active":       s.AMC != nil && cfg.AMC.Enabled,
-		"aurasync_active":  s.AuraSync != nil && cfg.AuraSync.Enabled,
+		"amc_active":         s.AMC != nil && cfg.AMC.Enabled,
+		"auraconnect_active": s.AuraConnect != nil,
 	})
 }
 
@@ -642,51 +622,6 @@ func (s *Server) adminServerAction(action string) http.HandlerFunc {
 	}
 }
 
-// ---- Delta Sync APIs -----------------------------------------------------
-
-// The legacy database has no profile column. Its data belongs to the main profile.
-func (s *Server) requireLegacySync(next http.HandlerFunc) http.Handler {
-	return s.requireDevice(func(w http.ResponseWriter, r *http.Request) {
-		if !aurasync.AllowsProfile(deviceFrom(r).GrantedSyncProfiles(), aurasync.MainProfile) {
-			writeErr(w, http.StatusForbidden, "This device does not have access to legacy sync.")
-			return
-		}
-		_, status := aurasync.SelectProfile(r, []string{aurasync.MainProfile}, false)
-		if status != http.StatusOK {
-			writeErr(w, status, "Legacy sync is available only for the main profile.")
-			return
-		}
-		next(w, r)
-	})
-}
-
-func (s *Server) getSyncEvents(w http.ResponseWriter, r *http.Request) {
-	var since int64
-	fmtS := r.URL.Query().Get("since")
-	if fmtS != "" {
-		fmt.Sscanf(fmtS, "%d", &since)
-	}
-	events, err := s.db.GetEventsSince(r.Context(), since)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"events": events})
-}
-
-func (s *Server) postProgress(w http.ResponseWriter, r *http.Request) {
-	dev := deviceFrom(r)
-	var p database.MediaProgress
-	if !readJSON(w, r, &p) {
-		return
-	}
-	if err := s.db.SaveProgress(r.Context(), dev.ID, p); err != nil {
-		writeErr(w, http.StatusInternalServerError, err.Error())
-		return
-	}
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
-}
-
 // ---- User Profiles & TMDB Rules APIs --------------------------------------
 
 func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
@@ -694,20 +629,6 @@ func (s *Server) listProfiles(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
-	}
-	if s.AuraSync != nil {
-		aliases, err := s.AuraSync.ProfileAliases(r.Context())
-		if err != nil {
-			writeErr(w, 500, "Could not read the profile links.")
-			return
-		}
-		active := profiles[:0]
-		for _, profile := range profiles {
-			if _, retired := aliases[profile.ProfileID]; !retired {
-				active = append(active, profile)
-			}
-		}
-		profiles = active
 	}
 	visible := make([]database.UserProfile, 0, len(profiles))
 	for _, p := range profiles {
@@ -727,9 +648,6 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, "profile_id is missing")
 		return
 	}
-	if !s.activeSyncProfile(w, r, in.ProfileID) {
-		return
-	}
 	if err := s.db.SaveUserProfile(r.Context(), in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
@@ -742,7 +660,7 @@ func (s *Server) saveProfile(w http.ResponseWriter, r *http.Request) {
 func (s *Server) putProfile(w http.ResponseWriter, r *http.Request) {
 	profileID := strings.TrimSpace(r.PathValue("id"))
 	if profileID == "" || profileID == "me" || profileID == "default" {
-		profileID = "p_admin"
+		profileID = auraconnect.MainProfile
 	}
 	var in database.UserProfile
 	if !readJSON(w, r, &in) {
@@ -754,9 +672,6 @@ func (s *Server) putProfile(w http.ResponseWriter, r *http.Request) {
 	}
 	if len(in.Name) > 80 {
 		in.Name = in.Name[:80]
-	}
-	if !s.activeSyncProfile(w, r, in.ProfileID) {
-		return
 	}
 	if err := s.db.SaveUserProfile(r.Context(), in); err != nil {
 		writeErr(w, http.StatusInternalServerError, err.Error())

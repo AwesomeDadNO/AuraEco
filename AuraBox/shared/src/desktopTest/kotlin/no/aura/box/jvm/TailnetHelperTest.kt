@@ -1,7 +1,7 @@
 package no.aura.box.jvm
 
 import kotlinx.coroutines.runBlocking
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import java.io.File
 import kotlin.io.path.createTempDirectory
 import kotlin.test.Test
@@ -12,11 +12,12 @@ import kotlin.test.assertTrue
 
 /** The built-in Tailscale's process handling, with a stand-in helper that speaks the same one-line protocol. */
 class TailnetHelperTest {
-    private class Vault : AuraGuard.SecureStorage {
+    private class Vault : SecureStorage {
         val map = mutableMapOf<String, String>()
         override fun get(key: String) = map[key]
         override fun put(key: String, value: String) { map[key] = value }
         override fun remove(key: String) { map.remove(key) }
+        override fun keys(): Set<String> = map.keys.toSet()
     }
 
     private val base = "http://127.0.0.1:4321/" + "ab".repeat(24)

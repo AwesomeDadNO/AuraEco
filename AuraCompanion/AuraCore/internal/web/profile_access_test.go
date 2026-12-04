@@ -3,7 +3,6 @@ package web
 import (
 	"net/http"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
@@ -39,23 +38,18 @@ func TestDeviceProfileAccess(t *testing.T) {
 		check(http.MethodPut, "/api/v1/admin/devices/tv-1/profiles", "", body, want,
 			"Cookie", "auracore_session="+s.sessions.Create(), "X-Aura-Profile-Management", "1")
 	}
-	check(http.MethodGet, "/api/v1/sync/state", tv, "", http.StatusOK)
-	check(http.MethodGet, "/api/v1/sync/state", tv, "", http.StatusForbidden, "X-Profile-ID", "p_family")
-	check(http.MethodGet, "/api/v1/sync/profile/p_family/state", tv, "", http.StatusForbidden)
+
+	check(http.MethodGet, "/api/auraconnect/hello", tv, "", http.StatusOK)
+	check(http.MethodGet, "/api/auraconnect/snapshot", tv, "", http.StatusOK)
 	check(http.MethodGet, "/api/v1/photos", tv, "", http.StatusForbidden, "X-Profile-ID", "p_family")
-	check(http.MethodGet, "/api/v1/sync/manage/profiles", tv, "", http.StatusForbidden)
+
 	change(`{"profiles":["p_family"],"manage_profiles":true}`, http.StatusOK)
-	if result := check(http.MethodGet, "/api/v1/sync/watchlist", tv, "", http.StatusOK); !strings.Contains(result, `"profile_id":"p_family"`) {
-		t.Fatalf("device default did not follow its grant: %s", result)
-	}
-	check(http.MethodGet, "/api/v1/sync/profile/p_family/state", tv, "", http.StatusOK)
-	check(http.MethodGet, "/api/v1/sync/profile/p_family/state?profile_id=p_admin", tv, "", http.StatusBadRequest)
 	check(http.MethodGet, "/api/v1/photos", tv, "", http.StatusOK, "X-Profile-ID", "p_family")
-	check(http.MethodGet, "/api/v1/sync/manage/profiles", tv, "", http.StatusOK)
 	check(http.MethodGet, "/api/v1/photos", phone, "", http.StatusForbidden, "X-Profile-ID", "p_family")
+
 	change(`{"profiles":[],"manage_profiles":false}`, http.StatusOK)
-	check(http.MethodGet, "/api/v1/sync/state", tv, "", http.StatusForbidden)
 	check(http.MethodGet, "/api/v1/photos", tv, "", http.StatusForbidden)
+
 	_, err = s.store.Update(func(c *config.Config) error {
 		c.Security.RequireTLS = true
 		return nil
@@ -63,6 +57,6 @@ func TestDeviceProfileAccess(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	check(http.MethodGet, "/api/v1/sync/state", phone, "", http.StatusUpgradeRequired)
+	check(http.MethodGet, "/api/auraconnect/snapshot", phone, "", http.StatusUpgradeRequired)
 	check(http.MethodGet, "/api/v1/photos", phone, "", http.StatusUpgradeRequired)
 }

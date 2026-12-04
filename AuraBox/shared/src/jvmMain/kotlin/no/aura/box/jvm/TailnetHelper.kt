@@ -21,7 +21,7 @@ import kotlinx.coroutines.withContext
 import no.aura.box.t
 import no.aura.box.ui.Pill
 import no.aura.compat.JSONObject
-import no.aura.cortex.AuraGuard
+import no.aura.connect.storage.SecureStorage
 import java.io.File
 import java.net.URI
 
@@ -33,7 +33,7 @@ import java.net.URI
 class TailnetHelper(
     private val binary: () -> File?,
     private val stateDir: File,
-    private val vault: AuraGuard.SecureStorage,
+    private val vault: SecureStorage,
     private val hostname: String,
     private val dns: () -> List<String> = { emptyList() },
 ) : TailnetLink {

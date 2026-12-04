@@ -3,9 +3,6 @@ package com.aura.amp.data
 import android.content.Context
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import no.aura.cortex.AuraListeningStats
-import no.aura.cortex.AuraListeningStatsSnapshot
-import no.aura.cortex.AuraListeningStatsStorage
 
 data class ListeningStatsSnapshot(
     val totalMinutes: Long = 0L,

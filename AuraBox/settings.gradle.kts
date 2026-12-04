@@ -31,6 +31,6 @@ rootProject.name = "AuraBox"
 // ipad/           – iPad (Kotlin/Native framework + Xcode project in ipad/iosApp)
 include(":tv", ":shared", ":desktop", ":android-tablet", ":auraconnect-android")
 
-// AuraConnect / AuraGuard / AuraPlay: one implementation shared with AuraAmp (no.aura.connect:auraconnect-core).
-includeBuild("../AuraConnect/core")
+// Clean AuraConnect KMP core (no.aura.connect:AuraConnect:1.0.0)
+includeBuild("../AuraConnect")
 if (providers.gradleProperty("aura.ios").orNull != "false") include(":ipad")

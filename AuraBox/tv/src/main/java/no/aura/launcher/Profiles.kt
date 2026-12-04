@@ -57,7 +57,7 @@ internal class Profiles(private val context: Context) {
         private set
     private var children by mutableStateOf(users.keys.filter { prefs.getBoolean("child_$it", false) }.toSet())
     private var avatars by mutableStateOf(users.keys.associateWith { prefs.getInt("avatar_$it", 0) })
-    private val pinVault = no.aura.cortex.AndroidKeystoreStorage(context, "aura_profile_pin")
+    private val pinVault = AndroidKeystoreStorage(context, "aura_profile_pin")
     private val pinAttempts = PinAttempts({ prefs.getString(it, null) }, { key, value ->
         prefs.edit().putString(key, value).apply()
     })

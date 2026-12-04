@@ -85,8 +85,8 @@ kotlin {
                 implementation("io.coil-kt.coil3:coil-network-ktor3:3.6.3")
                 implementation("io.ktor:ktor-client-core:3.6.1")
                 api("org.jetbrains.kotlinx:kotlinx-coroutines-core:1.11.0")
-                // AuraConnect core (AuraCortex, AuraGuard, AuraPlay, no.aura.compat basics) — ../AuraConnect/core.
-                api("no.aura.connect:auraconnect-core:4.0.0")
+                // Clean AuraConnect KMP core (no.aura.connect:AuraConnect:1.0.0) — ../AuraConnect.
+                api("no.aura.connect:AuraConnect:1.0.0")
                 implementation("org.jetbrains.kotlinx:kotlinx-datetime:0.8.0")
                 implementation("org.jetbrains.kotlinx:atomicfu:0.33.0")
             }

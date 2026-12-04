@@ -74,13 +74,13 @@ func (s *Server) photosDir(profile string) string {
 	return filepath.Join(filepath.Dir(s.store.Path()), "photos", hex.EncodeToString(sum[:12]))
 }
 
-// photoProfile is the profile the caller's pairing belongs to (photos are AuraSync data, so they follow it).
+// photoProfile is the profile the caller's pairing belongs to.
 func (s *Server) photoProfile(w http.ResponseWriter, r *http.Request) (string, bool) {
-	if s.AuraSync == nil || s.guardVault() == nil {
-		writeErr(w, http.StatusServiceUnavailable, "Photo backup needs AuraSync.")
+	if s.guardVault() == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Photo backup needs AuraGuard.")
 		return "", false
 	}
-	return s.AuraSync.AuthorizeProfile(w, r)
+	return s.authorizeDeviceProfile(w, r)
 }
 
 // photoIndex returns the profile's index; the caller holds s.photos.mu.

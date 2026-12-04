@@ -14,7 +14,7 @@ import androidx.compose.runtime.setValue
 import no.aura.box.jvm.AndroidEnv
 import no.aura.box.jvm.AuraRemoteApp
 import no.aura.box.jvm.JvmExtensions
-import no.aura.cortex.AuraConnect
+import no.aura.connect.model.Platform
 
 class MainActivity : ComponentActivity() {
     private var hasLocalNetwork by mutableStateOf(false)
@@ -22,7 +22,7 @@ class MainActivity : ComponentActivity() {
         hasLocalNetwork = checkLocalNetwork()
     }
     private val runtime by lazy {
-        JvmExtensions(AndroidEnv(applicationContext, "AuraConnect · ${Build.MODEL}", AuraConnect.DeviceType.PHONE) { hasLocalNetwork })
+        JvmExtensions(AndroidEnv(applicationContext, "AuraConnect · ${Build.MODEL}", Platform.ANDROID) { hasLocalNetwork })
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {

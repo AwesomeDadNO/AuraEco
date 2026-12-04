@@ -17,6 +17,6 @@ android {
 
 dependencies {
     implementation(project(":shared"))
-    implementation("no.aura.connect:auraconnect-core:4.0.0")
+    implementation("no.aura.connect:AuraConnect:1.0.0")
     implementation("androidx.activity:activity-compose:1.13.0")
 }

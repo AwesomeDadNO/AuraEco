@@ -24,8 +24,7 @@ import (
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc"
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/aurasync"
-	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auraconnect"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/backup"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
@@ -132,35 +131,15 @@ func run() string {
 	}
 	ensureIdentity(store)
 
-	// Initialize embedded AuraSync module if enabled
-	if store.Get().AuraSync.Enabled {
-		syncDBPath := store.Get().AuraSync.DBPath
-		if syncDBPath == "" {
-			syncDBPath = filepath.Join(filepath.Dir(store.Path()), "aurasync.db")
-		}
-		syncSvc, err := aurasync.New(syncDBPath, func() aurasync.Config {
-			c := store.Get()
-			return aurasync.Config{
-				Enabled: c.AuraSync.Enabled,
-				Tokens:  c.AuraSync.Tokens,
-			}
-		}, func(token string) (aurasync.DeviceScope, bool) {
-			c := store.Get()
-			hash := auth.HashToken(token)
-			for _, d := range c.Devices {
-				if d.TokenHash == hash {
-					return aurasync.DeviceScope{ID: d.ID, Profiles: d.GrantedSyncProfiles()}, true
-				}
-			}
-			return aurasync.DeviceScope{}, false
-		})
-		if err != nil {
-			log.Printf("AuraSync could not start: %v", err)
-		} else {
-			srv.AuraSync = syncSvc
-			defer syncSvc.Close()
-			log.Printf("AuraSync module on")
-		}
+	// Initialize unified AuraConnect hub & SQLite snapshot store (single protocol for all Aura apps)
+	acDBPath := filepath.Join(filepath.Dir(store.Path()), "auraconnect.db")
+	acStore, err := auraconnect.Open(acDBPath)
+	if err != nil {
+		log.Printf("AuraConnect could not start: %v", err)
+	} else {
+		srv.AuraConnect = auraconnect.NewHub(acStore)
+		defer acStore.Close()
+		log.Printf("AuraConnect hub on (%s)", acDBPath)
 	}
 
 	// Initialize embedded AMC module if enabled

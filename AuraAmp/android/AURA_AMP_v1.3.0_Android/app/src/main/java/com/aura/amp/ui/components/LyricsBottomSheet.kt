@@ -41,7 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import no.aura.cortex.AuraLyricsLookup
+import com.aura.amp.data.AuraLyricsLookup
 
 private data class LyricsLine(val startMs: Long?, val text: String)
 

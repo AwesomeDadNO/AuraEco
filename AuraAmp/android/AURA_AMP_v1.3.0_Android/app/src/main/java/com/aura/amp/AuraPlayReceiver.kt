@@ -11,119 +11,155 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import no.aura.cortex.AuraConnectCommandException
-import no.aura.cortex.AuraConnectContract
-import no.aura.cortex.AuraCortex
-import no.aura.cortex.AuraPlayEvents
-import no.aura.cortex.AuraPlaySource
-import no.aura.cortex.AuraPlaybackCommandHandler
-import no.aura.cortex.AuraPlaybackTarget
-import no.aura.cortex.AuraTrackReference
-import no.aura.cortex.CallError
+import no.aura.connect.modules.play.AuraPlayModule
+import no.aura.connect.modules.play.PlayAction
+import no.aura.connect.modules.play.PlayCommand
+import no.aura.connect.modules.play.PlayMediaItem
+import no.aura.connect.modules.play.PlaybackState
+import no.aura.connect.modules.play.RepeatModeWire
 
 /**
- * AuraPlay receiver on the phone: a paired pad, desktop or TV can cast music here and control the phone's player
- * (AuraPlay is any-to-any). Commands arrive on the main thread (AuraConnect's callback executor), like Media3 wants.
+ * AuraPlay receiver on the phone backed by the unified [AuraPlayModule] (`play.*`).
+ * Any paired desktop, TV, tablet, or phone can cast music here and steer playback.
  */
 object AuraPlayReceiver {
     private val scope = CoroutineScope(Dispatchers.Main)
+    private var started = false
     private var watcher: Job? = null
-    private var events: AuraPlayEvents? = null
 
-    fun start() {
-        if (events != null) return
-        val connect = AuraCortex.connect
-        val handler = AuraPlaybackCommandHandler { target }
-        AuraPlaybackCommandHandler.PLAYBACK_OPERATIONS.forEach { op ->
-            connect.registerSimpleCommand(op, AuraConnectContract.permissionFor(op)) { ctx -> handler.execute(ctx) }
+    fun start(deviceId: String, playModule: AuraPlayModule) {
+        if (started) return
+        started = true
+
+        scope.launch {
+            playModule.incomingCasts.collect { event ->
+                val req = event.request
+                if (req.items.isEmpty()) return@collect
+                if (AuraConnectManager.isCasting) AuraConnectManager.playOnPhone(handBack = false)
+                val tracks = req.items.map { it.toTrack() }
+                val startIdx = req.startIndex.coerceIn(0, tracks.lastIndex)
+                AudioPlayerManager.playQueue(tracks, startIdx, null, req.positionMs.coerceAtLeast(0L))
+                playModule.publishState(currentPlaybackState(deviceId), targetId = event.senderId)
+            }
         }
-        events = AuraPlayEvents(connect, { target.snapshot() }).also { it.register() }
+
+        scope.launch {
+            playModule.incomingCommands.collect { event ->
+                applyCommand(event.command)
+                playModule.publishState(currentPlaybackState(deviceId), targetId = event.senderId)
+            }
+        }
+
         watcher = scope.launch {
-            combine(AudioPlayerManager.currentTrack, AudioPlayerManager.isPlaying, AudioPlayerManager.queue,
-                AudioPlayerManager.shuffle, AudioPlayerManager.repeatMode) { t, p, q, s, r -> listOf(t?.id, p, q.size, s, r) }
+            combine(
+                AudioPlayerManager.currentTrack,
+                AudioPlayerManager.isPlaying,
+                AudioPlayerManager.queue,
+                AudioPlayerManager.shuffle,
+                AudioPlayerManager.repeatMode,
+            ) { t, p, q, s, r -> listOf(t?.id, p, q.size, s, r) }
                 .distinctUntilChanged()
-                .collect { events?.changed(target.snapshot()) }
+                .collect { playModule.publishState(currentPlaybackState(deviceId)) }
         }
+
         scope.launch {
             while (isActive) {
                 delay(5_000)
-                if (AudioPlayerManager.isPlaying.value) events?.changed(target.snapshot())
-            }
-        }
-    }
-
-    private val target = object : AuraPlaybackTarget {
-        override fun resume() { if (!AudioPlayerManager.isPlaying.value) AudioPlayerManager.togglePlayPause() }
-        override fun pause() { if (AudioPlayerManager.isPlaying.value) AudioPlayerManager.togglePlayPause() }
-        override fun next() = AudioPlayerManager.next()
-        override fun previous() = AudioPlayerManager.previous()
-        override fun seek(positionMs: Long) {
-            val d = AudioPlayerManager.durationMs.value
-            if (d > 0) AudioPlayerManager.seekToFraction((positionMs.toFloat() / d).coerceIn(0f, 1f))
-        }
-        override fun setShuffle(on: Boolean?) {
-            if (on == null || on != AudioPlayerManager.shuffle.value) AudioPlayerManager.toggleShuffle()
-        }
-        override fun setRepeat(on: Boolean?) {
-            val next = when (on) {
-                true -> RepeatMode.ALL
-                false -> RepeatMode.OFF
-                null -> when (AudioPlayerManager.repeatMode.value) {
-                    RepeatMode.OFF -> RepeatMode.ALL
-                    RepeatMode.ALL -> RepeatMode.ONE
-                    RepeatMode.ONE -> RepeatMode.OFF
+                if (AudioPlayerManager.isPlaying.value) {
+                    playModule.publishState(currentPlaybackState(deviceId))
                 }
             }
-            AudioPlayerManager.setRepeatMode(next)
-        }
-        override fun setRepeatMode(mode: String) {
-            AudioPlayerManager.setRepeatMode(RepeatMode.fromWire(mode, null))
-        }
-        override fun add(track: AuraTrackReference, position: String) {
-            val t = track.toTrack()
-            if (position == "next") AudioPlayerManager.playNext(t) else AudioPlayerManager.addToQueue(t)
-        }
-        override fun removeFromQueue(index: Int) =
-            throw AuraConnectCommandException(CallError.UNKNOWN_OPERATION, "Not available on this phone yet")
-        override fun moveInQueue(from: Int, to: Int) =
-            throw AuraConnectCommandException(CallError.UNKNOWN_OPERATION, "Not available on this phone yet")
-        override fun clearQueue() = AudioPlayerManager.clearQueue()
-        override fun handoff(track: AuraTrackReference, upcoming: List<AuraTrackReference>, positionMs: Long) {
-            // Something is cast to this phone: if the phone was itself casting elsewhere, it plays here again.
-            if (AuraConnectManager.isCasting) AuraConnectManager.playOnPhone(handBack = false)
-            AudioPlayerManager.playQueue((listOf(track) + upcoming).map { it.toTrack() }, 0, null, positionMs)
-        }
-        override fun snapshot(): Map<String, Any?> {
-            val t = AudioPlayerManager.currentTrack.value
-            val (upNext, _) = AudioPlayerManager.remainingQueue()
-            val repeatMode = AudioPlayerManager.repeatMode.value
-            return mapOf(
-                "title" to t?.title.orEmpty(), "artist" to t?.artist.orEmpty(), "album" to t?.album.orEmpty(),
-                "cover" to t?.coverUrl?.takeIf { it.startsWith("https://") }.orEmpty(),
-                "playing" to AudioPlayerManager.isPlaying.value,
-                "positionMs" to AudioPlayerManager.currentPositionMs(), "durationMs" to AudioPlayerManager.durationMs.value,
-                "index" to 0, "queueOffset" to 0, "queueSize" to upNext.size,
-                "shuffle" to AudioPlayerManager.shuffle.value,
-                "repeat" to (repeatMode != RepeatMode.OFF),
-                "repeatMode" to repeatMode.wireValue,
-                "auraplay" to AuraConnectContract.AURAPLAY_VERSION,
-                "queue" to upNext.take(40).map { mapOf("id" to it.wireId(), "title" to it.title, "artist" to it.artist,
-                    "cover" to it.coverUrl.takeIf { c -> c.startsWith("https://") }.orEmpty()) },
-            )
         }
     }
 
-    /** Wire → phone track. Deezer plays by id; anything else is matched on Deezer by artist + title when played. */
-    private fun AuraTrackReference.toTrack(): Track {
-        val deezerId = (sourceRef ?: id.removePrefix("deezer:")).takeIf {
-            (source == null || source == AuraPlaySource.DEEZER) && it.isNotEmpty() && it.all(Char::isDigit)
+    private fun applyCommand(cmd: PlayCommand) {
+        when (cmd.action) {
+            PlayAction.PLAY -> if (!AudioPlayerManager.isPlaying.value) AudioPlayerManager.togglePlayPause()
+            PlayAction.PAUSE -> if (AudioPlayerManager.isPlaying.value) AudioPlayerManager.togglePlayPause()
+            PlayAction.TOGGLE -> AudioPlayerManager.togglePlayPause()
+            PlayAction.NEXT -> AudioPlayerManager.next()
+            PlayAction.PREVIOUS -> AudioPlayerManager.previous()
+            PlayAction.SEEK -> {
+                val pos = cmd.positionMs ?: return
+                val dur = AudioPlayerManager.durationMs.value
+                if (dur > 0) AudioPlayerManager.seekToFraction((pos.toFloat() / dur).coerceIn(0f, 1f))
+            }
+            PlayAction.SET_SHUFFLE -> {
+                val on = cmd.shuffle
+                if (on == null || on != AudioPlayerManager.shuffle.value) AudioPlayerManager.toggleShuffle()
+            }
+            PlayAction.SET_REPEAT -> {
+                val next = when (cmd.repeatMode) {
+                    RepeatModeWire.OFF -> RepeatMode.OFF
+                    RepeatModeWire.ALL -> RepeatMode.ALL
+                    RepeatModeWire.ONE -> RepeatMode.ONE
+                    null -> when (AudioPlayerManager.repeatMode.value) {
+                        RepeatMode.OFF -> RepeatMode.ALL
+                        RepeatMode.ALL -> RepeatMode.ONE
+                        RepeatMode.ONE -> RepeatMode.OFF
+                    }
+                }
+                AudioPlayerManager.setRepeatMode(next)
+            }
+            PlayAction.QUEUE_ADD -> {
+                val track = cmd.item?.toTrack() ?: return
+                if (cmd.playNext) AudioPlayerManager.playNext(track) else AudioPlayerManager.addToQueue(track)
+            }
+            PlayAction.QUEUE_CLEAR -> AudioPlayerManager.clearQueue()
+            PlayAction.SET_VOLUME,
+            PlayAction.QUEUE_REMOVE,
+            PlayAction.QUEUE_MOVE,
+            -> Unit
         }
-        return Track(
-            id = deezerId ?: "cast:${source ?: "catalog"}:$id", title = title, artist = artist, album = album.orEmpty(),
-            coverUrl = cover.orEmpty(), origin = "deezer", durationSeconds = (durationMs / 1000).toInt(),
+    }
+
+    fun currentPlaybackState(deviceId: String): PlaybackState {
+        val current = AudioPlayerManager.currentTrack.value
+        val (upNext, _) = AudioPlayerManager.remainingQueue()
+        val repeatWire = when (AudioPlayerManager.repeatMode.value) {
+            RepeatMode.OFF -> RepeatModeWire.OFF
+            RepeatMode.ALL -> RepeatModeWire.ALL
+            RepeatMode.ONE -> RepeatModeWire.ONE
+        }
+        return PlaybackState(
+            deviceId = deviceId,
+            playing = AudioPlayerManager.isPlaying.value,
+            currentItem = current?.toPlayItem(),
+            queue = upNext.take(40).map { it.toPlayItem() },
+            currentIndex = 0,
+            positionMs = AudioPlayerManager.currentPositionMs(),
+            durationMs = AudioPlayerManager.durationMs.value,
+            shuffle = AudioPlayerManager.shuffle.value,
+            repeatMode = repeatWire,
         )
     }
 
-    /** The id a controller sees for a phone track (matches AuraBox's convention for Deezer). */
-    private fun Track.wireId() = if (origin == "deezer" && id.all(Char::isDigit)) "deezer:$id" else id
+    private fun PlayMediaItem.toTrack(): Track {
+        val deezerId = (sourceRef ?: id.removePrefix("deezer:")).takeIf {
+            (source.isBlank() || source.equals("deezer", ignoreCase = true)) && it.isNotEmpty() && it.all(Char::isDigit)
+        }
+        return Track(
+            id = deezerId ?: "cast:${source.ifBlank { "catalog" }}:$id",
+            title = title,
+            artist = artist,
+            album = album,
+            coverUrl = coverUrl.orEmpty(),
+            origin = "deezer",
+            durationSeconds = (durationMs / 1000L).toInt(),
+        )
+    }
+
+    private fun Track.toPlayItem(): PlayMediaItem {
+        val wireId = if (origin == "deezer" && id.all(Char::isDigit)) "deezer:$id" else id
+        return PlayMediaItem(
+            id = wireId,
+            title = title,
+            artist = artist,
+            album = album,
+            durationMs = durationSeconds * 1000L,
+            coverUrl = coverUrl.takeIf { it.startsWith("https://") },
+            source = origin.ifBlank { "deezer" },
+            sourceRef = if (origin == "deezer") id.removePrefix("deezer:") else null,
+        )
+    }
 }

@@ -2,7 +2,7 @@ package no.aura.box.jvm
 
 import android.content.Context
 import android.net.ConnectivityManager
-import no.aura.cortex.AndroidKeystoreStorage
+import no.aura.box.storage.AndroidKeystoreStorage
 import java.io.File
 
 /**

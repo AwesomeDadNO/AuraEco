@@ -18,7 +18,7 @@ import no.aura.compat.UUID
 internal data class ServerMatch(val account: ServerAccount, val entry: MediaEntry)
 
 /** Desktop: server sign-ins in the encrypted-at-rest vault, same codec as the TV's KeystoreMediaAccountStore. */
-class VaultMediaAccountStore(private val vault: no.aura.cortex.AuraGuard.SecureStorage) : MediaAccountStore {
+class VaultMediaAccountStore(private val vault: no.aura.connect.storage.SecureStorage) : MediaAccountStore {
     override fun has(profileId: String) = vault.get("profile:$profileId") != null
     override fun load(profileId: String) = AccountCodec.decode(vault.get("profile:$profileId"))
     override fun save(profileId: String, accounts: List<ServerAccount>): Boolean = runCatching {

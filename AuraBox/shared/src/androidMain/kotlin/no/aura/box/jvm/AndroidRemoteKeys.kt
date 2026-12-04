@@ -9,7 +9,7 @@ import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.inputmethod.EditorInfo
-import no.aura.cortex.AuraRemoteKey
+import no.aura.connect.modules.remote.RemoteKey
 import java.lang.ref.WeakReference
 
 /**
@@ -38,17 +38,19 @@ internal class AndroidRemoteKeys(private val app: Application) : RemoteKeys {
     private val audio get() = app.getSystemService(AudioManager::class.java)
 
     override fun press(key: String, hold: Boolean): Boolean {
-        when (key) {
-            AuraRemoteKey.VOLUME_UP -> return volume(AudioManager.ADJUST_RAISE)
-            AuraRemoteKey.VOLUME_DOWN -> return volume(AudioManager.ADJUST_LOWER)
-            AuraRemoteKey.MUTE -> return volume(AudioManager.ADJUST_TOGGLE_MUTE)
-            AuraRemoteKey.HOME -> return runCatching {
+        val rk = RemoteKey.entries.firstOrNull { it.name.equals(key, ignoreCase = true) }
+        when (rk) {
+            RemoteKey.VOLUME_UP -> return volume(AudioManager.ADJUST_RAISE)
+            RemoteKey.VOLUME_DOWN -> return volume(AudioManager.ADJUST_LOWER)
+            RemoteKey.MUTE -> return volume(AudioManager.ADJUST_TOGGLE_MUTE)
+            RemoteKey.HOME -> return runCatching {
                 app.startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
                     .setPackage(app.packageName).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
                 true
             }.getOrDefault(false)
+            else -> Unit
         }
-        val code = KEYS[key] ?: return false
+        val code = rk?.let { KEYS[it] } ?: return false
         val activity = front?.get()
         if (activity == null) {
             // Another app is in front: media keys still reach what plays there.
@@ -90,13 +92,13 @@ internal class AndroidRemoteKeys(private val app: Application) : RemoteKeys {
 
     private companion object {
         val KEYS = mapOf(
-            AuraRemoteKey.UP to KeyEvent.KEYCODE_DPAD_UP, AuraRemoteKey.DOWN to KeyEvent.KEYCODE_DPAD_DOWN,
-            AuraRemoteKey.LEFT to KeyEvent.KEYCODE_DPAD_LEFT, AuraRemoteKey.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT,
-            AuraRemoteKey.OK to KeyEvent.KEYCODE_DPAD_CENTER, AuraRemoteKey.BACK to KeyEvent.KEYCODE_BACK,
-            AuraRemoteKey.MENU to KeyEvent.KEYCODE_MENU, AuraRemoteKey.SEARCH to KeyEvent.KEYCODE_SEARCH,
-            AuraRemoteKey.PLAY_PAUSE to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, AuraRemoteKey.REWIND to KeyEvent.KEYCODE_MEDIA_REWIND,
-            AuraRemoteKey.FORWARD to KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, AuraRemoteKey.PREVIOUS to KeyEvent.KEYCODE_MEDIA_PREVIOUS,
-            AuraRemoteKey.NEXT to KeyEvent.KEYCODE_MEDIA_NEXT,
+            RemoteKey.UP to KeyEvent.KEYCODE_DPAD_UP, RemoteKey.DOWN to KeyEvent.KEYCODE_DPAD_DOWN,
+            RemoteKey.LEFT to KeyEvent.KEYCODE_DPAD_LEFT, RemoteKey.RIGHT to KeyEvent.KEYCODE_DPAD_RIGHT,
+            RemoteKey.OK to KeyEvent.KEYCODE_DPAD_CENTER, RemoteKey.BACK to KeyEvent.KEYCODE_BACK,
+            RemoteKey.MENU to KeyEvent.KEYCODE_MENU, RemoteKey.SEARCH to KeyEvent.KEYCODE_SEARCH,
+            RemoteKey.PLAY_PAUSE to KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, RemoteKey.REWIND to KeyEvent.KEYCODE_MEDIA_REWIND,
+            RemoteKey.FORWARD to KeyEvent.KEYCODE_MEDIA_FAST_FORWARD, RemoteKey.PREVIOUS to KeyEvent.KEYCODE_MEDIA_PREVIOUS,
+            RemoteKey.NEXT to KeyEvent.KEYCODE_MEDIA_NEXT,
         )
         val MEDIA = setOf(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_MEDIA_REWIND, KeyEvent.KEYCODE_MEDIA_FAST_FORWARD,
             KeyEvent.KEYCODE_MEDIA_PREVIOUS, KeyEvent.KEYCODE_MEDIA_NEXT)

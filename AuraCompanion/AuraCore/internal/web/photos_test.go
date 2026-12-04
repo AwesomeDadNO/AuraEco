@@ -95,9 +95,9 @@ func TestPhotoBackup(t *testing.T) {
 
 	// The TV, in the same profile, lists and shows it.
 	s.photos.index = nil // read back from disk
-	list := connectCallT(t, h, tv, "photos.list", nil)
-	if !list.OK || !strings.Contains(mustJSONString(list.Data), id) {
-		t.Fatalf("photos.list: %+v", list)
+	listW := photoRequest(h, "GET", "/api/v1/photos", tv, nil)
+	if listW.Code != http.StatusOK || !strings.Contains(listW.Body.String(), id) {
+		t.Fatalf("GET /api/v1/photos: %d %s", listW.Code, listW.Body.String())
 	}
 	if w := photoRequest(h, "GET", "/api/v1/photos/"+id, tv, nil); w.Code != http.StatusOK || !bytes.Equal(w.Body.Bytes(), photo) {
 		t.Fatalf("photo: %d", w.Code)
@@ -142,7 +142,7 @@ func TestPhotoBackup(t *testing.T) {
 	var listed struct {
 		Photos []photoRow `json:"photos"`
 	}
-	_ = json.Unmarshal([]byte(mustJSONString(list.Data)), &listed)
+	_ = json.Unmarshal(listW.Body.Bytes(), &listed)
 	if len(listed.Photos) == 0 || listed.Photos[0].URL == "" || listed.Photos[0].ThumbURL == "" {
 		t.Fatalf("signed links: %+v", listed)
 	}
@@ -153,8 +153,8 @@ func TestPhotoBackup(t *testing.T) {
 		t.Fatalf("link moved to another profile: %d", w.Code)
 	}
 
-	if r := connectCallT(t, h, phone, "photos.remove", map[string]any{"id": id}); !r.OK {
-		t.Fatalf("photos.remove: %+v", r)
+	if w := photoRequest(h, "DELETE", "/api/v1/photos/"+id, phone, nil); w.Code != http.StatusOK {
+		t.Fatalf("DELETE /api/v1/photos/%s: %d %s", id, w.Code, w.Body.String())
 	}
 	if w := photoRequest(h, "GET", "/api/v1/photos/"+id, tv, nil); w.Code != http.StatusNotFound {
 		t.Fatalf("removed photo: %d", w.Code)
@@ -166,9 +166,9 @@ func TestPhotoBackup(t *testing.T) {
 
 func TestConnectDevicesList(t *testing.T) {
 	_, h, _, phone := connectServer(t)
-	r := connectCallT(t, h, phone, "devices.list", nil)
-	got := mustJSONString(r.Data)
-	if !r.OK || !strings.Contains(got, `"tv-1"`) || strings.Contains(got, `"phone-1"`) || !strings.Contains(got, `"port":47131`) {
-		t.Fatalf("devices.list: %+v", r)
+	w := photoRequest(h, "GET", "/api/v1/link/devices", phone, nil)
+	got := w.Body.String()
+	if w.Code != http.StatusOK || !strings.Contains(got, `"tv-1"`) || strings.Contains(got, `"phone-1"`) || !strings.Contains(got, `"port":47131`) {
+		t.Fatalf("GET /api/v1/link/devices: %d %s", w.Code, got)
 	}
 }

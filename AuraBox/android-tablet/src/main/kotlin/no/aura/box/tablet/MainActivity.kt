@@ -28,7 +28,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import no.aura.box.*
 import no.aura.box.jvm.AndroidEnv
 import no.aura.box.jvm.JvmExtensions
-import no.aura.cortex.AuraConnect
+import no.aura.box.storage.AndroidKeystoreStorage
+import no.aura.connect.model.Platform
 import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
@@ -86,7 +87,7 @@ class MainActivity : ComponentActivity() {
 /** Plain settings in SharedPreferences; secrets encrypted with a key held in the Android Keystore. */
 private class TabletStore(context: Context) : KeyValueStore {
     private val prefs = context.getSharedPreferences("aurabox", Context.MODE_PRIVATE)
-    private val secure = no.aura.cortex.AndroidKeystoreStorage(context, "aurabox")
+    private val secure = AndroidKeystoreStorage(context, "aurabox")
     override fun get(key: String): String? = prefs.getString(key, null)
     override fun put(key: String, value: String?) { prefs.edit().apply { if (value == null) remove(key) else putString(key, value) }.apply() }
     override fun getSecret(key: String): String? = secure.get(key)
@@ -159,7 +160,7 @@ private class TabletPlatform(
     override val extensions: AuraExtensions = JvmExtensions(AndroidEnv(app,
         if (app.resources.configuration.smallestScreenWidthDp >= 600) "AuraBox tablet" else "AuraBox phone",
         // Android AuraBox uses the existing AuraBox peer role at any screen size.
-        AuraConnect.DeviceType.TABLET, localNetworkAccess))
+        Platform.ANDROID, localNetworkAccess))
     override val locationSupported = true
     private var permissionResult by mutableStateOf<Boolean?>(null)
     override val locationPermissionResult: Boolean? get() = permissionResult

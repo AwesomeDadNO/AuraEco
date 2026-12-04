@@ -31,7 +31,7 @@ internal class TvMusicPlatform(context: Context) : AuraPlatform {
     override val notAvailable = emptyList<String>()
     private var activeProfile = "main"
     private val preferences = context.getSharedPreferences("aura_shared_tv", Context.MODE_PRIVATE)
-    private val secure = no.aura.cortex.AndroidKeystoreStorage(context, "aura_shared_tv")
+    private val secure = AndroidKeystoreStorage(context, "aura_shared_tv")
     override val extensions = androidTvMusicRuntime(context)
     override val store: KeyValueStore = object : KeyValueStore {
         override fun get(key: String) = preferences.getString(if (key == "weather.city") weatherCityKey(activeProfile) else key, null)
