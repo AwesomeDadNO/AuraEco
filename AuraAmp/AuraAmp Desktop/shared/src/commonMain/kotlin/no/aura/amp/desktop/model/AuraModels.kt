@@ -2,20 +2,40 @@ package no.aura.amp.desktop.model
 
 import androidx.compose.ui.graphics.Color
 import no.aura.amp.desktop.core.AuraCoreConnectionInfo
+import no.aura.amp.desktop.core.MusicVideoItem
+import no.aura.amp.desktop.core.TrendingArtistItem
 
 enum class RailSection(val label: String) {
+    HOME("Hjem"),
+    BROWSE("Utforsk"),
     SEARCH("Søk"),
-    LIBRARY("Bibliotek"),
+    FOLLOWING("Følger"),
+    NOTIFICATIONS("Varsler"),
+    LIBRARY("Artist"),
     PLAYLISTS("Spillelister"),
+    MUSIC_VIDEOS("Musikkvideoer"),
     LYRICS("Sangtekst"),
-    AUDIO("Lyd / DAC"),
+    AUDIO("Settings"),
+    PROFILE("Profil"),
+    ABOUT("Om AuraAmp"),
 }
 
 enum class ContextKind {
+    HOME,
     ARTIST,
     PLAYLIST,
+    QUEUE,
     SESSION,
     SERVER,
+    CHARTS,
+    ALBUM,
+}
+
+enum class HomeRightPane {
+    OVERVIEW,
+    QUEUE,
+    FAVORITES,
+    CHARTS,
 }
 
 enum class RepeatMode {
@@ -32,6 +52,7 @@ data class ContextCardModel(
     val subtitle: String = "",
     val hasLiveEqualizer: Boolean = false,
     val hasBroadcastIcon: Boolean = false,
+    val closable: Boolean = false,
 )
 
 /**
@@ -69,6 +90,7 @@ data class TrackItem(
     val artwork: ArtworkPalette,
     val coverUrl: String = "",
     val streamUrl: String = "",
+    val previewUrl: String = "",
     val localPath: String = "",
     val origin: String = "demo",
     val sourceRef: String = "",
@@ -116,11 +138,14 @@ data class ListenerAvatar(
 
 data class AuraDesktopState(
     val isTvMode: Boolean = false,
-    val activeRail: RailSection = RailSection.LIBRARY,
-    val activeContextId: String = "artist_weeknd",
+    val activeRail: RailSection = RailSection.HOME,
+    val activeContextId: String = "home_trending",
     val historyBack: List<String> = emptyList(),
     val historyForward: List<String> = emptyList(),
     val contexts: List<ContextCardModel> = DemoCatalog.contexts,
+    val trendingArtists: List<TrendingArtistItem> = emptyList(),
+    val trendingTracks: List<TrackItem> = DemoCatalog.popularTracks,
+    val activeHeroIndex: Int = 0,
     val artistName: String = "The Weeknd",
     val artistImageUrl: String = "",
     val artistArtwork: ArtworkPalette = DemoCatalog.artWeekndPortrait,
@@ -130,7 +155,14 @@ data class AuraDesktopState(
     val popularTracks: List<TrackItem> = DemoCatalog.popularTracks,
     val albums: List<AlbumItem> = DemoCatalog.albums,
     val libraryTracks: List<TrackItem> = emptyList(),
+    val syncedLikedTracks: List<TrackItem> = emptyList(),
+    val mediaServerTracks: List<TrackItem> = emptyList(),
     val localTracks: List<TrackItem> = emptyList(),
+    val chartsTracks: List<TrackItem> = DemoCatalog.playlistTracks,
+    val chartsAlbums: List<AlbumItem> = DemoCatalog.albums,
+    val openAlbumTitle: String = "",
+    val openAlbumArtist: String = "",
+    val openAlbumTracks: List<TrackItem> = emptyList(),
     val sessionTitle: String = "RemotePlay",
     val sessionHost: String = "LYTTESESJON • AuraPlay v2",
     val sessionDescription: String = "Synkronisert tapsfri lytting mot AuraBox TV & Sonos – i perfekt takt mellom stue og skrivebord.",
@@ -138,7 +170,7 @@ data class AuraDesktopState(
     val sessionJoined: Boolean = false,
     val sessionListeners: List<ListenerAvatar> = DemoCatalog.listeners,
     val sessionTracks: List<TrackItem> = DemoCatalog.sessionTracks,
-    val playlistTitle: String = "Aura Lossless Mix",
+    val playlistTitle: String = "AuraMusic Library",
     val playlistTracks: List<TrackItem> = DemoCatalog.playlistTracks,
     val currentTrackId: String = "t1",
     val isPlaying: Boolean = true,
@@ -150,15 +182,34 @@ data class AuraDesktopState(
     val repeatMode: RepeatMode = RepeatMode.ALL,
     val outputDevices: List<OutputDevice> = DemoCatalog.outputs,
     val showOutputPicker: Boolean = false,
+    val showQuickPlaylistPicker: Boolean = false,
+    val showEqualizerPopover: Boolean = false,
+    val isScreensaverActive: Boolean = false,
+    val isEditingWidgets: Boolean = false,
+    val highlightAboutQualityInfo: Boolean = false,
+    val homeRightPane: HomeRightPane = HomeRightPane.OVERVIEW,
+    val pinnedFavoritesId: String = "sys_liked",
+    val pinnedFavoritesTitle: String = "Mine favoritter",
+    val selectedPlaylistId: String = "sys_library",
+    val activeSourceTitle: String = "AuraMusic Library",
+    val activeSourceContextId: String = "playlist_gold",
+    val previousContextTitle: String = "",
+    val previousContextId: String = "",
+    val activeQueueTracks: List<TrackItem> = DemoCatalog.popularTracks,
+    val activeTrackOverride: TrackItem? = null,
+    val playingArtistImageUrl: String = "",
+    val musicVideos: List<MusicVideoItem> = emptyList(),
     val auraCoreInfo: AuraCoreConnectionInfo = AuraCoreConnectionInfo(),
     val playbackNotice: String? = null,
 ) {
     val allTracks: List<TrackItem>
-        get() = (localTracks + libraryTracks + popularTracks + sessionTracks + playlistTracks + newRelease)
+        get() = (listOfNotNull(activeTrackOverride) + activeQueueTracks + syncedLikedTracks + localTracks + libraryTracks + mediaServerTracks + openAlbumTracks + trendingTracks + chartsTracks + popularTracks + sessionTracks + playlistTracks + newRelease)
             .distinctBy { it.id }
 
     val currentTrack: TrackItem
-        get() = allTracks.firstOrNull { it.id == currentTrackId } ?: popularTracks.first()
+        get() = activeTrackOverride?.takeIf { it.id == currentTrackId }
+            ?: allTracks.firstOrNull { it.id == currentTrackId }
+            ?: popularTracks.first()
 
     val activeContext: ContextCardModel
         get() = contexts.firstOrNull { it.id == activeContextId } ?: contexts.first()
@@ -232,17 +283,29 @@ object DemoCatalog {
 
     val contexts = listOf(
         ContextCardModel(
+            id = "home_trending",
+            kind = ContextKind.HOME,
+            eyebrow = "TRENDING",
+            title = "DEEZER • HJEM",
+            hasLiveEqualizer = true,
+        ),
+        ContextCardModel(
             id = "artist_weeknd",
             kind = ContextKind.ARTIST,
             eyebrow = "ARTIST",
             title = "THE WEEKND",
-            hasLiveEqualizer = true,
         ),
         ContextCardModel(
             id = "playlist_gold",
             kind = ContextKind.PLAYLIST,
-            eyebrow = "SPILLELISTE",
-            title = "AURA LOSSLESS MIX",
+            eyebrow = "AURAMUSIC",
+            title = "AURAMUSIC LIBRARY",
+        ),
+        ContextCardModel(
+            id = "queue_now",
+            kind = ContextKind.QUEUE,
+            eyebrow = "NESTE I KØEN",
+            title = "Avspillingskø",
         ),
         ContextCardModel(
             id = "session_remote",
@@ -252,10 +315,16 @@ object DemoCatalog {
             hasBroadcastIcon = true,
         ),
         ContextCardModel(
+            id = "charts_itunes",
+            kind = ContextKind.CHARTS,
+            eyebrow = "TOPPLISTE",
+            title = "ITUNES NORGE",
+        ),
+        ContextCardModel(
             id = "server_auracore",
             kind = ContextKind.SERVER,
             eyebrow = "SERVER • ENHET",
-            title = "AuraCore • Tailscale",
+            title = "AuraCore • Kilder",
             subtitle = "Lokal lydmotor",
         ),
     )
@@ -361,7 +430,7 @@ object DemoCatalog {
     )
 
     val outputs = listOf(
-        OutputDevice("local_desktop", "Denne Mac-en (libVLC)", "CoreAudio • Lokal", "Bit-perfekt FLAC / MP3 / WAV", active = true, isLocalAudio = true),
+        OutputDevice("local_desktop", "Denne Mac-en", "CoreAudio • Lokal", "Bit-perfekt FLAC / MP3 / WAV", active = true, isLocalAudio = true),
         OutputDevice("sonos_beam", "Sonos Beam", "AuraPlay • Wi-Fi", "FLAC 24-bit • 48 kHz", active = false),
         OutputDevice("usb_dac", "USB-DAC • CoreAudio", "Eksklusiv utgang", "Bit-perfect 24-bit • 192 kHz", active = false, isLocalAudio = true),
     )

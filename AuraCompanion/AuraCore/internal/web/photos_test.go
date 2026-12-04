@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 )
@@ -120,6 +121,21 @@ func TestPhotoBackup(t *testing.T) {
 	}
 	if w := photoRequest(h, "PUT", "/api/v1/photos/"+hid+"/thumb", phone, testJPEG(t, 100, 80)); w.Code != http.StatusOK {
 		t.Fatalf("phone thumb: %d %s", w.Code, w.Body)
+	}
+
+	// The thumbnail starts an asynchronous re-sort. Let it finish writing before TempDir cleanup.
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		s.photos.mu.Lock()
+		sorted := s.photoIndex("p_admin")[hid].Hash != ""
+		s.photos.mu.Unlock()
+		if sorted {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the HEIC thumbnail was not sorted")
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// The list carries signed links that work without the token (the TV's player and image loader use them).

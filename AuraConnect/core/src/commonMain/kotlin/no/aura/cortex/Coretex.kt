@@ -122,7 +122,12 @@ enum class Permission {
 
     companion object {
         /** Det godkjenningsdialogen forhåndsvelger for en mobil-kontroller. */
-        val DEFAULT_CONTROLLER: Set<Permission> = setOf(PLAYBACK_STATUS, PLAYBACK_CONTROL, QUEUE_EDIT, PLAYLIST_SYNC)
+        val DEFAULT_CONTROLLER: Set<Permission> = setOf(PLAYBACK_STATUS, PLAYBACK_CONTROL, QUEUE_EDIT, PLAYLIST_SYNC, USER_SYNC)
+
+        /** Full samtykke mellom brukerens egne parede AuraSync-enheter (inkludert atomisk profil + ARL-bundle). */
+        val DEFAULT_SYNC_PEER: Set<Permission> = setOf(
+            PLAYBACK_STATUS, PLAYBACK_CONTROL, QUEUE_EDIT, PLAYLIST_SYNC, WATCHLIST_SYNC, MEDIA_SEND, USER_SYNC, CREDENTIAL_RECEIVE,
+        )
     }
 }
 
@@ -179,9 +184,23 @@ object AuraConnectContract {
     const val CREDENTIAL_OFFER = "credential.offer"
     const val DEEZER_ARL_KIND = "deezer-arl"
 
-    // ---- AuraPlay v2 ----
+    // ---- AuraPlay v2 & Unified AuraSync v3 namespaces (`sync.*`, `play.*`, `auth.*`, `remote.*`, `backup.*`) ----
+    /** Unified AuraSync protocol version (handshake + atomic ProfileBundle + AuraPlay + AuraRemote + AuraBackup). */
+    const val AURASYNC_PROTOCOL_VERSION = 3
     /** Highest AuraPlay version this build speaks; returned in snapshots as "auraplay". */
     const val AURAPLAY_VERSION = 2
+    /** Unified handshake: exchanges deviceId, name, role ("core"|"client"), activeProfileId, and capabilities. */
+    const val SYNC_HELLO = "sync.hello"
+    /** Atomic ProfileBundle push (profile metadata + profile-bound Deezer ARL + likes + playlists + follows + settings + updatedAt). */
+    const val SYNC_PUSH_BUNDLE = "sync.pushBundle"
+    /** Atomic ProfileBundle pull: returns the node's latest ProfileBundle for a profileId (or active profile). */
+    const val SYNC_PULL_BUNDLE = "sync.pullBundle"
+    /** Discover known AuraSync peers registered on an AuraCore hub (LAN + Tailscale endpoints). */
+    const val SYNC_PEERS = "sync.peers"
+    /** Unified AuraPlay cast (alias of playback.handoff over the same encrypted AuraConnect channel). */
+    const val PLAY_CAST = "play.cast"
+    /** Unified AuraPlay command dispatcher (`action`: play|pause|next|previous|seek|shuffle|repeat|queue.add|queue.remove|queue.move|queue.clear). */
+    const val PLAY_COMMAND = "play.command"
     /** Controller → receiver: push "play.state" to me on every change for args.leaseMs (renew before it ends). */
     const val PLAY_SUBSCRIBE = "play.subscribe"
     const val PLAY_UNSUBSCRIBE = "play.unsubscribe"
@@ -189,6 +208,9 @@ object AuraConnectContract {
     const val PLAY_STATE = "play.state"
     /** Receiver → sender: a short-lived, single-file link for a local track (args.sourceRef) the sender is casting. */
     const val MEDIA_OPEN = "media.open"
+    /** Unified AuraBackup operations over the same encrypted channel. */
+    const val BACKUP_EXPORT = "backup.export"
+    const val BACKUP_RESTORE = "backup.restore"
 
     // ---- AuraRemote: one device is the remote control of another (phone/pad/desktop → TV) ----
     /** Controller → receiver: press a key (args.key, one of [AuraRemoteKey]); args.hold for a long press. */
@@ -201,6 +223,7 @@ object AuraConnectContract {
     // ---- AuraPlay for video: play a film or an episode on another device (phone/pad/desktop → TV) ----
     /** Controller → receiver: play args.titleKey (`tmdb:movie:<id>`/`tmdb:tv:<id>`), args.season/episode, from args.positionMs. */
     const val VIDEO_PLAY = "video.play"
+    const val VIDEO_QUEUE_ADD = "video.queue.add"
 
     val requiredPermissions: Map<String, Permission> = mapOf(
         PLAYBACK_STATUS to Permission.PLAYBACK_STATUS,
@@ -221,10 +244,19 @@ object AuraConnectContract {
         CREDENTIAL_OFFER to Permission.CREDENTIAL_RECEIVE,
         PLAY_SUBSCRIBE to Permission.PLAYBACK_STATUS,
         PLAY_UNSUBSCRIBE to Permission.PLAYBACK_STATUS,
+        PLAY_CAST to Permission.PLAYBACK_CONTROL,
+        PLAY_COMMAND to Permission.PLAYBACK_CONTROL,
+        SYNC_HELLO to Permission.PLAYBACK_STATUS,
+        SYNC_PUSH_BUNDLE to Permission.USER_SYNC,
+        SYNC_PULL_BUNDLE to Permission.USER_SYNC,
+        SYNC_PEERS to Permission.USER_SYNC,
+        BACKUP_EXPORT to Permission.USER_SYNC,
+        BACKUP_RESTORE to Permission.USER_SYNC,
         REMOTE_KEY to Permission.PLAYBACK_CONTROL,
         REMOTE_TEXT to Permission.PLAYBACK_CONTROL,
         REMOTE_HELLO to Permission.PLAYBACK_STATUS,
         VIDEO_PLAY to Permission.PLAYBACK_CONTROL,
+        VIDEO_QUEUE_ADD to Permission.QUEUE_EDIT,
     )
 
     fun permissionFor(op: String): Permission? = requiredPermissions[op]
@@ -366,7 +398,7 @@ class AuraPlaybackCommandHandler(private val target: () -> AuraPlaybackTarget?) 
                 ((args["to"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
             )
             AuraConnectContract.QUEUE_CLEAR -> player.clearQueue()
-            AuraConnectContract.PLAYBACK_HANDOFF -> {
+            AuraConnectContract.PLAYBACK_HANDOFF, AuraConnectContract.PLAY_CAST -> {
                 val track = AuraTrackReference.fromWire(args["track"])
                     ?: throw AuraConnectCommandException(CallError.BAD_REQUEST, "A track is required")
                 val rawUpcoming = args["upcoming"] as? List<*> ?: emptyList<Any?>()
@@ -375,6 +407,35 @@ class AuraPlaybackCommandHandler(private val target: () -> AuraPlaybackTarget?) 
                 if (upcoming.any { it == null }) throw AuraConnectCommandException(CallError.BAD_REQUEST, "Invalid upcoming track metadata")
                 val positionMs = (args["positionMs"] as? Number)?.toLong()?.coerceIn(0L, 86_400_000L) ?: 0L
                 player.handoff(track, upcoming.filterNotNull(), positionMs)
+            }
+            AuraConnectContract.PLAY_COMMAND -> {
+                val action = (args["action"] as? String)?.trim()?.lowercase().orEmpty()
+                when (action) {
+                    "play", "resume" -> player.resume()
+                    "pause" -> player.pause()
+                    "next" -> player.next()
+                    "previous", "prev" -> player.previous()
+                    "seek" -> player.seek((args["positionMs"] as? Number)?.toLong()?.coerceAtLeast(0L) ?: 0L)
+                    "shuffle" -> player.setShuffle(args["on"] as? Boolean)
+                    "repeat" -> {
+                        val mode = (args["mode"] as? String)?.lowercase()?.takeIf { it in AuraRepeatMode.ALL_MODES }
+                        if (mode != null) player.setRepeatMode(mode) else player.setRepeat(args["on"] as? Boolean)
+                    }
+                    "queue.add" -> {
+                        val track = AuraTrackReference.fromWire(args["track"])
+                            ?: throw AuraConnectCommandException(CallError.BAD_REQUEST, "track required")
+                        val pos = (args["position"] as? String ?: "end").lowercase()
+                        player.add(track, if (pos == "next") "next" else "end")
+                    }
+                    "queue.remove" -> player.removeFromQueue(((args["index"] as? Number)?.toInt() ?: 0).coerceAtLeast(0))
+                    "queue.move" -> player.moveInQueue(
+                        ((args["from"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                        ((args["to"] as? Number)?.toInt() ?: 0).coerceAtLeast(0),
+                    )
+                    "queue.clear" -> player.clearQueue()
+                    "status", "" -> Unit
+                    else -> throw AuraConnectCommandException(CallError.BAD_REQUEST, "Unknown play.command action: $action")
+                }
             }
         }
         return player.snapshot()
@@ -386,6 +447,7 @@ class AuraPlaybackCommandHandler(private val target: () -> AuraPlaybackTarget?) 
             AuraConnectContract.PLAYBACK_STATUS, AuraConnectContract.PLAYBACK_PLAY, AuraConnectContract.PLAYBACK_PAUSE,
             AuraConnectContract.PLAYBACK_NEXT, AuraConnectContract.PLAYBACK_PREVIOUS, AuraConnectContract.PLAYBACK_SEEK,
             AuraConnectContract.PLAYBACK_SHUFFLE, AuraConnectContract.PLAYBACK_REPEAT, AuraConnectContract.PLAYBACK_HANDOFF,
+            AuraConnectContract.PLAY_CAST, AuraConnectContract.PLAY_COMMAND,
             AuraConnectContract.QUEUE_ADD, AuraConnectContract.QUEUE_REMOVE, AuraConnectContract.QUEUE_MOVE, AuraConnectContract.QUEUE_CLEAR,
         )
     }

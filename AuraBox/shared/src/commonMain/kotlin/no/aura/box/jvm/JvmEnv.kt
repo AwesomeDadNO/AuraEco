@@ -32,13 +32,8 @@ interface JvmEnv {
     val mediaAccounts: no.aura.os.v2.mediaserver.MediaAccountStore
     /** Where AuraConnect callbacks run: the UI thread. */
     val callbackExecutor: Executor
-    fun audio(): AudioBackend
-    val localCastAudioCache: LocalCastAudioCache? get() = null
     /** Video inside the app (UltraMax, Plex/Jellyfin/Emby). [url] is never shown or logged. [expanded] = fullscreen. */
     @Composable fun VideoPlayer(session: VideoSession, expanded: Boolean, onExpand: (Boolean) -> Unit, onClose: () -> Unit)
-    @Composable fun ScreensaverVideo(resourcePath: String, modifier: androidx.compose.ui.Modifier) {}
-    fun setMusicFullscreen(enabled: Boolean) {}
-    val spotify: SpotifyRedirect
     /** The TV's own keys, steered from a phone, tablet or computer over AuraConnect; null where this device is the remote. */
     val remoteKeys: RemoteKeys? get() = null
     /** Drawn once by the app shell, so [remoteKeys] knows the screen it presses keys on. */
@@ -51,16 +46,6 @@ interface RemoteKeys {
     fun type(text: String): Boolean
     /** A short name for what is on screen, or null. */
     fun showing(): String? = null
-}
-
-/** Cache a verified phone-local AuraPlay source and return a local playback URL. */
-interface LocalCastAudioCache {
-    suspend fun load(senderId: String, ref: String, open: suspend () -> String?): String?
-}
-
-object ScreensaverResources {
-    fun uri(path: String): String = Res.getUri(path)
-    suspend fun bytes(path: String): ByteArray = Res.readBytes(path)
 }
 
 interface JvmPrefs {
@@ -92,35 +77,4 @@ class VaultUltraCodeStore(private val vault: AuraGuard.SecureStorage) : UltraCod
     override fun save(code: no.aura.os.v2.ultramax.UltraCode) = runCatching { vault.put("code", code.value); true }.getOrDefault(false)
     override fun clear() = vault.remove("code")
     override fun toString() = "VaultUltraCodeStore"
-}
-
-/** Audio for AuraAmp: Media3 on Android; on desktop an external player. */
-interface AudioBackend {
-    /** True when playback happens inside the app (position, seeking and "ended" are known). */
-    val inApp: Boolean
-    var listener: Listener?
-    fun load(url: String)
-    fun play()
-    fun pause()
-    fun stop()
-    fun seekTo(ms: Long)
-    fun setVolume(value: Float) {}
-    val position: Long
-    val duration: Long
-    val seekable: Boolean
-    val ended: Boolean
-    val failed: Boolean
-    fun release()
-    interface Listener {
-        fun playingChanged(playing: Boolean)
-        fun ended()
-        fun error()
-    }
-}
-
-/** Spotify sends the user back to a redirect URI. Android: an `auraamp://` link into the activity; desktop: a loopback port. */
-interface SpotifyRedirect {
-    val redirectUri: String
-    /** Opens [authorizeUrl] in the browser and waits (up to [timeoutMs]) for the redirect. Returns the full redirect URL. */
-    suspend fun authorize(authorizeUrl: String, timeoutMs: Long): String?
 }

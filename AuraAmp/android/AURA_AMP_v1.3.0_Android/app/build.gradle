@@ -27,10 +27,13 @@ android {
         buildConfigField 'String', 'AURA_UPDATE_URL', groovy.json.JsonOutput.toJson(System.getenv('AURA_UPDATE_URL') ?: '')
     }
     // Signed releases require the same persistent key on every build.
-    def releaseStore = System.getenv('AURA_ANDROID_KEYSTORE_PATH')
-    def releasePass = System.getenv('AURA_ANDROID_KEYSTORE_PASSWORD')
-    def releaseAlias = System.getenv('AURA_ANDROID_KEY_ALIAS')
-    def releaseKeyPass = System.getenv('AURA_ANDROID_KEY_PASSWORD')
+    def releaseKeyProps = new Properties()
+    def releaseKeyFile = file("${System.getProperty('user.home')}/.android/aura-release/keystore.properties")
+    if (releaseKeyFile.exists()) releaseKeyFile.withInputStream { releaseKeyProps.load(it) }
+    def releaseStore = System.getenv('AURA_ANDROID_KEYSTORE_PATH') ?: releaseKeyProps.getProperty('storeFile')
+    def releasePass = System.getenv('AURA_ANDROID_KEYSTORE_PASSWORD') ?: releaseKeyProps.getProperty('storePassword')
+    def releaseAlias = System.getenv('AURA_ANDROID_KEY_ALIAS') ?: releaseKeyProps.getProperty('keyAlias')
+    def releaseKeyPass = System.getenv('AURA_ANDROID_KEY_PASSWORD') ?: releaseKeyProps.getProperty('keyPassword')
     def signingReady = releaseStore && releasePass && releaseAlias && releaseKeyPass
     signingConfigs {
         if (signingReady) {

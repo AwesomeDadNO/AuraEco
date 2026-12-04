@@ -13,6 +13,8 @@ import platform.Foundation.NSURLCredential
 import platform.Foundation.NSURLSessionAuthChallengeCancelAuthenticationChallenge
 import platform.Foundation.NSURLSessionAuthChallengePerformDefaultHandling
 import platform.Foundation.NSURLSessionAuthChallengeUseCredential
+import platform.Foundation.credentialForTrust
+import platform.Foundation.serverTrust
 import platform.Security.SecKeyCopyExternalRepresentation
 import platform.Security.SecTrustCopyKey
 import platform.Security.SecTrustRef

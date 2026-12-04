@@ -285,7 +285,7 @@ internal class Profiles(private val context: Context) {
         if (!isChild) return true
         if (detail == null) return false
         val policy = options(active)
-        val rating = detail.norwegianCertification?.takeIf { policy.age == no.aura.box.ProfileAge.TEEN } ?: detail.certification
+        val rating = detail.norwegianCertification?.takeIf(String::isNotBlank) ?: detail.certification
         return policy.canWatch(rating, detail.originalLanguage == "ja", genreIds.isEmpty() || 16 in genreIds)
     }
 

@@ -4,13 +4,23 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import no.aura.amp.desktop.model.AlbumItem
+import no.aura.amp.desktop.model.ArtworkPalette
 import no.aura.amp.desktop.model.TrackItem
+import no.aura.cortex.AuraProfileBundle
 
 data class DiscoveredCoreServer(
     val serverId: String,
     val serverName: String,
     val baseUrl: String,
     val apiVersion: Int = 1,
+)
+
+data class AuraMusicEngineStatus(
+    val available: Boolean = false,
+    val discover: Boolean = false,
+    val sources: Boolean = false,
+    val download: Boolean = false,
+    val service: String = "",
 )
 
 data class AuraCoreConnectionInfo(
@@ -23,7 +33,8 @@ data class AuraCoreConnectionInfo(
     val artistsCount: Int = 0,
     val albumsCount: Int = 0,
     val tracksCount: Int = 0,
-    val statusMessage: String = "Ikke tilkoblet AuraCore",
+    val musicEngine: AuraMusicEngineStatus = AuraMusicEngineStatus(),
+    val statusMessage: String = "Ikke tilkoblet AuraCore / AuraMusicEngine",
 )
 
 data class AuraCorePlaylist(
@@ -34,17 +45,35 @@ data class AuraCorePlaylist(
     val tracks: List<TrackItem>,
 )
 
+data class MusicVideoItem(
+    val id: String,
+    val title: String,
+    val artist: String,
+    val quality: String = "",
+    val durationSec: Int = 0,
+    val width: Int = 0,
+    val height: Int = 0,
+    val container: String = "mp4",
+    val posterUrl: String = "",
+    val streamUrl: String = "",
+    val artwork: ArtworkPalette,
+)
+
 data class AuraCoreLibraryData(
     val tracks: List<TrackItem>,
     val albums: List<AlbumItem>,
     val playlists: List<AuraCorePlaylist>,
+    val likedTracks: List<TrackItem>,
     val likedTrackIds: Set<String>,
-    val followedArtists: Set<String>,
+    val followedArtists: List<FollowedArtist>,
+    val remoteProfiles: List<UserProfile>,
+    val musicVideos: List<MusicVideoItem> = emptyList(),
     val connectionInfo: AuraCoreConnectionInfo,
 )
 
 interface AuraCoreRepository {
     val connectionInfo: StateFlow<AuraCoreConnectionInfo>
+    val syncSnapshot: StateFlow<AuraSyncSnapshot>
 
     suspend fun discoverServers(timeoutMs: Long = 3_000L): List<DiscoveredCoreServer>
     suspend fun claimCode(
@@ -53,15 +82,27 @@ interface AuraCoreRepository {
         deviceName: String = "AuraAmp Desktop",
     ): Result<AuraCoreConnectionInfo>
     suspend fun loadLibrary(): Result<AuraCoreLibraryData>
+    fun isLiveProxyUrl(url: String): Boolean = false
+    suspend fun resolveTrackStreamUrl(track: TrackItem): String = track.streamUrl
     suspend fun search(query: String): Result<List<TrackItem>>
     suspend fun syncLike(track: TrackItem, isLiked: Boolean)
-    suspend fun syncFollow(artistName: String, imageUrl: String, following: Boolean)
+    suspend fun syncFollow(artist: FollowedArtist, following: Boolean)
+    suspend fun syncPlaylist(playlist: UserPlaylist, isDelete: Boolean = false)
+    suspend fun syncPlaylistItem(playlistId: String, track: TrackItem, isDelete: Boolean = false)
+    suspend fun syncProgress(track: TrackItem, positionMs: Long, durationMs: Long, playing: Boolean)
+    fun setActiveProfileId(profileId: String) = Unit
+    suspend fun syncProfile(profile: UserProfile)
+    suspend fun pushProfileBundle(bundle: AuraProfileBundle): Boolean = false
+    suspend fun pullProfileBundle(profileId: String = "p_admin"): AuraProfileBundle? = null
+    suspend fun observeEvents(onLibraryUpdated: () -> Unit)
     suspend fun unpair()
 }
 
 object NoOpAuraCoreRepository : AuraCoreRepository {
     private val _info = MutableStateFlow(AuraCoreConnectionInfo())
     override val connectionInfo: StateFlow<AuraCoreConnectionInfo> = _info.asStateFlow()
+    private val _sync = MutableStateFlow(AuraSyncSnapshot())
+    override val syncSnapshot: StateFlow<AuraSyncSnapshot> = _sync.asStateFlow()
 
     override suspend fun discoverServers(timeoutMs: Long): List<DiscoveredCoreServer> = emptyList()
     override suspend fun claimCode(baseUrl: String, code: String, deviceName: String): Result<AuraCoreConnectionInfo> =
@@ -70,6 +111,11 @@ object NoOpAuraCoreRepository : AuraCoreRepository {
         Result.failure(UnsupportedOperationException("Ikke tilkoblet"))
     override suspend fun search(query: String): Result<List<TrackItem>> = Result.success(emptyList())
     override suspend fun syncLike(track: TrackItem, isLiked: Boolean) = Unit
-    override suspend fun syncFollow(artistName: String, imageUrl: String, following: Boolean) = Unit
+    override suspend fun syncFollow(artist: FollowedArtist, following: Boolean) = Unit
+    override suspend fun syncPlaylist(playlist: UserPlaylist, isDelete: Boolean) = Unit
+    override suspend fun syncPlaylistItem(playlistId: String, track: TrackItem, isDelete: Boolean) = Unit
+    override suspend fun syncProgress(track: TrackItem, positionMs: Long, durationMs: Long, playing: Boolean) = Unit
+    override suspend fun syncProfile(profile: UserProfile) = Unit
+    override suspend fun observeEvents(onLibraryUpdated: () -> Unit) = Unit
     override suspend fun unpair() = Unit
 }

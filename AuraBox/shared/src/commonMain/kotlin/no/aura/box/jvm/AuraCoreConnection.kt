@@ -43,3 +43,5 @@ internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
 internal suspend fun findAuraCore(): List<CoreDiscovery> =
     lanBroadcastProbe("AURA-DISCOVER|1".encodeToByteArray(), 47132, 1500)
         .mapNotNull { (reply, ip) -> coreDiscovery(reply, ip) }.distinctBy { it.address }
+
+internal expect suspend fun lanBroadcastProbe(payload: ByteArray, port: Int, windowMs: Long): List<Pair<String, String>>

@@ -10,7 +10,9 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-feature android:name="android.hardware.location" android:required="false" />
     <!-- "Alle apper" lists the apps that have a launcher icon. -->
+    <uses-permission android:name="com.aura.amp.permission.READ_COMPANION_WIDGET" />
     <queries>
+        <package android:name="com.aura.amp" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.HOME" />
@@ -36,12 +38,6 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
             <!-- Spotify login (PKCE) returns here: the redirect registered for AuraAmp's Spotify client id. -->
-            <intent-filter>
-                <action android:name="android.intent.action.VIEW" />
-                <category android:name="android.intent.category.DEFAULT" />
-                <category android:name="android.intent.category.BROWSABLE" />
-                <data android:scheme="auraamp" android:host="spotify" android:path="/callback" />
-            </intent-filter>
         </activity>
     </application>
 </manifest>

@@ -66,6 +66,13 @@ internal object Catalog {
     suspend fun episodes(ref: TitleRef, season: Int) = repo.season(ref, season)
     suspend fun genres(type: MediaType) = repo.genreList(type)
 
+    suspend fun familyCandidates(type: MediaType, latest: Boolean): List<TmdbTitle> = coroutineScope {
+        val kind = if (latest) CategoryFeed.NEW else CategoryFeed.POPULAR
+        val genres = if (type == MediaType.TV) listOf(10762, 10751, 16) else listOf(10751, 16)
+        genres.map { genre -> async { titles(repo.categoryFeed(type, genre, kind, today = today())) } }
+            .flatMap { it.await().take(12) }.distinctBy { it.ref }
+    }
+
     suspend fun browse(type: MediaType, genre: Int?, latest: Boolean): TmdbResult<TmdbPage> {
         if (genre == AnimeGenre) return repo.anime(type, latest, today())
         if (genre != null) return repo.categoryFeed(type, genre, if (latest) CategoryFeed.NEW else CategoryFeed.POPULAR, today = today())

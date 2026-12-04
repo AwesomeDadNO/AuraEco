@@ -26,6 +26,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Icon
@@ -85,6 +86,8 @@ fun SessionQueueScreen(
     topCardsFocusRequester: FocusRequester,
     dockPlayFocusRequester: FocusRequester,
     railFocusRequester: FocusRequester,
+    onClickArtist: (String) -> Unit = {},
+    onRemoveFromQueue: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -225,6 +228,8 @@ fun SessionQueueScreen(
                     progress = if (isCurrent) progress else 0f,
                     onPlay = { onPlayTrack(track) },
                     onToggleLike = { onToggleLike(track.id) },
+                    onClickArtist = { onClickArtist(track.artist) },
+                    onRemove = onRemoveFromQueue?.let { rm -> { rm(index) } },
                     modifier = Modifier
                         .then(if (index == 0) Modifier.focusRequester(contentFocusRequester) else Modifier)
                         .focusProperties {
@@ -272,7 +277,7 @@ private fun FlatAccentActionButton(
     ) {
         Text(
             text = label,
-            color = Color(0xFF14110E),
+            color = Color.White,
             fontSize = 13.sp,
             fontWeight = FontWeight.Bold,
         )
@@ -295,6 +300,8 @@ fun TrackRowItem(
     progress: Float,
     onPlay: () -> Unit,
     onToggleLike: () -> Unit,
+    onClickArtist: (() -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
@@ -353,14 +360,16 @@ fun TrackRowItem(
                 modifier = Modifier.weight(0.38f),
             )
 
-            // Artist
+            // Artist (clickable to jump to ArtistShowcase)
             Text(
                 text = track.artist,
                 color = if (isCurrent) AuraColors.Accent.copy(alpha = 0.88f) else AuraColors.TextSecondary,
                 fontSize = 14.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(0.36f),
+                modifier = Modifier
+                    .weight(0.36f)
+                    .then(if (onClickArtist != null) Modifier.clickable(onClick = onClickArtist) else Modifier),
             )
 
             // Live equalizer on the active row
@@ -404,6 +413,25 @@ fun TrackRowItem(
                         color = if (track.isLiked) AuraColors.Accent else AuraColors.TextSecondary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
+                    )
+                }
+            }
+
+            if (onRemove != null && isHovered) {
+                Spacer(Modifier.width(6.dp))
+                Box(
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x1EFFFFFF))
+                        .clickable(onClick = onRemove),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = "Fjern fra kø",
+                        tint = AuraColors.TextSecondary,
+                        modifier = Modifier.size(14.dp),
                     )
                 }
             }

@@ -38,8 +38,8 @@ func (s *Server) requireProfileReader(h http.HandlerFunc) http.Handler {
 
 func (s *Server) requireProfileManager(h http.HandlerFunc) http.Handler {
 	return s.requireProfileReader(func(w http.ResponseWriter, r *http.Request) {
-		dev := deviceFrom(r)
-		if dev.ID != "" && !dev.CanManageProfiles {
+		dev, paired := r.Context().Value(deviceKey).(config.Device)
+		if paired && !dev.CanManageProfiles {
 			writeErr(w, http.StatusForbidden, "Profile management is disabled for this device.")
 			return
 		}
@@ -48,8 +48,8 @@ func (s *Server) requireProfileManager(h http.HandlerFunc) http.Handler {
 }
 
 func canReadProfile(r *http.Request, id string) bool {
-	dev := deviceFrom(r)
-	return dev.ID == "" || dev.CanManageProfiles || aurasync.AllowsProfile(dev.GrantedSyncProfiles(), id)
+	dev, paired := r.Context().Value(deviceKey).(config.Device)
+	return !paired || dev.CanManageProfiles || aurasync.AllowsProfile(dev.GrantedSyncProfiles(), id)
 }
 
 func (s *Server) adminDeviceProfiles(w http.ResponseWriter, r *http.Request) {

@@ -5,6 +5,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
+import no.aura.cortex.AuraProfileBundle
 
 data class AuraPlayDevice(
     val deviceId: String,
@@ -58,6 +59,28 @@ data class PendingSasPrompt(
     val isIncoming: Boolean = false,
 )
 
+/** Bridge allowing AuraAmp Desktop & TV to act as a live AuraPlay / AuraConnect receiver for AuraAmp Phone & AuraBox. */
+interface LocalAuraPlaybackBridge {
+    fun resume()
+    fun pause()
+    fun next()
+    fun previous()
+    fun seek(positionMs: Long)
+    fun setShuffle(on: Boolean?)
+    fun setRepeatMode(mode: RepeatMode)
+    fun handoffFromRemote(tracks: List<TrackItem>, positionMs: Long)
+    fun addToQueue(track: TrackItem, playNext: Boolean) = Unit
+    fun removeFromQueue(index: Int)
+    fun moveInQueue(from: Int, to: Int) = Unit
+    fun clearQueue() = Unit
+    fun onReceivedDeezerArl(arl: String) = Unit
+    fun onReceivedPlaylists(playlists: List<UserPlaylist>) = Unit
+    fun activeProfileId(): String = "p_admin"
+    fun exportProfileBundle(profileId: String? = null): AuraProfileBundle? = null
+    fun applyRemoteProfileBundle(bundle: AuraProfileBundle): Boolean = false
+    fun snapshot(): Map<String, Any?>
+}
+
 interface AuraPlayGateway {
     val pairedDevices: StateFlow<List<AuraPlayDevice>>
     val discoveredDevices: StateFlow<List<AuraPlayDevice>>
@@ -66,15 +89,27 @@ interface AuraPlayGateway {
     val phase: StateFlow<AuraPlayPhase>
     val statusMessage: StateFlow<String?>
     val pendingSas: StateFlow<PendingSasPrompt?>
+    val receiverReady: StateFlow<Boolean>
+    val pairingCode: StateFlow<String?>
+    val localEndpoint: StateFlow<String?>
 
     fun start()
+    fun openPairingWindow() = Unit
+    fun closePairingWindow() = Unit
+    fun pushProfileBundleToPeers(bundle: AuraProfileBundle) = Unit
+    fun syncBundlesWithAllPeers() = Unit
+    fun attachLocalPlaybackBridge(bridge: LocalAuraPlaybackBridge, arlSupplier: () -> String = { "" })
+    fun notifyLocalPlaybackChanged()
     fun scan()
-    fun pairDevice(device: AuraPlayDevice, code: String = "")
+    fun pairDevice(device: AuraPlayDevice, code: String = "", onConnected: () -> Unit = {})
+    fun pairManualAddress(hostPort: String, code: String = "", onConnected: () -> Unit = {})
     fun confirmSas(matches: Boolean)
-    fun connectPaired(deviceId: String)
+    fun connectPaired(deviceId: String, onConnected: () -> Unit = {})
     fun disconnectRemote(pauseRemote: Boolean = true)
     fun forgetDevice(deviceId: String)
     fun handoffQueue(tracks: List<TrackItem>, startIndex: Int = 0, positionMs: Long = 0L)
+    fun sendPlaylists(playlists: List<UserPlaylist>, likedTracks: List<TrackItem>)
+    fun sendDeezerArl(arl: String)
     fun play()
     fun pause()
     fun togglePlay()
@@ -102,15 +137,26 @@ object NoOpAuraPlayGateway : AuraPlayGateway {
     override val statusMessage: StateFlow<String?> = _status.asStateFlow()
     private val _sas = MutableStateFlow<PendingSasPrompt?>(null)
     override val pendingSas: StateFlow<PendingSasPrompt?> = _sas.asStateFlow()
+    private val _receiverReady = MutableStateFlow(false)
+    override val receiverReady: StateFlow<Boolean> = _receiverReady.asStateFlow()
+    private val _pairingCode = MutableStateFlow<String?>(null)
+    override val pairingCode: StateFlow<String?> = _pairingCode.asStateFlow()
+    private val _localEndpoint = MutableStateFlow<String?>(null)
+    override val localEndpoint: StateFlow<String?> = _localEndpoint.asStateFlow()
 
     override fun start() = Unit
+    override fun attachLocalPlaybackBridge(bridge: LocalAuraPlaybackBridge, arlSupplier: () -> String) = Unit
+    override fun notifyLocalPlaybackChanged() = Unit
     override fun scan() = Unit
-    override fun pairDevice(device: AuraPlayDevice, code: String) = Unit
+    override fun pairDevice(device: AuraPlayDevice, code: String, onConnected: () -> Unit) = Unit
+    override fun pairManualAddress(hostPort: String, code: String, onConnected: () -> Unit) = Unit
     override fun confirmSas(matches: Boolean) = Unit
-    override fun connectPaired(deviceId: String) = Unit
+    override fun connectPaired(deviceId: String, onConnected: () -> Unit) = Unit
     override fun disconnectRemote(pauseRemote: Boolean) = Unit
     override fun forgetDevice(deviceId: String) = Unit
     override fun handoffQueue(tracks: List<TrackItem>, startIndex: Int, positionMs: Long) = Unit
+    override fun sendPlaylists(playlists: List<UserPlaylist>, likedTracks: List<TrackItem>) = Unit
+    override fun sendDeezerArl(arl: String) = Unit
     override fun play() = Unit
     override fun pause() = Unit
     override fun togglePlay() = Unit

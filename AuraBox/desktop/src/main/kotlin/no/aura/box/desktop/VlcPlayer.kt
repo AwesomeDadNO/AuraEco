@@ -33,10 +33,8 @@ import com.sun.jna.NativeLibrary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.delay
-import no.aura.box.jvm.ScreensaverResources
 import kotlinx.coroutines.launch
 import no.aura.box.jvm.preferredVideoTrack
-import no.aura.box.jvm.AudioBackend
 import no.aura.box.ui.VideoPlayerControls
 import no.aura.box.ui.VideoCertification
 import org.jetbrains.skia.Bitmap
@@ -56,7 +54,7 @@ import java.io.File
 import java.nio.ByteBuffer
 
 /**
- * libVLC for in-app music and video. A libVLC bundled with the app (`<app resources>/libvlc`, see desktop/libvlc/README.md)
+ * libVLC for in-app video. A libVLC bundled with the app (`<app resources>/libvlc`, see desktop/libvlc/README.md)
  * is used first, otherwise an installed VLC is found by vlcj's discovery. Without libVLC, playback falls back to the
  * system's default player.
  */
@@ -86,40 +84,6 @@ internal object Vlc {
         }.onFailure { if (System.getProperty("aura.vlcDebug") != null) it.printStackTrace() }.getOrNull()
     }
     val available get() = factory != null
-}
-
-/** AuraAmp music on libVLC: real in-app playback with position, seeking and "track ended". */
-internal class VlcAudio(factory: MediaPlayerFactory) : AudioBackend {
-    private val player = factory.mediaPlayers().newMediaPlayer()
-    override val inApp = true
-    override var listener: AudioBackend.Listener? = null
-    @Volatile private var finished = false
-    @Volatile private var error = false
-    init {
-        player.events().addMediaPlayerEventListener(object : MediaPlayerEventAdapter() {
-            override fun playing(mediaPlayer: MediaPlayer) { finished = false; listener?.playingChanged(true) }
-            override fun paused(mediaPlayer: MediaPlayer) { listener?.playingChanged(false) }
-            override fun stopped(mediaPlayer: MediaPlayer) { listener?.playingChanged(false) }
-            override fun finished(mediaPlayer: MediaPlayer) { finished = true; listener?.playingChanged(false); listener?.ended() }
-            override fun error(mediaPlayer: MediaPlayer) {
-                error = true
-                // Enter the player thread before the listener reads position or schedules a reload.
-                javax.swing.SwingUtilities.invokeLater { if (error) listener?.error() }
-            }
-        })
-    }
-    override fun load(url: String) { error = false; finished = false; player.media().prepare(url) }
-    override fun play() { if (finished) player.controls().setTime(0); player.controls().play() }
-    override fun pause() = player.controls().setPause(true)
-    override fun stop() = player.controls().stop()
-    override fun seekTo(ms: Long) = player.controls().setTime(ms)
-    override fun setVolume(value: Float) { player.audio().setVolume((value * 100).toInt()) }
-    override val position get() = player.status().time()
-    override val duration get() = player.status().length().coerceAtLeast(0)
-    override val seekable get() = player.status().isSeekable
-    override val ended get() = finished
-    override val failed get() = error
-    override fun release() = player.release()
 }
 
 /**
@@ -185,6 +149,9 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
     no.aura.box.RecordPlayback(playing, session.playbackMedium)
     var time by remember { mutableLongStateOf(0L) }
     var length by remember { mutableLongStateOf(0L) }
+    var chapters by remember(session, index) { mutableStateOf(emptyList<no.aura.box.ui.EpisodeChapter>()) }
+    var chaptersRead by remember(session, index) { mutableStateOf(false) }
+    val showNext = no.aura.box.ui.rememberNextEpisodeCue(session, time, length, next != null, chapters)
     var fractionPending by remember(session) { mutableStateOf(session.startPositionMs == 0L && session.startFraction > 0f) }
     LaunchedEffect(player, index) {
         while (true) {
@@ -194,6 +161,14 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
                 player.controls().setTime((length * session.startFraction.coerceIn(0f, .95f)).toLong())
             } else if (playing) session.savePosition?.invoke(time, length)
             if (length > 0) {
+                if (!chaptersRead && playing) {
+                    chapters = player.chapters().descriptions().orEmpty().mapNotNull { chapter ->
+                        val end = if (chapter.offset() in 0 until length && chapter.duration() in 1..(length - chapter.offset()))
+                            chapter.offset() + chapter.duration() else return@mapNotNull null
+                        no.aura.box.ui.EpisodeChapter(chapter.offset(), end, chapter.name().orEmpty())
+                    }
+                    chaptersRead = true
+                }
                 if (!audioApplied) {
                     val tracks = player.audio().trackDescriptions().map { it.id() to it.description() }.filter { it.first >= 0 }
                     if (tracks.isNotEmpty()) {
@@ -255,6 +230,8 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
         message?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(14.dp), color = Color.White) }
         VideoCertification(session.certification.takeIf { hasFrame }, session.certificationDescriptors, time,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
+        no.aura.box.ui.EpisodeActionButtons(time, length, chapters, { player.controls().setTime(it) },
+            next.takeIf { showNext }, Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 22.dp))
         if (controlsVisible || !playing) VideoPlayerControls(
             title = session.title, subtitle = session.subtitle, artwork = session.artwork,
             positionMs = time, durationMs = length, playing = playing,
@@ -340,42 +317,5 @@ private class VideoFrames : BufferFormatCallback, RenderCallback {
         if (bitmap.width != width || bitmap.height != height) bitmap.allocPixels(ImageInfo(width, height, ColorType.BGRA_8888, ColorAlphaType.OPAQUE))
         bitmap.installPixels(pixels)
         bitmap.asComposeImageBitmap()
-    }
-}
-
-
-@Composable
-internal fun VlcScreensaver(resourcePath: String, modifier: Modifier) {
-    val factory = Vlc.factory ?: return
-    val frames = remember(resourcePath) { VideoFrames() }
-    val player = remember(frames) {
-        factory.mediaPlayers().newEmbeddedMediaPlayer().also {
-            it.videoSurface().set(factory.videoSurfaces().newVideoSurface(frames, frames, true))
-        }
-    }
-    val file = remember(resourcePath) { File.createTempFile("aura-screensaver-", ".mp4") }
-    DisposableEffect(player) {
-        onDispose { player.controls().stop(); player.release(); file.delete() }
-    }
-    LaunchedEffect(player, file) {
-        val written = withContext(Dispatchers.IO) {
-            try {
-                file.writeBytes(ScreensaverResources.bytes(resourcePath))
-                true
-            } catch (_: java.io.IOException) {
-                false
-            }
-        }
-        if (written) player.media().play(file.absolutePath, ":input-repeat=65535", ":no-audio")
-    }
-    Canvas(modifier) {
-        frames.frame
-        frames.draw()?.let { image ->
-            val scale = maxOf(size.width / image.width, size.height / image.height)
-            val width = (image.width * scale).toInt().coerceAtLeast(1)
-            val height = (image.height * scale).toInt().coerceAtLeast(1)
-            drawImage(image, dstSize = IntSize(width, height),
-                dstOffset = IntOffset(((size.width - width) / 2).toInt(), ((size.height - height) / 2).toInt()))
-        }
     }
 }

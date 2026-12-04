@@ -40,7 +40,12 @@ import kotlinx.coroutines.launch
 internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpand: (Boolean) -> Unit, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var openingNext by remember(session) { mutableStateOf(false) }
-    val next = session.nextEpisode
+    val playNext: (() -> Unit)? = session.nextEpisode?.let { open -> {
+        if (!openingNext) {
+            openingNext = true
+            scope.launch { try { open() } finally { openingNext = false } }
+        }
+    } }
     val context = LocalContext.current
     val player = remember(session) { newPlayer(context) }
     var fractionPending by remember(session) { mutableStateOf(session.startPositionMs == 0L && session.startFraction > 0f) }
@@ -52,6 +57,7 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
     var position by remember { mutableLongStateOf(0L) }
     var duration by remember { mutableLongStateOf(0L) }
     var playing by remember { mutableStateOf(false) }
+    val showNext = no.aura.box.ui.rememberNextEpisodeCue(session, position, duration, playNext != null && hasFrame)
     no.aura.box.RecordPlayback(playing, session.playbackMedium)
     var refresh by remember { mutableIntStateOf(0) }
     DisposableEffect(player) {
@@ -171,14 +177,11 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
             togglePlay = { if (player.isPlaying) player.pause() else player.play() },
             skipForward = { player.seekTo((player.currentPosition + 10_000).coerceAtMost(duration.takeIf { it > 0 } ?: Long.MAX_VALUE)) },
             close = onClose,
-            nextEpisode = next?.let { open -> {
-                if (!openingNext) {
-                    openingNext = true
-                    scope.launch { try { open() } finally { openingNext = false } }
-                }
-            } },
+            nextEpisode = playNext,
             toggleFullscreen = { onExpand(!expanded) },
         )
+        no.aura.box.ui.EpisodeActionButtons(position, duration, emptyList(), { player.seekTo(it) },
+            playNext.takeIf { showNext }, Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 22.dp))
         message?.let { Text(it, Modifier.align(Alignment.Center).clip(androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).background(Color(0xAA000000)).padding(14.dp), color = Color.White) }
     }
 }

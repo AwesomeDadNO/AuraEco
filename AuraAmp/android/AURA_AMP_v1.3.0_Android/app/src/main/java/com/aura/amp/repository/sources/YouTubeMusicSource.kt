@@ -19,11 +19,10 @@ import java.util.concurrent.TimeUnit
  * YouTube Music as a catalog source, through the official YouTube Data API v3 (YouTube Music has no API of its own;
  * its playlists and likes are YouTube playlists and video ratings).
  *
- * - Public playlist links work with the build's YOUTUBE_API_KEY.
- * - The account part uses Google's AuthorizationClient for `youtube.readonly`; that needs an OAuth client of type
- *   Android (package `com.aura.amp` + the signing SHA-1) in the same Google Cloud project as the API key.
- *
- * YouTube rows have no ISRC, so artist/title are recovered from the video title and channel ("Artist - Topic").
+ * Supports TWO ways to connect:
+ * 1. Google OAuth (`AuthorizationClient` for `youtube.readonly`) when an Android OAuth client is configured.
+ * 2. Direct YouTube Channel / Handle connect (`@handle`, channel URL, or `UC...` ID) using `YOUTUBE_API_KEY`,
+ *    which lists the user's public/shared playlists immediately without requiring Google Cloud SHA-1 OAuth setup.
  */
 object YouTubeMusicSource : MusicSource {
     override val key = "youtube_music"
@@ -32,21 +31,118 @@ object YouTubeMusicSource : MusicSource {
     private const val API = "https://www.googleapis.com/youtube/v3"
     private const val PREF = "aura_source_youtube"
     private const val PREF_CONNECTED = "connected"
+    private const val PREF_CHANNEL_ID = "channel_id"
+    private const val PREF_CHANNEL_TITLE = "channel_title"
     const val SCOPE = "https://www.googleapis.com/auth/youtube.readonly"
 
     override fun isConfigured() = BuildConfig.YOUTUBE_API_KEY.isNotBlank()
-    override fun isConnected(context: Context) =
+
+    override fun isConnected(context: Context): Boolean {
+        val prefs = context.getSharedPreferences(PREF, Context.MODE_PRIVATE)
+        return prefs.getBoolean(PREF_CONNECTED, false) || !prefs.getString(PREF_CHANNEL_ID, null).isNullOrBlank()
+    }
+
+    fun isOAuthConnected(context: Context): Boolean =
         context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(PREF_CONNECTED, false)
+
+    fun connectedChannelTitle(context: Context): String =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(PREF_CHANNEL_TITLE, "").orEmpty()
+
+    fun connectedChannelId(context: Context): String =
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).getString(PREF_CHANNEL_ID, "").orEmpty()
 
     fun authorizationRequest(): AuthorizationRequest =
         AuthorizationRequest.builder().setRequestedScopes(listOf(Scope(SCOPE))).build()
 
     /** Called by the UI after Google's consent screen (or a silent grant) returned an access token. */
     fun markConnected(context: Context, connected: Boolean) {
-        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(PREF_CONNECTED, connected).apply()
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_CONNECTED, connected)
+            .apply()
     }
 
-    override fun disconnect(context: Context) = markConnected(context, false)
+    /**
+     * Connect using a YouTube handle (`@username`), channel URL (`youtube.com/@...` or `youtube.com/channel/UC...`),
+     * channel ID (`UC...`), or channel search name via `YOUTUBE_API_KEY`.
+     */
+    suspend fun connectByChannelInput(context: Context, rawInput: String): SourceResult<String> = withContext(Dispatchers.IO) {
+        if (!isConfigured()) return@withContext notConnected()
+        val input = rawInput.trim()
+        if (input.isBlank()) return@withContext SourceResult.Err("Skriv inn YouTube-brukernavn (@handle) eller kanal-URL")
+
+        val keyAuth = Auth(emptyMap(), BuildConfig.YOUTUBE_API_KEY)
+
+        // Extract channel ID or handle from URL if pasted
+        val channelIdMatch = Regex("""(?:youtube\.com|music\.youtube\.com)/channel/(UC[A-Za-z0-9_-]{10,})""").find(input)
+        val handleUrlMatch = Regex("""(?:youtube\.com|music\.youtube\.com)/@([A-Za-z0-9._-]+)""").find(input)
+        val directChannelId = when {
+            channelIdMatch != null -> channelIdMatch.groupValues[1]
+            input.startsWith("UC") && input.length >= 16 && !input.contains(" ") -> input
+            else -> null
+        }
+        val handle = when {
+            handleUrlMatch != null -> handleUrlMatch.groupValues[1]
+            input.startsWith("@") -> input.removePrefix("@").substringBefore("/").substringBefore("?")
+            else -> null
+        }
+
+        var resolvedId: String? = null
+        var resolvedTitle: String? = null
+
+        // 1. Direct channel ID lookup
+        if (directChannelId != null) {
+            val res = SourceHttp.get(url("channels", "part=snippet&id=${enc(directChannelId)}", keyAuth), emptyMap())
+            val item = res.json?.optJSONArray("items")?.optJSONObject(0)
+            if (item != null) {
+                resolvedId = item.optString("id")
+                resolvedTitle = item.optJSONObject("snippet")?.optString("title", directChannelId)
+            }
+        }
+
+        // 2. Handle lookup (@username)
+        if (resolvedId == null) {
+            val candidateHandle = (handle ?: input.removePrefix("@")).trim()
+            if (candidateHandle.isNotBlank() && !candidateHandle.contains(" ")) {
+                val res = SourceHttp.get(url("channels", "part=snippet&forHandle=${enc(candidateHandle)}", keyAuth), emptyMap())
+                val item = res.json?.optJSONArray("items")?.optJSONObject(0)
+                if (item != null) {
+                    resolvedId = item.optString("id")
+                    resolvedTitle = item.optJSONObject("snippet")?.optString("title", "@$candidateHandle")
+                }
+            }
+        }
+
+        // 3. Fallback search by channel name
+        if (resolvedId == null) {
+            val res = SourceHttp.get(url("search", "part=snippet&type=channel&maxResults=1&q=${enc(input)}", keyAuth), emptyMap())
+            val item = res.json?.optJSONArray("items")?.optJSONObject(0)
+            val cid = item?.optJSONObject("snippet")?.optString("channelId")
+                ?.ifBlank { item.optJSONObject("id")?.optString("channelId").orEmpty() }
+            if (!cid.isNullOrBlank()) {
+                resolvedId = cid
+                resolvedTitle = item.optJSONObject("snippet")?.optString("title", input)
+            }
+        }
+
+        if (resolvedId.isNullOrBlank()) {
+            return@withContext SourceResult.Err("Fant ingen YouTube-kanal for \"$input\". Prøv @brukernavn eller kanal-URL.")
+        }
+
+        val finalTitle = resolvedTitle?.ifBlank { input } ?: input
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putString(PREF_CHANNEL_ID, resolvedId)
+            .putString(PREF_CHANNEL_TITLE, finalTitle)
+            .apply()
+        SourceResult.Ok(finalTitle)
+    }
+
+    override fun disconnect(context: Context) {
+        context.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit()
+            .putBoolean(PREF_CONNECTED, false)
+            .remove(PREF_CHANNEL_ID)
+            .remove(PREF_CHANNEL_TITLE)
+            .apply()
+    }
 
     override fun playlistIdFromLink(link: String): String? {
         if (!Regex("""(?:^|//)(?:www\.|m\.|music\.)?(?:youtube\.com|youtu\.be)/""").containsMatchIn(link)) return null
@@ -60,11 +156,21 @@ object YouTubeMusicSource : MusicSource {
     }
 
     override suspend fun playlists(context: Context): SourceResult<List<SourcePlaylist>> = withContext(Dispatchers.IO) {
-        val auth = auth(context, requireAccount = true) ?: return@withContext notConnected()
+        val oauthAuth = if (isOAuthConnected(context)) auth(context, requireAccount = true) else null
+        val channelId = connectedChannelId(context)
+        val (effectiveAuth, filterParam) = when {
+            oauthAuth != null -> oauthAuth to "mine=true"
+            channelId.isNotBlank() && isConfigured() -> Auth(emptyMap(), BuildConfig.YOUTUBE_API_KEY) to "channelId=${enc(channelId)}"
+            else -> return@withContext notConnected()
+        }
+
         val out = mutableListOf<SourcePlaylist>()
         var page: String? = ""
         while (page != null) {
-            val res = SourceHttp.get(url("playlists", "part=snippet,contentDetails&mine=true&maxResults=50" + pageParam(page), auth), auth.headers)
+            val res = SourceHttp.get(
+                url("playlists", "part=snippet,contentDetails&$filterParam&maxResults=50" + pageParam(page), effectiveAuth),
+                effectiveAuth.headers
+            )
             val json = res.json ?: return@withContext SourceResult.Err(SourceHttp.reason(displayName, res.status))
             val items = json.optJSONArray("items")
             for (i in 0 until (items?.length() ?: 0)) {
@@ -110,8 +216,13 @@ object YouTubeMusicSource : MusicSource {
             SourceResult.Ok(rows.map { (id, title, channel) -> toSourceTrack(id, title, channel, durations[id] ?: 0, covers[id].orEmpty()) })
         }
 
-    /** Liked videos in the Music category (what YouTube Music shows as liked songs). */
+    /** Liked videos in the Music category (requires OAuth; channel-handle mode directs users to playlists). */
     override suspend fun likedTracks(context: Context): SourceResult<List<SourceTrack>> = withContext(Dispatchers.IO) {
+        if (!isOAuthConnected(context)) {
+            return@withContext SourceResult.Err(
+                "Likte videoer krever Google OAuth. Importer dine offentlige/delte spillelister eller lim inn spillelistelenke over."
+            )
+        }
         val auth = auth(context, requireAccount = true) ?: return@withContext notConnected()
         val out = mutableListOf<SourceTrack>()
         var page: String? = ""
@@ -135,7 +246,6 @@ object YouTubeMusicSource : MusicSource {
 
     // ---- title parsing -------------------------------------------------------------------------------------
 
-    /** "Artist - Topic" channels carry the clean song title; otherwise titles are usually "Artist - Song (Official Video)". */
     internal fun toSourceTrack(videoId: String, rawTitle: String, channel: String, seconds: Int, cover: String): SourceTrack {
         val cleanChannel = channel
             .replace(Regex("""\s+-\s+Topic$"""), "")
@@ -159,12 +269,8 @@ object YouTubeMusicSource : MusicSource {
 
     private class Auth(val headers: Map<String, String>, val apiKey: String?)
 
-    /**
-     * Account calls use a fresh OAuth token from Google Play services (granted silently once the user consented);
-     * public calls fall back to the API key. Null when neither is available.
-     */
     private fun auth(context: Context, requireAccount: Boolean): Auth? {
-        if (isConnected(context)) {
+        if (isOAuthConnected(context)) {
             val token = try {
                 val result: AuthorizationResult = Tasks.await(
                     Identity.getAuthorizationClient(context.applicationContext).authorize(authorizationRequest()),
@@ -196,7 +302,6 @@ object YouTubeMusicSource : MusicSource {
         return out
     }
 
-    /** ISO-8601 "PT1H2M3S" → seconds. */
     internal fun isoDurationSeconds(iso: String): Int {
         val m = Regex("""^PT(?:(\d+)H)?(?:(\d+)M)?(?:(\d+)S)?$""").find(iso) ?: return 0
         val (h, min, s) = m.destructured

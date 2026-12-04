@@ -37,6 +37,13 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
     val scope = rememberCoroutineScope()
     var openingNext by remember(session) { mutableStateOf(false) }
     val next = session.nextEpisode
+    var ended by remember(session) { mutableStateOf(false) }
+    val playNext: (() -> Unit)? = next?.let { open -> {
+        if (!openingNext) {
+            openingNext = true
+            scope.launch { try { open() } finally { openingNext = false } }
+        }
+    } }
     var index by remember(session) { mutableIntStateOf(0) }
     var failedAt by remember(session) { mutableIntStateOf(-1) }
     var resume by remember(session) { mutableLongStateOf(0L) }
@@ -47,14 +54,14 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
         bridge.createPlayer().also { p ->
             p.setListener(object : NativePlayerListener {
                 override fun playingChanged(playing: Boolean) { if (playing) message = null }
-                override fun ended() { onClose() }
+                override fun ended() { ended = true }
                 override fun error() { failedAt = index }
             })
         }
     }
     DisposableEffect(player) {
-        bridge.keepScreenOn(true)
-        onDispose { player.dispose(); bridge.keepScreenOn(false) }
+        bridge.setVideoMode(true)
+        onDispose { player.dispose(); bridge.setVideoMode(false) }
     }
     LaunchedEffect(failedAt) {
         if (failedAt >= 0 && failedAt == index) {
@@ -79,13 +86,25 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
         if (start > 0) { delay(1500); player.seekTo(start) }
     }
     var time by remember { mutableLongStateOf(0L) }
-    var length by remember { mutableLongStateOf(0L) }
+    var length by remember(session) { mutableLongStateOf(0L) }
+    val showNext = no.aura.box.ui.rememberNextEpisodeCue(session, if (ended) length else time, length, playNext != null)
+    LaunchedEffect(session, ended) {
+        if (ended) {
+            if (playNext != null) delay(15_000L)
+            onClose()
+        }
+    }
     var controls by remember { mutableStateOf(true) }
     var lastTouch by remember { mutableLongStateOf(0L) }
     LaunchedEffect(player) {
         var shownFor = 0L
         while (true) {
-            time = player.positionMs(); length = player.durationMs(); playing = player.playing()
+            if (!ended) {
+                val duration = player.durationMs()
+                if (duration > 0) length = duration
+                time = player.positionMs()
+            }
+            playing = player.playing()
             if (loadedIndex == index && playing) {
                 if (!preferenceAudioApplied) {
                     val tracks = player.audioTracks().map { it.id to it.name }.filter { it.first >= 0 }
@@ -119,6 +138,8 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
         }
         VideoCertification(session.certification, session.certificationDescriptors, time,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
+        no.aura.box.ui.EpisodeActionButtons(time, length, emptyList(), { player.seekTo(it) },
+            playNext.takeIf { showNext }, Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 22.dp))
         if (controls) {
             VideoPlayerControls(
                 title = session.title, subtitle = session.subtitle, artwork = session.artwork,
@@ -133,12 +154,7 @@ internal fun IpadVideoView(bridge: NativeBridge, session: VideoSession, expanded
                 skipBack = { player.seekTo((player.positionMs() - 10_000).coerceAtLeast(0)) },
                 togglePlay = { if (player.playing()) player.pause() else player.play() },
                 skipForward = { player.seekTo(player.positionMs() + 10_000) }, close = onClose,
-                nextEpisode = next?.let { open -> {
-                    if (!openingNext) {
-                        openingNext = true
-                        scope.launch { try { open() } finally { openingNext = false } }
-                    }
-                } },
+                nextEpisode = playNext,
                 toggleFullscreen = { onExpand(!expanded) },
             )
         }

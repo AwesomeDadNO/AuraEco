@@ -16,6 +16,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.GraphicEq
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -45,7 +46,10 @@ import coil.compose.AsyncImage
 import com.aura.amp.R
 import com.aura.amp.AuraConnectManager
 import com.aura.amp.player.AudioPlayerManager
+import com.aura.amp.player.AuraEqualizerManager
+import com.aura.amp.repository.EclipseManager
 import com.aura.amp.ui.components.ContextMenuNavigator
+import com.aura.amp.ui.components.EqualizerSheet
 import com.aura.amp.ui.components.LyricsBottomSheet
 import com.aura.amp.ui.components.QueueBottomSheet
 import com.aura.amp.ui.model.Track
@@ -69,8 +73,17 @@ fun PlayerScreen(
     val isShuffle by AudioPlayerManager.shuffle.collectAsState()
     val repeatMode by AudioPlayerManager.repeatMode.collectAsState()
     val queueTracks by AudioPlayerManager.queue.collectAsState()
+    val eqState by AuraEqualizerManager.state.collectAsState()
+    val resolvedQuality by EclipseManager.lastResolvedQuality.collectAsState()
+    val liveAudioQuality by AudioPlayerManager.activeAudioQuality.collectAsState()
+    val displayQuality = liveAudioQuality.ifBlank {
+        if (displayTrack.origin == "deezer") resolvedQuality else ""
+    }
+
+    LaunchedEffect(Unit) { AuraEqualizerManager.init(context) }
 
     var showQueue by remember { mutableStateOf(false) }
+    var showEqualizer by remember { mutableStateOf(false) }
     var showLyrics by remember(displayTrack.id) { mutableStateOf(false) }
     var lyricsLoading by remember(displayTrack.id) { mutableStateOf(false) }
     var lyricsResult by remember(displayTrack.id) { mutableStateOf<AuraLyricsLookup?>(null) }
@@ -101,7 +114,7 @@ fun PlayerScreen(
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(24.dp),
+                .padding(start = 24.dp, top = 24.dp, end = 24.dp, bottom = 92.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
@@ -137,32 +150,17 @@ fun PlayerScreen(
                     )
                 )
 
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                // Single MoreVert button at top right (duplicate Queue button removed)
+                Box(
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(CircleShape)
+                        .background(Color(0x33FFFFFF))
+                        .border(1.dp, Color(0x33FFFFFF), CircleShape)
+                        .clickable { ContextMenuNavigator.open(displayTrack) },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x33FFFFFF))
-                            .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                            .clickable { showQueue = true },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.QueueMusic, contentDescription = tr("Queue"), tint = AuraTextPrimary, modifier = Modifier.size(20.dp))
-                    }
-                    Box(
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(Color(0x33FFFFFF))
-                            .border(1.dp, Color(0x33FFFFFF), CircleShape)
-                            .clickable { ContextMenuNavigator.open(displayTrack) },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.Default.MoreVert, contentDescription = tr("Track options"), tint = AuraTextPrimary, modifier = Modifier.size(22.dp))
-                    }
+                    Icon(Icons.Default.MoreVert, contentDescription = tr("Track options"), tint = AuraTextPrimary, modifier = Modifier.size(22.dp))
                 }
             }
 
@@ -209,6 +207,21 @@ fun PlayerScreen(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (displayQuality.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Surface(
+                        shape = RoundedCornerShape(99.dp),
+                        color = AuraOrangeAccent.copy(alpha = 0.16f)
+                    ) {
+                        Text(
+                            text = displayQuality,
+                            color = AuraOrangeAccent,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 11.dp, vertical = 3.dp)
+                        )
+                    }
+                }
             }
 
             // Interactive Waveform Scrobbler with Floating Time Badge
@@ -219,27 +232,55 @@ fun PlayerScreen(
                 isPlaying = isPlaying
             )
 
+            // Action Row: Lyrics • Queue • Equalizer
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.Center,
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 TextButton(onClick = { showLyrics = true }) {
                     Text(tr("Lyrics"), color = AuraLime, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                 }
-                Spacer(modifier = Modifier.width(16.dp))
                 TextButton(onClick = { showQueue = true }) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Default.QueueMusic, contentDescription = null, tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
-                        Text(tr("Queue"), color = AuraTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(
+                            Icons.Default.QueueMusic,
+                            contentDescription = tr("Queue"),
+                            tint = AuraTextPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = if (queueTracks.isNotEmpty()) tr("Queue (%s)", queueTracks.size) else tr("Queue"),
+                            color = AuraTextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
+                    }
+                }
+                TextButton(onClick = { showEqualizer = true }) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(
+                            Icons.Default.GraphicEq,
+                            contentDescription = "Equalizer",
+                            tint = if (eqState.enabled) AuraOrangeAccent else AuraTextPrimary,
+                            modifier = Modifier.size(17.dp)
+                        )
+                        Text(
+                            text = if (eqState.enabled) "EQ" else "Equalizer",
+                            color = if (eqState.enabled) AuraOrangeAccent else AuraTextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
             }
 
-            // AuraPlay and queue stay on opposite sides of the player, below the timeline.
+            // AuraPlay button cleanly above the bottom playback dock
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.Center,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Button(
@@ -252,16 +293,6 @@ fun PlayerScreen(
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(tr("AuraPlay"), fontSize = 12.sp, color = AuraTextPrimary)
                 }
-                Button(
-                    onClick = { showQueue = true },
-                    colors = ButtonDefaults.buttonColors(containerColor = AuraCard),
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier.height(38.dp)
-                ) {
-                    Icon(Icons.Default.QueueMusic, contentDescription = null, tint = AuraTextPrimary, modifier = Modifier.size(16.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(tr("Queue (%s)", queueTracks.size), fontSize = 12.sp, color = AuraTextPrimary)
-                }
             }
         }
     }
@@ -271,9 +302,11 @@ fun PlayerScreen(
     if (showQueue) {
         QueueBottomSheet(
             onDismiss = { showQueue = false },
-            // Tapping a queue row jumps within the queue (handled inside the sheet); nothing else to do here.
             onTrackSelect = { }
         )
+    }
+    if (showEqualizer) {
+        EqualizerSheet(onDismiss = { showEqualizer = false })
     }
     if (showLyrics) {
         LyricsBottomSheet(

@@ -18,9 +18,10 @@ val composeVersion = "1.12.2"
 dependencies {
     implementation(project(":shared"))
     implementation(compose.desktop.currentOs)
-    // In-app music and video: libVLC through vlcj (libVLC is bundled from desktop/libvlc/<os> or found on the system).
+    // In-app video: libVLC through vlcj (libVLC is bundled from desktop/libvlc/<os> or found on the system).
     implementation("uk.co.caprica:vlcj:4.12.1")
     implementation("org.jetbrains.compose.material:material-icons-extended:1.7.3")
+    testImplementation(kotlin("test"))
 }
 
 // One version for the DMG, the Windows installer and the Linux package (packaging/).
@@ -35,25 +36,8 @@ val packagingJdk = providers.gradleProperty("aura.packagingJdk").orNull
 // -Paura.tailscaleBinary=<file> uses a prebuilt helper instead.
 apply(from = rootProject.file("gradle/tailscale-helper.gradle.kts"))
 val localTailnetBinary = providers.gradleProperty("aura.tailscaleBinary")
-val onMac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
-val macMediaLibrary = layout.buildDirectory.file("native/libaurabox-media-keys.dylib")
-val compileMacMediaKeys = tasks.register<Exec>("compileMacMediaKeys") {
-    onlyIf { onMac }
-    val source = layout.projectDirectory.file("src/main/native/AuraMediaKeys.m")
-    inputs.file(source)
-    outputs.file(macMediaLibrary)
-    doFirst { macMediaLibrary.get().asFile.parentFile.mkdirs() }
-    commandLine("xcrun", "clang", "-dynamiclib", "-fobjc-arc", "-mmacosx-version-min=11.0",
-        "-framework", "Foundation", "-framework", "MediaPlayer", source.asFile.absolutePath,
-        "-o", macMediaLibrary.get().asFile.absolutePath)
-}
 val stagedAppResources = tasks.register<Sync>("stageAppResources") {
     from(layout.projectDirectory.dir("resources"))
-    if (onMac) {
-        dependsOn(compileMacMediaKeys)
-        val arch = if (System.getProperty("os.arch") == "aarch64") "arm64" else "x64"
-        from(macMediaLibrary) { into("macos-$arch") }
-    }
     if (localTailnetBinary.isPresent) {
         from(localTailnetBinary.map { file(it) }) { into("macos-arm64"); rename { "aurabox-tailscale" } }
     } else {
@@ -147,14 +131,14 @@ tasks.register<JavaExec>("snapshot") {
     providers.gradleProperty("aura.only").orNull?.let { systemProperty("aura.only", it) }
 }
 
-// Headless check of the bundled libVLC (audio + video frames).
+// Headless check that the bundled libVLC decodes video frames.
 tasks.register<JavaExec>("vlcSmoke") {
     group = "verification"
     classpath = sourceSets.test.get().runtimeClasspath
     mainClass.set("no.aura.box.desktop.VlcSmokeKt")
     systemProperty("compose.application.resources.dir", project.file("resources/macos-arm64").absolutePath)
     systemProperty("aura.vlcDebug", "1")
-    args(providers.gradleProperty("audio").getOrElse(""), providers.gradleProperty("video").getOrElse(""))
+    args(providers.gradleProperty("video").getOrElse(""))
     javaLauncher.set(javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(21)) })
 }
 

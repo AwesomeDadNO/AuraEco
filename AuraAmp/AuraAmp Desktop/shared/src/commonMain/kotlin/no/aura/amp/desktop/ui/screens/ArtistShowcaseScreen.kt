@@ -100,64 +100,12 @@ fun ArtistShowcaseScreen(
             .fillMaxSize()
             .padding(end = 28.dp),
     ) {
-        // ---- Left half: Frameless alpha-masked Artist Hero Portrait ----
+        // ---- Left half: Frameless Hero Typography floating directly over the full-bleed backdrop portrait ----
         Box(
             modifier = Modifier
                 .weight(0.47f)
                 .fillMaxHeight(),
         ) {
-            AuraArtworkImage(
-                imageUrl = artistImageUrl,
-                palette = artistArtwork,
-                contentDescription = artistName,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
-                    .drawWithContent {
-                        drawContent()
-                        // Soft horizontal alpha mask so the portrait bleeds seamlessly into the right canvas
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Black.copy(alpha = 0.72f),
-                                    0.12f to Color.Black,
-                                    0.66f to Color.Black,
-                                    0.90f to Color.Black.copy(alpha = 0.25f),
-                                    1.0f to Color.Transparent,
-                                )
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                        // Soft vertical alpha mask fading gently at top edge and into bottom dock
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                colorStops = arrayOf(
-                                    0.0f to Color.Transparent,
-                                    0.10f to Color.Black,
-                                    0.78f to Color.Black,
-                                    1.0f to Color.Black.copy(alpha = 0.12f),
-                                )
-                            ),
-                            blendMode = BlendMode.DstIn,
-                        )
-                    },
-            )
-
-            // Subtle dark left readability wash behind hero typography
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(
-                                AuraColors.BgBottom.copy(alpha = 0.42f),
-                                Color.Transparent,
-                            )
-                        )
-                    )
-            )
-
-            // Hero Typography laid directly onto the bleeding portrait
             Column(
                 modifier = Modifier
                     .align(Alignment.TopStart)
@@ -165,7 +113,7 @@ fun ArtistShowcaseScreen(
             ) {
                 Text(
                     text = audioSpec.uppercase(),
-                    color = AuraColors.TextPrimary.copy(alpha = 0.76f),
+                    color = AuraColors.TextPrimary.copy(alpha = 0.78f),
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
                     letterSpacing = 1.2.sp,

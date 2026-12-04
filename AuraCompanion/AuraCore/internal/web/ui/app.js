@@ -3393,7 +3393,7 @@
           });
           const manage = h('input', { type: 'checkbox', checked: device.can_manage_profiles });
           const feedback = h('p', { class: 'help', role: 'status' });
-          const dialog = h('dialog', { class: 'card', 'aria-label': t('Profile access') });
+          const dialog = h('dialog', { class: 'card profile-access-dialog', 'aria-label': t('Profile access') });
           const save = btn(t('Save'), async () => {
             save.disabled = true;
             try {

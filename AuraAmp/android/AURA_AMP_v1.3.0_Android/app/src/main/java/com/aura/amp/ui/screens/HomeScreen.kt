@@ -51,7 +51,7 @@ fun HomeScreen(
     val scrollState = rememberScrollState()
 
     // User Profile & Onboarding State
-    var userName by remember { mutableStateOf(UserPreferences.getUserName(context).ifBlank { "Salman Ahmad" }) }
+    var userName by remember { mutableStateOf(UserPreferences.getUserName(context).ifBlank { "Aura User" }) }
     var userAvatar by remember { mutableStateOf(UserPreferences.getUserAvatar(context)) }
     var showProfileDialog by remember { mutableStateOf(UserPreferences.isFirstLaunch(context)) }
 
@@ -67,8 +67,10 @@ fun HomeScreen(
     // Dynamic Time-of-Day Greeting ("Good Morning!", "Good Afternoon!", "Good Evening!", "Good Night!")
     val dynamicGreeting = remember { GreetingUtils.getGreeting() }
 
-    val categories = listOf("All", "Party", "DJ", "Sad", "Hip Hop")
+    val categories = listOf("All", "Rock", "Pop", "Rap", "Party", "Trance", "Dance", "House", "EDM", "Metal")
     var selectedCategory by remember { mutableStateOf("All") }
+    var categoryTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    var categoryLoading by remember { mutableStateOf(false) }
 
     // Live API Data States
     var heroRecommendations by remember { mutableStateOf<List<Track>>(emptyList()) }
@@ -78,8 +80,8 @@ fun HomeScreen(
 
     var selectedChartTab by remember { mutableIntStateOf(0) } // 0 = Top 10 Songs, 1 = Top 10 Albums
 
-    // Fetch Live API Data on Launch
-    var amcTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    // Fetch Live API Data on Launch (reactively reflects AuraCore music library updates)
+    val amcTracks by com.aura.amp.repository.AmcManager.libraryTracks.collectAsState()
     var serverTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
 
     LaunchedEffect(Unit) {
@@ -89,7 +91,7 @@ fun HomeScreen(
         deezerReleases = MusicRepository.fetchDeezerReleases()
 
         if (UserPreferences.isAmcConnected(context)) {
-            amcTracks = com.aura.amp.repository.AmcManager.fetchMusic(context)
+            com.aura.amp.repository.AmcManager.fetchMusic(context)
         }
 
         val srvList = mutableListOf<Track>()
@@ -112,17 +114,34 @@ fun HomeScreen(
         serverTracks = srvList
     }
 
-    // Category Filtered Data
-    val filteredRecommendations = remember(selectedCategory, heroRecommendations) {
-        val base = if (heroRecommendations.isNotEmpty()) heroRecommendations else fallbackHeroList()
-        if (selectedCategory == "All") base
-        else base.filter { it.title.contains(selectedCategory, ignoreCase = true) || it.artist.contains(selectedCategory, ignoreCase = true) }.ifEmpty { base.shuffled() }
+    // Fetch genuine Deezer genre/category tracks when user selects a category pill
+    LaunchedEffect(selectedCategory) {
+        if (selectedCategory == "All") {
+            categoryTracks = emptyList()
+            categoryLoading = false
+        } else {
+            categoryLoading = true
+            categoryTracks = MusicRepository.fetchCategoryTracks(selectedCategory)
+            categoryLoading = false
+        }
     }
 
-    val filteredTopSongs = remember(selectedCategory, topSongs) {
-        val base = if (topSongs.isNotEmpty()) topSongs else fallbackSongsList()
-        if (selectedCategory == "All") base
-        else base.filter { it.title.contains(selectedCategory, ignoreCase = true) || it.artist.contains(selectedCategory, ignoreCase = true) }.ifEmpty { base.shuffled() }
+    // Category Filtered Data
+    val filteredRecommendations = remember(selectedCategory, heroRecommendations, categoryTracks) {
+        if (selectedCategory != "All" && categoryTracks.isNotEmpty()) {
+            categoryTracks.take(5)
+        } else {
+            if (heroRecommendations.isNotEmpty()) heroRecommendations else fallbackHeroList()
+        }
+    }
+
+    val filteredTopSongs = remember(selectedCategory, topSongs, categoryTracks) {
+        if (selectedCategory != "All" && categoryTracks.isNotEmpty()) {
+            val rest = categoryTracks.drop(5).take(10)
+            if (rest.isNotEmpty()) rest else categoryTracks.take(10)
+        } else {
+            if (topSongs.isNotEmpty()) topSongs else fallbackSongsList()
+        }
     }
 
     // First-Launch Onboarding / Edit Profile Dialog
@@ -316,9 +335,20 @@ fun HomeScreen(
                 }
 
                 Text(
-                    text = "iTunes NO",
+                    text = if (selectedCategory == "All") "iTunes NO" else "Deezer • $selectedCategory",
                     style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary)
                 )
+            }
+
+            if (categoryLoading && selectedCategory != "All") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.padding(vertical = 4.dp)
+                ) {
+                    CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = AuraOrangeAccent)
+                    Text("Laster $selectedCategory…", style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+                }
             }
 
             val currentList = if (selectedChartTab == 0) {

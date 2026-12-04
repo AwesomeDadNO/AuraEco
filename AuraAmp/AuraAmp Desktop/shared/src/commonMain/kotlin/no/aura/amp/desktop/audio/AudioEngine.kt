@@ -51,10 +51,13 @@ interface AudioEngine {
     val audioFormat: StateFlow<AudioFormatInfo>
     val repeatMode: StateFlow<RepeatMode>
     val shuffle: StateFlow<Boolean>
+    val volume: StateFlow<Float>
+    val isMuted: StateFlow<Boolean>
     val errorMessage: StateFlow<String?>
     val isEngineAvailable: Boolean
 
     fun setQueue(tracks: List<TrackItem>, startIndex: Int = 0, autoPlay: Boolean = true)
+    fun updateQueueKeepingCurrent(tracks: List<TrackItem>) = Unit
     fun play(track: TrackItem? = null)
     fun pause()
     fun togglePlayPause()
@@ -66,6 +69,9 @@ interface AudioEngine {
     fun cycleRepeatMode()
     fun setShuffle(enabled: Boolean)
     fun toggleShuffle()
+    fun setVolume(volume: Float) = Unit
+    fun toggleMute() = Unit
+    fun applyEqualizer(enabled: Boolean, preampDb: Float, bandGainsDb: List<Float>) = Unit
     fun release()
 }
 
@@ -108,6 +114,12 @@ class StaticAudioEngine(
     private val _shuffle = MutableStateFlow(initialShuffle)
     override val shuffle: StateFlow<Boolean> = _shuffle.asStateFlow()
 
+    private val _volume = MutableStateFlow(0.85f)
+    override val volume: StateFlow<Float> = _volume.asStateFlow()
+
+    private val _isMuted = MutableStateFlow(false)
+    override val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
+
     private val _errorMessage = MutableStateFlow<String?>(null)
     override val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
 
@@ -121,6 +133,10 @@ class StaticAudioEngine(
         _positionMs.value = 0L
         _audioFormat.value = AudioFormatInfo(label = target?.qualityLabel.orEmpty())
         _status.value = if (autoPlay && target != null) PlaybackStatus.PLAYING else PlaybackStatus.PAUSED
+    }
+
+    override fun updateQueueKeepingCurrent(tracks: List<TrackItem>) {
+        _queue.value = tracks
     }
 
     override fun play(track: TrackItem?) {
@@ -205,6 +221,16 @@ class StaticAudioEngine(
 
     override fun toggleShuffle() {
         _shuffle.value = !_shuffle.value
+    }
+
+    override fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        _volume.value = clamped
+        if (clamped > 0f) _isMuted.value = false
+    }
+
+    override fun toggleMute() {
+        _isMuted.value = !_isMuted.value
     }
 
     override fun release() = Unit

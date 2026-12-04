@@ -1,7 +1,5 @@
 package no.aura.box.desktop
 
-import no.aura.box.t
-import androidx.compose.foundation.layout.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
@@ -12,13 +10,10 @@ import no.aura.cortex.FileSecureStorage
 import java.awt.Desktop
 import java.io.File
 import java.net.InetAddress
-import java.net.ServerSocket
 import java.net.URI
 import no.aura.compat.Executor
 import java.util.prefs.Preferences
 import javax.swing.SwingUtilities
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
 
 /**
  * Desktop: the TV app's own file storage for secrets (owner-only files, as AuraCortex uses without a Keystore),
@@ -90,16 +85,7 @@ internal object DesktopEnv : JvmEnv {
     override val ultraCodeStore = VaultUltraCodeStore(vault("aura_v2_ultramax"))
     override val simklTokens = VaultSimklTokens(vault("aura_v2_simkl_tokens"))
     override val callbackExecutor = Executor { block -> SwingUtilities.invokeLater(block) }
-    override val localCastAudioCache by lazy { no.aura.box.jvm.JvmLocalCastAudioCache(File(dataDir, "cache/auraplay-audio")) }
-    override fun audio(): AudioBackend = Vlc.factory?.let(::VlcAudio) ?: ExternalAudio
     override val mediaAccounts = VaultMediaAccountStore(vault("aura_v2_media_servers"))
-    override val spotify: SpotifyRedirect = LoopbackSpotifyRedirect
-
-    @Composable
-    override fun ScreensaverVideo(resourcePath: String, modifier: androidx.compose.ui.Modifier) =
-        VlcScreensaver(resourcePath, modifier)
-
-    override fun setMusicFullscreen(enabled: Boolean) = MainWindow.fullscreen(enabled)
 
     @Composable
     override fun VideoPlayer(session: VideoSession, expanded: Boolean, onExpand: (Boolean) -> Unit, onClose: () -> Unit) {
@@ -124,40 +110,4 @@ internal fun openExternally(url: String) {
     }
     if (vlc != null && runCatching { ProcessBuilder(vlc).start() }.isSuccess) return
     runCatching { Desktop.getDesktop().browse(URI(url)) }
-}
-
-/** Desktop music goes to an external player: AuraBox knows nothing about position or the end of the track. */
-private object ExternalAudio : AudioBackend {
-    override val inApp = false
-    override var listener: AudioBackend.Listener? = null
-    override fun load(url: String) = openExternally(url)
-    override fun play() {}
-    override fun pause() {}
-    override fun stop() {}
-    override fun seekTo(ms: Long) {}
-    override val position = 0L
-    override val duration = 0L
-    override val seekable = false
-    override val ended = false
-    override val failed = false
-    override fun release() {}
-}
-
-/** Spotify's loopback redirect (as in AuraMusicEngine's SpotifyImport.CALLBACK): a one-shot local listener on port 8765. */
-private object LoopbackSpotifyRedirect : SpotifyRedirect {
-    override val redirectUri = "http://127.0.0.1:8765/callback"
-    override suspend fun authorize(authorizeUrl: String, timeoutMs: Long): String? = withContext(Dispatchers.IO) {
-        ServerSocket(8765, 1, InetAddress.getByName("127.0.0.1")).use { server ->
-            server.soTimeout = timeoutMs.toInt()
-            runCatching { Desktop.getDesktop().browse(URI(authorizeUrl)) }
-            val socket = runCatching { server.accept() }.getOrNull() ?: return@withContext null
-            socket.use { s ->
-                val line = s.getInputStream().bufferedReader().readLine().orEmpty()   // GET /callback?code=…&state=… HTTP/1.1
-                val path = line.split(' ').getOrNull(1).orEmpty()
-                val page = "<html><body style='font-family:sans-serif;background:#080E12;color:#fff'><h2>AuraBox</h2><p>${t("Spotify is connected. You can close this tab.")}</p></body></html>"
-                s.getOutputStream().write(("HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: ${page.toByteArray().size}\r\nConnection: close\r\n\r\n$page").toByteArray())
-                if (path.startsWith("/callback")) "http://127.0.0.1:8765$path" else null
-            }
-        }
-    }
 }

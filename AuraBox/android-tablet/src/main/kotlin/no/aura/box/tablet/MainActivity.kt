@@ -27,7 +27,6 @@ import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import no.aura.box.*
 import no.aura.box.jvm.AndroidEnv
-import no.aura.box.jvm.AndroidSpotifyRedirect
 import no.aura.box.jvm.JvmExtensions
 import no.aura.cortex.AuraConnect
 import kotlin.coroutines.resume
@@ -75,14 +74,12 @@ class MainActivity : ComponentActivity() {
             prefs.edit().putBoolean("asked", true).apply()
             activePlatform.requestLocationPermission()
         }
-        AndroidSpotifyRedirect.deliver(intent?.data)
         setContent { AuraBoxApp(activePlatform, homeRequest = homeRequests.intValue) }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         if (intent.hasCategory(Intent.CATEGORY_HOME)) homeRequests.intValue++
-        AndroidSpotifyRedirect.deliver(intent.data)
     }
 }
 
@@ -157,7 +154,8 @@ private class TabletPlatform(
     // A tablet is touched; a Chromebook or a tablet with a mouse still works, rows just have no arrows.
     override val hasMouse = app.packageManager.hasSystemFeature("android.hardware.type.pc")
     override val apps: AppCatalog = TabletApps(app, requestHome)
-    // The TV app's integrations: AuraAmp/AMC, AuraConnect (receiver for AuraAmp on a phone), SIMKL, Spotify, UltraMax.
+    override val auraAmp = no.aura.box.AndroidAuraAmpCompanion(app)
+    // AuraBox integrations for AuraCore, AuraSync and video.
     override val extensions: AuraExtensions = JvmExtensions(AndroidEnv(app,
         if (app.resources.configuration.smallestScreenWidthDp >= 600) "AuraBox tablet" else "AuraBox phone",
         // Android AuraBox uses the existing AuraBox peer role at any screen size.

@@ -69,21 +69,25 @@ internal fun rememberHighlight(): Pair<MutableInteractionSource, Boolean> {
 @Composable
 internal fun Pill(
     label: String, icon: ImageVector? = null, primary: Boolean = false,
-    modifier: Modifier = Modifier, logo: Painter? = null, onClick: () -> Unit,
+    modifier: Modifier = Modifier, logo: Painter? = null, playback: Boolean = false, onClick: () -> Unit,
 ) {
     val (source, lit) = rememberHighlight()
     Row(
-        modifier.heightIn(min = 46.dp).clip(CircleShape).background(if (primary) Color.White else if (lit) Color(0xFF383C3F) else PillDark)
-            .then(if (LocalStrongDpadFocus.current && lit) Modifier.border(3.dp, Brand, CircleShape) else Modifier)
+        modifier.heightIn(min = 46.dp).clip(CircleShape)
+            .then(if (playback) Modifier.background(Brush.horizontalGradient(listOf(Color(0xFFFF9742), Color(0xFFFF761C))))
+                else Modifier.background(if (primary) Color.White else if (lit) Color(0xFF383C3F) else PillDark))
+            .then(if (lit && playback) Modifier.border(3.dp, Night, CircleShape)
+                else if (LocalStrongDpadFocus.current && lit) Modifier.border(3.dp, Brand, CircleShape) else Modifier)
             .hoverable(source).clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current, onClick = onClick)
-            .padding(start = if (!primary && icon != null) 14.dp else 22.dp, end = if (primary && icon != null) 5.dp else 22.dp),
+            .padding(start = if ((!primary || playback) && icon != null) 14.dp else 22.dp, end = if (primary && !playback && icon != null) 5.dp else 22.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        if (icon != null && !primary) Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
+        if (icon != null && (!primary || playback)) Icon(icon, null, Modifier.size(18.dp), tint = if (playback) Night else Color.White)
         if (logo != null) Icon(logo, null, Modifier.size(18.dp), tint = Color.Unspecified)
-        Text(label, color = if (primary) Night else Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-        if (icon != null && primary) Box(Modifier.size(38.dp).clip(CircleShape).background(if (lit) Color(0xFF2C2F31) else Night)
+        Text(label, color = if (primary || playback) Night else Color.White, fontSize = 15.sp,
+            fontWeight = if (playback) FontWeight.Bold else FontWeight.Medium)
+        if (icon != null && primary && !playback) Box(Modifier.size(38.dp).clip(CircleShape).background(if (lit) Color(0xFF2C2F31) else Night)
             .border(2.dp, Orange, CircleShape), contentAlignment = Alignment.Center) {
             Icon(icon, null, Modifier.size(18.dp), tint = Color.White)
         }

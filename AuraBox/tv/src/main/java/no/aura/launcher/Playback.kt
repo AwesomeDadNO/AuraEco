@@ -161,8 +161,10 @@ internal fun sortStreamsForDisplay(streams: List<UltraStream>, dvSupported: Bool
 internal fun AuraBoxPlayer(
     selection: PlaySelection, settings: PlaybackSettings,
     serverSource: Pair<ServerMatch, ServerPlayback>?, syncScope: kotlinx.coroutines.CoroutineScope,
-    transparentBars: Boolean = false, nextEpisode: (() -> Unit)? = null, close: () -> Unit,
+    transparentBars: Boolean = false, nextEpisode: (() -> Unit)? = null,
+    openQueue: (() -> Unit)? = null, onEnded: () -> Unit = {}, close: () -> Unit,
 ) {
+    val currentOnEnded by androidx.compose.runtime.rememberUpdatedState(onEnded)
     val context = LocalContext.current
     val dvSupported = remember { isDisplayDolbyVisionSupported(context) }
     val auraCore = settings.auraCore
@@ -259,6 +261,7 @@ internal fun AuraBoxPlayer(
                 }
                 if (playbackState == Player.STATE_ENDED) {
                     history?.save(selection, player.currentPosition, player.duration, complete = true)
+                    currentOnEnded()
                 }
             }
             override fun onIsPlayingChanged(isPlaying: Boolean) {
@@ -429,7 +432,7 @@ internal fun AuraBoxPlayer(
         }
         if (empty) Text(no.aura.box.t("No source could be played."), color = Color.White)
         VideoControls(player, selection, streams.orEmpty(), sourceIndex,
-            selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, certification = rating?.certification.takeIf { hasFrame },
+            selectSource = ::switchSource, close = close, nextEpisode = nextEpisode, openQueue = openQueue, certification = rating?.certification.takeIf { hasFrame },
             descriptors = rating?.certificationDescriptors.orEmpty(),
             hasFrame = hasFrame,
             separateWindow = transparentBars,

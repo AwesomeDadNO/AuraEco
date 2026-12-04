@@ -87,6 +87,7 @@ internal object DesktopPlatform : AuraPlatform {
     override val device = Device.DESKTOP
     override val store: KeyValueStore = DesktopStore()
     override val hasMouse = true
+    override val auraAmp: AuraAmpCompanion = DesktopAuraAmpCompanion
     override val extensions: AuraExtensions = JvmExtensions(DesktopEnv)
     override val notAvailable = listOf(
         t("Android launcher apps are available on Android devices."),
@@ -110,7 +111,6 @@ fun main() = application {
     val state = rememberWindowState(size = DpSize(1440.dp, 900.dp)).also { MainWindow.state = it }
     val mac = System.getProperty("os.name").startsWith("Mac", ignoreCase = true)
     Window(onCloseRequest = ::exitApplication, state = state, title = "AuraBox") {
-        DesktopMediaKeys(window, DesktopPlatform.extensions as JvmExtensions)
         var appearance by remember { mutableStateOf(AuraAppearance.Classic) }
         SideEffect {
             window.minimumSize = java.awt.Dimension(420, 560)

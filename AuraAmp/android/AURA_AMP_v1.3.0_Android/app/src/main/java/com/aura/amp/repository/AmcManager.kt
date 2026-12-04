@@ -3,9 +3,13 @@ package com.aura.amp.repository
 import com.aura.amp.i18n.tr
 
 import android.content.Context
+import android.os.Build
 import com.aura.amp.data.UserPreferences
 import com.aura.amp.ui.model.Track
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -103,6 +107,12 @@ data class AmcSearchResult(
 object AmcManager {
     private const val DISCOVERY_PORT = 47132
 
+    private val _libraryTracks = MutableStateFlow<List<Track>>(emptyList())
+    val libraryTracks: StateFlow<List<Track>> = _libraryTracks.asStateFlow()
+
+    private val _librarySummary = MutableStateFlow<AmcLibrarySummary?>(null)
+    val librarySummary: StateFlow<AmcLibrarySummary?> = _librarySummary.asStateFlow()
+
     /** Broadcasts AURA-DISCOVER|1 on UDP port 47132 to discover AuraCore & AMC servers. */
     suspend fun discoverServers(timeoutMs: Long = 3000): List<AmcServerInfo> = withContext(Dispatchers.IO) {
         val servers = mutableListOf<AmcServerInfo>()
@@ -149,7 +159,8 @@ object AmcManager {
     suspend fun claimCode(
         baseUrl: String,
         code: String,
-        deviceName: String = "AuraAmp Phone"
+        deviceName: String = "AuraAmp (${Build.MODEL ?: "Phone"})",
+        deviceId: String? = null
     ): Result<AmcPairResult> = withContext(Dispatchers.IO) {
         try {
             val plainUrl = baseUrl.trim().trimEnd('/')
@@ -162,7 +173,7 @@ object AmcManager {
 
             val body = JSONObject().apply {
                 put("code", cleanCode)
-                put("device_id", "auraamp_mobile_" + (System.currentTimeMillis() % 100000))
+                put("device_id", deviceId?.takeIf { it.isNotBlank() } ?: ("auraamp_mobile_" + (System.currentTimeMillis() % 100000)))
                 put("name", deviceName)
                 put("type", "PHONE")
             }
@@ -247,6 +258,7 @@ object AmcManager {
                 scannedAt = json.optString("scanned_at", ""),
                 scanning = json.optBoolean("scanning", false)
             )
+            _librarySummary.value = summary
             Result.success(summary)
         } catch (e: Exception) {
             Result.failure(e)
@@ -275,10 +287,14 @@ object AmcManager {
             val jsonStr = httpGet(baseUrl, q.toString(), token) ?: return@withContext emptyList()
             val json = JSONObject(jsonStr)
             val items = json.optJSONArray("items") ?: JSONArray()
+            val mediaBase = AuraCoreTls.mediaBase(context, baseUrl)
             val list = mutableListOf<Track>()
             for (i in 0 until items.length()) {
                 val obj = items.optJSONObject(i) ?: continue
-                parseAmcTrack(AuraCoreTls.mediaBase(context, baseUrl), obj)?.let(list::add)
+                parseAmcTrack(mediaBase, obj)?.let(list::add)
+            }
+            if (genre.isBlank() && source.isBlank() && offset == 0) {
+                _libraryTracks.value = list
             }
             list
         } catch (e: Exception) {
@@ -296,6 +312,7 @@ object AmcManager {
             val jsonStr = httpGet(baseUrl, "/api/library/albums?sort=$sort&limit=500", token) ?: return@withContext emptyList()
             val json = JSONObject(jsonStr)
             val items = json.optJSONArray("items") ?: JSONArray()
+            val mediaBase = AuraCoreTls.mediaBase(context, baseUrl)
             val list = mutableListOf<AmcAlbumItem>()
             for (i in 0 until items.length()) {
                 val obj = items.optJSONObject(i) ?: continue
@@ -303,7 +320,7 @@ object AmcManager {
                 val title = obj.optString("title").ifBlank { "Untitled Album" }
                 val artist = obj.optString("artist").ifBlank { "Unknown Artist" }
                 val coverRel = obj.optString("cover_url", "")
-                val coverUrl = if (coverRel.isNotBlank()) "$baseUrl$coverRel&size=512" else ""
+                val coverUrl = buildCoverUrl(mediaBase, coverRel)
 
                 list.add(
                     AmcAlbumItem(
@@ -583,6 +600,7 @@ object AmcManager {
 
     /** Unpairs the device from AMC server. */
     suspend fun unpair(context: Context): Boolean = withContext(Dispatchers.IO) {
+        AuraSyncManager.stopRealtimeSync()
         val baseUrl = UserPreferences.getAmcServerUrl(context)
         val token = UserPreferences.getAmcAccessToken(context)
         if (baseUrl.isNotBlank() && token.isNotBlank()) {
@@ -591,7 +609,25 @@ object AmcManager {
             } catch (_: Exception) {}
         }
         UserPreferences.clearAmcConnection(context)
+        _libraryTracks.value = emptyList()
+        _librarySummary.value = null
+        AuraSyncManager.onDisconnected()
         true
+    }
+
+    private fun buildCoverUrl(baseUrl: String, rel: String): String {
+        val trimmed = rel.trim()
+        if (trimmed.isBlank()) return ""
+        val resolved = if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed
+        else "${baseUrl.trimEnd('/')}/${trimmed.trimStart('/')}"
+        return if ('?' in resolved) "$resolved&size=512" else "$resolved?size=512"
+    }
+
+    private fun resolveMediaUrl(baseUrl: String, rel: String): String {
+        val trimmed = rel.trim()
+        if (trimmed.isBlank()) return ""
+        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed
+        else "${baseUrl.trimEnd('/')}/${trimmed.trimStart('/')}"
     }
 
     private fun parseAmcTrack(baseUrl: String, item: JSONObject): Track? {
@@ -600,9 +636,9 @@ object AmcManager {
         val artist = item.optString("artist").ifBlank { "Unknown Artist" }
         val album = item.optString("album", "")
         val coverRel = item.optString("cover_url", "")
-        val coverUrl = if (coverRel.isNotBlank()) "$baseUrl$coverRel&size=512" else ""
+        val coverUrl = buildCoverUrl(baseUrl, coverRel)
         val streamRel = item.optString("stream_url", "")
-        val streamUrl = if (streamRel.isNotBlank()) "$baseUrl$streamRel" else ""
+        val streamUrl = resolveMediaUrl(baseUrl, streamRel)
         val durationMs = item.optLong("duration_ms", 0L)
 
         return Track(

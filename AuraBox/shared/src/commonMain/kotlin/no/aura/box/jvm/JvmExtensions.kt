@@ -227,7 +227,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         else auraCore.syncLike("media", key, enabled, profileId = profileId)
         return result is no.aura.corelink.CoreResult.Ok
     }
-    internal val amp = AmpConnections(env).also { amp ->
+    internal val amp = BoxConnections(env).also { amp ->
         amp.tailnetAddresses = { name, type ->
             val devices = (auraCore.linkDevices() as? no.aura.corelink.CoreResult.Ok)?.data?.get("devices") as? List<*>
             devices.orEmpty().mapNotNull { it as? Map<*, *> }
@@ -235,45 +235,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 .flatMap { (it["addresses"] as? List<*>).orEmpty().filterIsInstance<String>() }
         }
     }
-    internal val amc = AmcConnection(auraCore)
     override fun reloadAuraCoreConnection() = auraCore.reloadPairing()
     internal val simkl = Simkl(env)
-    private val musicSyncWrites = Channel<suspend () -> Unit>(64)
-    private var musicSyncBusy = false
-
-    suspend fun refreshAuraMusicSync() {
-        if (musicProfile != "main") return
-        val server = auraCore.server ?: return
-        if (musicSyncBusy) return
-        musicSyncBusy = true
-        try {
-            val data = (auraCore.syncState() as? no.aura.corelink.CoreResult.Ok)?.data ?: return
-            if (auraCore.server != server || musicProfile != "main") return
-            fun rows(value: Any?) = (value as? List<*>).orEmpty().mapNotNull { it as? Map<*, *> }
-            fun Map<*, *>.str(key: String) = (this[key] as? String).orEmpty()
-            val likes = data["likes"] as? Map<*, *>
-            val tracks = rows(likes?.get("tracks")).mapNotNull { row ->
-                val id = row.str("entity_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
-                AmpTrack(id, row.str("title"), row.str("subtitle"), publicHttps(row.str("image_url")))
-            }
-            val artists = rows(likes?.get("artists")).mapNotNull { row ->
-                val id = row.str("entity_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
-                id to AmpFollowedArtist(row.str("title").ifBlank { id }, publicHttps(row.str("image_url")))
-            }.toMap()
-            ownerAmpLibrary.applySyncedLikes(tracks, artists, server.id)
-            rows(data["playlists"]).filter { it.str("kind") == "music" }.take(50).reversed().forEach { row ->
-                val id = row.str("playlist_id").takeIf(String::isNotBlank) ?: return@forEach
-                val items = rows(row["items"]).sortedBy { (it["sort_order"] as? Number)?.toInt() ?: 0 }.mapNotNull { item ->
-                    val track = item.str("media_id").takeIf(String::isNotBlank) ?: return@mapNotNull null
-                    no.aura.cortex.AuraTrackReference(track, item.str("title"), item.str("subtitle"),
-                        (item["duration_ms"] as? Number)?.toLong() ?: 0L, cover = publicHttps(item.str("image_url")),
-                        album = item.str("album").ifBlank { null })
-                }
-                runCatching { amp.importPlaylist(no.aura.cortex.AuraPlaylistReference(id, row.str("name"), row.str("description"), items), publish = false) }
-            }
-        } finally { musicSyncBusy = false }
-    }
-    internal val spotify = SpotifyImport(env.spotify, amp, env.vault("aura_spotify"))
     private val pluginDevicePrefs = env.prefs("aura_store")
     private val pluginProfiles = PluginProfiles(env.vault("aura_plugins_profiles"), pluginDevicePrefs, env.vault("aura_store"))
     private var pluginProfile by mutableStateOf("p_admin")
@@ -419,96 +382,16 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         }
     }
     internal val servers = MediaServers(env)
-    private val ownerAmpLibrary = AmpLibrary(env.prefs("aura_amp_library"))
-    private val profileMusicLibraries = mutableMapOf("main" to ownerAmpLibrary)
-    private var musicProfile = "main"
-    internal var ampLibrary by mutableStateOf(ownerAmpLibrary)
-        private set
+    private var playbackProfile = "main"
 
-    override fun selectMusicProfile(id: String) {
-        if (musicProfile == id) return
-        val next = profileMusicLibraries.getOrPut(id) { AmpLibrary(env.prefs("aura_amp_library_$id")) }
-        player.selectLibrary(next)
-        amp.selectContentProfile(id)
-        ampLibrary = next
-        musicProfile = id
+    override fun selectPlaybackProfile(id: String) {
+        if (playbackProfile == id) return
+        playbackProfile = id
         quality = storedPlaybackQuality()
         audioLanguage = playbackPrefs.getString("audioLanguage").orEmpty()
         subtitleLanguage = playbackPrefs.getString("subtitleLanguage").orEmpty()
     }
-    internal val player = AmpPlayer(env.audio(), amp, ampLibrary) { track ->
-        track.cast?.let { castUrl(track, it) }
-            ?: track.server?.let { (account, entry) -> servers.open(account, entry) }
-            ?: track.id.takeIf { it.startsWith("amc:") }?.let { amc.streamUrl(it.removePrefix("amc:")) }
-    }.also { amp.player = it }
 
-    init {
-        ampLibrary.onFavoriteChanged = { track, liked ->
-            val session = auraCore.musicSession
-            if (session != null) musicSyncWrites.trySend {
-                if (auraCore.musicSession === session) auraCore.syncLike("track", track.id, liked, track.title, track.artist)
-            }
-        }
-        ampLibrary.onArtistChanged = { key, followed ->
-            val session = auraCore.musicSession
-            if (session != null) musicSyncWrites.trySend {
-                if (auraCore.musicSession === session) auraCore.syncLike("artist", key, followed,
-                    ampLibrary.followedArtists[key]?.name ?: key)
-            }
-        }
-        amp.onPlaylistImported = { list ->
-            val session = auraCore.musicSession
-            if (session != null) musicSyncWrites.trySend {
-                if (auraCore.musicSession === session &&
-                    auraCore.syncMusicPlaylist(list.id, list.title, list.description) is no.aura.corelink.CoreResult.Ok) {
-                    for ((index, track) in list.tracks.withIndex()) {
-                        if (auraCore.musicSession !== session) break
-                        auraCore.syncMusicPlaylistItem(list.id, mapOf("item_id" to "track-$index",
-                            "media_id" to track.id, "title" to track.title, "subtitle" to track.artist,
-                            "duration_ms" to track.durationMs, "album" to track.album, "sort_order" to index))
-                    }
-                }
-            }
-        }
-    }
-
-    /**
-     * AuraPlay v2: open a cast track from its own source with this device's access. Null = not reachable here, and the
-     * player falls back to a Deezer match. Plex/Jellyfin/Emby need the same server signed in here; without a server id
-     * from the sender, only an unambiguous single account of that kind is used.
-     */
-    private suspend fun localCastUrl(senderId: String, ref: String): String? {
-        val cache = env.localCastAudioCache ?: return amp.openCastMedia(senderId, ref)
-        var stream: String? = null
-        return cache.load(senderId, ref) { amp.openCastMedia(senderId, ref).also { stream = it } } ?: stream
-    }
-
-    private suspend fun castUrl(track: AmpTrack, cast: CastRef): String? = runCatching {
-        val ref = cast.ref ?: return@runCatching null
-        when (cast.source) {
-            AuraPlaySource.LOCAL -> cast.senderId?.let { localCastUrl(it, ref) }
-            AuraPlaySource.PLEX, AuraPlaySource.JELLYFIN, AuraPlaySource.EMBY -> {
-                val kind = when (cast.source) {
-                    AuraPlaySource.PLEX -> no.aura.os.v2.mediaserver.ServerKind.PLEX
-                    AuraPlaySource.JELLYFIN -> no.aura.os.v2.mediaserver.ServerKind.JELLYFIN
-                    else -> no.aura.os.v2.mediaserver.ServerKind.EMBY
-                }
-                val candidates = servers.accounts.filter { it.kind == kind }
-                val account = if (cast.server != null) candidates.firstOrNull { it.serverId == cast.server } else candidates.singleOrNull()
-                account?.let {
-                    servers.open(it, no.aura.os.v2.mediaserver.MediaEntry(ref, track.title,
-                        no.aura.os.v2.mediaserver.EntryType.TRACK, artist = track.artist, album = track.album))
-                }
-            }
-            AuraPlaySource.AMC -> if (amc.connected) {
-                amc.streamUrl(ref.removePrefix("amc:"))
-            } else null
-            else -> null
-        }
-    }.getOrElse {
-        if (it is kotlinx.coroutines.CancellationException) throw it
-        null
-    }
     private data class AuraProgress(val request: WatchRequest, val position: Long, val duration: Long, val status: String)
     private val auraProgress = Channel<AuraProgress>(24, kotlinx.coroutines.channels.BufferOverflow.DROP_OLDEST)
     private val watchlistAdds = Channel<TitleRef>(Channel.UNLIMITED)
@@ -519,26 +402,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     // Video plays inside the app's window: the shell draws [Overlay] over the content (or over everything in fullscreen).
     private var video by mutableStateOf<VideoSession?>(null)
     private var preparingVideo by mutableStateOf<WatchRequest?>(null)
-    data class SystemMusicState(val title: String, val artist: String, val playing: Boolean, val positionMs: Long, val durationMs: Long)
-
-    val systemMusicState: SystemMusicState?
-        get() {
-            if (video != null || no.aura.box.VideoActivity.active) return null
-            val track = player.queue.getOrNull(player.index) ?: return null
-            return SystemMusicState(track.title, track.artist, player.playing, player.position(), player.duration())
-        }
-
-    fun systemMusicCommand(command: Int) {
-        if (systemMusicState == null) return
-        when (command) {
-            1 -> player.toggle()
-            2 -> player.next()
-            3 -> player.previous()
-            4 -> player.resume()
-            5 -> player.pause()
-        }
-    }
-
     private data class WatchRequest(
         val ref: TitleRef, val title: String, val year: String?, val season: Int?, val episode: Int?,
         val episodeTitle: String?, val artwork: String?,
@@ -548,55 +411,12 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     private var pendingEpisode by mutableStateOf<WatchRequest?>(null)
     private var playbackNotice by mutableStateOf<String?>(null)
     override var videoExpanded by mutableStateOf(false)
-    internal var ampPlayerMode by mutableStateOf<AmpPlayerMode?>(null)
-    private val screensaverSettings = AmpScreensaverSettings(env.prefs("aura_amp_screensaver"))
-    private var lastInteraction by mutableLongStateOf(0L)
-    override fun noteMusicInteraction() {
-        val now = kotlin.time.Clock.System.now().toEpochMilliseconds()
-        if (now - lastInteraction >= 250L) lastInteraction = now
-    }
-    override val ambientActive get() = ampPlayerMode == AmpPlayerMode.Screensaver
-    override val musicExpanded: Boolean get() = ampPlayerMode != null && video == null
-    override fun closeExpandedMusic() { ampPlayerMode = null }
-
     override val seriesInProgress: Set<String> get() =
         simkl.progress.mapNotNull { it.ref?.takeIf { ref -> ref.type == MediaType.TV }?.key }.toSet()
-    override val followedMusicArtists: Set<String> get() = ampLibrary.followed
-    internal var ampArtistRequest by mutableStateOf<String?>(null)
-    override fun openMusicAlert(artistKey: String) { ampArtistRequest = artistKey }
     override fun receiveRemoteVideo(play: ((no.aura.box.RemoteVideo) -> Unit)?) { amp.onVideoPlay = play }
-    internal var ampPlaylistRequest by mutableStateOf<String?>(null)
-    override fun openMusicPlaylist(id: String) { ampPlaylistRequest = id }
-    override val homeMusicPlaylists: List<no.aura.box.HomeMusicPlaylist> get() =
-        amp.playlists.map { playlist ->
-            no.aura.box.HomeMusicPlaylist(playlist.id, playlist.title, playlist.tracks.firstNotNullOfOrNull { it.cover })
-        }
-    override suspend fun musicReleaseAlerts(from: String, through: String): List<no.aura.box.ReleaseAlert> =
-        followedMusicArtists.chunked(4).flatMap { keys -> kotlinx.coroutines.coroutineScope {
-            keys.map { key -> async {
-                val artist = if (key.startsWith("deezer:")) {
-                    deezerArtist(key.removePrefix("deezer:"))
-                } else {
-                    val name = ampLibrary.followedArtists[key]?.name
-                        ?: key.takeIf { it.startsWith("name:") }?.removePrefix("name:")
-                    name?.let { deezerSearchArtists(it).firstOrNull { result -> result.name.equals(it, ignoreCase = true) } }
-                } ?: return@async emptyList()
-                deezerArtistAlbums(artist.id, artist.name).mapNotNull { album ->
-                    val date = album.date?.takeIf { it in from..through } ?: return@mapNotNull null
-                    val kind = when (album.type.lowercase()) {
-                        "single" -> t("New single")
-                        "ep" -> t("New EP")
-                        else -> t("New album")
-                    }
-                    no.aura.box.ReleaseAlert("deezer-release:${album.id}", album.title, "${artist.name} · $kind", date, artistKey = artist.id)
-                }
-            } }.awaitAll()
-        }.flatten() }
-
-    /**
-     * Built-in Tailscale through AuraCore: AuraCore returns its tailnet address and a one-time device key.
-     * Returns null when connected, or a short reason. With [onlyIfNew] nothing happens once a tailnet is saved.
-     */
+    override fun receiveRemoteVideoQueue(enqueue: ((no.aura.box.RemoteVideo, (Boolean) -> Unit) -> Unit)?) {
+        amp.onVideoQueue = enqueue
+    }
     private suspend fun joinTailnetViaCore(onlyIfNew: Boolean): String? {
         val tailnet = env.tailnet?.takeIf { it.available } ?: return null
         if (tailnet.connectedAddress != null || (onlyIfNew && tailnet.configured)) return null
@@ -611,13 +431,13 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         return if (tailnet.join(address, key, home, answer.data["hostname"] as? String)) null else t("Tailscale could not connect.")
     }
 
-    internal fun playVideo(session: VideoSession) { player.pause(); videoExpanded = true; video = session }
+    internal fun playVideo(session: VideoSession) { videoExpanded = true; video = session }
     internal fun playVideo(url: String, title: String, label: String = title) = playVideo(
         VideoSession(title, listOf(VideoSource(label, "", "") { url }),
             audioLanguage = audioLanguage.ifBlank { null }, subtitleLanguage = subtitleLanguage.ifBlank { null })
     )
 
-    private val playbackPrefs get() = env.prefs(if (musicProfile == "main") "aura_playback" else "aura_playback_$musicProfile")
+    private val playbackPrefs get() = env.prefs(if (playbackProfile == "main") "aura_playback" else "aura_playback_$playbackProfile")
 
     private fun storedPlaybackQuality() =
         PlaybackQuality.entries.firstOrNull { it.name == playbackPrefs.getString("quality") } ?: PlaybackQuality.HIGHEST
@@ -633,13 +453,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             val session = video
             if (session != null) key(session) {
                 env.VideoPlayer(session, videoExpanded, { videoExpanded = it }) { video = null; videoExpanded = false }
-            }
-            if (session == null) ampPlayerMode?.let { mode ->
-                DisposableEffect(env) {
-                    env.setMusicFullscreen(true)
-                    onDispose { env.setMusicFullscreen(false) }
-                }
-                AmpFullscreenPlayer(player, mode, env, screensaverSettings, onModeChange = { ampPlayerMode = it })
             }
             preparingVideo?.let { request ->
                 VideoLoadingSplash("AuraBox", request.artwork)
@@ -657,10 +470,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override fun closeProfilePlayback() {
         video = null
         videoExpanded = false
-        ampPlayerMode = null
         playbackNotice = null
         pendingEpisode = null
-        player.pause()
     }
 
     override fun playEpisode(ref: TitleRef, title: String, year: String?, season: Int, episode: Int, episodeTitle: String?, artwork: String?, history: KeyValueStore?, syncSimkl: Boolean, auraProfile: String) {
@@ -703,9 +514,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 if (raw == null || id != "p_admin") raw else {
                     val archive = JSONObject(raw)
                     val data = archive.optJSONObject("data") ?: JSONObject()
-                    data.put("music-playlists", amp.localPlaylistsSnapshot())
-                    data.put("music-favorites", ownerAmpLibrary.localFavoritesSnapshot())
-                    data.put("music-artists", ownerAmpLibrary.localArtistsSnapshot())
                     data.put("playback-quality", quality.name)
                     data.put("audio-language", audioLanguage)
                     data.put("subtitle-language", subtitleLanguage)
@@ -727,8 +535,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 if (applied) restorePluginArchive(id, archive)
                 if (applied && id == "p_admin") {
                     val data = JSONObject(archive).optJSONObject("data")
-                    (data?.opt("music-playlists") as? String)?.let(amp::restoreLocalPlaylists)
-                    ownerAmpLibrary.restoreLocalMusic(data?.opt("music-favorites") as? String, data?.opt("music-artists") as? String)
                     PlaybackQuality.entries.firstOrNull { it.name == data?.optString("playback-quality") }?.let(::chooseQuality)
                     (data?.opt("audio-language") as? String)?.takeIf(::validPlaybackLanguage)?.let {
                         audioLanguage = it
@@ -786,8 +592,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 .put("id", source.id).put("address", source.address).put("code", address)
                 .put("tls_pin", auraCore.serverFingerprint).toString() else null)
             .put("simkl", env.simklTokens.get(ServerProfile))
-            .put("deezer", amp.arl())
-            .put("spotify", spotify.sessionSnapshot())
             .put("servers", env.mediaAccounts.load(ServerProfile).takeIf { it.isNotEmpty() }
                 ?.let(no.aura.os.v2.mediaserver.AccountCodec::encode))
             .toString()
@@ -833,8 +637,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                 !keys.optString("refresh_token").startsWith("simkl_rt_") || keys.optLong("expires_at") <= 0) false
             else connect?.invoke(token) ?: simkl.connect(token)
         }
-        apply("deezer") { amp.saveArl(it) }
-        apply("spotify") { spotify.restoreSession(it) }
         apply("servers") { accounts ->
             val incoming = runCatching { no.aura.os.v2.mediaserver.AccountCodec.decode(accounts) }.getOrDefault(emptyList())
             if (incoming.isEmpty()) false else {
@@ -854,30 +656,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     }
 
     @Composable
-    override fun AmbientSettings() = AmbientSettingsPanel(screensaverSettings)
-
-    @Composable
-    override fun Startup(ampEnabled: Boolean, receiveAuraPlay: Boolean) {
+    override fun Startup(receiveAuraPlay: Boolean) {
         env.RemoteHost()
-        // Ambient mode: starts after [autoMinutes] without interaction — while AuraAmp plays, or anywhere in AuraBox —
-        // but never while a video is on screen (AuraBox's own player or the TV's film/series player).
-        val videoOnScreen = video != null || no.aura.box.VideoActivity.active
-        LaunchedEffect(ampEnabled, player.playing, screensaverSettings.autoMinutes, screensaverSettings.scope,
-            lastInteraction, ampPlayerMode, videoOnScreen) {
-            val minutes = screensaverSettings.autoMinutes
-            val wanted = when (screensaverSettings.scope) {
-                AmbientScope.OFF -> false
-                AmbientScope.AMP -> ampEnabled && player.playing
-                AmbientScope.SYSTEM -> true
-            }
-            if (wanted && minutes > 0 && ampPlayerMode != AmpPlayerMode.Screensaver && !videoOnScreen) {
-                delay(minutes * 60_000L)
-                ampPlayerMode = AmpPlayerMode.Screensaver
-            }
-        }
-        LaunchedEffect(videoOnScreen) {
-            if (videoOnScreen && ampPlayerMode == AmpPlayerMode.Screensaver) ampPlayerMode = null
-        }
         LaunchedEffect(Unit) { env.startAuraTailnet() }
         // Built-in Tailscale: once paired, ask AuraCore for a way in (it hands out a one-time device key).
         LaunchedEffect(auraCore.server?.id) { if (auraCore.server != null) joinTailnetViaCore(onlyIfNew = true) }
@@ -903,19 +683,12 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             }
         }
         LaunchedEffect(Unit) { servers.refresh() }
-        LaunchedEffect(Unit) { for (write in musicSyncWrites) write() }
-        LaunchedEffect(ampEnabled, auraCore.server) {
-            while (ampEnabled && auraCore.server != null) { refreshAuraMusicSync(); delay(120_000) }
-        }
         LaunchedEffect(Unit) { simkl.sendPlaybackUpdates() }
         LaunchedEffect(simkl.connected) {
             while (simkl.connected) { simkl.sync(); delay(120_000) }
         }
-        // AuraConnect: listen for paired phones (AuraAmp / AuraMusicEngine) once it has been switched on.
-        LaunchedEffect(ampEnabled, receiveAuraPlay, env.hasLocalNetworkAccess) {
-            if (!env.hasLocalNetworkAccess) return@LaunchedEffect
-            if (ampEnabled || receiveAuraPlay) amp.start(showCode = false)
-            else { if (!amp.localProfileSync.enabled) amp.stop(); player.pause() }
+        LaunchedEffect(receiveAuraPlay, env.hasLocalNetworkAccess) {
+            if (env.hasLocalNetworkAccess && (receiveAuraPlay || amp.wasEnabled)) amp.start(showCode = false)
         }
         LaunchedEffect(Unit) {
             for ((request, position, duration, status) in auraProgress) {
@@ -931,33 +704,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             playbackNotice = startVideo(request)
             if (pendingEpisode == request) pendingEpisode = null
         }
-        DisposableEffect(Unit) { onDispose { amp.stop(); player.release() } }
-        LaunchedEffect(amc.connection, ampEnabled) {
-            amc.reset()
-            if (ampEnabled && amc.connected) { amc.refresh(); amc.refreshMusicState(); amc.events() }
-        }
-        LaunchedEffect(player.request) { if (player.request > 0) player.load(player.request) }
-        val cache = env.localCastAudioCache
-        val upcoming = player.queue.drop((player.index + 1).coerceAtLeast(0)).take(2)
-        LaunchedEffect(player.request, player.remote, player.playing, upcoming) {
-            if (cache == null || player.remote != null || !player.playing) return@LaunchedEffect
-            for (track in upcoming) {
-                val cast = track.cast?.takeIf { it.source == AuraPlaySource.LOCAL } ?: continue
-                castUrl(track, cast)
-            }
-        }
-        LaunchedEffect(player.advance) { if (player.advance > 0) player.next(automatic = true) }
+        DisposableEffect(Unit) { onDispose { amp.stop() } }
     }
-
-    // ---- AuraAmp -----------------------------------------------------------------
-
-    @Composable override fun MusicSidebar() = AmpSidebar(this)
-
-    @Composable override fun MusicPlaybackAccounting() =
-        no.aura.box.RecordPlayback(player.playing, no.aura.box.PlaybackMedium.Music)
-
-    @Composable
-    override fun MusicPage(openSettings: () -> Unit, query: String) = AmpPage(this, openSettings, query)
 
     @Composable
     override fun ServersPage(open: (TmdbTitle) -> Unit, openSettings: () -> Unit) = ServersPage(this, open, openSettings)
@@ -1017,7 +765,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                     series && season != null && episode != null -> "${no.aura.box.t("Watch")} S${season}E${episode}"
                     else -> no.aura.box.t("Watch")
                 }
-                Pill(label, Icons.Outlined.PlayArrow, primary = true, logo = no.aura.box.mediaServerLogo(preferredServer)) {
+                Pill(label, Icons.Outlined.PlayArrow, playback = true, logo = no.aura.box.mediaServerLogo(preferredServer)) {
                     if (!loading) scope.launch {
                         loading = true
                         note = null
@@ -1276,7 +1024,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     // ---- Innstillinger -----------------------------------------------------------
 
     @Composable
-    override fun SettingsSections(ampEnabled: Boolean, section: no.aura.box.AuraIntegrationSection) {
+    override fun SettingsSections(section: no.aura.box.AuraIntegrationSection) {
         if (section == no.aura.box.AuraIntegrationSection.Core) {
             Card("AuraCore") {
                 no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore)
@@ -1286,17 +1034,11 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         }
         if (section == no.aura.box.AuraIntegrationSection.Connect) {
             Card("AuraConnect") { AuraConnectSettings() }
-            Card("AuraMusic Engine · AuraMusic Companion") { AmcSettings() }
-            if (ampEnabled) Card(t("Ambient mode")) { AmbientSettingsPanel(screensaverSettings) }
             return
         }
         if (section == no.aura.box.AuraIntegrationSection.Connections) {
             Card(t("Media servers (Plex, Jellyfin, Emby)")) { ServerSettings(this@JvmExtensions) }
             Card("SIMKL") { SimklSettings() }
-            if (ampEnabled) {
-                Card(t("Deezer ARL (Eclipse)")) { DeezerArlSettings() }
-                Card(t("Spotify import")) { SpotifySettings() }
-            }
             return
         }
         Card(no.aura.box.t("Playback")) {
@@ -1319,15 +1061,6 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             }
         }
 
-    }
-
-    @Composable
-    override fun MusicSettings() {
-        Card(t("Ambient mode")) { AmbientSettingsPanel(screensaverSettings) }
-        Card(t("AuraConnect (AuraAmp on your phone)")) { AuraConnectSettings() }
-        Card(t("AuraMusic Companion (AMC)")) { AmcSettings() }
-        Card(t("Deezer ARL (Eclipse)")) { DeezerArlSettings() }
-        Card(t("Spotify import")) { SpotifySettings() }
     }
 
     @Composable
@@ -1397,30 +1130,16 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     }
 
     @Composable
-    private fun AmcSettings() {
-        val scope = rememberCoroutineScope()
-        if (amc.connected) {
-            Text(t("Connected to %s", amc.serverName ?: "AuraCore"), color = Color.LightGray)
-            Pill(t("Refresh library")) { scope.launch { amc.refresh(); amc.refreshMusicState() } }
-        } else {
-            Text(t("Pair AuraCore through AuraConnect in Settings to use the AMC library."), color = Color.LightGray)
-        }
-        amc.message?.let { Text(it, color = Color.LightGray) }
-    }
-
-    @Composable
     private fun AuraConnectSettings() {
         val scope = rememberCoroutineScope()
-        var sendTo by remember { mutableStateOf<AuraConnect.PairedDevice?>(null) }
         DisposableEffect(amp) { onDispose { if (amp.pairing != null) amp.closePairing() } }
         LaunchedEffect(amp.pairing) { if (amp.pairing != null) { delay(120_000); amp.closePairing() } }
-        LaunchedEffect(Unit) { while (true) { amp.refreshDevices(); amp.expireArlWindow(); delay(1500) } }
-        Text("Motta spillelister, fjernstyring og Deezer ARL fra AuraAmp (AuraMusicEngine) på telefonen.", color = Color.LightGray, fontSize = 13.sp)
+        LaunchedEffect(Unit) { while (true) { amp.refreshDevices(); delay(1500) } }
+        Text(t("Pair another device for AuraSync or TV remote control."), color = Color.LightGray, fontSize = 13.sp)
         amp.request?.let { phone ->
-            Text(t("Allow %s to send playlists?", phone))
+            Text(t("%s wants to connect", phone))
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Pill(t("Allow")) { amp.decide(true) }
-                Pill(t("Allow and receive Deezer ARL")) { amp.decide(true, receiveArl = true) }
                 Pill(t("Decline")) { amp.decide(false) }
             }
         } ?: amp.pairing?.let { pairing ->
@@ -1434,56 +1153,9 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         } ?: Pill(t("Connect phone"), primary = true) { scope.launch { amp.start(showCode = true) } }
         amp.devices.forEach { phone ->
             Text(phone.name, fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(t("Receive Deezer ARL"), primary = amp.credentialDevice == phone.deviceId) { amp.allowArlFrom(phone) }
-                if (amp.arlConfigured) Pill(t("Send Deezer ARL")) { sendTo = phone }
-                Pill(t("Remove device")) { amp.forget(phone.deviceId) }
-            }
+            Pill(t("Remove device")) { amp.forget(phone.deviceId) }
         }
         amp.message?.let { Text(it, color = Color.LightGray) }
-        sendTo?.let { phone ->
-            AlertDialog(onDismissRequest = { sendTo = null }, title = { Text(t("Send the Deezer ARL to %s?", phone.name)) },
-                text = { Text("Koden gir tilgang til Deezer-kontoen din.") },
-                confirmButton = { Pill(t("Send")) { amp.sendArlTo(phone); sendTo = null } },
-                dismissButton = { Pill(t("Cancel")) { sendTo = null } })
-        }
-    }
-
-    @Composable
-    private fun DeezerArlSettings() {
-        var editing by remember { mutableStateOf(false) }
-        var token by remember { mutableStateOf("") }
-        var message by remember { mutableStateOf<String?>(null) }
-        Text(if (amp.arlConfigured) t("ARL saved · Eclipse") else t("No Deezer ARL saved"), color = Color.LightGray)
-        if (editing) {
-            Field(t("Deezer ARL"), token, { token = it.take(256) }, secret = true)
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Pill(t("Save")) { if (amp.saveArl(token)) { token = ""; editing = false; message = null } else message = t("Check that the ARL code is complete.") }
-                Pill(t("Cancel")) { token = ""; editing = false; message = null }
-            }
-        } else Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            Pill(if (amp.arlConfigured) t("Change ARL") else t("Add ARL")) { editing = true }
-            if (amp.arlConfigured) Pill(t("Remove ARL")) { amp.clearArl(); message = null }
-        }
-        message?.let { Text(it, color = Color.LightGray) }
-    }
-
-    @Composable
-    private fun SpotifySettings() {
-        val scope = rememberCoroutineScope()
-        Text("Importer spillelister fra Spotify til AuraAmp (innlogging med PKCE, ingen hemmelig nøkkel).", color = Color.LightGray, fontSize = 13.sp)
-        if (!spotify.configured) Text("Spotify er ikke konfigurert i dette bygget (SPOTIFY_CLIENT_ID).", color = Color.LightGray)
-        else Pill(if (spotify.busy) t("Waiting for Spotify …") else if (spotify.connected) t("Reload playlists") else t("Sign in with Spotify"), primary = !spotify.connected) {
-            if (!spotify.busy) scope.launch { spotify.login() }
-        }
-        spotify.playlists.forEach { list ->
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                AsyncImage(list.image, null, Modifier.size(40.dp).clip(RoundedCornerShape(6.dp)).background(Night), contentScale = ContentScale.Crop)
-                Column(Modifier.weight(1f)) { Text(list.name, maxLines = 1, overflow = TextOverflow.Ellipsis); Text(t("%s tracks", list.tracks), color = Color.LightGray, fontSize = 12.sp) }
-                Pill(if (amp.playlists.any { it.id == "spotify:${list.id}" }) t("Import again") else t("Import")) { scope.launch { spotify.import(list) } }
-            }
-        }
-        spotify.message?.let { Text(it, color = Color.LightGray) }
     }
 }
 

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/big"
 	"slices"
+	"strings"
 	"sync"
 	"time"
 
@@ -91,6 +92,10 @@ func (m *DeviceManager) CancelCodes() {
 
 // ClaimCode verifies a 6-digit code and issues a permanent device Bearer token.
 func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string) (token string, dev config.Device, err error) {
+	if deviceID == "" || len(deviceID) > 128 || strings.TrimSpace(deviceID) != deviceID ||
+		strings.EqualFold(deviceID, "admin") || strings.EqualFold(deviceID, "connect-admin") {
+		return "", config.Device{}, ErrBadDevice
+	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
 
@@ -153,7 +158,7 @@ func (m *DeviceManager) AuthenticateToken(token string) (config.Device, bool) {
 	hash := HashToken(token)
 	cfg := m.store.Get()
 	for _, dev := range cfg.Devices {
-		if dev.TokenHash == hash {
+		if dev.ID != "" && dev.TokenHash == hash {
 			return dev, true
 		}
 	}

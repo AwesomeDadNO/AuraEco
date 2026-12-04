@@ -44,7 +44,7 @@ private data class VideoTrack(val group: Tracks.Group?, val index: Int, val labe
 internal fun VideoControls(player: Player, selection: PlaySelection, streams: List<UltraStream>, sourceIndex: Int,
     selectSource: (Int) -> Unit, close: () -> Unit, nextEpisode: (() -> Unit)?,
     certification: String? = null, descriptors: List<String> = emptyList(),
-    hasFrame: Boolean,
+    hasFrame: Boolean, openQueue: (() -> Unit)? = null,
     separateWindow: Boolean,
     resizeMode: Int = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT,
     onSelectResizeMode: ((Int) -> Unit)? = null) {
@@ -75,7 +75,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         onDispose { player.removeListener(listener) }
     }
     val showCertification = !certification.isNullOrBlank() && time < 20_000L
-    val needsPosition = shown || showCertification
+    val needsPosition = shown || showCertification || nextEpisode != null
     LaunchedEffect(player, needsPosition) {
         if (!needsPosition) return@LaunchedEffect
         while (true) {
@@ -84,7 +84,10 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
             delay(250)
         }
     }
-    val autoHide = shouldAutoHideVideoControls(playWhenReady, playbackState, optionsOpen, hasFrame)
+    val nextFocus = remember { FocusRequester() }
+    val showNext = no.aura.box.ui.rememberNextEpisodeCue(selection, time, duration, nextEpisode != null && hasFrame)
+    LaunchedEffect(showNext) { if (showNext) shown = true }
+    val autoHide = shouldAutoHideVideoControls(playWhenReady, playbackState, optionsOpen || showNext, hasFrame)
     LaunchedEffect(autoHide, shown, interaction) {
         if (autoHide && shown) { delay(10_000L); shown = false }
     }
@@ -176,10 +179,11 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         }
     }
     val controls: @Composable () -> Unit = {
-        LaunchedEffect(play) {
+        LaunchedEffect(showNext) {
             withFrameNanos { }
-            play.requestFocus()
+            if (showNext) nextFocus.requestFocus() else play.requestFocus()
         }
+        Box(Modifier.fillMaxSize()) {
         VideoPlayerControls(
             title = selection.title, subtitle = selection.episode?.let { "S${selection.season} · E$it" }, artwork = selection.artwork,
             positionMs = time, durationMs = duration, playing = playing,
@@ -204,9 +208,12 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
                 }
                 interaction++
             },
-            close = close, nextEpisode = nextEpisode, playButtonModifier = Modifier.focusRequester(play),
+            close = close, nextEpisode = nextEpisode, openQueue = openQueue, playButtonModifier = Modifier.focusRequester(play),
             onOptionsChanged = { optionsOpen = it },
         )
+        no.aura.box.ui.EpisodeActionButtons(time, duration, emptyList(), ::seek, nextEpisode.takeIf { showNext },
+            Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 22.dp), Modifier.focusRequester(nextFocus))
+        }
     }
     Box(Modifier.fillMaxSize().onPreviewKeyEvent(handleKey)) {
         VideoCertification(certification, descriptors, time, Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))

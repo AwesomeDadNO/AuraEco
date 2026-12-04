@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -23,14 +24,20 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
+import androidx.compose.material.icons.automirrored.rounded.QueueMusic
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.rounded.CastConnected
-import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Equalizer
+import androidx.compose.material.icons.rounded.Favorite
+import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
-import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -93,6 +100,19 @@ fun PlayerBottomBar(
     positionMs: Long = 0L,
     durationMs: Long = 0L,
     audioFormatLabel: String = "",
+    onToggleLikeCurrent: () -> Unit = {},
+    onToggleEqualizer: () -> Unit = {},
+    isEqualizerActive: Boolean = false,
+    isEqualizerOpen: Boolean = false,
+    onToggleQuickPlaylistPicker: () -> Unit = {},
+    isPlaylistPickerOpen: Boolean = false,
+    onToggleQueuePanel: () -> Unit = {},
+    isQueueOpen: Boolean = false,
+    volume: Float = 0.85f,
+    isMuted: Boolean = false,
+    onSetVolume: (Float) -> Unit = {},
+    onToggleMute: () -> Unit = {},
+    onClickArtist: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
     val totalSec = if (durationMs > 0L) (durationMs / 1000L).toInt() else track.durationSec
@@ -105,7 +125,7 @@ fun PlayerBottomBar(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .height(82.dp)
+            .height(if (isTvMode) 62.dp else 82.dp)
             .background(
                 Brush.verticalGradient(
                     colors = listOf(
@@ -127,12 +147,12 @@ fun PlayerBottomBar(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f)
-                .padding(horizontal = 20.dp),
+                .padding(horizontal = if (isTvMode) 14.dp else 20.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             // Left: Square cover + track title & artist
             Row(
-                modifier = Modifier.weight(0.30f),
+                modifier = Modifier.weight(if (isTvMode) 0.30f else 0.28f),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 AuraArtworkImage(
@@ -140,20 +160,21 @@ fun PlayerBottomBar(
                     palette = track.artwork,
                     contentDescription = track.title,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(if (isTvMode) 38.dp else 48.dp)
                         .clip(RoundedCornerShape(6.dp)),
                 )
-                Spacer(Modifier.width(13.dp))
-                Column(modifier = Modifier.weight(1f)) {
+                Spacer(Modifier.width(if (isTvMode) 10.dp else 13.dp))
+                Column(modifier = Modifier.weight(1f, fill = false)) {
                     Text(
                         text = track.title,
                         color = AuraColors.TextPrimary,
-                        fontSize = 14.sp,
+                        fontSize = if (isTvMode) 12.5.sp else 14.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
                     )
-                    Spacer(Modifier.height(2.dp))
+                    Spacer(Modifier.height(1.dp))
                     val subtitle = if (audioFormatLabel.isNotBlank()) {
                         "${track.artist}  •  $audioFormatLabel"
                     } else {
@@ -162,43 +183,62 @@ fun PlayerBottomBar(
                     Text(
                         text = subtitle,
                         color = AuraColors.TextSecondary,
-                        fontSize = 12.sp,
+                        fontSize = if (isTvMode) 10.5.sp else 12.sp,
                         maxLines = 1,
+                        softWrap = false,
                         overflow = TextOverflow.Ellipsis,
+                        modifier = if (isTvMode) Modifier else Modifier.clickable { onClickArtist(track.artist) },
                     )
                 }
+                Spacer(Modifier.width(6.dp))
+                // Like heart right beside track title & artist on the left side (non-D-pad focusable on TV)
+                TransportIconButton(
+                    icon = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                    contentDescription = if (track.isLiked) "Fjern lik" else "Lik låt",
+                    isActive = track.isLiked,
+                    iconSize = if (isTvMode) 16.dp else 18.dp,
+                    allowFocus = !isTvMode,
+                    onClick = onToggleLikeCurrent,
+                    modifier = Modifier.focusProperties { up = contentFocusRequester },
+                )
             }
 
             // Center: Transport controls with circular ScrobblerPlayButton + seek bar
+            // On TV: strictly 3 D-pad focus stops: [Previous] <-> [Play/Pause] <-> [Next]
             Column(
-                modifier = Modifier.weight(0.42f),
+                modifier = Modifier.weight(if (isTvMode) 0.42f else 0.38f),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center,
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isTvMode) 10.dp else 12.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TransportIconButton(
-                        icon = Icons.Rounded.Shuffle,
-                        contentDescription = "Tilfeldig",
-                        isActive = isShuffle,
-                        onClick = onToggleShuffle,
-                        modifier = Modifier.focusProperties { up = contentFocusRequester },
-                    )
+                    if (!isTvMode) {
+                        TransportIconButton(
+                            icon = Icons.Rounded.Shuffle,
+                            contentDescription = "Tilfeldig",
+                            isActive = isShuffle,
+                            onClick = onToggleShuffle,
+                            modifier = Modifier.focusProperties { up = contentFocusRequester },
+                        )
+                    }
                     TransportIconButton(
                         icon = Icons.Rounded.SkipPrevious,
                         contentDescription = "Forrige spor",
                         isActive = false,
-                        iconSize = 22.dp,
+                        iconSize = if (isTvMode) 20.dp else 22.dp,
                         onClick = onPrevious,
-                        modifier = Modifier.focusProperties { up = contentFocusRequester },
+                        modifier = Modifier.focusProperties {
+                            up = contentFocusRequester
+                            if (isTvMode) right = dockPlayFocusRequester
+                        },
                     )
                     ScrobblerPlayButton(
                         isPlaying = isPlaying,
                         progress = progress,
                         onToggle = onTogglePlay,
-                        size = 44.dp,
+                        size = if (isTvMode) 36.dp else 44.dp,
                         modifier = Modifier
                             .focusRequester(dockPlayFocusRequester)
                             .focusProperties { up = contentFocusRequester },
@@ -207,36 +247,43 @@ fun PlayerBottomBar(
                         icon = Icons.Rounded.SkipNext,
                         contentDescription = "Neste spor",
                         isActive = false,
-                        iconSize = 22.dp,
+                        iconSize = if (isTvMode) 20.dp else 22.dp,
                         onClick = onNext,
-                        modifier = Modifier.focusProperties { up = contentFocusRequester },
+                        modifier = Modifier.focusProperties {
+                            up = contentFocusRequester
+                            if (isTvMode) left = dockPlayFocusRequester
+                        },
                     )
-                    TransportIconButton(
-                        icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                        contentDescription = "Gjenta",
-                        isActive = repeatMode != RepeatMode.OFF,
-                        onClick = onCycleRepeat,
-                        modifier = Modifier.focusProperties { up = contentFocusRequester },
-                    )
+                    if (!isTvMode) {
+                        TransportIconButton(
+                            icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = "Gjenta",
+                            isActive = repeatMode != RepeatMode.OFF,
+                            onClick = onCycleRepeat,
+                            modifier = Modifier.focusProperties { up = contentFocusRequester },
+                        )
+                    }
                 }
 
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(if (isTvMode) 3.dp else 6.dp))
 
                 // Sleek interactive timeline synced with the circular scrobbler ring
                 Row(
-                    modifier = Modifier.fillMaxWidth(0.84f),
+                    modifier = Modifier.fillMaxWidth(0.86f),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
                         text = formatDuration(currentSec),
                         color = AuraColors.TextSecondary,
-                        fontSize = 10.5.sp,
+                        fontSize = if (isTvMode) 9.5.sp else 10.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(10.dp)
+                            .height(if (isTvMode) 8.dp else 10.dp)
                             .pointerInput(Unit) {
                                 detectTapGestures { offset ->
                                     if (size.width > 0) {
@@ -264,32 +311,76 @@ fun PlayerBottomBar(
                     Text(
                         text = formatDuration(totalSec),
                         color = AuraColors.TextSecondary,
-                        fontSize = 10.5.sp,
+                        fontSize = if (isTvMode) 9.5.sp else 10.5.sp,
+                        maxLines = 1,
+                        softWrap = false,
                     )
                 }
             }
 
-            // Right: Output device picker (Sonos / DAC) + Desktop/TV mode toggle
+            // Right: Desktop Volume Rocker + Equalizer, Add to Playlist, Queue, and Output/Cast controls
+            // On TV: non-focusable status icons so D-pad stays strictly locked to [Prev <-> Play <-> Next]
             Row(
-                modifier = Modifier.weight(0.28f),
-                horizontalArrangement = Arrangement.End,
+                modifier = Modifier.weight(if (isTvMode) 0.28f else 0.34f),
+                horizontalArrangement = Arrangement.spacedBy(if (isTvMode) 4.dp else 6.dp, Alignment.End),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutputChipButton(
-                    icon = if (isTvMode) Icons.Rounded.Tv else Icons.Rounded.DesktopWindows,
-                    label = if (isTvMode) "TV" else "Desktop",
-                    isAccent = isTvMode,
-                    onClick = onToggleTvMode,
+                if (!isTvMode) {
+                    DesktopVolumeRocker(
+                        volume = volume,
+                        isMuted = isMuted,
+                        onSetVolume = onSetVolume,
+                        onToggleMute = onToggleMute,
+                    )
+                    Spacer(Modifier.width(4.dp))
+                }
+                TransportIconButton(
+                    icon = Icons.Rounded.Equalizer,
+                    contentDescription = "Equalizer (EQ)",
+                    isActive = isEqualizerOpen || isEqualizerActive,
+                    iconSize = if (isTvMode) 18.dp else 20.dp,
+                    allowFocus = !isTvMode,
+                    onClick = onToggleEqualizer,
                     modifier = Modifier.focusProperties { up = contentFocusRequester },
                 )
-                Spacer(Modifier.width(8.dp))
-                OutputChipButton(
-                    icon = Icons.Rounded.CastConnected,
-                    label = activeOutput.name,
-                    isAccent = true,
-                    onClick = onToggleOutputPicker,
+                TransportIconButton(
+                    icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
+                    contentDescription = "Legg til i spilleliste",
+                    isActive = isPlaylistPickerOpen,
+                    iconSize = if (isTvMode) 18.dp else 21.dp,
+                    allowFocus = !isTvMode,
+                    onClick = onToggleQuickPlaylistPicker,
                     modifier = Modifier.focusProperties { up = contentFocusRequester },
                 )
+                TransportIconButton(
+                    icon = Icons.AutoMirrored.Rounded.QueueMusic,
+                    contentDescription = "Vis kø",
+                    isActive = isQueueOpen,
+                    iconSize = if (isTvMode) 18.dp else 21.dp,
+                    allowFocus = !isTvMode,
+                    onClick = onToggleQueuePanel,
+                    modifier = Modifier.focusProperties { up = contentFocusRequester },
+                )
+                if (activeOutput.isRemoteAuraPlay) {
+                    OutputChipButton(
+                        icon = Icons.Rounded.CastConnected,
+                        label = activeOutput.name,
+                        isAccent = true,
+                        allowFocus = !isTvMode,
+                        onClick = onToggleOutputPicker,
+                        modifier = Modifier.focusProperties { up = contentFocusRequester },
+                    )
+                } else {
+                    TransportIconButton(
+                        icon = Icons.Rounded.CastConnected,
+                        contentDescription = "Spiller på (${activeOutput.name})",
+                        isActive = false,
+                        iconSize = if (isTvMode) 18.dp else 20.dp,
+                        allowFocus = !isTvMode,
+                        onClick = onToggleOutputPicker,
+                        modifier = Modifier.focusProperties { up = contentFocusRequester },
+                    )
+                }
             }
         }
     }
@@ -303,6 +394,7 @@ private fun TransportIconButton(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     iconSize: androidx.compose.ui.unit.Dp = 19.dp,
+    allowFocus: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -319,20 +411,27 @@ private fun TransportIconButton(
             .size(34.dp)
             .clip(CircleShape)
             .background(if (isFocused) AuraColors.AccentTint else if (isHovered) Color(0x14FFFFFF) else Color.Transparent)
-            .then(if (isFocused) Modifier.border(1.5.dp, AuraColors.Accent, CircleShape) else Modifier)
+            .then(if (isFocused) Modifier.border(2.dp, AuraColors.Accent, CircleShape) else Modifier)
             .hoverable(interactionSource)
-            .focusable(interactionSource = interactionSource)
-            .onKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                ) {
-                    onClick()
-                    true
+            .then(
+                if (allowFocus) {
+                    Modifier
+                        .focusable(interactionSource = interactionSource)
+                        .onKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp &&
+                                (event.key == Key.Enter || event.key == Key.DirectionCenter || event.key == Key.NumPadEnter)
+                            ) {
+                                onClick()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 } else {
-                    false
+                    Modifier.clickable(onClick = onClick)
                 }
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick),
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
@@ -351,6 +450,7 @@ private fun OutputChipButton(
     isAccent: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    allowFocus: Boolean = true,
 ) {
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
@@ -369,23 +469,30 @@ private fun OutputChipButton(
                 }
             )
             .border(
-                width = if (isFocused) 1.5.dp else 1.dp,
+                width = if (isFocused) 2.dp else 1.dp,
                 color = if (isFocused) AuraColors.Accent else AuraColors.Hairline,
                 shape = shape,
             )
             .hoverable(interactionSource)
-            .focusable(interactionSource = interactionSource)
-            .onKeyEvent { event ->
-                if (event.type == KeyEventType.KeyDown &&
-                    (event.key == Key.Enter || event.key == Key.DirectionCenter)
-                ) {
-                    onClick()
-                    true
+            .then(
+                if (allowFocus) {
+                    Modifier
+                        .focusable(interactionSource = interactionSource)
+                        .onKeyEvent { event ->
+                            if (event.type == KeyEventType.KeyUp &&
+                                (event.key == Key.Enter || event.key == Key.DirectionCenter || event.key == Key.NumPadEnter)
+                            ) {
+                                onClick()
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
                 } else {
-                    false
+                    Modifier.clickable(onClick = onClick)
                 }
-            }
-            .clickable(interactionSource = interactionSource, indication = null, onClick = onClick)
+            )
             .padding(horizontal = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -402,7 +509,84 @@ private fun OutputChipButton(
             fontSize = 12.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
+            softWrap = false,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun DesktopVolumeRocker(
+    volume: Float,
+    isMuted: Boolean,
+    onSetVolume: (Float) -> Unit,
+    onToggleMute: () -> Unit,
+) {
+    val effectiveVol = if (isMuted) 0f else volume.coerceIn(0f, 1f)
+    val volIcon = when {
+        effectiveVol <= 0.001f -> Icons.AutoMirrored.Rounded.VolumeOff
+        effectiveVol < 0.5f -> Icons.AutoMirrored.Rounded.VolumeDown
+        else -> Icons.AutoMirrored.Rounded.VolumeUp
+    }
+    val interactionSource = remember { MutableInteractionSource() }
+    val isHovered by interactionSource.collectIsHoveredAsState()
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(5.dp),
+        modifier = Modifier.hoverable(interactionSource),
+    ) {
+        TransportIconButton(
+            icon = volIcon,
+            contentDescription = if (isMuted) "Skru på lyd" else "Demp lyd",
+            isActive = isMuted,
+            iconSize = 19.dp,
+            onClick = onToggleMute,
+        )
+        Box(
+            modifier = Modifier
+                .width(86.dp)
+                .height(22.dp)
+                .pointerInput(Unit) {
+                    detectTapGestures { offset ->
+                        if (size.width > 0) {
+                            onSetVolume((offset.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                }
+                .pointerInput(Unit) {
+                    detectHorizontalDragGestures { change, _ ->
+                        change.consume()
+                        if (size.width > 0) {
+                            onSetVolume((change.position.x / size.width.toFloat()).coerceIn(0f, 1f))
+                        }
+                    }
+                },
+            contentAlignment = Alignment.CenterStart,
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(if (isHovered) 5.dp else 4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(AuraColors.ProgressTrack)
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth(effectiveVol)
+                    .height(if (isHovered) 5.dp else 4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(if (isMuted) AuraColors.TextMuted else AuraColors.Accent)
+            )
+        }
+        Text(
+            text = "${(effectiveVol * 100f).roundToInt()}%",
+            color = if (isHovered) AuraColors.TextPrimary else AuraColors.TextMuted,
+            fontSize = 10.5.sp,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            softWrap = false,
+            modifier = Modifier.width(30.dp),
         )
     }
 }

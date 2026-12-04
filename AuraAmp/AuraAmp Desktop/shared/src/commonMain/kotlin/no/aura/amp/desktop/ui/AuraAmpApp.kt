@@ -13,22 +13,52 @@ import androidx.compose.ui.Modifier
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import no.aura.amp.desktop.audio.AudioEngine
+import no.aura.amp.desktop.audio.EqualizerStore
+import no.aura.amp.desktop.audio.InMemoryEqualizerStore
 import no.aura.amp.desktop.audio.PlaybackStatus
 import no.aura.amp.desktop.audio.StaticAudioEngine
+import no.aura.amp.desktop.core.ArtistReleaseAlert
 import no.aura.amp.desktop.core.AuraCoreLibraryData
 import no.aura.amp.desktop.core.AuraCoreRepository
-import no.aura.amp.desktop.core.AuraPlayDevice
 import no.aura.amp.desktop.core.AuraPlayGateway
+import no.aura.amp.desktop.core.BrowseGenre
+import no.aura.amp.desktop.core.CatalogGateway
+import no.aura.amp.desktop.core.CatalogSearchResults
 import no.aura.amp.desktop.core.DiscoveredCoreServer
+import no.aura.amp.desktop.core.FollowedArtist
+import no.aura.amp.desktop.core.InMemoryPlaylistStore
+import no.aura.amp.desktop.core.InMemoryTopWidgetStore
+import no.aura.amp.desktop.core.InMemoryUserProfileStore
+import no.aura.amp.desktop.core.LocalAuraPlaybackBridge
 import no.aura.amp.desktop.core.LyricsFetcher
 import no.aura.amp.desktop.core.LyricsResult
+import no.aura.amp.desktop.core.MediaServerKind
+import no.aura.amp.desktop.core.MediaServersGateway
+import no.aura.amp.desktop.core.MusicVideoItem
 import no.aura.amp.desktop.core.NoOpAuraCoreRepository
 import no.aura.amp.desktop.core.NoOpAuraPlayGateway
+import no.aura.amp.desktop.core.NoOpCatalogGateway
 import no.aura.amp.desktop.core.NoOpLyricsFetcher
+import no.aura.amp.desktop.core.NoOpMediaServersGateway
+import no.aura.amp.desktop.core.NoOpSpotifyImportGateway
+import no.aura.amp.desktop.core.PlaylistStore
+import no.aura.amp.desktop.core.PlexPinState
+import no.aura.amp.desktop.core.SpotifyImportGateway
+import no.aura.amp.desktop.core.TopWidgetStore
+import no.aura.amp.desktop.core.TopWidgetType
+import no.aura.amp.desktop.core.UserPlaylist
+import no.aura.amp.desktop.core.UserProfileStore
+import no.aura.amp.desktop.ui.components.ScreensaverWallpaper
+import no.aura.amp.desktop.ui.components.TopWidgetCardData
+import no.aura.amp.desktop.ui.screens.PLAYLIST_LIBRARY
+import no.aura.amp.desktop.ui.screens.PLAYLIST_LIKED
+import no.aura.amp.desktop.ui.screens.defaultFallbackTrendingArtists
+import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.ArtistSummary
 import no.aura.amp.desktop.model.AuraDesktopState
+import no.aura.amp.desktop.model.ContextCardModel
 import no.aura.amp.desktop.model.ContextKind
-import no.aura.amp.desktop.model.DemoCatalog
+import no.aura.amp.desktop.model.HomeRightPane
 import no.aura.amp.desktop.model.ListenerAvatar
 import no.aura.amp.desktop.model.OutputDevice
 import no.aura.amp.desktop.model.RailSection
@@ -38,12 +68,21 @@ import no.aura.amp.desktop.model.paletteForKey
 import no.aura.amp.desktop.theme.AuraAmpDesktopTheme
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.ConfigureAuraImageLoader
+import no.aura.cortex.AuraFollowedArtistWire
+import no.aura.cortex.AuraPlaylistReference
+import no.aura.cortex.AuraProfileBundle
+import no.aura.cortex.AuraTrackReference
+import no.aura.cortex.canonicalSyncProfileId
 
 /**
  * Shared root composable for AuraAmp Desktop & TV.
  *
- * Drives all playback progress directly from [AudioEngine] (or live [AuraPlayGateway] remote state
- * when casting to an AuraBox TV) — with zero simulated timers.
+ * Connects:
+ *  - Real [AudioEngine] (libVLC on Desktop) — zero simulated timers
+ *  - Deezer API + Eclipse ARL full-length streams + iTunes Norway Top Charts ([CatalogGateway])
+ *  - AuraMusic Library / AuraCore with TLS-pinned HTTPS ([AuraCoreRepository])
+ *  - Media Servers: Plex, Jellyfin, Emby ([MediaServersGateway])
+ *  - AuraPlay v2 casting & RemotePlay session ([AuraPlayGateway])
  */
 @Composable
 fun AuraAmpApp(
@@ -51,8 +90,22 @@ fun AuraAmpApp(
     audioEngine: AudioEngine? = null,
     auraCore: AuraCoreRepository = NoOpAuraCoreRepository,
     auraPlay: AuraPlayGateway = NoOpAuraPlayGateway,
+    catalog: CatalogGateway = NoOpCatalogGateway,
+    mediaServers: MediaServersGateway = NoOpMediaServersGateway,
+    playlistStore: PlaylistStore = remember { InMemoryPlaylistStore() },
+    userProfileStore: UserProfileStore = remember { InMemoryUserProfileStore() },
+    topWidgetStore: TopWidgetStore = remember { InMemoryTopWidgetStore() },
+    equalizerStore: EqualizerStore = remember { InMemoryEqualizerStore() },
+    spotifyImport: SpotifyImportGateway = NoOpSpotifyImportGateway,
     lyricsFetcher: LyricsFetcher = NoOpLyricsFetcher,
+    initialReleaseAlerts: List<ArtistReleaseAlert> = emptyList(),
+    initialBrowseNewReleases: List<AlbumItem> = emptyList(),
     onPickLocalAudioFiles: (suspend () -> List<TrackItem>)? = null,
+    onPickProfilePhotoBase64: (suspend () -> String?)? = null,
+    onOpenExternalUrl: (String) -> Unit = {},
+    onPlayMusicVideo: ((MusicVideoItem) -> Unit)? = null,
+    screensaverWallpaperContent: (@Composable (ScreensaverWallpaper) -> Unit)? = null,
+    forceTvRailExpanded: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     ConfigureAuraImageLoader()
@@ -72,12 +125,31 @@ fun AuraAmpApp(
 
     var state by remember { mutableStateOf(initialState) }
     var searchQuery by remember { mutableStateOf("") }
-    var remoteSearchTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var remoteCoreSearchTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var catalogSearchResults by remember { mutableStateOf(CatalogSearchResults()) }
     var isSearchingRemote by remember { mutableStateOf(false) }
     var lyricsResult by remember { mutableStateOf<LyricsResult>(LyricsResult.Loading) }
     var discoveredCoreServers by remember { mutableStateOf<List<DiscoveredCoreServer>>(emptyList()) }
     var isBusyCore by remember { mutableStateOf(false) }
     var coreFeedback by remember { mutableStateOf<String?>(null) }
+
+    var isBusyEclipse by remember { mutableStateOf(false) }
+    var eclipseFeedback by remember { mutableStateOf<String?>(null) }
+    var plexPin by remember { mutableStateOf<PlexPinState?>(null) }
+    var isBusyMediaServer by remember { mutableStateOf(false) }
+    var mediaServerFeedback by remember { mutableStateOf<String?>(null) }
+    var transientNotice by remember { mutableStateOf<String?>(null) }
+
+    // Release notifications, Spotify-style Browse, and Spotify Import state
+    var releaseAlerts by remember { mutableStateOf(initialReleaseAlerts) }
+    var seenAlertIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var isRefreshingAlerts by remember { mutableStateOf(false) }
+    var browseSelectedGenre by remember { mutableStateOf<BrowseGenre?>(null) }
+    var browseGenreTracks by remember { mutableStateOf<List<TrackItem>>(emptyList()) }
+    var isLoadingBrowseGenre by remember { mutableStateOf(false) }
+    var browseNewReleases by remember { mutableStateOf(initialBrowseNewReleases) }
+    var spotifyFeedback by remember { mutableStateOf<String?>(null) }
+    var isBusySpotify by remember { mutableStateOf(false) }
 
     // Observe real AudioEngine state flows
     val engineTrack by engine.currentTrack.collectAsState()
@@ -89,63 +161,600 @@ fun AuraAmpApp(
     val engineShuffle by engine.shuffle.collectAsState()
     val engineError by engine.errorMessage.collectAsState()
 
-    // Observe AuraCore & AuraPlay v2 state flows
+    // Observe AuraCore, AuraSync, Profiles, Eclipse/Deezer, Media Servers, Equalizer, Spotify & AuraPlay v2
     val auraCoreInfo by auraCore.connectionInfo.collectAsState()
+    val syncSnapshot by auraCore.syncSnapshot.collectAsState()
+    val profiles by userProfileStore.profiles.collectAsState()
+    val activeProfile by userProfileStore.activeProfile.collectAsState()
+    val followedArtists by userProfileStore.followedArtists.collectAsState()
+    val equalizerState by equalizerStore.state.collectAsState()
+    val spotifyStatus by spotifyImport.authStatus.collectAsState()
+    val spotifyPlaylists by spotifyImport.playlists.collectAsState()
+    val eclipseStatus by catalog.eclipseStatus.collectAsState()
+    val plexStatus by mediaServers.plexStatus.collectAsState()
+    val jellyfinStatus by mediaServers.jellyfinStatus.collectAsState()
+    val embyStatus by mediaServers.embyStatus.collectAsState()
+    val mediaServerTracks by mediaServers.allTracks.collectAsState()
     val pairedAuraPlay by auraPlay.pairedDevices.collectAsState()
     val discoveredAuraPlay by auraPlay.discoveredDevices.collectAsState()
     val connectedAuraPlay by auraPlay.connectedDevice.collectAsState()
     val remotePlayState by auraPlay.remoteState.collectAsState()
     val auraPlayStatus by auraPlay.statusMessage.collectAsState()
+    val auraPlayReceiverReady by auraPlay.receiverReady.collectAsState()
     val pendingSas by auraPlay.pendingSas.collectAsState()
+    val auraPlayPairingCode by auraPlay.pairingCode.collectAsState()
+    val auraPlayLocalEndpoint by auraPlay.localEndpoint.collectAsState()
+    val userPlaylists by playlistStore.playlists.collectAsState()
+    val pinnedWidgets by topWidgetStore.widgets.collectAsState()
+    val engineQueue by engine.queue.collectAsState()
+    val engineVolume by engine.volume.collectAsState()
+    val engineMuted by engine.isMuted.collectAsState()
+    var lastBundleUpdatedAt by remember { mutableStateOf(0L) }
 
-    // Start AuraPlay v2 discovery/reconnection when running with a live gateway
-    DisposableEffect(auraPlay) {
+    fun toBundleTrackRef(t: TrackItem): AuraTrackReference = AuraTrackReference(
+        id = t.id,
+        title = t.title,
+        artist = t.artist,
+        durationMs = t.durationSec * 1000L,
+        cover = t.coverUrl.takeIf { it.startsWith("https://") },
+        album = t.album.ifBlank { null },
+        source = t.origin.ifBlank { "catalog" },
+        sourceRef = t.sourceRef.ifBlank { null },
+    )
+
+    fun fromBundleTrackRef(ref: AuraTrackReference, num: Int, liked: Boolean = false): TrackItem = TrackItem(
+        id = ref.id,
+        number = num,
+        title = ref.title.ifBlank { "Ukjent spor" },
+        artist = ref.artist.ifBlank { "Ukjent artist" },
+        album = ref.album.orEmpty(),
+        durationSec = (ref.durationMs / 1000L).toInt().coerceAtLeast(180),
+        qualityLabel = "AuraSync",
+        isLiked = liked,
+        artwork = paletteForKey("${ref.artist}|${ref.album.orEmpty()}"),
+        coverUrl = ref.cover.orEmpty(),
+        origin = ref.source ?: "catalog",
+        sourceRef = ref.sourceRef.orEmpty(),
+    )
+
+    fun buildCurrentProfileBundle(updatedAt: Long = lastBundleUpdatedAt.coerceAtLeast(1L), arlOverride: String? = null): AuraProfileBundle {
+        val prof = userProfileStore.activeProfile.value
+        val activeArl = (arlOverride ?: catalog.currentArl()).trim().takeIf { it.length >= 32 }
+        val likes = (state.syncedLikedTracks + state.allTracks.filter { it.isLiked }).distinctBy { it.id }
+        val pls = playlistStore.playlists.value
+        val follows = userProfileStore.followedArtists.value
+        return AuraProfileBundle(
+            profileId = canonicalSyncProfileId(prof.id),
+            name = prof.name,
+            avatarIndex = prof.avatarIndex,
+            customPhotoBase64 = prof.customPhotoBase64,
+            preferredQuality = prof.preferredQuality.name,
+            screensaverIdleMinutes = prof.screensaverIdleMinutes,
+            deezerArl = activeArl,
+            likedTracks = likes.take(500).map(::toBundleTrackRef),
+            followedArtists = follows.take(300).map { AuraFollowedArtistWire(it.name, it.artistId, it.imageUrl) },
+            playlists = pls.take(50).map { pl ->
+                AuraPlaylistReference(pl.id, pl.name, pl.description, pl.tracks.take(300).map(::toBundleTrackRef))
+            },
+            updatedAt = updatedAt,
+        )
+    }
+
+    fun applyIncomingProfileBundle(bundle: AuraProfileBundle): Boolean {
+        if (bundle.updatedAt <= lastBundleUpdatedAt && lastBundleUpdatedAt > 0L) return false
+        lastBundleUpdatedAt = bundle.updatedAt
+        val quality = no.aura.amp.desktop.core.PreferredAudioQuality.entries.firstOrNull {
+            it.name.equals(bundle.preferredQuality, ignoreCase = true)
+        }
+        userProfileStore.updateActiveProfile(
+            name = bundle.name.takeIf { it.isNotBlank() },
+            avatarIndex = bundle.avatarIndex,
+            customPhotoBase64 = bundle.customPhotoBase64,
+            preferredQuality = quality,
+            screensaverIdleMinutes = bundle.screensaverIdleMinutes,
+        )
+        if (bundle.followedArtists.isNotEmpty()) {
+            userProfileStore.mergeFollowedArtists(
+                bundle.followedArtists.map { FollowedArtist(it.name, it.imageUrl, it.artistId) }
+            )
+        }
+        if (bundle.playlists.isNotEmpty()) {
+            playlistStore.mergeRemote(
+                bundle.playlists.map { pl ->
+                    UserPlaylist(
+                        id = pl.id,
+                        name = pl.title,
+                        description = pl.description,
+                        tracks = pl.tracks.mapIndexed { idx, ref -> fromBundleTrackRef(ref, idx + 1) },
+                    )
+                }
+            )
+        }
+        if (bundle.likedTracks.isNotEmpty()) {
+            val remoteLiked = bundle.likedTracks.mapIndexed { idx, ref -> fromBundleTrackRef(ref, idx + 1, liked = true) }
+            state = state.copy(
+                syncedLikedTracks = (remoteLiked + state.syncedLikedTracks).distinctBy { it.id }
+            )
+        }
+        val remoteArl = bundle.deezerArl?.trim().orEmpty()
+        if (remoteArl.length >= 32 && remoteArl != catalog.currentArl().trim()) {
+            scope.launch {
+                catalog.validateAndSaveArl(remoteArl)
+            }
+        }
+        transientNotice = "AuraSync oppdaterte «${bundle.name}»${if (remoteArl.length >= 32) " (+ Deezer ARL)" else ""}"
+        return true
+    }
+
+    fun broadcastProfileBundle(arlOverride: String? = null) {
+        val now = no.aura.compat.System.currentTimeMillis()
+        lastBundleUpdatedAt = now
+        val bundle = buildCurrentProfileBundle(updatedAt = now, arlOverride = arlOverride)
+        scope.launch {
+            // 1. Always sync to AuraCore first if connected
+            if (auraCoreInfo.connected) {
+                auraCore.pushProfileBundle(bundle)
+            }
+            // 2. Fan out atomically to all paired AuraSync peers (LAN / Tailscale)
+            auraPlay.pushProfileBundleToPeers(bundle)
+        }
+    }
+
+    fun syncBundleWithAuraCore() {
+        if (!auraCoreInfo.connected) return
+        scope.launch {
+            val activeId = canonicalSyncProfileId(userProfileStore.activeProfile.value.id)
+            val remote = auraCore.pullProfileBundle(activeId)
+            if (remote != null && remote.updatedAt > lastBundleUpdatedAt) {
+                applyIncomingProfileBundle(remote)
+                // Also propagate newer hub bundle to any directly paired peers
+                auraPlay.pushProfileBundleToPeers(remote)
+            } else if (lastBundleUpdatedAt > 0L || catalog.currentArl().length >= 32) {
+                val now = lastBundleUpdatedAt.takeIf { it > 0L } ?: no.aura.compat.System.currentTimeMillis()
+                lastBundleUpdatedAt = now
+                auraCore.pushProfileBundle(buildCurrentProfileBundle(updatedAt = now))
+            }
+        }
+    }
+
+    // Automatic startup/connect AuraSync bundle pull whenever AuraCore is connected
+    LaunchedEffect(auraCoreInfo.connected) {
+        if (auraCoreInfo.connected) {
+            syncBundleWithAuraCore()
+        }
+    }
+
+    DisposableEffect(auraPlay, engine, catalog) {
+        auraPlay.attachLocalPlaybackBridge(
+            bridge = object : LocalAuraPlaybackBridge {
+                override fun resume() = engine.play()
+                override fun pause() = engine.pause()
+                override fun next() = engine.next()
+                override fun previous() = engine.previous()
+                override fun seek(positionMs: Long) = engine.seekTo(positionMs)
+                override fun setShuffle(on: Boolean?) {
+                    if (on == null) engine.toggleShuffle()
+                    else if (engine.shuffle.value != on) engine.toggleShuffle()
+                }
+                override fun setRepeatMode(mode: RepeatMode) = engine.setRepeatMode(mode)
+                override fun handoffFromRemote(tracks: List<TrackItem>, positionMs: Long) {
+                    if (tracks.isEmpty()) return
+                    scope.launch {
+                        val quality = userProfileStore.activeProfile.value.preferredQuality
+                        val first = tracks.first()
+                        val resolvedUrl = catalog.resolveStreamUrl(first, quality)
+                        val updated = tracks.mapIndexed { idx, t ->
+                            if (idx == 0 && resolvedUrl.isNotBlank()) t.copy(streamUrl = resolvedUrl) else t
+                        }
+                        engine.setQueue(updated, startIndex = 0, autoPlay = true)
+                        if (positionMs > 0L) engine.seekTo(positionMs)
+                        state = state.copy(
+                            currentTrackId = first.id,
+                            activeTrackOverride = updated.first(),
+                            activeQueueTracks = updated,
+                            activeSourceTitle = "AuraPlay",
+                        )
+                        auraPlay.notifyLocalPlaybackChanged()
+                        // Pre-resolve upcoming cast tracks in background so next/auto-advance plays smoothly
+                        if (updated.size > 1) {
+                            val prefetched = updated.toMutableList()
+                            for (i in 1 until prefetched.size.coerceAtMost(25)) {
+                                val item = prefetched[i]
+                                if (item.streamUrl.isBlank() && item.localPath.isBlank()) {
+                                    val url = runCatching { catalog.resolveStreamUrl(item, quality) }.getOrDefault("")
+                                    if (url.isNotBlank()) {
+                                        prefetched[i] = item.copy(streamUrl = url)
+                                    }
+                                }
+                            }
+                            engine.updateQueueKeepingCurrent(prefetched)
+                            state = state.copy(activeQueueTracks = prefetched)
+                        }
+                    }
+                }
+                override fun addToQueue(track: TrackItem, playNext: Boolean) {
+                    scope.launch {
+                        val quality = userProfileStore.activeProfile.value.preferredQuality
+                        val url = if (track.streamUrl.isBlank() && track.localPath.isBlank()) {
+                            runCatching { catalog.resolveStreamUrl(track, quality) }.getOrDefault("")
+                        } else {
+                            track.streamUrl
+                        }
+                        val ready = if (url.isNotBlank()) track.copy(streamUrl = url) else track
+                        val curQueue = engine.queue.value.ifEmpty { state.activeQueueTracks }.toMutableList()
+                        val curTrack = engine.currentTrack.value
+                        if (curQueue.isEmpty()) {
+                            engine.setQueue(listOf(ready), startIndex = 0, autoPlay = true)
+                            state = state.copy(
+                                currentTrackId = ready.id,
+                                activeTrackOverride = ready,
+                                activeQueueTracks = listOf(ready),
+                            )
+                        } else {
+                            val curIdx = curQueue.indexOfFirst { it.id == curTrack?.id }.coerceAtLeast(0)
+                            val insertAt = if (playNext) (curIdx + 1).coerceAtMost(curQueue.size) else curQueue.size
+                            curQueue.add(insertAt, ready)
+                            engine.updateQueueKeepingCurrent(curQueue)
+                            state = state.copy(activeQueueTracks = curQueue)
+                        }
+                        auraPlay.notifyLocalPlaybackChanged()
+                    }
+                }
+                override fun removeFromQueue(index: Int) {
+                    val curQueue = engine.queue.value.ifEmpty { state.activeQueueTracks }.toMutableList()
+                    if (index !in curQueue.indices || curQueue.size <= 1) return
+                    curQueue.removeAt(index)
+                    engine.updateQueueKeepingCurrent(curQueue)
+                    state = state.copy(activeQueueTracks = curQueue)
+                    auraPlay.notifyLocalPlaybackChanged()
+                }
+                override fun moveInQueue(from: Int, to: Int) {
+                    val curQueue = engine.queue.value.ifEmpty { state.activeQueueTracks }.toMutableList()
+                    if (from !in curQueue.indices || to !in curQueue.indices || from == to) return
+                    val item = curQueue.removeAt(from)
+                    curQueue.add(to, item)
+                    engine.updateQueueKeepingCurrent(curQueue)
+                    state = state.copy(activeQueueTracks = curQueue)
+                    auraPlay.notifyLocalPlaybackChanged()
+                }
+                override fun clearQueue() {
+                    val cur = engine.currentTrack.value ?: state.currentTrack
+                    val single = listOf(cur)
+                    engine.updateQueueKeepingCurrent(single)
+                    state = state.copy(activeQueueTracks = single)
+                    auraPlay.notifyLocalPlaybackChanged()
+                }
+                override fun onReceivedDeezerArl(arl: String) {
+                    scope.launch {
+                        catalog.validateAndSaveArl(arl)
+                    }
+                }
+                override fun onReceivedPlaylists(playlists: List<UserPlaylist>) {
+                    playlistStore.mergeRemote(playlists)
+                }
+                override fun activeProfileId(): String = canonicalSyncProfileId(userProfileStore.activeProfile.value.id)
+                override fun exportProfileBundle(profileId: String?): AuraProfileBundle =
+                    buildCurrentProfileBundle(updatedAt = lastBundleUpdatedAt.coerceAtLeast(1L))
+                override fun applyRemoteProfileBundle(bundle: AuraProfileBundle): Boolean =
+                    applyIncomingProfileBundle(bundle)
+                override fun snapshot(): Map<String, Any?> {
+                    val tr = engine.currentTrack.value ?: state.currentTrack
+                    val q = engine.queue.value.ifEmpty { state.activeQueueTracks }.ifEmpty { listOf(tr) }
+                    val rep = when (engine.repeatMode.value) {
+                        RepeatMode.ONE -> "one"
+                        RepeatMode.ALL -> "all"
+                        RepeatMode.OFF -> "off"
+                    }
+                    return linkedMapOf(
+                        "auraplay" to 2,
+                        "title" to tr.title,
+                        "artist" to tr.artist,
+                        "album" to tr.album,
+                        "cover" to tr.coverUrl,
+                        "playing" to (engine.status.value == PlaybackStatus.PLAYING || engine.status.value == PlaybackStatus.BUFFERING),
+                        "positionMs" to engine.positionMs.value,
+                        "durationMs" to engine.durationMs.value.takeIf { it > 0L }.let { it ?: (tr.durationSec * 1000L) },
+                        "index" to q.indexOfFirst { it.id == tr.id }.coerceAtLeast(0),
+                        "queueOffset" to 0,
+                        "queueSize" to q.size,
+                        "shuffle" to engine.shuffle.value,
+                        "repeat" to (engine.repeatMode.value != RepeatMode.OFF),
+                        "repeatMode" to rep,
+                        "queue" to q.take(50).map { item ->
+                            linkedMapOf(
+                                "id" to item.id,
+                                "title" to item.title,
+                                "artist" to item.artist,
+                                "cover" to item.coverUrl,
+                            )
+                        },
+                    )
+                }
+            },
+            arlSupplier = { catalog.currentArl() },
+        )
         auraPlay.start()
         onDispose { }
+    }
+
+    // Notify any subscribed AuraPlay controller whenever local playback state or queue updates
+    LaunchedEffect(engineTrack?.id, engineStatus, engineRepeat, engineShuffle, engineQueue.size) {
+        auraPlay.notifyLocalPlaybackChanged()
+    }
+    LaunchedEffect(engineStatus) {
+        while (engineStatus == PlaybackStatus.PLAYING) {
+            delay(4_500L)
+            auraPlay.notifyLocalPlaybackChanged()
+        }
+    }
+
+    // Apply live 10-band libVLC Equalizer whenever EQ state changes or playback starts/switches track
+    LaunchedEffect(equalizerState, engineStatus, engineTrack?.id) {
+        engine.applyEqualizer(
+            enabled = equalizerState.enabled,
+            preampDb = equalizerState.preampDb,
+            bandGainsDb = equalizerState.bands,
+        )
+    }
+
+    fun refreshReleaseAlerts(artistsToCheck: List<FollowedArtist> = followedArtists) {
+        if (catalog === NoOpCatalogGateway) return
+        if (artistsToCheck.isEmpty()) {
+            releaseAlerts = emptyList()
+            return
+        }
+        scope.launch {
+            isRefreshingAlerts = true
+            val fetched = catalog.fetchFollowedArtistsNewReleases(artistsToCheck)
+            releaseAlerts = fetched.map { alert ->
+                if (alert.id in seenAlertIds) alert.copy(isUnread = false) else alert
+            }
+            isRefreshingAlerts = false
+        }
     }
 
     fun applyAuraCoreLibrary(data: AuraCoreLibraryData) {
         val tracks = data.tracks
         val albums = data.albums
-        val firstArtist = tracks.firstOrNull()?.artist ?: state.artistName
-        val artistTracks = tracks.filter { it.artist.equals(firstArtist, ignoreCase = true) }
-            .ifEmpty { tracks.take(8) }
-        val artistAlbums = albums.filter { it.artist.equals(firstArtist, ignoreCase = true) }
-            .ifEmpty { albums.take(8) }
-        val firstPlaylist = data.playlists.firstOrNull()
-        val updatedContexts = state.contexts.map { card ->
-            when (card.kind) {
-                ContextKind.ARTIST -> card.copy(title = firstArtist.uppercase())
-                ContextKind.PLAYLIST -> if (firstPlaylist != null) card.copy(title = firstPlaylist.title.uppercase()) else card
-                ContextKind.SERVER -> card.copy(title = data.connectionInfo.serverName.ifBlank { "AuraCore" })
-                else -> card
-            }
+        if (data.playlists.isNotEmpty()) {
+            playlistStore.mergeRemote(
+                data.playlists.map { pl ->
+                    UserPlaylist(id = pl.id, name = pl.title, description = pl.description, tracks = pl.tracks)
+                }
+            )
         }
+        if (data.followedArtists.isNotEmpty()) {
+            userProfileStore.mergeFollowedArtists(data.followedArtists)
+        }
+        if (data.remoteProfiles.isNotEmpty()) {
+            userProfileStore.mergeRemoteProfiles(data.remoteProfiles)
+        }
+        val likedIds = data.likedTrackIds
+        fun markLikes(list: List<TrackItem>): List<TrackItem> =
+            if (likedIds.isEmpty()) list else list.map { t -> if (t.id in likedIds) t.copy(isLiked = true) else t }
+
+        val serverAndLocalLibrary = (tracks + mediaServerTracks + state.localTracks).distinctBy { it.id }
         state = state.copy(
-            contexts = updatedContexts,
             auraCoreInfo = data.connectionInfo,
-            libraryTracks = tracks,
-            artistName = firstArtist,
-            artistImageUrl = artistTracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl
-                ?: artistAlbums.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty(),
-            artistArtwork = paletteForKey(firstArtist),
-            isFollowingArtist = data.followedArtists.any { it.equals(firstArtist, ignoreCase = true) },
-            newRelease = artistTracks.firstOrNull() ?: state.newRelease,
-            popularTracks = if (artistTracks.isNotEmpty()) artistTracks.take(8) else state.popularTracks,
-            albums = if (artistAlbums.isNotEmpty()) artistAlbums else state.albums,
-            playlistTitle = firstPlaylist?.title ?: if (tracks.isNotEmpty()) "AuraCore Bibliotek" else state.playlistTitle,
-            playlistTracks = firstPlaylist?.tracks?.takeIf { it.isNotEmpty() } ?: tracks.take(50).ifEmpty { state.playlistTracks },
+            libraryTracks = markLikes(tracks),
+            syncedLikedTracks = data.likedTracks.map { it.copy(isLiked = true) },
+            musicVideos = data.musicVideos,
+            playlistTitle = "AuraMusic Library",
+            playlistTracks = markLikes(serverAndLocalLibrary.ifEmpty { state.playlistTracks }),
+            popularTracks = markLikes(state.popularTracks),
+            trendingTracks = markLikes(state.trendingTracks),
+            chartsTracks = markLikes(state.chartsTracks),
+            albums = if (albums.isNotEmpty() && state.artistImageUrl.isBlank()) albums else state.albums,
+            contexts = state.contexts.map { card ->
+                when (card.kind) {
+                    ContextKind.PLAYLIST -> card.copy(title = "AURAMUSIC LIBRARY")
+                    ContextKind.SERVER -> card.copy(title = data.connectionInfo.serverName.ifBlank { "AuraCore • Kilder" })
+                    else -> card
+                }
+            },
         )
     }
 
-    // Auto-load saved AuraCore library on startup if already paired
-    LaunchedEffect(auraCore) {
-        if (auraCore.connectionInfo.value.connected) {
-            auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary)
+    fun openArtistShowcase(artistName: String, artistId: String = "") {
+        val cleanName = artistName.substringBefore(",").trim().ifBlank { return }
+        // Immediately switch to artist tab with local matches while Deezer hydrates full portrait & discography
+        val localMatches = state.allTracks.filter { it.artist.contains(cleanName, ignoreCase = true) }
+        val localAlbums = state.albums.filter { it.artist.contains(cleanName, ignoreCase = true) }
+        state = state.copy(
+            artistName = cleanName,
+            artistImageUrl = localMatches.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl ?: state.artistImageUrl,
+            artistArtwork = paletteForKey(cleanName),
+            popularTracks = if (localMatches.isNotEmpty()) localMatches.take(8) else state.popularTracks,
+            albums = if (localAlbums.isNotEmpty()) localAlbums else state.albums,
+            newRelease = localMatches.firstOrNull() ?: state.newRelease,
+            contexts = state.contexts.map { c ->
+                if (c.kind == ContextKind.ARTIST) c.copy(title = cleanName.uppercase()) else c
+            },
+            historyBack = if (state.activeContextId != "artist_weeknd") state.historyBack + state.activeContextId else state.historyBack,
+            historyForward = emptyList(),
+            activeContextId = "artist_weeknd",
+            activeRail = RailSection.LIBRARY,
+        )
+
+        if (catalog !== NoOpCatalogGateway) {
+            scope.launch {
+                val data = catalog.loadArtistShowcase(cleanName, artistId) ?: return@launch
+                val fansText = if (data.fansCount > 0L) {
+                    val formatted = data.fansCount.toString().reversed().chunked(3).joinToString(" ").reversed()
+                    "$formatted FANS  •  ${if (eclipseStatus.connected) "DEEZER ECLIPSE" else "DEEZER"}"
+                } else {
+                    state.artistAudioSpec
+                }
+                state = state.copy(
+                    artistName = data.name,
+                    artistImageUrl = data.imageUrl.ifBlank { state.artistImageUrl },
+                    artistAudioSpec = fansText,
+                    newRelease = data.newRelease ?: state.newRelease,
+                    popularTracks = if (data.topTracks.isNotEmpty()) data.topTracks.take(6) else state.popularTracks,
+                    albums = if (data.albums.isNotEmpty()) data.albums else state.albums,
+                    contexts = state.contexts.map { c ->
+                        if (c.kind == ContextKind.ARTIST) c.copy(title = data.name.uppercase()) else c
+                    },
+                )
+            }
         }
     }
 
-    // Merge local outputs + real paired AuraPlay v2 devices into outputDevices list
+    fun openAlbumContext(album: AlbumItem) {
+        val tabId = "album_${album.id}"
+        val existingTracks = state.allTracks.filter { it.album.equals(album.title, ignoreCase = true) }
+        val newTab = ContextCardModel(
+            id = tabId,
+            kind = ContextKind.ALBUM,
+            eyebrow = "ALBUM",
+            title = album.title.uppercase(),
+            closable = true,
+        )
+        val updatedContexts = if (state.contexts.any { it.id == tabId }) {
+            state.contexts
+        } else {
+            val base = state.contexts.filter { it.kind != ContextKind.ALBUM }
+            base.take(2) + newTab + base.drop(2)
+        }
+        state = state.copy(
+            contexts = updatedContexts,
+            historyBack = if (state.activeContextId != tabId) state.historyBack + state.activeContextId else state.historyBack,
+            historyForward = emptyList(),
+            activeContextId = tabId,
+            activeRail = RailSection.LIBRARY,
+            openAlbumTitle = album.title,
+            openAlbumArtist = album.artist,
+            openAlbumTracks = existingTracks,
+        )
+        if (catalog !== NoOpCatalogGateway && existingTracks.size < 2) {
+            scope.launch {
+                val tracks = catalog.loadAlbumTracks(album.id, album.title, album.artist, album.coverUrl)
+                if (tracks.isNotEmpty() && state.activeContextId == tabId) {
+                    state = state.copy(openAlbumTracks = tracks)
+                }
+            }
+        }
+    }
+
+    // Hydrate live Deezer artist showcase + iTunes Norway charts + AuraCore + Media Servers on startup
+    LaunchedEffect(auraCore, catalog, mediaServers) {
+        if (auraCore.connectionInfo.value.connected) {
+            launch { auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary) }
+        }
+        if (mediaServers !== NoOpMediaServersGateway) {
+            launch {
+                val srvTracks = mediaServers.refreshConnectedServers()
+                if (srvTracks.isNotEmpty()) {
+                    val combined = (state.libraryTracks + srvTracks + state.localTracks).distinctBy { it.id }
+                    state = state.copy(
+                        mediaServerTracks = srvTracks,
+                        playlistTracks = combined.ifEmpty { state.playlistTracks },
+                    )
+                }
+            }
+        }
+        if (catalog !== NoOpCatalogGateway) {
+            launch {
+                val trendingArtists = catalog.fetchDeezerTrendingArtists(limit = 5)
+                val trendingTracks = catalog.fetchDeezerTrendingTracks(limit = 20)
+                if (trendingArtists.isNotEmpty() || trendingTracks.isNotEmpty()) {
+                    state = state.copy(
+                        trendingArtists = trendingArtists.ifEmpty { state.trendingArtists },
+                        trendingTracks = trendingTracks.ifEmpty { state.trendingTracks },
+                    )
+                }
+            }
+            launch {
+                val showcase = catalog.loadArtistShowcase(state.artistName)
+                if (showcase != null) {
+                    val fansText = if (showcase.fansCount > 0L) {
+                        val formatted = showcase.fansCount.toString().reversed().chunked(3).joinToString(" ").reversed()
+                        "$formatted FANS  •  ${if (eclipseStatus.connected) "DEEZER ECLIPSE" else "DEEZER"}"
+                    } else {
+                        state.artistAudioSpec
+                    }
+                    state = state.copy(
+                        artistName = showcase.name,
+                        artistImageUrl = showcase.imageUrl,
+                        artistAudioSpec = fansText,
+                        newRelease = showcase.newRelease ?: state.newRelease,
+                        popularTracks = if (showcase.topTracks.isNotEmpty()) showcase.topTracks.take(6) else state.popularTracks,
+                        albums = if (showcase.albums.isNotEmpty()) showcase.albums else state.albums,
+                    )
+                }
+            }
+            launch {
+                val topSongs = catalog.fetchItunesTopSongs(country = "no", limit = 25)
+                val topAlbums = catalog.fetchItunesTopAlbums(country = "no", limit = 12)
+                if (topSongs.isNotEmpty() || topAlbums.isNotEmpty()) {
+                    state = state.copy(
+                        chartsTracks = topSongs.ifEmpty { state.chartsTracks },
+                        chartsAlbums = topAlbums.ifEmpty { state.chartsAlbums },
+                    )
+                }
+            }
+            launch {
+                val editorial = catalog.fetchEditorialNewReleases(limit = 14)
+                if (editorial.isNotEmpty()) {
+                    browseNewReleases = editorial
+                }
+            }
+        }
+        if (spotifyImport.authStatus.value.connected) {
+            launch { spotifyImport.fetchPlaylists() }
+        }
+    }
+
+    // Automatically check for new releases from followed artists whenever the list changes
+    LaunchedEffect(followedArtists, catalog) {
+        if (catalog !== NoOpCatalogGateway && followedArtists.isNotEmpty()) {
+            refreshReleaseAlerts(followedArtists)
+        }
+    }
+
+    // Observe live AuraCore / AuraSync SSE events when connected
+    LaunchedEffect(auraCoreInfo.connected) {
+        if (!auraCoreInfo.connected) return@LaunchedEffect
+        auraCore.observeEvents {
+            scope.launch {
+                auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary)
+                syncBundleWithAuraCore()
+            }
+        }
+    }
+
+    // Auto-rotate the Trending full-bleed hero every 8 seconds while on the Home Overview/Charts page
+    LaunchedEffect(state.activeContextId, state.activeRail, state.homeRightPane, state.trendingArtists.size) {
+        if (state.activeContext.kind != ContextKind.HOME || state.activeRail != RailSection.HOME) return@LaunchedEffect
+        if (state.homeRightPane == HomeRightPane.QUEUE || state.homeRightPane == HomeRightPane.FAVORITES) return@LaunchedEffect
+        val heroCount = state.trendingArtists.ifEmpty { defaultFallbackTrendingArtists() }.size
+        if (heroCount <= 1) return@LaunchedEffect
+        while (true) {
+            delay(8_000L)
+            state = state.copy(activeHeroIndex = (state.activeHeroIndex + 1) % heroCount)
+        }
+    }
+
+    // Auto-idle Screensaver timer configured per user profile
+    LaunchedEffect(activeProfile.screensaverIdleMinutes, state.activeContextId, state.activeRail, state.isScreensaverActive) {
+        val mins = activeProfile.screensaverIdleMinutes
+        if (mins <= 0 || state.isScreensaverActive) return@LaunchedEffect
+        delay(mins * 60_000L)
+        state = state.copy(isScreensaverActive = true, showOutputPicker = false)
+    }
+
+    // Keep AuraMusic Library playlist updated when media server tracks change
+    LaunchedEffect(mediaServerTracks) {
+        if (mediaServerTracks.isNotEmpty()) {
+            val combined = (state.libraryTracks + mediaServerTracks + state.localTracks).distinctBy { it.id }
+            state = state.copy(
+                mediaServerTracks = mediaServerTracks,
+                playlistTracks = combined.ifEmpty { state.playlistTracks },
+            )
+        }
+    }
+
+    // Merge local outputs + real paired AuraPlay v2 devices
     val mergedOutputs = remember(state.outputDevices, pairedAuraPlay, connectedAuraPlay) {
         val baseLocals = state.outputDevices.filter { !it.isRemoteAuraPlay }
         val remoteActiveId = connectedAuraPlay?.deviceId
@@ -175,7 +784,6 @@ fun AuraAmpApp(
         updatedLocals + auraPlayOutputs
     }
 
-    // Derive live RemotePlay queue tracks from AuraPlay v2 receiver state when connected
     val remoteQueueTracks = remember(remotePlayState) {
         val rs = remotePlayState ?: return@remember null
         if (rs.queueItems.isEmpty() && rs.title.isBlank()) return@remember null
@@ -212,7 +820,6 @@ fun AuraAmpApp(
         }
     }
 
-    // Compute live effective playback state (either AuraPlay v2 remote or local AudioEngine)
     val isRemoteCasting = connectedAuraPlay != null
     val effectivePosMs = if (isRemoteCasting) (remotePlayState?.positionMs ?: 0L) else enginePosMs
     val effectiveDurMs = if (isRemoteCasting) {
@@ -246,9 +853,33 @@ fun AuraAmpApp(
         engineFormat.displayLabel(fallback = "")
     }
 
+    val effectiveQueueTracks = remember(isRemoteCasting, remoteQueueTracks, engineQueue, state.activeQueueTracks) {
+        when {
+            isRemoteCasting && !remoteQueueTracks.isNullOrEmpty() -> remoteQueueTracks
+            engineQueue.isNotEmpty() -> engineQueue
+            else -> state.activeQueueTracks
+        }
+    }
+
+    val effectiveActiveTrack = remember(isRemoteCasting, remoteQueueTracks, remotePlayState, engineTrack, state.activeTrackOverride, state.syncedLikedTracks, state.libraryTracks) {
+        val raw = when {
+            isRemoteCasting && remoteQueueTracks != null && remotePlayState != null -> {
+                remoteQueueTracks.getOrNull(remotePlayState!!.index.coerceAtLeast(0)) ?: remoteQueueTracks.firstOrNull()
+            }
+            engineTrack != null -> engineTrack
+            else -> state.activeTrackOverride
+        } ?: return@remember null
+        val likedMatch = state.syncedLikedTracks.any { it.id == raw.id } ||
+            (state.activeTrackOverride?.id == raw.id && state.activeTrackOverride?.isLiked == true)
+        if (likedMatch && !raw.isLiked) raw.copy(isLiked = true) else raw
+    }
+
     val effectiveState = state.copy(
-        auraCoreInfo = auraCoreInfo.takeIf { it.connected || state.auraCoreInfo.connected } ?: auraCoreInfo,
+        auraCoreInfo = auraCoreInfo,
+        isFollowingArtist = followedArtists.any { it.name.equals(state.artistName, ignoreCase = true) },
         outputDevices = mergedOutputs,
+        activeQueueTracks = effectiveQueueTracks,
+        activeTrackOverride = effectiveActiveTrack,
         currentTrackId = effectiveTrackId,
         isPlaying = effectivePlaying,
         progress = effectiveProgress,
@@ -266,46 +897,84 @@ fun AuraAmpApp(
         },
         sessionListeners = if (isRemoteCasting) {
             listOf(
-                ListenerAvatar(
-                    initials = connectedAuraPlay!!.name.take(2).uppercase(),
-                    name = connectedAuraPlay!!.name,
-                    tint = AuraColors.Accent,
-                ),
+                ListenerAvatar(connectedAuraPlay!!.name.take(2).uppercase(), connectedAuraPlay!!.name, AuraColors.Accent),
                 ListenerAvatar("MC", "Mac", AuraColors.StatusOnline),
             )
         } else {
             state.sessionListeners
         },
         sessionTracks = remoteQueueTracks ?: state.sessionTracks,
-        playbackNotice = engineError,
+        playbackNotice = transientNotice ?: engineError,
     )
 
-    // Auto-clear transient engine notice after 4.5s
-    LaunchedEffect(engineError) {
-        if (!engineError.isNullOrBlank()) {
-            delay(4_500L)
+    // Hydrate high-resolution artist portrait for the currently playing artist (used by Queue & Pinned Favorites Hero)
+    val playingArtistPrimary = effectiveState.currentTrack.artist.substringBefore(",").trim()
+    LaunchedEffect(playingArtistPrimary, catalog) {
+        if (playingArtistPrimary.isBlank()) {
+            state = state.copy(playingArtistImageUrl = "")
+            return@LaunchedEffect
+        }
+        // Check local trending / followed artists first for instant display
+        val quickMatch = state.trendingArtists.firstOrNull { it.name.equals(playingArtistPrimary, ignoreCase = true) }?.imageUrl
+            ?.takeIf { it.isNotBlank() }
+            ?: followedArtists.firstOrNull { it.name.equals(playingArtistPrimary, ignoreCase = true) }?.imageUrl
+                ?.takeIf { it.isNotBlank() }
+        state = state.copy(playingArtistImageUrl = quickMatch.orEmpty())
+        if (quickMatch.isNullOrBlank() && catalog !== NoOpCatalogGateway) {
+            val showcase = catalog.loadArtistShowcase(playingArtistPrimary)
+            if (showcase != null && showcase.imageUrl.isNotBlank() &&
+                effectiveState.currentTrack.artist.substringBefore(",").trim().equals(playingArtistPrimary, ignoreCase = true)
+            ) {
+                state = state.copy(playingArtistImageUrl = showcase.imageUrl)
+            }
         }
     }
 
-    // Debounced remote AuraCore search when Search view is active
+    LaunchedEffect(transientNotice) {
+        if (!transientNotice.isNullOrBlank()) {
+            delay(3_500L)
+            transientNotice = null
+        }
+    }
+
+    // Debounced AuraCore + Deezer search when Search view is active
     LaunchedEffect(searchQuery, state.activeRail, auraCoreInfo.connected) {
-        if (state.activeRail != RailSection.SEARCH || searchQuery.isBlank() || !auraCoreInfo.connected) {
-            remoteSearchTracks = emptyList()
+        if (state.activeRail != RailSection.SEARCH || searchQuery.isBlank()) {
+            remoteCoreSearchTracks = emptyList()
+            catalogSearchResults = CatalogSearchResults()
             isSearchingRemote = false
             return@LaunchedEffect
         }
         isSearchingRemote = true
         delay(260L)
-        auraCore.search(searchQuery).onSuccess { hits ->
-            remoteSearchTracks = hits
+        if (auraCoreInfo.connected) {
+            auraCore.search(searchQuery).onSuccess { remoteCoreSearchTracks = it }
+        }
+        if (catalog !== NoOpCatalogGateway) {
+            catalogSearchResults = catalog.searchCatalog(searchQuery)
         }
         isSearchingRemote = false
     }
 
-    // Fetch synced/plain lyrics whenever Lyrics view is active and currentTrack changes
+    // Sync playback progress to AuraCore every 15s while playing
+    LaunchedEffect(auraCoreInfo.connected, effectiveState.currentTrackId, effectivePlaying) {
+        if (!auraCoreInfo.connected || !effectivePlaying) return@LaunchedEffect
+        while (true) {
+            delay(15_000L)
+            auraCore.syncProgress(effectiveState.currentTrack, effectivePosMs, effectiveDurMs, playing = true)
+        }
+    }
+
+    // Fetch synced/plain lyrics whenever Lyrics view OR Screensaver is active and currentTrack changes
     val currentTrackForLyrics = effectiveState.currentTrack
-    LaunchedEffect(state.activeRail, currentTrackForLyrics.id, currentTrackForLyrics.title, currentTrackForLyrics.artist) {
-        if (state.activeRail != RailSection.LYRICS) return@LaunchedEffect
+    LaunchedEffect(
+        state.activeRail,
+        state.isScreensaverActive,
+        currentTrackForLyrics.id,
+        currentTrackForLyrics.title,
+        currentTrackForLyrics.artist,
+    ) {
+        if (state.activeRail != RailSection.LYRICS && !state.isScreensaverActive) return@LaunchedEffect
         lyricsResult = LyricsResult.Loading
         lyricsResult = lyricsFetcher.fetch(
             title = currentTrackForLyrics.title,
@@ -315,9 +984,226 @@ fun AuraAmpApp(
         )
     }
 
-    // Local + remote search matching
-    val searchableTracks = remember(effectiveState.allTracks, remoteSearchTracks) {
-        (remoteSearchTracks + effectiveState.allTracks).distinctBy { it.id }
+    val activeLyricLine = remember(lyricsResult, effectivePosMs) {
+        val found = lyricsResult as? LyricsResult.Found ?: return@remember null
+        if (found.synced.isNotEmpty()) {
+            found.synced.lastOrNull { (it.timeMs ?: Long.MAX_VALUE) <= effectivePosMs }?.text
+        } else {
+            found.plain.firstOrNull { it.isNotBlank() }
+        }
+    }
+
+    val likedTracks = remember(effectiveState.allTracks) {
+        effectiveState.allTracks.filter { it.isLiked }
+    }
+
+    // Build live modular Top Widget cards + ephemeral ARTIST / ALBUM card while viewing them
+    val isOverlayRailNow =
+        effectiveState.activeRail == RailSection.SEARCH ||
+            effectiveState.activeRail == RailSection.BROWSE ||
+            effectiveState.activeRail == RailSection.NOTIFICATIONS ||
+            effectiveState.activeRail == RailSection.MUSIC_VIDEOS ||
+            effectiveState.activeRail == RailSection.LYRICS ||
+            effectiveState.activeRail == RailSection.FOLLOWING ||
+            effectiveState.activeRail == RailSection.PROFILE ||
+            effectiveState.activeRail == RailSection.ABOUT
+
+    val topWidgetCards = remember(
+        pinnedWidgets,
+        effectiveState,
+        effectivePlaying,
+        isRemoteCasting,
+        connectedAuraPlay,
+        remotePlayState,
+        activeProfile,
+        activeLyricLine,
+        isOverlayRailNow,
+        auraCoreInfo,
+    ) {
+        val curTrack = effectiveState.currentTrack
+        val queue = effectiveState.activeQueueTracks
+        val curIdx = queue.indexOfFirst { it.id == curTrack.id }
+        val nextTrack = when {
+            queue.isEmpty() -> null
+            curIdx in 0 until queue.lastIndex -> queue[curIdx + 1]
+            curIdx == queue.lastIndex && effectiveState.repeatMode == RepeatMode.ALL && queue.size > 1 -> queue.first()
+            curIdx < 0 && queue.size > 1 -> queue[1]
+            else -> null
+        }
+        val remainingCount = if (curIdx >= 0) (queue.size - curIdx - 1).coerceAtLeast(0) else queue.size
+
+        buildList {
+            // Ephemeral contextual card: appears when viewing an Artist (or Album) so TV/Desktop can navigate out easily,
+            // and automatically disappears the instant the user activates any other widget/card!
+            if (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.ARTIST) {
+                add(
+                    TopWidgetCardData(
+                        id = "ephemeral_artist",
+                        widgetType = null,
+                        eyebrow = "ARTIST",
+                        title = effectiveState.artistName,
+                        isActive = true,
+                        isEphemeral = true,
+                        ephemeralKind = "ARTIST",
+                    )
+                )
+            } else if (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.ALBUM) {
+                add(
+                    TopWidgetCardData(
+                        id = "ephemeral_album",
+                        widgetType = null,
+                        eyebrow = "ALBUM",
+                        title = effectiveState.openAlbumTitle.ifBlank { "Album" },
+                        isActive = true,
+                        isEphemeral = true,
+                        ephemeralKind = "ALBUM",
+                    )
+                )
+            }
+
+            val effectiveWidgetTypes = if (effectiveState.isTvMode) {
+                listOf(TopWidgetType.MINI_PLAYER, TopWidgetType.UP_NEXT, TopWidgetType.AUDIO_OUTPUT)
+            } else {
+                pinnedWidgets
+            }
+            effectiveWidgetTypes.forEach { type ->
+                val isOnHome = !isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.HOME
+                when (type) {
+                    TopWidgetType.UP_NEXT -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "KØ · ${queue.size} SPOR",
+                            title = if (nextTrack != null) "Neste: ${nextTrack.title}" else "Køen er tom",
+                            isActive = (isOnHome && effectiveState.homeRightPane == HomeRightPane.QUEUE) ||
+                                (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.QUEUE),
+                        )
+                    )
+                    TopWidgetType.AUDIO_OUTPUT -> {
+                        val deviceEyebrow = if (isRemoteCasting) "REMOTEPLAY · LIVE" else "SPILLER PÅ"
+                        add(
+                            TopWidgetCardData(
+                                id = type.id,
+                                widgetType = type,
+                                eyebrow = deviceEyebrow,
+                                title = effectiveState.activeOutput.name,
+                                isActive = effectiveState.showOutputPicker ||
+                                    (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.SESSION),
+                                isHighlighted = isRemoteCasting,
+                                showBroadcast = isRemoteCasting,
+                                showStatusDot = !isRemoteCasting,
+                            )
+                        )
+                    }
+                    TopWidgetType.ACTIVE_SOURCE -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = if (effectiveState.pinnedFavoritesId == PLAYLIST_LIKED) "FAVORITTER" else "FESTET LISTE",
+                            title = effectiveState.pinnedFavoritesTitle,
+                            isActive = isOnHome && effectiveState.homeRightPane == HomeRightPane.FAVORITES,
+                        )
+                    )
+                    TopWidgetType.CHARTS -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "TOPPLISTE · NORGE",
+                            title = "Låter & Album",
+                            isActive = (isOnHome && effectiveState.homeRightPane == HomeRightPane.CHARTS) ||
+                                (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.CHARTS),
+                        )
+                    )
+                    TopWidgetType.MINI_PLAYER -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = if (effectivePlaying) "SPILLER NÅ" else "PAUSET",
+                            title = "${curTrack.title} • ${curTrack.artist}",
+                            isActive = false,
+                            isHighlighted = effectivePlaying,
+                            showEqualizer = true,
+                        )
+                    )
+                    TopWidgetType.REMOTE_PLAY -> {
+                        val remoteCount = remotePlayState?.queueItems?.size ?: effectiveState.sessionTracks.size
+                        val remoteTitle = when {
+                            isRemoteCasting && remotePlayState?.playing == true ->
+                                "Live nå • ${connectedAuraPlay?.name ?: "TV"}"
+                            isRemoteCasting ->
+                                "${connectedAuraPlay?.name ?: "TV"} • $remoteCount i kø"
+                            remoteCount > 0 ->
+                                "$remoteCount i kø • Klar"
+                            else ->
+                                "Tom kø"
+                        }
+                        add(
+                            TopWidgetCardData(
+                                id = type.id,
+                                widgetType = type,
+                                eyebrow = if (isRemoteCasting) "REMOTEPLAY · LIVE" else "REMOTEPLAY",
+                                title = remoteTitle,
+                                isActive = !isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.SESSION,
+                                isHighlighted = isRemoteCasting,
+                                showBroadcast = true,
+                            )
+                        )
+                    }
+                    TopWidgetType.LYRICS -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "SANGTEKST",
+                            title = activeLyricLine?.take(34) ?: "Sangtekst klar",
+                            isActive = effectiveState.activeRail == RailSection.LYRICS,
+                        )
+                    )
+                    TopWidgetType.DISCOVER_MIX -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "OPPDAG · MIKS",
+                            title = "Tilfeldig miks",
+                        )
+                    )
+                    TopWidgetType.RECENT_SOURCE -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "SIST SPILT",
+                            title = effectiveState.previousContextTitle.ifBlank { "Trending · Hjem" },
+                        )
+                    )
+                    TopWidgetType.SERVER_STATUS -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "SERVER · KILDER",
+                            title = if (auraCoreInfo.connected) "${auraCoreInfo.serverName} • ${auraCoreInfo.tracksCount} spor" else "AuraCore · Kilder",
+                            isActive = !isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.SERVER,
+                            showStatusDot = true,
+                        )
+                    )
+                    TopWidgetType.HOME_TRENDING -> add(
+                        TopWidgetCardData(
+                            id = type.id,
+                            widgetType = type,
+                            eyebrow = "HJEM",
+                            title = "Utforsk",
+                            isActive = isOnHome && effectiveState.homeRightPane == HomeRightPane.OVERVIEW,
+                        )
+                    )
+                }
+            }
+        }
+    }
+
+    val availableWidgetsToAdd = remember(pinnedWidgets) {
+        TopWidgetType.entries.filterNot { it in pinnedWidgets }
+    }
+
+    val searchableTracks = remember(effectiveState.allTracks, remoteCoreSearchTracks, catalogSearchResults.tracks) {
+        (remoteCoreSearchTracks + catalogSearchResults.tracks + effectiveState.allTracks).distinctBy { it.id }
     }
     val matchingTracks = remember(searchableTracks, searchQuery) {
         val q = searchQuery.trim()
@@ -328,67 +1214,329 @@ fun AuraAmpApp(
                 it.album.contains(q, ignoreCase = true)
         }
     }
-    val matchingAlbums = remember(effectiveState.albums, searchQuery) {
+    val matchingAlbums = remember(effectiveState.albums, effectiveState.chartsAlbums, catalogSearchResults.albums, searchQuery) {
+        val allAlb = (catalogSearchResults.albums + effectiveState.albums + effectiveState.chartsAlbums).distinctBy { it.title.lowercase() }
         val q = searchQuery.trim()
-        if (q.isEmpty()) effectiveState.albums
-        else effectiveState.albums.filter {
-            it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true)
-        }
+        if (q.isEmpty()) allAlb
+        else allAlb.filter { it.title.contains(q, ignoreCase = true) || it.artist.contains(q, ignoreCase = true) }
     }
-    val matchingArtists = remember(searchableTracks, searchQuery) {
+    val matchingArtists = remember(searchableTracks, catalogSearchResults.artists, searchQuery) {
         val q = searchQuery.trim()
-        searchableTracks
-            .groupBy { it.artist }
-            .map { (artistName, tracks) ->
-                ArtistSummary(
-                    name = artistName,
-                    imageUrl = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty(),
-                    artwork = paletteForKey(artistName),
-                    trackCount = tracks.size,
-                    albumCount = tracks.map { it.album }.distinct().size,
-                )
-            }
+        val fromTracks = searchableTracks.groupBy { it.artist }.map { (artistName, tracks) ->
+            ArtistSummary(
+                name = artistName,
+                imageUrl = tracks.firstOrNull { it.coverUrl.isNotBlank() }?.coverUrl.orEmpty(),
+                artwork = paletteForKey(artistName),
+                trackCount = tracks.size,
+                albumCount = tracks.map { it.album }.distinct().size,
+            )
+        }
+        (catalogSearchResults.artists + fromTracks)
+            .distinctBy { it.name.lowercase() }
             .filter { q.isEmpty() || it.name.contains(q, ignoreCase = true) }
             .take(12)
     }
 
     fun activeTrackList(s: AuraDesktopState): List<TrackItem> = when (s.activeContext.kind) {
+        ContextKind.HOME -> s.trendingTracks.ifEmpty { s.chartsTracks }
         ContextKind.ARTIST -> s.popularTracks
+        ContextKind.QUEUE -> s.activeQueueTracks
         ContextKind.SESSION -> s.sessionTracks
         ContextKind.PLAYLIST -> s.playlistTracks
-        ContextKind.SERVER -> s.localTracks.ifEmpty { s.popularTracks }
+        ContextKind.CHARTS -> s.chartsTracks
+        ContextKind.ALBUM -> s.openAlbumTracks
+        ContextKind.SERVER -> s.localTracks.ifEmpty { s.libraryTracks.ifEmpty { s.popularTracks } }
     }
 
-    fun playTrackInContext(track: TrackItem, queueOverride: List<TrackItem>? = null) {
-        val list = queueOverride ?: activeTrackList(effectiveState).let { active ->
+    fun sourceTitleForCurrentContext(s: AuraDesktopState): String = when (s.activeContext.kind) {
+        ContextKind.HOME -> "Trending • Deezer"
+        ContextKind.ARTIST -> s.artistName
+        ContextKind.PLAYLIST -> when (s.selectedPlaylistId) {
+            PLAYLIST_LIKED -> "Likte låter"
+            PLAYLIST_LIBRARY -> s.playlistTitle
+            else -> userPlaylists.firstOrNull { it.id == s.selectedPlaylistId }?.name ?: s.playlistTitle
+        }
+        ContextKind.CHARTS -> "iTunes Toppliste"
+        ContextKind.ALBUM -> s.openAlbumTitle.ifBlank { "Album" }
+        ContextKind.SESSION -> s.sessionTitle
+        ContextKind.QUEUE -> s.activeSourceTitle
+        ContextKind.SERVER -> "AuraCore • Bibliotek"
+    }
+
+    fun hydrateFromLocalAndLibrary(candidate: TrackItem): TrackItem {
+        fun norm(title: String, artist: String): String =
+            "${title.trim().lowercase()}|${artist.substringBefore(",").trim().lowercase()}"
+        val key = norm(candidate.title, candidate.artist)
+        val rawId = candidate.sourceRef.ifBlank { candidate.id.removePrefix("amc:") }
+
+        // 1) Prefer live local file match if available
+        if (candidate.localPath.isBlank() && state.localTracks.isNotEmpty()) {
+            val localMatch = state.localTracks.firstOrNull { it.id == candidate.id }
+                ?: state.localTracks.firstOrNull { norm(it.title, it.artist) == key }
+            if (localMatch != null && localMatch.localPath.isNotBlank()) {
+                return candidate.copy(
+                    localPath = localMatch.localPath,
+                    coverUrl = candidate.coverUrl.ifBlank { localMatch.coverUrl },
+                    origin = "local",
+                )
+            }
+        }
+
+        // 2) Match against live AuraMusicEngine library (fixes playlist items with stale proxy ports or legacy IDs)
+        if (state.libraryTracks.isNotEmpty()) {
+            val libMatch = state.libraryTracks.firstOrNull { it.id == candidate.id }
+                ?: state.libraryTracks.firstOrNull { it.id.removePrefix("amc:") == rawId || it.sourceRef == rawId }
+                ?: state.libraryTracks.firstOrNull { norm(it.title, it.artist) == key }
+            if (libMatch != null) {
+                return candidate.copy(
+                    streamUrl = libMatch.streamUrl.ifBlank { candidate.streamUrl },
+                    coverUrl = libMatch.coverUrl.ifBlank { candidate.coverUrl },
+                    qualityLabel = libMatch.qualityLabel.ifBlank { candidate.qualityLabel },
+                    origin = "amc",
+                    sourceRef = libMatch.sourceRef.ifBlank { rawId },
+                )
+            }
+        }
+
+        // 3) Match against connected media servers (Plex / Jellyfin / Emby)
+        if (candidate.streamUrl.isBlank() && state.mediaServerTracks.isNotEmpty()) {
+            val srvMatch = state.mediaServerTracks.firstOrNull { it.id == candidate.id }
+                ?: state.mediaServerTracks.firstOrNull { norm(it.title, it.artist) == key }
+            if (srvMatch != null && srvMatch.streamUrl.isNotBlank()) {
+                return candidate.copy(
+                    streamUrl = srvMatch.streamUrl,
+                    coverUrl = candidate.coverUrl.ifBlank { srvMatch.coverUrl },
+                    origin = srvMatch.origin,
+                )
+            }
+        }
+
+        return candidate
+    }
+
+    fun playTrackInContext(track: TrackItem, queueOverride: List<TrackItem>? = null, sourceLabelOverride: String? = null) {
+        val rawList = queueOverride ?: activeTrackList(effectiveState).let { active ->
             if (active.any { it.id == track.id }) active else listOf(track) + active
         }
+        val list = rawList.map(::hydrateFromLocalAndLibrary)
         val idx = list.indexOfFirst { it.id == track.id }.coerceAtLeast(0)
+        val hydratedTrack = list.getOrNull(idx) ?: hydrateFromLocalAndLibrary(track)
+        val sourceTitle = sourceLabelOverride ?: sourceTitleForCurrentContext(effectiveState)
+        val sourceCtxId = if (effectiveState.activeContext.kind == ContextKind.QUEUE) {
+            effectiveState.activeSourceContextId
+        } else {
+            effectiveState.activeContextId
+        }
+        state = state.copy(
+            currentTrackId = hydratedTrack.id,
+            activeTrackOverride = hydratedTrack,
+            activeQueueTracks = list,
+            activeSourceTitle = sourceTitle,
+            activeSourceContextId = sourceCtxId,
+        )
+
         if (isRemoteCasting) {
             auraPlay.handoffQueue(list, startIndex = idx, positionMs = 0L)
-        } else {
-            engine.setQueue(list, startIndex = idx, autoPlay = true)
+            return
         }
-        state = state.copy(currentTrackId = track.id)
+
+        // 1) Local file plays directly via libVLC
+        if (hydratedTrack.localPath.isNotBlank()) {
+            engine.setQueue(list, startIndex = idx, autoPlay = true)
+            return
+        }
+
+        // 2) AuraMusicEngine / AuraCore track: ALWAYS verify the proxy URL belongs to the LIVE proxy instance!
+        val isAmcTrack = hydratedTrack.origin.equals("amc", ignoreCase = true) || hydratedTrack.id.startsWith("amc:")
+        if (isAmcTrack) {
+            if (auraCore.isLiveProxyUrl(hydratedTrack.streamUrl)) {
+                engine.setQueue(list, startIndex = idx, autoPlay = true)
+                return
+            }
+            scope.launch {
+                transientNotice = "Laster fra AuraMusicEngine…"
+                val proxiedUrl = auraCore.resolveTrackStreamUrl(hydratedTrack)
+                if (proxiedUrl.isNotBlank()) {
+                    val resolvedTrack = hydratedTrack.copy(streamUrl = proxiedUrl)
+                    val updatedQueue = list.map { if (it.id == hydratedTrack.id) resolvedTrack else it }
+                    state = state.copy(activeQueueTracks = updatedQueue, activeTrackOverride = resolvedTrack)
+                    transientNotice = null
+                    engine.setQueue(updatedQueue, startIndex = idx, autoPlay = true)
+                } else {
+                    transientNotice = "Kunne ikke åpne AuraMusicEngine-sporet — sjekk AuraCore-tilkoblingen."
+                    engine.setQueue(list, startIndex = idx, autoPlay = false)
+                }
+            }
+            return
+        }
+
+        // 3) Plex / Jellyfin / Emby or other direct media server URLs play immediately
+        val isDirectExternalServer = hydratedTrack.streamUrl.isNotBlank() &&
+            !hydratedTrack.origin.equals("deezer", ignoreCase = true) &&
+            !hydratedTrack.origin.equals("itunes", ignoreCase = true) &&
+            !hydratedTrack.origin.equals("spotify", ignoreCase = true) &&
+            !hydratedTrack.streamUrl.startsWith("http://127.0.0.1:")
+        if (isDirectExternalServer) {
+            engine.setQueue(list, startIndex = idx, autoPlay = true)
+            return
+        }
+
+        // 4) Deezer / Eclipse / iTunes / Spotify-matched: always resolve at user's chosen PreferredAudioQuality
+        scope.launch {
+            val targetQuality = activeProfile.preferredQuality
+            transientNotice = if (eclipseStatus.connected) {
+                "Laster ${targetQuality.label} via Deezer / Eclipse…"
+            } else {
+                "Laster forhåndsvisning…"
+            }
+            val resolved = catalog.resolveStreamWithQuality(hydratedTrack, targetQuality)
+            if (resolved.url.isNotBlank()) {
+                val resolvedTrack = hydratedTrack.copy(
+                    streamUrl = resolved.url,
+                    qualityLabel = resolved.formatLabel.ifBlank { hydratedTrack.qualityLabel },
+                )
+                val updatedQueue = list.map { if (it.id == hydratedTrack.id) resolvedTrack else it }
+                state = state.copy(activeQueueTracks = updatedQueue, activeTrackOverride = resolvedTrack)
+                transientNotice = null
+                engine.setQueue(updatedQueue, startIndex = idx, autoPlay = true)
+            } else {
+                // Last-resort fallback: if AuraCore is connected, check if the track exists in AuraMusicEngine
+                val amcFallback = if (auraCoreInfo.connected) auraCore.resolveTrackStreamUrl(hydratedTrack) else ""
+                if (amcFallback.isNotBlank()) {
+                    val resolvedTrack = hydratedTrack.copy(streamUrl = amcFallback, origin = "amc")
+                    val updatedQueue = list.map { if (it.id == hydratedTrack.id) resolvedTrack else it }
+                    state = state.copy(activeQueueTracks = updatedQueue, activeTrackOverride = resolvedTrack)
+                    transientNotice = null
+                    engine.setQueue(updatedQueue, startIndex = idx, autoPlay = true)
+                } else {
+                    transientNotice = "Ingen lydstrøm funnet — koble til Deezer ARL (Eclipse), AuraCore eller åpne lokal fil (Cmd+O)."
+                    engine.setQueue(list, startIndex = idx, autoPlay = false)
+                }
+            }
+        }
+    }
+
+    fun playAdjacentInQueue(delta: Int) {
+        val queue = effectiveState.activeQueueTracks
+        if (queue.isEmpty()) {
+            if (delta > 0) engine.next() else engine.previous()
+            return
+        }
+        val curIdx = queue.indexOfFirst { it.id == effectiveState.currentTrackId }.coerceAtLeast(0)
+        val targetIdx = if (effectiveShuffle && queue.size > 1) {
+            (queue.indices - curIdx).random()
+        } else {
+            val raw = curIdx + delta
+            when {
+                raw in queue.indices -> raw
+                effectiveRepeat == RepeatMode.ALL -> (raw + queue.size) % queue.size
+                else -> raw.coerceIn(0, queue.lastIndex)
+            }
+        }
+        val target = queue[targetIdx]
+        playTrackInContext(target, queueOverride = queue, sourceLabelOverride = effectiveState.activeSourceTitle)
+    }
+
+    // If libVLC auto-advances on track finish to an unresolved Deezer/AMC/stale-proxy track, resolve & play it immediately
+    LaunchedEffect(engineTrack?.id, engineStatus) {
+        if (isRemoteCasting) return@LaunchedEffect
+        val tr = engineTrack ?: return@LaunchedEffect
+        val needsResolve = tr.localPath.isBlank() && (
+            tr.streamUrl.isBlank() ||
+                (tr.streamUrl.startsWith("http://127.0.0.1:") && !auraCore.isLiveProxyUrl(tr.streamUrl)) ||
+                ((tr.origin.equals("amc", ignoreCase = true) || tr.id.startsWith("amc:")) && !auraCore.isLiveProxyUrl(tr.streamUrl))
+            )
+        if (needsResolve && (engineStatus == PlaybackStatus.ERROR || engineStatus == PlaybackStatus.IDLE)) {
+            playTrackInContext(tr, queueOverride = effectiveQueueTracks, sourceLabelOverride = effectiveState.activeSourceTitle)
+        }
+    }
+
+    fun openHomeRightPane(pane: HomeRightPane) {
+        val alreadyShowing = !isOverlayRailNow &&
+            state.activeContextId == "home_trending" &&
+            state.homeRightPane == pane
+        val nextPane = if (alreadyShowing && pane != HomeRightPane.OVERVIEW) HomeRightPane.OVERVIEW else pane
+        val pushHistory = state.activeContextId != "home_trending"
+        state = state.copy(
+            historyBack = if (pushHistory) state.historyBack + state.activeContextId else state.historyBack,
+            historyForward = if (pushHistory) emptyList() else state.historyForward,
+            activeContextId = "home_trending",
+            activeRail = RailSection.HOME,
+            homeRightPane = nextPane,
+            showOutputPicker = false,
+            showQuickPlaylistPicker = false,
+            showEqualizerPopover = false,
+            isEditingWidgets = false,
+        )
+    }
+
+    fun moveQueueItem(from: Int, to: Int) {
+        val current = effectiveState.activeQueueTracks.toMutableList()
+        if (from !in current.indices || to !in current.indices || from == to) return
+        val item = current.removeAt(from)
+        current.add(to, item)
+        state = state.copy(activeQueueTracks = current)
+    }
+
+    fun playNextInQueue(index: Int) {
+        val current = effectiveState.activeQueueTracks.toMutableList()
+        if (index !in current.indices) return
+        val curIdx = current.indexOfFirst { it.id == effectiveState.currentTrackId }
+        val item = current.removeAt(index)
+        val insertAt = if (curIdx >= 0) {
+            val adjustedCur = if (index < curIdx) curIdx - 1 else curIdx
+            (adjustedCur + 1).coerceIn(0, current.size)
+        } else {
+            0
+        }
+        current.add(insertAt, item)
+        state = state.copy(activeQueueTracks = current)
+        transientNotice = "«${item.title}» spilles neste"
+    }
+
+    fun removeLocalQueueItem(index: Int) {
+        if (isRemoteCasting) {
+            auraPlay.removeFromQueue(index)
+            return
+        }
+        val current = effectiveState.activeQueueTracks.toMutableList()
+        if (index !in current.indices || current.size <= 1) return
+        current.removeAt(index)
+        state = state.copy(activeQueueTracks = current)
     }
 
     fun switchContext(targetId: String) {
         val targetKind = state.contexts.firstOrNull { it.id == targetId }?.kind
         val mappedRail = when (targetKind) {
-            ContextKind.ARTIST -> RailSection.LIBRARY
+            ContextKind.HOME -> RailSection.HOME
             ContextKind.PLAYLIST -> RailSection.PLAYLISTS
-            ContextKind.SESSION -> RailSection.LIBRARY
             ContextKind.SERVER -> RailSection.AUDIO
-            null -> state.activeRail
+            else -> RailSection.LIBRARY
         }
         val pushHistory = targetId != state.activeContextId
+        val prevTitle = if (pushHistory) sourceTitleForCurrentContext(effectiveState) else state.previousContextTitle
+        val prevId = if (pushHistory) state.activeContextId else state.previousContextId
         state = state.copy(
             historyBack = if (pushHistory) state.historyBack + state.activeContextId else state.historyBack,
             historyForward = if (pushHistory) emptyList() else state.historyForward,
+            previousContextTitle = prevTitle,
+            previousContextId = prevId,
             activeContextId = targetId,
             activeRail = mappedRail,
             showOutputPicker = false,
+            showEqualizerPopover = false,
+            isEditingWidgets = false,
         )
+    }
+
+    fun closeContext(tabId: String) {
+        val remaining = state.contexts.filterNot { it.id == tabId && it.closable }
+        val nextActive = if (state.activeContextId == tabId) {
+            remaining.firstOrNull()?.id ?: "artist_weeknd"
+        } else {
+            state.activeContextId
+        }
+        state = state.copy(contexts = remaining, activeContextId = nextActive)
     }
 
     fun openLocalFiles() {
@@ -417,41 +1565,356 @@ fun AuraAmpApp(
             matchingAlbums = matchingAlbums,
             matchingTracks = matchingTracks,
             lyricsResult = lyricsResult,
+            activeLyricLine = activeLyricLine,
+            userPlaylists = userPlaylists,
+            likedTracks = likedTracks,
+            profiles = profiles,
+            activeProfile = activeProfile,
+            followedArtists = followedArtists,
+            syncSnapshot = syncSnapshot,
+            trendingArtists = state.trendingArtists,
+            topWidgetCards = topWidgetCards,
+            availableWidgetsToAdd = availableWidgetsToAdd,
+            equalizerState = equalizerState,
+            releaseAlerts = releaseAlerts,
+            isRefreshingAlerts = isRefreshingAlerts,
+            browseSelectedGenre = browseSelectedGenre,
+            browseGenreTracks = browseGenreTracks,
+            isLoadingBrowseGenre = isLoadingBrowseGenre,
+            browseNewReleases = browseNewReleases,
+            spotifyStatus = spotifyStatus,
+            spotifyPlaylists = spotifyPlaylists,
+            spotifyFeedback = spotifyFeedback,
+            isBusySpotify = isBusySpotify,
             discoveredCoreServers = discoveredCoreServers,
             isBusyCore = isBusyCore,
             coreFeedback = coreFeedback,
+            eclipseStatus = eclipseStatus,
+            eclipseFeedback = eclipseFeedback,
+            isBusyEclipse = isBusyEclipse,
+            plexStatus = plexStatus,
+            jellyfinStatus = jellyfinStatus,
+            embyStatus = embyStatus,
+            plexPin = plexPin,
+            mediaServerFeedback = mediaServerFeedback,
+            isBusyMediaServer = isBusyMediaServer,
             discoveredAuraPlay = discoveredAuraPlay,
             auraPlayStatus = auraPlayStatus,
+            auraPlayReceiverReady = auraPlayReceiverReady,
+            isAuraPlayConnected = isRemoteCasting,
             pendingSas = pendingSas,
             isVlcAvailable = engine.isEngineAvailable,
             onSearchQueryChange = { searchQuery = it },
-            onSelectSearchArtist = { artist ->
-                val artistTracks = searchableTracks.filter { it.artist.equals(artist.name, ignoreCase = true) }
-                val artistAlbums = effectiveState.albums.filter { it.artist.equals(artist.name, ignoreCase = true) }
+            onSelectSearchArtist = { artist -> openArtistShowcase(artist.name) },
+            onOpenArtistByName = { name -> openArtistShowcase(name) },
+            onOpenArtistWithId = { name, id -> openArtistShowcase(name, id) },
+            onSelectHeroIndex = { idx -> state = state.copy(activeHeroIndex = idx) },
+            onSelectHomeRightPane = { pane -> state = state.copy(homeRightPane = pane) },
+            onPinFavoritesSource = { id, title ->
+                state = state.copy(pinnedFavoritesId = id, pinnedFavoritesTitle = title)
+                transientNotice = "Festet «$title» til toppkortet"
+            },
+            onMoveQueueItem = ::moveQueueItem,
+            onPlayNextInQueue = ::playNextInQueue,
+            onRemoveLocalQueueItem = ::removeLocalQueueItem,
+            onToggleQuickPlaylistPicker = {
                 state = state.copy(
-                    artistName = artist.name,
-                    artistImageUrl = artist.imageUrl,
-                    artistArtwork = artist.artwork,
-                    newRelease = artistTracks.firstOrNull() ?: state.newRelease,
-                    popularTracks = artistTracks.ifEmpty { state.popularTracks },
-                    albums = artistAlbums.ifEmpty { state.albums },
-                    contexts = state.contexts.map { c ->
-                        if (c.kind == ContextKind.ARTIST) c.copy(title = artist.name.uppercase()) else c
-                    },
-                    activeContextId = "artist_weeknd",
-                    activeRail = RailSection.LIBRARY,
+                    showQuickPlaylistPicker = !state.showQuickPlaylistPicker,
+                    showOutputPicker = false,
+                    showEqualizerPopover = false,
                 )
             },
+            onToggleEqualizerPopover = {
+                state = state.copy(
+                    showEqualizerPopover = !state.showEqualizerPopover,
+                    showOutputPicker = false,
+                    showQuickPlaylistPicker = false,
+                )
+            },
+            onToggleEqEnabled = { enabled ->
+                equalizerStore.setEnabled(enabled)
+                transientNotice = if (enabled) "Equalizer aktivert" else "Equalizer av"
+            },
+            onSelectEqPreset = { presetId ->
+                equalizerStore.selectPreset(presetId)
+            },
+            onSetEqPreamp = { db ->
+                equalizerStore.setPreamp(db)
+            },
+            onSetEqBand = { idx, db ->
+                equalizerStore.setBand(idx, db)
+            },
+            onSaveEqPreset = { name ->
+                equalizerStore.saveCustomPreset(name)?.let { saved ->
+                    transientNotice = "Lagret EQ-preset «${saved.name}»"
+                }
+            },
+            onDeleteEqPreset = { presetId ->
+                equalizerStore.deleteCustomPreset(presetId)
+                transientNotice = "Slettet EQ-preset"
+            },
+            onResetEqFlat = {
+                equalizerStore.resetFlat()
+                transientNotice = "Equalizer nullstilt (Flat)"
+            },
+            onRefreshAlerts = { refreshReleaseAlerts(followedArtists) },
+            onMarkAllAlertsRead = {
+                seenAlertIds = seenAlertIds + releaseAlerts.map { it.id }
+                releaseAlerts = releaseAlerts.map { it.copy(isUnread = false) }
+                transientNotice = "Alle varsler markert som lest"
+            },
+            onSelectBrowseGenre = { genre ->
+                browseSelectedGenre = genre
+                if (genre == null) {
+                    browseGenreTracks = emptyList()
+                    isLoadingBrowseGenre = false
+                } else {
+                    scope.launch {
+                        isLoadingBrowseGenre = true
+                        browseGenreTracks = catalog.fetchGenreTracks(genre.id, limit = 24)
+                        isLoadingBrowseGenre = false
+                    }
+                }
+            },
+            onConnectSpotify = {
+                scope.launch {
+                    isBusySpotify = true
+                    spotifyFeedback = "Åpner Spotify OAuth i nettleseren (127.0.0.1:47139)…"
+                    spotifyImport.startOAuthLogin().onSuccess { st ->
+                        spotifyFeedback = st.statusMessage
+                        spotifyImport.fetchPlaylists().onSuccess { list ->
+                            spotifyFeedback = "Tilkoblet som ${st.userName} • ${list.size} spillelister klar for import."
+                        }
+                    }.onFailure { err ->
+                        spotifyFeedback = err.message ?: "Spotify-innlogging feilet."
+                    }
+                    isBusySpotify = false
+                }
+            },
+            onDisconnectSpotify = {
+                spotifyImport.disconnect()
+                spotifyFeedback = "Koblet fra Spotify."
+            },
+            onImportSpotifyPlaylist = { playlistIdOrUrl, fallbackName ->
+                scope.launch {
+                    isBusySpotify = true
+                    spotifyFeedback = "Importerer «$fallbackName» fra Spotify…"
+                    spotifyImport.importPlaylist(
+                        playlistIdOrUrl = playlistIdOrUrl,
+                        fallbackName = fallbackName,
+                        catalog = catalog,
+                        onProgress = { done, total ->
+                            spotifyFeedback = "Matcher spor mot Deezer: $done / $total…"
+                        },
+                    ).onSuccess { res ->
+                        if (res.tracks.isEmpty()) {
+                            spotifyFeedback = "Fant ingen spillbare spor i «${res.playlistName}»."
+                        } else {
+                            val created = playlistStore.createPlaylist(
+                                name = res.playlistName,
+                                description = "Importert fra Spotify (${res.matchedCount}/${res.totalInSpotify} spor)",
+                            )
+                            if (created != null) {
+                                res.tracks.forEach { tr -> playlistStore.addTrack(created.id, tr) }
+                                val finalPlaylist = playlistStore.playlists.value.firstOrNull { it.id == created.id } ?: created
+                                state = state.copy(
+                                    selectedPlaylistId = finalPlaylist.id,
+                                    contexts = state.contexts.map { c ->
+                                        if (c.kind == ContextKind.PLAYLIST) {
+                                            c.copy(eyebrow = "SPILLELISTE", title = finalPlaylist.name.uppercase())
+                                        } else {
+                                            c
+                                        }
+                                    },
+                                )
+                                auraCore.syncPlaylist(finalPlaylist, isDelete = false)
+                                res.tracks.forEach { tr -> auraCore.syncPlaylistItem(finalPlaylist.id, tr, isDelete = false) }
+                            }
+                            spotifyFeedback = "Importerte «${res.playlistName}» (${res.matchedCount} av ${res.totalInSpotify} spor matchet)!"
+                            transientNotice = "Spotify-spilleliste «${res.playlistName}» importert (${res.matchedCount} spor)"
+                        }
+                    }.onFailure { err ->
+                        spotifyFeedback = err.message ?: "Spotify-import feilet."
+                    }
+                    isBusySpotify = false
+                }
+            },
+            onImportSpotifyLiked = {
+                scope.launch {
+                    isBusySpotify = true
+                    spotifyFeedback = "Henter dine likte låter fra Spotify…"
+                    spotifyImport.importLikedSongs(
+                        catalog = catalog,
+                        onProgress = { done, total ->
+                            spotifyFeedback = "Matcher likte låter mot Deezer: $done / $total…"
+                        },
+                    ).onSuccess { res ->
+                        if (res.tracks.isEmpty()) {
+                            spotifyFeedback = "Fant ingen spillbare likte låter fra Spotify."
+                        } else {
+                            val created = playlistStore.createPlaylist(
+                                name = res.playlistName,
+                                description = "Importert fra Spotify Likte låter (${res.matchedCount}/${res.totalInSpotify})",
+                            )
+                            if (created != null) {
+                                res.tracks.forEach { tr -> playlistStore.addTrack(created.id, tr) }
+                                val finalPlaylist = playlistStore.playlists.value.firstOrNull { it.id == created.id } ?: created
+                                state = state.copy(selectedPlaylistId = finalPlaylist.id)
+                                auraCore.syncPlaylist(finalPlaylist, isDelete = false)
+                                res.tracks.forEach { tr -> auraCore.syncPlaylistItem(finalPlaylist.id, tr, isDelete = false) }
+                            }
+                            spotifyFeedback = "Importerte ${res.matchedCount} av ${res.totalInSpotify} likte Spotify-låter!"
+                            transientNotice = "Importerte ${res.matchedCount} likte låter fra Spotify"
+                        }
+                    }.onFailure { err ->
+                        spotifyFeedback = err.message ?: "Kunne ikke importere likte låter fra Spotify."
+                    }
+                    isBusySpotify = false
+                }
+            },
+            onToggleQueuePanel = { openHomeRightPane(HomeRightPane.QUEUE) },
+            onOpenRemotePlaySession = { switchContext("session_remote") },
+            onToggleFollowArtistItem = { artist ->
+                val nowFollowing = userProfileStore.toggleFollowArtist(artist)
+                scope.launch { auraCore.syncFollow(artist, nowFollowing) }
+                transientNotice = if (nowFollowing) "Følger nå ${artist.name}" else "Sluttet å følge ${artist.name}"
+            },
+            onSwitchProfile = { profileId ->
+                userProfileStore.switchProfile(profileId)
+                auraCore.setActiveProfileId(profileId)
+                transientNotice = "Byttet til ${userProfileStore.activeProfile.value.name}"
+                if (auraCoreInfo.connected) {
+                    scope.launch {
+                        auraCore.loadLibrary().onSuccess { applyAuraCoreLibrary(it) }
+                        syncBundleWithAuraCore()
+                    }
+                }
+            },
+            onCreateProfile = { name, avatarIndex ->
+                userProfileStore.createProfile(name, avatarIndex)?.let { created ->
+                    scope.launch { auraCore.syncProfile(created) }
+                    transientNotice = "Opprettet profilen «${created.name}»"
+                }
+            },
+            onUpdateProfileName = { name ->
+                val updated = userProfileStore.updateActiveProfile(name = name)
+                scope.launch { auraCore.syncProfile(updated) }
+                broadcastProfileBundle()
+                transientNotice = "Lagret profilnavn: ${updated.name}"
+            },
+            onSelectAvatar = { avatarIndex ->
+                val updated = userProfileStore.updateActiveProfile(avatarIndex = avatarIndex, clearPhoto = true)
+                scope.launch { auraCore.syncProfile(updated) }
+                broadcastProfileBundle()
+            },
+            onUploadCustomPhoto = {
+                val picker = onPickProfilePhotoBase64 ?: return@AuraScaffold
+                scope.launch {
+                    val b64 = picker() ?: return@launch
+                    val updated = userProfileStore.updateActiveProfile(customPhotoBase64 = b64)
+                    auraCore.syncProfile(updated)
+                    broadcastProfileBundle()
+                    transientNotice = "Oppdaterte profilbilde (delt via AuraSync)"
+                }
+            },
+            onClearCustomPhoto = {
+                val updated = userProfileStore.updateActiveProfile(clearPhoto = true)
+                scope.launch { auraCore.syncProfile(updated) }
+                broadcastProfileBundle()
+            },
+            onDeleteProfile = { profileId ->
+                userProfileStore.deleteProfile(profileId)
+            },
+            onSelectQuality = { quality ->
+                userProfileStore.updateActiveProfile(preferredQuality = quality)
+                broadcastProfileBundle()
+                val cur = effectiveState.currentTrack
+                if (!isRemoteCasting && effectivePlaying && (cur.origin.equals("deezer", ignoreCase = true) || cur.origin.equals("itunes", ignoreCase = true))) {
+                    // Immediately re-resolve current Deezer stream at the newly chosen quality!
+                    transientNotice = "Bytter strøm til ${quality.label}…"
+                    playTrackInContext(cur.copy(streamUrl = ""), queueOverride = effectiveState.activeQueueTracks, sourceLabelOverride = effectiveState.activeSourceTitle)
+                } else {
+                    transientNotice = "Ønsket lydkvalitet: ${quality.label}"
+                }
+            },
+            onSelectScreensaverIdle = { minutes ->
+                userProfileStore.updateActiveProfile(screensaverIdleMinutes = minutes)
+                broadcastProfileBundle()
+                transientNotice = if (minutes == 0) "Automatisk skjermsparer: Av" else "Skjermsparer etter $minutes min inaktivitet"
+            },
+            onSelectAlbum = ::openAlbumContext,
             onSelectRail = { section ->
                 when (section) {
-                    RailSection.SEARCH -> state = state.copy(activeRail = RailSection.SEARCH, showOutputPicker = false)
-                    RailSection.LYRICS -> state = state.copy(activeRail = RailSection.LYRICS, showOutputPicker = false)
-                    RailSection.LIBRARY -> switchContext("artist_weeknd")
+                    RailSection.HOME -> switchContext("home_trending")
+                    RailSection.BROWSE -> state = state.copy(activeRail = RailSection.BROWSE, showOutputPicker = false, showEqualizerPopover = false)
+                    RailSection.NOTIFICATIONS -> {
+                        state = state.copy(activeRail = RailSection.NOTIFICATIONS, showOutputPicker = false, showEqualizerPopover = false)
+                        if (releaseAlerts.isEmpty() && followedArtists.isNotEmpty()) {
+                            refreshReleaseAlerts(followedArtists)
+                        }
+                    }
+                    RailSection.SEARCH -> state = state.copy(activeRail = RailSection.SEARCH, showOutputPicker = false, showEqualizerPopover = false)
+                    RailSection.FOLLOWING -> state = state.copy(activeRail = RailSection.FOLLOWING, showOutputPicker = false, showEqualizerPopover = false)
+                    RailSection.LYRICS -> state = state.copy(activeRail = RailSection.LYRICS, showOutputPicker = false, showEqualizerPopover = false)
+                    RailSection.PROFILE -> state = state.copy(activeRail = RailSection.PROFILE, showOutputPicker = false, showEqualizerPopover = false, highlightAboutQualityInfo = false)
+                    RailSection.ABOUT -> state = state.copy(activeRail = RailSection.ABOUT, showOutputPicker = false, showEqualizerPopover = false, highlightAboutQualityInfo = false)
+                    RailSection.MUSIC_VIDEOS -> state = state.copy(activeRail = RailSection.MUSIC_VIDEOS, showOutputPicker = false, showEqualizerPopover = false)
+                    RailSection.LIBRARY -> openArtistShowcase(effectiveState.currentTrack.artist)
                     RailSection.PLAYLISTS -> switchContext("playlist_gold")
                     RailSection.AUDIO -> switchContext("server_auracore")
                 }
             },
             onSelectContext = ::switchContext,
+            onCloseContext = ::closeContext,
+            onClickTopWidget = { card ->
+                when (card.widgetType) {
+                    TopWidgetType.UP_NEXT -> openHomeRightPane(HomeRightPane.QUEUE)
+                    TopWidgetType.AUDIO_OUTPUT -> state = state.copy(
+                        showOutputPicker = !state.showOutputPicker,
+                        showQuickPlaylistPicker = false,
+                        showEqualizerPopover = false,
+                    )
+                    TopWidgetType.ACTIVE_SOURCE -> openHomeRightPane(HomeRightPane.FAVORITES)
+                    TopWidgetType.CHARTS -> openHomeRightPane(HomeRightPane.CHARTS)
+                    TopWidgetType.MINI_PLAYER -> {
+                        val cur = effectiveState.currentTrack
+                        if (!isOverlayRailNow &&
+                            effectiveState.activeContext.kind == ContextKind.ARTIST &&
+                            effectiveState.artistName.equals(cur.artist.substringBefore(",").trim(), ignoreCase = true)
+                        ) {
+                            if (isRemoteCasting) auraPlay.togglePlay() else engine.togglePlayPause()
+                        } else {
+                            openArtistShowcase(cur.artist)
+                        }
+                    }
+                    TopWidgetType.REMOTE_PLAY -> switchContext("session_remote")
+                    TopWidgetType.LYRICS -> state = state.copy(activeRail = RailSection.LYRICS, showOutputPicker = false)
+                    TopWidgetType.DISCOVER_MIX -> {
+                        val pool = effectiveState.allTracks.shuffled()
+                        if (pool.isNotEmpty()) {
+                            playTrackInContext(pool.first(), queueOverride = pool, sourceLabelOverride = "Tilfeldig miks")
+                            openHomeRightPane(HomeRightPane.QUEUE)
+                            transientNotice = "Startet tilfeldig miks (${pool.size} låter)"
+                        }
+                    }
+                    TopWidgetType.RECENT_SOURCE -> {
+                        val backId = effectiveState.previousContextId.ifBlank { "home_trending" }
+                        switchContext(backId)
+                    }
+                    TopWidgetType.SERVER_STATUS -> switchContext("server_auracore")
+                    TopWidgetType.HOME_TRENDING -> openHomeRightPane(HomeRightPane.OVERVIEW)
+                    null -> Unit // Already active ephemeral ARTIST / ALBUM card
+                }
+            },
+            onDismissEphemeralCard = {
+                val target = state.historyBack.lastOrNull() ?: "home_trending"
+                switchContext(target)
+            },
+            onToggleEditWidgets = { state = state.copy(isEditingWidgets = !state.isEditingWidgets, showOutputPicker = false) },
+            onAddTopWidget = { topWidgetStore.addWidget(it) },
+            onRemoveTopWidget = { topWidgetStore.removeWidget(it) },
+            onMoveTopWidget = { type, delta -> topWidgetStore.moveWidget(type, delta) },
+            onResetTopWidgets = { topWidgetStore.resetDefaults() },
             onHistoryBack = {
                 val prev = state.historyBack.lastOrNull() ?: return@AuraScaffold
                 val prevKind = state.contexts.firstOrNull { it.id == prev }?.kind
@@ -485,11 +1948,65 @@ fun AuraAmpApp(
                 )
             },
             onToggleFollow = {
-                val nextFollow = !state.isFollowingArtist
+                val targetArtist = FollowedArtist(state.artistName, state.artistImageUrl)
+                val nextFollow = userProfileStore.toggleFollowArtist(targetArtist)
                 state = state.copy(isFollowingArtist = nextFollow)
-                scope.launch { auraCore.syncFollow(state.artistName, state.artistImageUrl, nextFollow) }
+                scope.launch { auraCore.syncFollow(targetArtist, nextFollow) }
             },
             onPlayTrack = { track -> playTrackInContext(track) },
+            onPlayTrackFromQueue = { track, queue -> playTrackInContext(track, queueOverride = queue) },
+            onSelectPlaylist = { plId ->
+                val title = when (plId) {
+                    PLAYLIST_LIKED -> "LIKTE LÅTER"
+                    PLAYLIST_LIBRARY -> "AURAMUSIC LIBRARY"
+                    else -> userPlaylists.firstOrNull { it.id == plId }?.name?.uppercase() ?: "SPILLELISTE"
+                }
+                state = state.copy(
+                    selectedPlaylistId = plId,
+                    contexts = state.contexts.map { c ->
+                        if (c.kind == ContextKind.PLAYLIST) c.copy(eyebrow = if (plId == PLAYLIST_LIBRARY) "AURAMUSIC" else "SPILLELISTE", title = title)
+                        else c
+                    },
+                )
+            },
+            onCreatePlaylist = { name, desc ->
+                playlistStore.createPlaylist(name, desc)?.let { created ->
+                    state = state.copy(
+                        selectedPlaylistId = created.id,
+                        contexts = state.contexts.map { c ->
+                            if (c.kind == ContextKind.PLAYLIST) c.copy(eyebrow = "SPILLELISTE", title = created.name.uppercase())
+                            else c
+                        },
+                    )
+                    scope.launch { auraCore.syncPlaylist(created, isDelete = false) }
+                    transientNotice = "Opprettet spillelisten «${created.name}»"
+                }
+            },
+            onDeletePlaylist = { plId ->
+                val toDelete = userPlaylists.firstOrNull { it.id == plId }
+                playlistStore.deletePlaylist(plId)
+                if (state.selectedPlaylistId == plId) {
+                    state = state.copy(selectedPlaylistId = PLAYLIST_LIBRARY)
+                }
+                toDelete?.let { pl -> scope.launch { auraCore.syncPlaylist(pl, isDelete = true) } }
+            },
+            onAddCurrentTrackToPlaylist = { plId ->
+                val tr = effectiveState.currentTrack
+                playlistStore.addTrack(plId, tr)
+                scope.launch { auraCore.syncPlaylistItem(plId, tr, isDelete = false) }
+                transientNotice = "La til «${tr.title}» i spillelisten"
+            },
+            onRemoveTrackFromPlaylist = { plId, trackId ->
+                val removed = userPlaylists.firstOrNull { it.id == plId }?.tracks?.firstOrNull { it.id == trackId }
+                playlistStore.removeTrack(plId, trackId)
+                removed?.let { tr -> scope.launch { auraCore.syncPlaylistItem(plId, tr, isDelete = true) } }
+            },
+            onToggleScreensaver = {
+                state = state.copy(isScreensaverActive = !state.isScreensaverActive, showOutputPicker = false)
+            },
+            onDismissScreensaver = {
+                state = state.copy(isScreensaverActive = false)
+            },
             onToggleLike = { trackId ->
                 var toggledTrack: TrackItem? = null
                 fun toggleList(list: List<TrackItem>): List<TrackItem> = list.map { t ->
@@ -501,10 +2018,31 @@ fun AuraAmpApp(
                         t
                     }
                 }
+                val updatedActiveOverride = state.activeTrackOverride?.let { cur ->
+                    if (cur.id == trackId) {
+                        val liked = !cur.isLiked
+                        cur.copy(isLiked = liked, likesCount = (cur.likesCount + if (liked) 1 else -1).coerceAtLeast(0))
+                            .also { toggledTrack = it }
+                    } else cur
+                }
+                val updatedQueue = toggleList(state.activeQueueTracks)
+                val updatedSyncedLikes = toggledTrack?.let { toggled ->
+                    if (toggled.isLiked) {
+                        (listOf(toggled) + state.syncedLikedTracks).distinctBy { it.id }
+                    } else {
+                        state.syncedLikedTracks.filterNot { it.id == trackId }
+                    }
+                } ?: state.syncedLikedTracks
                 state = state.copy(
+                    activeTrackOverride = updatedActiveOverride,
+                    activeQueueTracks = updatedQueue,
+                    syncedLikedTracks = updatedSyncedLikes,
+                    trendingTracks = toggleList(state.trendingTracks),
                     popularTracks = toggleList(state.popularTracks),
                     sessionTracks = toggleList(state.sessionTracks),
                     playlistTracks = toggleList(state.playlistTracks),
+                    chartsTracks = toggleList(state.chartsTracks),
+                    openAlbumTracks = toggleList(state.openAlbumTracks),
                     libraryTracks = toggleList(state.libraryTracks),
                     localTracks = toggleList(state.localTracks),
                     newRelease = if (state.newRelease.id == trackId) {
@@ -520,23 +2058,15 @@ fun AuraAmpApp(
             onTogglePlay = {
                 if (isRemoteCasting) {
                     auraPlay.togglePlay()
+                } else if (engine.currentTrack.value == null || engine.status.value == PlaybackStatus.IDLE) {
+                    playTrackInContext(effectiveState.currentTrack)
                 } else {
-                    if (engine.currentTrack.value == null) {
-                        playTrackInContext(effectiveState.currentTrack)
-                    } else {
-                        engine.togglePlayPause()
-                    }
+                    engine.togglePlayPause()
                 }
             },
-            onPrevious = {
-                if (isRemoteCasting) auraPlay.previous() else engine.previous()
-            },
-            onNext = {
-                if (isRemoteCasting) auraPlay.next() else engine.next()
-            },
-            onToggleShuffle = {
-                if (isRemoteCasting) auraPlay.setShuffle(!effectiveShuffle) else engine.toggleShuffle()
-            },
+            onPrevious = { if (isRemoteCasting) auraPlay.previous() else playAdjacentInQueue(-1) },
+            onNext = { if (isRemoteCasting) auraPlay.next() else playAdjacentInQueue(1) },
+            onToggleShuffle = { if (isRemoteCasting) auraPlay.setShuffle(!effectiveShuffle) else engine.toggleShuffle() },
             onCycleRepeat = {
                 val nextMode = when (effectiveRepeat) {
                     RepeatMode.OFF -> RepeatMode.ALL
@@ -558,39 +2088,46 @@ fun AuraAmpApp(
                 } else {
                     val tv = pairedAuraPlay.firstOrNull()
                     if (tv != null) {
-                        engine.pause()
-                        auraPlay.connectPaired(tv.deviceId)
                         val queue = activeTrackList(effectiveState)
                         val idx = queue.indexOfFirst { it.id == effectiveState.currentTrackId }.coerceAtLeast(0)
-                        auraPlay.handoffQueue(queue, startIndex = idx, positionMs = effectivePosMs)
+                        val posMs = effectivePosMs
+                        engine.pause()
+                        auraPlay.connectPaired(tv.deviceId) {
+                            auraPlay.handoffQueue(queue, startIndex = idx, positionMs = posMs)
+                        }
                     } else {
                         switchContext("server_auracore")
                         auraPlay.scan()
                     }
                 }
             },
+            onRemoveRemoteQueueItem = if (isRemoteCasting) ({ idx -> auraPlay.removeFromQueue(idx) }) else null,
             onToggleOutputPicker = {
-                state = state.copy(showOutputPicker = !state.showOutputPicker)
+                val opening = !state.showOutputPicker
+                if (opening) auraPlay.scan()
+                state = state.copy(
+                    showOutputPicker = opening,
+                    showQuickPlaylistPicker = false,
+                    showEqualizerPopover = false,
+                )
             },
             onSelectOutput = { deviceId ->
                 val chosen = mergedOutputs.firstOrNull { it.id == deviceId }
                 if (chosen != null && chosen.isRemoteAuraPlay) {
-                    engine.pause()
-                    auraPlay.connectPaired(chosen.deviceId)
                     val queue = activeTrackList(effectiveState)
                     val idx = queue.indexOfFirst { it.id == effectiveState.currentTrackId }.coerceAtLeast(0)
-                    auraPlay.handoffQueue(queue, startIndex = idx, positionMs = effectivePosMs)
+                    val posMs = effectivePosMs
+                    engine.pause()
+                    auraPlay.connectPaired(chosen.deviceId) {
+                        auraPlay.handoffQueue(queue, startIndex = idx, positionMs = posMs)
+                    }
                 } else {
                     if (isRemoteCasting) auraPlay.disconnectRemote(pauseRemote = true)
-                    state = state.copy(
-                        outputDevices = state.outputDevices.map { it.copy(active = it.id == deviceId) },
-                    )
+                    state = state.copy(outputDevices = state.outputDevices.map { it.copy(active = it.id == deviceId) })
                 }
                 state = state.copy(showOutputPicker = false)
             },
-            onToggleTvMode = {
-                state = state.copy(isTvMode = !state.isTvMode)
-            },
+            onToggleTvMode = { state = state.copy(isTvMode = !state.isTvMode) },
             onDiscoverCore = {
                 scope.launch {
                     isBusyCore = true
@@ -609,13 +2146,14 @@ fun AuraAmpApp(
                 scope.launch {
                     isBusyCore = true
                     coreFeedback = "Kobler til AuraCore med TLS-pinning…"
-                    val res = auraCore.claimCode(baseUrl, code)
-                    res.onSuccess { info ->
-                        coreFeedback = "Paret med ${info.serverName}! Henter musikkbibliotek…"
+                    auraCore.claimCode(baseUrl, code).onSuccess { info ->
+                        coreFeedback = "Paret med ${info.serverName}! Synkroniserer profil, ARL & bibliotek…"
                         auraCore.loadLibrary().onSuccess { lib ->
                             applyAuraCoreLibrary(lib)
-                            coreFeedback = "Synkronisert ${lib.tracks.size} låter og ${lib.albums.size} album fra ${info.serverName}."
+                            syncBundleWithAuraCore()
+                            coreFeedback = "Synkronisert ${lib.tracks.size} låter og ${lib.albums.size} album."
                         }.onFailure { err ->
+                            syncBundleWithAuraCore()
                             coreFeedback = "Tilkoblet, men kunne ikke hente bibliotek: ${err.message}"
                         }
                     }.onFailure { err ->
@@ -627,9 +2165,11 @@ fun AuraAmpApp(
             onSyncCore = {
                 scope.launch {
                     isBusyCore = true
-                    coreFeedback = "Synkroniserer bibliotek fra AuraCore…"
+                    coreFeedback = "Synkroniserer profil, ARL & bibliotek…"
                     auraCore.loadLibrary().onSuccess { lib ->
                         applyAuraCoreLibrary(lib)
+                        syncBundleWithAuraCore()
+                        auraPlay.syncBundlesWithAllPeers()
                         coreFeedback = "Oppdatert: ${lib.tracks.size} spor, ${lib.albums.size} album."
                     }.onFailure { err ->
                         coreFeedback = "Synkronisering feilet: ${err.message}"
@@ -643,10 +2183,134 @@ fun AuraAmpApp(
                     coreFeedback = "Koblet fra AuraCore."
                 }
             },
+            onSaveDeezerArl = { arl ->
+                scope.launch {
+                    isBusyEclipse = true
+                    eclipseFeedback = "Validerer Deezer ARL mot Eclipse…"
+                    catalog.validateAndSaveArl(arl).onSuccess {
+                        // Automatically sync updated profile + ARL atomically: AuraCore first, then all paired peers!
+                        broadcastProfileBundle(arlOverride = arl.trim())
+                        eclipseFeedback = "Deezer ARL tilkoblet og synkronisert via AuraSync (AuraCore + enheter)!"
+                    }.onFailure { err ->
+                        eclipseFeedback = err.message ?: "Ugyldig Deezer ARL."
+                    }
+                    isBusyEclipse = false
+                }
+            },
+            onClearDeezerArl = {
+                scope.launch {
+                    catalog.clearArl()
+                    eclipseFeedback = "Deezer ARL fjernet."
+                }
+            },
+            onStartPlexPin = {
+                scope.launch {
+                    isBusyMediaServer = true
+                    mediaServerFeedback = "Ber om Plex PIN…"
+                    mediaServers.startPlexPin().onSuccess { pin ->
+                        plexPin = pin
+                        mediaServerFeedback = "Åpne plex.tv/link og tast inn ${pin.code}, trykk deretter «Fullfør innlogging»."
+                    }.onFailure { err ->
+                        mediaServerFeedback = err.message ?: "Kunne ikke hente Plex PIN."
+                    }
+                    isBusyMediaServer = false
+                }
+            },
+            onPollPlexPin = { pinId ->
+                scope.launch {
+                    isBusyMediaServer = true
+                    mediaServers.pollPlexPin(pinId).onSuccess { st ->
+                        plexPin = null
+                        mediaServerFeedback = st.statusMessage
+                    }.onFailure { err ->
+                        mediaServerFeedback = err.message ?: "Plex PIN ikke godkjent ennå."
+                    }
+                    isBusyMediaServer = false
+                }
+            },
+            onConnectJellyfin = { url, user, pass ->
+                scope.launch {
+                    isBusyMediaServer = true
+                    mediaServerFeedback = "Kobler til Jellyfin…"
+                    mediaServers.connectJellyfin(url, user, pass).onSuccess { st ->
+                        mediaServerFeedback = st.statusMessage
+                    }.onFailure { err ->
+                        mediaServerFeedback = err.message ?: "Jellyfin-innlogging feilet."
+                    }
+                    isBusyMediaServer = false
+                }
+            },
+            onConnectEmby = { url, user, pass ->
+                scope.launch {
+                    isBusyMediaServer = true
+                    mediaServerFeedback = "Kobler til Emby…"
+                    mediaServers.connectEmby(url, user, pass).onSuccess { st ->
+                        mediaServerFeedback = st.statusMessage
+                    }.onFailure { err ->
+                        mediaServerFeedback = err.message ?: "Emby-innlogging feilet."
+                    }
+                    isBusyMediaServer = false
+                }
+            },
+            onDisconnectMediaServer = { kind ->
+                scope.launch {
+                    mediaServers.disconnect(kind)
+                    mediaServerFeedback = "Koblet fra ${kind.label}."
+                }
+            },
             onScanAuraPlay = { auraPlay.scan() },
-            onPairAuraPlay = { dev, code -> auraPlay.pairDevice(dev, code) },
+            onPairAuraPlay = { dev, code ->
+                val queue = activeTrackList(effectiveState)
+                val idx = queue.indexOfFirst { it.id == effectiveState.currentTrackId }.coerceAtLeast(0)
+                val posMs = effectivePosMs
+                auraPlay.pairDevice(dev, code) {
+                    engine.pause()
+                    auraPlay.handoffQueue(queue, startIndex = idx, positionMs = posMs)
+                }
+            },
+            onPairManualAuraPlay = { hostPort, code ->
+                val queue = activeTrackList(effectiveState)
+                val idx = queue.indexOfFirst { it.id == effectiveState.currentTrackId }.coerceAtLeast(0)
+                val posMs = effectivePosMs
+                auraPlay.pairManualAddress(hostPort, code) {
+                    engine.pause()
+                    auraPlay.handoffQueue(queue, startIndex = idx, positionMs = posMs)
+                }
+            },
+            onSendPlaylistsToTv = { auraPlay.sendPlaylists(userPlaylists, likedTracks) },
+            onSendArlToTv = { auraPlay.sendDeezerArl(catalog.currentArl()) },
             onConfirmSas = { matches -> auraPlay.confirmSas(matches) },
+            auraPlayPairingCode = auraPlayPairingCode,
+            auraPlayLocalEndpoint = auraPlayLocalEndpoint,
+            onOpenAuraPlayPairing = { auraPlay.openPairingWindow() },
+            onCloseAuraPlayPairing = { auraPlay.closePairingWindow() },
+            volume = engineVolume,
+            isMuted = engineMuted,
+            onSetVolume = { v -> engine.setVolume(v) },
+            onToggleMute = { engine.toggleMute() },
             onOpenLocalFiles = ::openLocalFiles,
+            onOpenAbout = { highlightQuality ->
+                state = state.copy(
+                    activeRail = RailSection.ABOUT,
+                    highlightAboutQualityInfo = highlightQuality,
+                    showOutputPicker = false,
+                    showEqualizerPopover = false,
+                    showQuickPlaylistPicker = false,
+                )
+            },
+            onOpenExternalUrl = onOpenExternalUrl,
+            onPlayMusicVideo = { video ->
+                engine.pause()
+                if (onPlayMusicVideo != null) {
+                    onPlayMusicVideo(video)
+                } else if (video.streamUrl.isNotBlank()) {
+                    onOpenExternalUrl(video.streamUrl)
+                } else {
+                    transientNotice = "Ingen videostrøm funnet for «${video.title}»"
+                }
+            },
+            screensaverWallpaperContent = screensaverWallpaperContent,
+            forceTvRailExpanded = forceTvRailExpanded,
             modifier = modifier,
         )
     }

@@ -32,7 +32,7 @@ fun ProfileSetupDialog(
 ) {
     val context = LocalContext.current
 
-    var username by remember { mutableStateOf(UserPreferences.getUserName(context).ifBlank { "Salman Ahmad" }) }
+    var username by remember { mutableStateOf(UserPreferences.getUserName(context)) }
     var selectedAvatar by remember { mutableStateOf(UserPreferences.getUserAvatar(context)) }
 
     val avatarPlaceholders = listOf("🎧", "🎵", "🔥", "⚡", "😎", "🎤", "🚀")
@@ -106,10 +106,11 @@ fun ProfileSetupDialog(
                 // Save Button
                 Button(
                     onClick = {
-                        val finalName = username.trim().ifBlank { "Salman Ahmad" }
+                        val finalName = username.trim().ifBlank { UserPreferences.getUserName(context).ifBlank { "Aura User" } }
                         UserPreferences.setUserName(context, finalName)
                         UserPreferences.setUserAvatar(context, selectedAvatar)
                         UserPreferences.setFirstLaunchCompleted(context)
+                        com.aura.amp.repository.AuraSyncManager.onLocalProfileUpdated(context, finalName, selectedAvatar)
                         onProfileSaved(finalName, selectedAvatar)
                         onDismiss()
                     },

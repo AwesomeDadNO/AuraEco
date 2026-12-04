@@ -31,42 +31,65 @@ import no.aura.amp.desktop.model.ArtworkPalette
 import no.aura.amp.desktop.theme.AuraColors
 
 /**
- * AuraAmp brand badge rendered in warm orange (#FF7A00) with crisp acoustic wave bars.
+ * Official AuraAmp brand emblem: 5 asymmetrical #FF7A00 acoustic wave bars.
+ * Background is transparent by default so the bars float cleanly over the frameless UI.
  */
 @Composable
-fun AuraAmpLogoBadge(
+fun AuraAmpIcon(
     modifier: Modifier = Modifier,
-    size: Dp = 34.dp,
+    size: Dp = 48.dp,
+    showBackground: Boolean = false,
 ) {
     Canvas(modifier = modifier.size(size)) {
-        val r = this.size.minDimension / 2f
-        val center = Offset(this.size.width / 2f, this.size.height / 2f)
-        drawCircle(
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFFF9126), AuraColors.Accent, Color(0xFFE06200)),
-                start = Offset(0f, 0f),
-                end = Offset(this.size.width, this.size.height),
-            ),
-            radius = r,
-            center = center,
-        )
-        // Acoustic equalizer wave inside the emblem
-        val heights = floatArrayOf(0.28f, 0.54f, 0.40f, 0.62f, 0.30f)
-        val barWidth = this.size.width * 0.08f
-        val gap = this.size.width * 0.055f
-        val totalW = heights.size * barWidth + (heights.size - 1) * gap
-        val startX = center.x - totalW / 2f
-        heights.forEachIndexed { idx, hRatio ->
-            val bh = this.size.height * hRatio
-            val x = startX + idx * (barWidth + gap)
+        val w = this.size.width
+        val h = this.size.height
+
+        if (showBackground) {
             drawRoundRect(
-                color = Color(0xFF14110E),
-                topLeft = Offset(x, center.y - bh / 2f),
-                size = Size(barWidth, bh),
-                cornerRadius = CornerRadius(barWidth / 2f, barWidth / 2f),
+                brush = Brush.verticalGradient(
+                    colors = listOf(
+                        Color(0xFF232528),
+                        Color(0xFF151719),
+                    )
+                ),
+                size = Size(w, h),
+                cornerRadius = CornerRadius(w * 0.22f, h * 0.22f),
+            )
+        }
+
+        val barColor = Color(0xFFFF7A00)
+        val barWidth = w * 0.088f
+        val barCorner = CornerRadius(barWidth * 0.22f, barWidth * 0.22f)
+
+        val bars = listOf(
+            0.22f to 0.17f,
+            0.36f to 0.44f,
+            0.50f to 0.24f,
+            0.64f to 0.50f,
+            0.78f to 0.19f,
+        )
+
+        bars.forEach { (xRatio, heightRatio) ->
+            val barHeight = h * heightRatio
+            val left = (w * xRatio) - (barWidth / 2f)
+            val top = (h - barHeight) / 2f
+
+            drawRoundRect(
+                color = barColor,
+                topLeft = Offset(left, top),
+                size = Size(barWidth, barHeight),
+                cornerRadius = barCorner,
             )
         }
     }
+}
+
+@Composable
+fun AuraAmpLogoBadge(
+    modifier: Modifier = Modifier,
+    size: Dp = 38.dp,
+) {
+    AuraAmpIcon(modifier = modifier, size = size, showBackground = false)
 }
 
 /**
@@ -144,98 +167,44 @@ fun AuraArtworkCanvas(
 
         when (palette.motif) {
             ArtworkMotif.PORTRAIT -> {
-                // Studio crimson/amber key-light behind silhouette (inspired by reference image 1)
+                // Clean studio atmospheric lighting fallback (no distracting silhouette circles)
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.secondary.copy(alpha = 0.92f),
-                            palette.highlight.copy(alpha = 0.42f),
+                            palette.secondary.copy(alpha = 0.78f),
+                            palette.highlight.copy(alpha = 0.28f),
                             Color.Transparent,
                         ),
-                        center = Offset(w * 0.56f, h * 0.32f),
-                        radius = w * 0.62f,
+                        center = Offset(w * 0.42f, h * 0.34f),
+                        radius = w * 0.68f,
                     ),
-                    radius = w * 0.62f,
-                    center = Offset(w * 0.56f, h * 0.32f),
+                    radius = w * 0.68f,
+                    center = Offset(w * 0.42f, h * 0.34f),
                 )
-                // Warm rim highlight on right cheek/profile
                 drawCircle(
                     brush = Brush.radialGradient(
                         colors = listOf(
-                            palette.highlight.copy(alpha = 0.65f),
-                            palette.accent.copy(alpha = 0.25f),
+                            palette.accent.copy(alpha = 0.28f),
+                            palette.highlight.copy(alpha = 0.14f),
                             Color.Transparent,
                         ),
-                        center = Offset(w * 0.64f, h * 0.46f),
-                        radius = w * 0.36f,
+                        center = Offset(w * 0.72f, h * 0.68f),
+                        radius = w * 0.52f,
                     ),
-                    radius = w * 0.36f,
-                    center = Offset(w * 0.64f, h * 0.46f),
-                )
-                // Sculpted stylized artist silhouette (head + shoulders + crimson blazer flare)
-                val blazer = Path().apply {
-                    moveTo(w * 0.04f, h)
-                    cubicTo(w * 0.14f, h * 0.74f, w * 0.28f, h * 0.68f, w * 0.46f, h * 0.68f)
-                    cubicTo(w * 0.64f, h * 0.68f, w * 0.76f, h * 0.76f, w * 0.84f, h)
-                    close()
-                }
-                drawPath(
-                    path = blazer,
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFFD61923), Color(0xFF7B0B13), Color(0xFF1A0708)),
-                        start = Offset(w * 0.10f, h * 0.72f),
-                        end = Offset(w * 0.78f, h),
-                    ),
-                )
-                // Stylized crown/hair halo
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFF2B120F), Color(0xFF140909)),
-                        center = Offset(w * 0.50f, h * 0.26f),
-                        radius = w * 0.28f,
-                    ),
-                    radius = w * 0.28f,
-                    center = Offset(w * 0.52f, h * 0.28f),
-                )
-                // Warm portrait profile shadow/light
-                drawOval(
-                    brush = Brush.linearGradient(
-                        colors = listOf(Color(0xFF1C0E0C), Color(0xFF8C4C30), Color(0xFFE3A06A)),
-                        start = Offset(w * 0.36f, h * 0.38f),
-                        end = Offset(w * 0.70f, h * 0.52f),
-                    ),
-                    topLeft = Offset(w * 0.39f, h * 0.31f),
-                    size = Size(w * 0.27f, h * 0.33f),
-                )
-                // Subtle warm specular flare on left shoulder
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color(0xFFFF4030).copy(alpha = 0.45f), Color.Transparent),
-                        center = Offset(w * 0.18f, h * 0.86f),
-                        radius = w * 0.30f,
-                    ),
-                    radius = w * 0.30f,
-                    center = Offset(w * 0.18f, h * 0.86f),
+                    radius = w * 0.52f,
+                    center = Offset(w * 0.72f, h * 0.68f),
                 )
             }
 
             ArtworkMotif.NEON_SUN -> {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(palette.highlight, palette.secondary, Color.Transparent),
-                        center = Offset(w * 0.52f, h * 0.44f),
-                        radius = w * 0.52f,
+                        colors = listOf(palette.highlight.copy(alpha = 0.65f), palette.secondary.copy(alpha = 0.45f), Color.Transparent),
+                        center = Offset(w * 0.50f, h * 0.46f),
+                        radius = w * 0.60f,
                     ),
-                    radius = w * 0.52f,
-                    center = Offset(w * 0.52f, h * 0.44f),
-                )
-                // Stylized chrome-blue mask silhouette
-                drawOval(
-                    brush = Brush.verticalGradient(
-                        colors = listOf(Color(0xFFE5F2FF), Color(0xFF3E78A8), Color(0xFF0E1B2B)),
-                    ),
-                    topLeft = Offset(w * 0.28f, h * 0.22f),
-                    size = Size(w * 0.44f, h * 0.58f),
+                    radius = w * 0.60f,
+                    center = Offset(w * 0.50f, h * 0.46f),
                 )
             }
 

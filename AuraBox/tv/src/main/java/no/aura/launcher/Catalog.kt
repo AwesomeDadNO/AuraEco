@@ -87,9 +87,18 @@ internal object Catalog {
     suspend fun genres(type: MediaType) = repo.genreList(type)
 
     suspend fun browse(type: MediaType, genre: Int?, latest: Boolean, profiles: Profiles? = null): TmdbResult<TmdbPage> =
-        verifiedPage(browseUnfiltered(type, genre, latest), profiles)
+        verifiedPage(browseUnfiltered(type, genre, latest, familyDiscovery = profiles?.catalogGenre == genre && genre == 10751), profiles)
 
-    private suspend fun browseUnfiltered(type: MediaType, genre: Int?, latest: Boolean): TmdbResult<TmdbPage> {
+    private suspend fun browseUnfiltered(type: MediaType, genre: Int?, latest: Boolean, familyDiscovery: Boolean): TmdbResult<TmdbPage> {
+        if (familyDiscovery) return coroutineScope {
+            val kind = if (latest) CategoryFeed.NEW else CategoryFeed.POPULAR
+            val day = LocalDate.now().toString()
+            val genres = if (type == MediaType.TV) listOf(10762, 10751, 16) else listOf(10751, 16)
+            val results = genres.map { id -> async { repo.categoryFeed(type, id, kind, today = day) } }.map { it.await() }
+            val pages = results.mapNotNull { (it as? TmdbResult.Ok)?.value }
+            val first = pages.firstOrNull() ?: return@coroutineScope results.first()
+            TmdbResult.Ok(first.copy(items = pages.flatMap { it.items.take(12) }.distinctBy { it.ref }))
+        }
         if (genre == AnimeGenre) return repo.anime(type, latest, LocalDate.now().toString())
         if (genre != null) return repo.categoryFeed(
             type, genre, if (latest) CategoryFeed.NEW else CategoryFeed.POPULAR,

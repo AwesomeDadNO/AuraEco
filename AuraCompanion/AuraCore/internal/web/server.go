@@ -195,8 +195,8 @@ func (s *Server) Handler() http.Handler {
 		})
 		s.AuraSync.RegisterRoutes(mux)
 	} else {
-		mux.Handle("GET /api/v1/sync", s.requireDevice(s.getSyncEvents))
-		mux.Handle("POST /api/v1/sync/progress", s.requireDevice(s.postProgress))
+		mux.Handle("GET /api/v1/sync", s.requireLegacySync(s.getSyncEvents))
+		mux.Handle("POST /api/v1/sync/progress", s.requireLegacySync(s.postProgress))
 	}
 
 	// Profiles & TMDB Rules API
@@ -462,6 +462,10 @@ type claimRequest struct {
 }
 
 func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
+	if !encrypted(r) && s.store.Get().Security.RequireTLS {
+		writeJSON(w, http.StatusUpgradeRequired, map[string]any{"error": "tls_required", "tls": s.tlsInfo()})
+		return
+	}
 	var in claimRequest
 	if !readJSON(w, r, &in) {
 		return
@@ -639,6 +643,22 @@ func (s *Server) adminServerAction(action string) http.HandlerFunc {
 }
 
 // ---- Delta Sync APIs -----------------------------------------------------
+
+// The legacy database has no profile column. Its data belongs to the main profile.
+func (s *Server) requireLegacySync(next http.HandlerFunc) http.Handler {
+	return s.requireDevice(func(w http.ResponseWriter, r *http.Request) {
+		if !aurasync.AllowsProfile(deviceFrom(r).GrantedSyncProfiles(), aurasync.MainProfile) {
+			writeErr(w, http.StatusForbidden, "This device does not have access to legacy sync.")
+			return
+		}
+		_, status := aurasync.SelectProfile(r, []string{aurasync.MainProfile}, false)
+		if status != http.StatusOK {
+			writeErr(w, status, "Legacy sync is available only for the main profile.")
+			return
+		}
+		next(w, r)
+	})
+}
 
 func (s *Server) getSyncEvents(w http.ResponseWriter, r *http.Request) {
 	var since int64

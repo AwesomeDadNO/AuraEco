@@ -32,7 +32,7 @@ import no.aura.box.AuraBackupProfile
 import no.aura.box.t
 
 @Composable
-internal fun LocalProfileSyncSettings(amp: AmpConnections) {
+internal fun LocalProfileSyncSettings(amp: BoxConnections) {
     val platform = no.aura.box.LocalPlatform.current
     if (!platform.hasLocalNetworkAccess) {
         SyncPanel {
@@ -230,7 +230,7 @@ private fun SyncTime(label: String, time: Long?) {
 }
 
 @Composable
-internal fun LocalProfileSyncConsent(amp: AmpConnections, parentalPin: no.aura.box.ParentalPinAccess?) {
+internal fun LocalProfileSyncConsent(amp: BoxConnections, parentalPin: no.aura.box.ParentalPinAccess?) {
     val sync = amp.localProfileSync
     val scope = rememberCoroutineScope()
     val offer = sync.offer ?: return
@@ -300,7 +300,7 @@ private fun ProfileOptions(title: String, rows: List<AuraBackupProfile>, close: 
 }
 
 @Composable
-internal fun LocalSimklConsent(amp: AmpConnections) {
+internal fun LocalSimklConsent(amp: BoxConnections) {
     val sync = amp.localProfileSync
     val request = sync.simklOffer ?: return
     val scope = rememberCoroutineScope()

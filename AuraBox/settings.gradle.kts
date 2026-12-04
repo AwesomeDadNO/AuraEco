@@ -29,7 +29,7 @@ rootProject.name = "AuraBox"
 // desktop/        – Mac, Windows and Linux (Compose for Desktop, JVM)
 // android-tablet/ – Android tablets and phones (touch)
 // ipad/           – iPad (Kotlin/Native framework + Xcode project in ipad/iosApp)
-include(":tv", ":shared", ":desktop", ":android-tablet")
+include(":tv", ":shared", ":desktop", ":android-tablet", ":auraconnect-android")
 
 // AuraConnect / AuraGuard / AuraPlay: one implementation shared with AuraAmp (no.aura.connect:auraconnect-core).
 includeBuild("../AuraConnect/core")

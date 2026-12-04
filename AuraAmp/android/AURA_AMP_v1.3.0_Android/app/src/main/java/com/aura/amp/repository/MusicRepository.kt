@@ -24,8 +24,54 @@ object MusicRepository {
         return conn.inputStream.bufferedReader().use { it.readText() }
     }
 
+    private val categoryCache = java.util.concurrent.ConcurrentHashMap<String, List<Track>>()
+
     suspend fun fetchTrendingTracks(): List<Track> = withContext(Dispatchers.IO) {
         DeezerApi.chartTracks(chartId = "0", limit = 50).take(50)
+    }
+
+    /**
+     * Fetches real tracks for a Home category pill (Rock, Pop, Rap, Party, Trance, Dance, House, EDM, Metal)
+     * using Deezer's genre charts and targeted searches, cached per category for instant switching.
+     */
+    suspend fun fetchCategoryTracks(category: String): List<Track> = withContext(Dispatchers.IO) {
+        val key = category.trim().lowercase()
+        if (key == "all" || key.isBlank()) return@withContext emptyList()
+        categoryCache[key]?.takeIf { it.isNotEmpty() }?.let { return@withContext it }
+
+        val chartGenreId = when (key) {
+            "rock" -> "152"
+            "pop" -> "132"
+            "rap" -> "116"
+            "dance" -> "113"
+            "edm" -> "106"
+            "metal" -> "464"
+            else -> null
+        }
+
+        val tracks = mutableListOf<Track>()
+        if (chartGenreId != null) {
+            tracks.addAll(DeezerApi.chartTracks(chartId = chartGenreId, limit = 25))
+        }
+        if (tracks.size < 15) {
+            val searchQuery = when (key) {
+                "rock" -> "rock classics hits"
+                "pop" -> "pop hits top"
+                "rap" -> "rap hip hop hits"
+                "party" -> "party dance club hits"
+                "trance" -> "trance uplifting armin tiesto"
+                "dance" -> "dance club hits"
+                "house" -> "house music deep tech house"
+                "edm" -> "edm festival electronic dance"
+                "metal" -> "heavy metal rock"
+                else -> category
+            }
+            tracks.addAll(DeezerApi.searchTracks(searchQuery, limit = 25))
+        }
+
+        val distinct = tracks.distinctBy { it.id }.take(20)
+        if (distinct.isNotEmpty()) categoryCache[key] = distinct
+        distinct
     }
 
     suspend fun fetchTop50Norway(albumsAndEps: Boolean): List<Track> = withContext(Dispatchers.IO) {

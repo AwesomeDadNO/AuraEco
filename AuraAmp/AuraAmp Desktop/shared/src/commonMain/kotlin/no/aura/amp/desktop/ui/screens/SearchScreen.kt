@@ -27,6 +27,8 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material.icons.rounded.Close
@@ -36,7 +38,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -46,8 +50,14 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -56,6 +66,7 @@ import no.aura.amp.desktop.model.ArtistSummary
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
+import no.aura.amp.desktop.ui.components.auraTvFocusable
 
 /**
  * Frameless Search view triggered from the left Rail (`RailSection.SEARCH`) or `Cmd+K`.
@@ -81,10 +92,21 @@ fun SearchScreen(
     topCardsFocusRequester: FocusRequester,
     dockPlayFocusRequester: FocusRequester,
     railFocusRequester: FocusRequester,
+    isTvMode: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
+    var isEditingQuery by remember(isTvMode) { mutableStateOf(!isTvMode) }
+    val tvInputFocus = remember { FocusRequester() }
+
     LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(50L)
         runCatching { searchFieldFocusRequester.requestFocus() }
+    }
+    LaunchedEffect(isTvMode, isEditingQuery) {
+        if (isTvMode && isEditingQuery) {
+            kotlinx.coroutines.delay(40L)
+            runCatching { tvInputFocus.requestFocus() }
+        }
     }
 
     val fieldInteraction = remember { MutableInteractionSource() }
@@ -113,84 +135,148 @@ fun SearchScreen(
         )
         Spacer(Modifier.height(16.dp))
 
-        // Flat #322D2A search bar with #FF7A00 focus ring
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(50.dp)
-                .clip(barShape)
-                .background(if (fieldFocused) AuraColors.CardSurfaceHover else AuraColors.CardSurface)
-                .border(
-                    width = if (fieldFocused) 1.75.dp else 1.dp,
-                    color = if (fieldFocused) AuraColors.Accent else AuraColors.Hairline,
-                    shape = barShape,
-                )
-                .padding(horizontal = 16.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.Search,
-                contentDescription = "Søk",
-                tint = if (fieldFocused) AuraColors.Accent else AuraColors.TextSecondary,
-                modifier = Modifier.size(20.dp),
-            )
-            Spacer(Modifier.width(12.dp))
-            Box(
-                modifier = Modifier.weight(1f),
-                contentAlignment = Alignment.CenterStart,
+        // Flat #322D2A search bar with #FF7A00 focus ring (OK-to-edit on TV!)
+        if (isTvMode && !isEditingQuery) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .auraTvFocusable(
+                        isTvMode = true,
+                        shape = barShape,
+                        focusRequester = searchFieldFocusRequester,
+                        focusScale = 1.02f,
+                        onClick = { isEditingQuery = true },
+                    )
+                    .background(AuraColors.CardSurface, barShape)
+                    .border(1.dp, AuraColors.Hairline, barShape)
+                    .focusProperties {
+                        up = topCardsFocusRequester
+                        left = railFocusRequester
+                    }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                if (query.isEmpty()) {
-                    Text(
-                        text = "Søk etter låter, artister eller album… (Cmd+K)",
-                        color = AuraColors.TextSecondary.copy(alpha = 0.72f),
-                        fontSize = 15.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "Søk",
+                    tint = AuraColors.Accent,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = if (query.isEmpty()) "Trykk OK for å søke etter låter, artister eller album…" else query,
+                    color = if (query.isEmpty()) AuraColors.TextSecondary else Color.White,
+                    fontSize = 15.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        } else {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp)
+                    .clip(barShape)
+                    .background(if (fieldFocused) AuraColors.CardSurfaceHover else AuraColors.CardSurface)
+                    .border(
+                        width = if (fieldFocused) 2.dp else 1.dp,
+                        color = if (fieldFocused) AuraColors.Accent else AuraColors.Hairline,
+                        shape = barShape,
+                    )
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Search,
+                    contentDescription = "Søk",
+                    tint = if (fieldFocused) AuraColors.Accent else AuraColors.TextSecondary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Spacer(Modifier.width(12.dp))
+                Box(
+                    modifier = Modifier.weight(1f),
+                    contentAlignment = Alignment.CenterStart,
+                ) {
+                    if (query.isEmpty()) {
+                        Text(
+                            text = if (isTvMode) "Skriv søk og trykk Ferdig…" else "Søk etter låter, artister eller album… (Cmd+K)",
+                            color = AuraColors.TextSecondary.copy(alpha = 0.72f),
+                            fontSize = 15.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    BasicTextField(
+                        value = query,
+                        onValueChange = onQueryChange,
+                        singleLine = true,
+                        textStyle = TextStyle(
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                        ),
+                        cursorBrush = SolidColor(AuraColors.Accent),
+                        interactionSource = fieldInteraction,
+                        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                        keyboardActions = KeyboardActions(
+                            onSearch = {
+                                if (isTvMode) {
+                                    isEditingQuery = false
+                                    onTextInputFocusChanged(false)
+                                }
+                            },
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .focusRequester(if (isTvMode) tvInputFocus else searchFieldFocusRequester)
+                            .onKeyEvent { event ->
+                                if (isTvMode && event.type == KeyEventType.KeyUp &&
+                                    (event.key == Key.Escape || event.key == Key.Back || event.key == Key.Enter)
+                                ) {
+                                    isEditingQuery = false
+                                    onTextInputFocusChanged(false)
+                                    true
+                                } else {
+                                    false
+                                }
+                            }
+                            .onFocusChanged {
+                                onTextInputFocusChanged(it.isFocused)
+                                if (isTvMode && !it.isFocused && isEditingQuery) {
+                                    isEditingQuery = false
+                                }
+                            }
+                            .focusProperties {
+                                up = topCardsFocusRequester
+                                left = railFocusRequester
+                            },
                     )
                 }
-                BasicTextField(
-                    value = query,
-                    onValueChange = onQueryChange,
-                    singleLine = true,
-                    textStyle = TextStyle(
-                        color = AuraColors.TextPrimary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                    ),
-                    cursorBrush = SolidColor(AuraColors.Accent),
-                    interactionSource = fieldInteraction,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .focusRequester(searchFieldFocusRequester)
-                        .onFocusChanged { onTextInputFocusChanged(it.isFocused) }
-                        .focusProperties {
-                            up = topCardsFocusRequester
-                            left = railFocusRequester
-                        },
-                )
-            }
-            if (isSearchingRemote) {
-                CircularProgressIndicator(
-                    color = AuraColors.Accent,
-                    strokeWidth = 2.dp,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(Modifier.width(10.dp))
-            }
-            if (query.isNotEmpty()) {
-                Box(
-                    modifier = Modifier
-                        .size(28.dp)
-                        .clip(CircleShape)
-                        .clickable { onQueryChange("") },
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Tøm søk",
-                        tint = AuraColors.TextSecondary,
-                        modifier = Modifier.size(17.dp),
+                if (isSearchingRemote) {
+                    CircularProgressIndicator(
+                        color = AuraColors.Accent,
+                        strokeWidth = 2.dp,
+                        modifier = Modifier.size(16.dp),
                     )
+                    Spacer(Modifier.width(10.dp))
+                }
+                if (query.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .clickable { onQueryChange("") },
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Close,
+                            contentDescription = "Tøm søk",
+                            tint = AuraColors.TextSecondary,
+                            modifier = Modifier.size(17.dp),
+                        )
+                    }
                 }
             }
         }

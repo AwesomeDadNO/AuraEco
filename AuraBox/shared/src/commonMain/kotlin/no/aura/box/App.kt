@@ -76,13 +76,13 @@ internal enum class Destination(val labelEn: String, val shortEn: String, val ic
 }
 
 /** Pages this device has. t("All apps") only where the platform can list and start apps. */
-internal fun visibleDestinations(platform: AuraPlatform, ampEnabled: Boolean = true, animeEnabled: Boolean = true, auraLibraryEnabled: Boolean = true): List<Destination> =
+internal fun visibleDestinations(platform: AuraPlatform, ampInstalled: Boolean = false, animeEnabled: Boolean = true, auraLibraryEnabled: Boolean = true): List<Destination> =
     Destination.entries.filter {
         it != Destination.More && (it != Destination.Apps || platform.apps != null) &&
-            (it !in setOf(Destination.Music, Destination.Servers) || platform.extensions != null) &&
+            (it != Destination.Servers || platform.extensions != null) &&
             (it != Destination.CoreMedia || auraLibraryEnabled && platform.extensions?.hasAuraCoreMedia == true) &&
             (it != Destination.Photos || platform.extensions?.hasAuraCorePhotos == true) &&
-            (it != Destination.Music || ampEnabled) && (it != Destination.Anime || animeEnabled)
+            (it != Destination.Music || ampInstalled) && (it != Destination.Anime || animeEnabled)
     }
 
 /** Register the shared image loader before any app screen requests an image. */
@@ -127,8 +127,8 @@ fun AuraBoxApp(
                 )
             }) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
-                SharedProfileGate(platform, onAppearanceChanged) { scoped, profile, switchProfile, onAmpChanged ->
-                    Shell(scoped, startPage, profile.name, !profile.child, switchProfile, onAmpChanged, homeRequest)
+                SharedProfileGate(platform, onAppearanceChanged) { scoped, profile, switchProfile ->
+                    Shell(scoped, startPage, profile.name, switchProfile, homeRequest)
                 }
             }
         }
@@ -136,27 +136,7 @@ fun AuraBoxApp(
 }
 
 @Composable
-fun SharedAuraAmpSidebar(platform: AuraPlatform) {
-    CompositionLocalProvider(LocalPlatform provides platform) {
-        platform.extensions?.MusicSidebar()
-    }
-}
-
-/** Embeds the same AuraAmp page in the TV launcher, using the launcher's shell and focus targets. */
-@Composable
-fun SharedAuraAmp(platform: AuraPlatform, modifier: Modifier = Modifier, query: String = "",
-    openSettings: () -> Unit) {
-    CompositionLocalProvider(LocalPlatform provides platform) {
-        BoxWithConstraints(modifier.fillMaxSize()) {
-            CompositionLocalProvider(LocalMetrics provides metricsFor(maxWidth, maxHeight)) {
-                platform.extensions?.MusicPage(openSettings, query)
-            }
-        }
-    }
-}
-
-@Composable
-private fun Shell(platform: AuraPlatform, startPage: String?, profileName: String, profileAllowsMusic: Boolean, switchProfile: () -> Unit, onAmpChanged: (Boolean) -> Unit, homeRequest: Int) {
+private fun Shell(platform: AuraPlatform, startPage: String?, profileName: String, switchProfile: () -> Unit, homeRequest: Int) {
     val remoteProfile = LocalAuraRemoteProfile.current
     val syncScope = rememberCoroutineScope()
     val syncChanges = remember(platform) { kotlinx.coroutines.channels.Channel<Triple<String, Boolean, Boolean>>(64) }
@@ -190,7 +170,9 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     }
     val weather = remember(platform) { LocalWeather(platform) }
     var animeEnabled by remember(platform) { mutableStateOf(platform.store.get("module.anime") != "false") }
-    var ampEnabled by remember(platform) { mutableStateOf(profileAllowsMusic && platform.store.get("module.amp") != "false") }
+    val amp = platform.auraAmp
+    val showAmpWidget = LocalProfileSettingsAccess.current
+    val ampAvailability = rememberAuraAmp(amp, showPlayback = showAmpWidget)
     var auraLibraryEnabled by remember(platform) { mutableStateOf(platform.store.get("module.auraLibrary") != "false") }
     var weatherReload by remember { mutableIntStateOf(0) }
     LaunchedEffect(platform.locationPermissionResult) { if (platform.locationPermissionResult == true) weatherReload++ }
@@ -214,7 +196,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     val sharedWatchlist = extensions?.localSharedWatchlist(remoteProfile).orEmpty()
     val savedForAlerts = library.saved + sharedWatchlist + extensions?.importedWatchlist.orEmpty() +
         extensions?.seriesInProgress.orEmpty() + library.watchedEpisodes.map { it.substringBefore(":s") }
-    var page by remember { mutableStateOf(Destination.entries.firstOrNull { it.name == startPage } ?: Destination.Home) }
+    var page by remember { mutableStateOf(Destination.entries.firstOrNull { it.name == startPage && it != Destination.Music } ?: Destination.Home) }
     val pluginPages = extensions?.pluginPages.orEmpty()
     val mayManagePlugins = LocalProfileSettingsAccess.current
     var openPluginSettings by remember { mutableStateOf(false) }
@@ -229,7 +211,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     val homeCategoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     val details = remember { mutableStateListOf<TmdbTitle>() }
 
-    val availableDestinations = visibleDestinations(platform, ampEnabled, animeEnabled, auraLibraryEnabled)
+    val availableDestinations = visibleDestinations(platform, ampAvailability.installed, animeEnabled, auraLibraryEnabled)
     val menuOrder = remember(platform.store) { MenuOrder(platform.store) }
     val destinations = availableDestinations.filter { menuOrder.isVisible(it.name) }
     val excludedFromMenu = setOf(Destination.Movies, Destination.Shows, Destination.Servers, Destination.Settings)
@@ -244,6 +226,10 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
     LaunchedEffect(destinations, page) { if (page !in destinations && page !in setOf(Destination.Home, Destination.More)) page = Destination.Home }
     fun open(title: TmdbTitle) { details.add(title) }
     fun navigate(to: Destination) {
+        if (to == Destination.Music) {
+            if (ampAvailability.installed) amp?.open()
+            return
+        }
         openPluginSettings = false
         pluginKey = null
         search = false
@@ -263,22 +249,11 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
         page != Destination.Home -> { navigate(Destination.Home); true }
         else -> false
     }
-    val musicExpanded = extensions?.musicExpanded == true
-    PlatformBackHandler(!musicExpanded && details.isEmpty() && (search || genre != null || page != Destination.Home)) { back() }
-    PlatformBackHandler(musicExpanded) { extensions?.closeExpandedMusic() }
+    PlatformBackHandler(details.isEmpty() && (search || genre != null || page != Destination.Home)) { back() }
 
-    BoxWithConstraints(Modifier.fillMaxSize().auraBackdrop(LocalAuraAppearance.current).pointerInput(extensions) {
-        awaitPointerEventScope {
-            while (true) {
-                awaitPointerEvent()
-                extensions?.noteMusicInteraction()
-            }
-        }
-    }.onPreviewKeyEvent {
-        if (it.type == KeyEventType.KeyDown) extensions?.noteMusicInteraction()
+    BoxWithConstraints(Modifier.fillMaxSize().auraBackdrop(LocalAuraAppearance.current).onPreviewKeyEvent {
         // Esc is "back" with a keyboard (desktop, iPad with keyboard).
         if (it.type != KeyEventType.KeyDown || it.key != Key.Escape) false
-        else if (musicExpanded) { extensions?.closeExpandedMusic(); true }
         else if (extensions?.videoExpanded == true) false
         else back()
     }) {
@@ -289,20 +264,15 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                     search = false; query = ""; genre = null; details.clear()
                     open(it)
                 }
-                alert.artistKey?.let {
-                    navigate(Destination.Music)
-                    extensions?.openMusicAlert(it)
-                }
             }
             val content: @Composable () -> Unit = {
                 Column(Modifier.fillMaxSize().padding(horizontal = metrics.gutter)) {
-                    // In AuraAmp the field searches music; elsewhere films and series.
-                    val musicSearch = page == Destination.Music && details.isEmpty()
                     TopBar(page, ::navigate, query, { q ->
                         query = q
-                        if (!musicSearch) { search = q.isNotBlank(); if (search) { genre = null; details.clear() } }
-                    }, if (musicSearch) t("Search by artists, songs or albums") else t("Search movies, series or music"), metrics.compact,
-                        platform, savedForAlerts, ampEnabled, profileName, switchProfile,
+                        search = q.isNotBlank()
+                        if (search) { genre = null; details.clear() }
+                    }, t("Search movies or series"), metrics.compact,
+                        platform, savedForAlerts, profileName, switchProfile,
                         onAlert = ::openAlert, searchFocus = searchFocus,
                         onMore = if (metrics.compact) ({ navigate(Destination.More) }) else null)
                     Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -324,14 +294,15 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 }) else null, onOpenTitle = ::open)
                             }
                             else -> when (page) {
-                                Destination.Home -> HomePage(catalog, genres, ampEnabled, library, { catalog = null; reload++ }, ::open,
+                                Destination.Home -> HomePage(catalog, genres, library, { catalog = null; reload++ }, ::open,
                                     selectedGenre = homeGenre, categoryScroll = homeCategoryScroll,
-                                    selectGenre = { homeGenre = it }, myServices = myServices)
+                                    selectGenre = { homeGenre = it }, myServices = myServices,
+                                    auraAmp = amp?.takeIf { showAmpWidget && ampAvailability.installed }, ampPlayback = ampAvailability.playback)
                                 Destination.Popular -> PopularPage(genres, library, ::open) { w, t -> genre = w to t }
                                 Destination.ComingSoon -> ComingSoonPage(genres, library, ::open)
                                 Destination.Movies -> MediaPage(MediaType.MOVIE, genres, library, ::open) { w, t -> genre = w to t }
                                 Destination.Shows -> MediaPage(MediaType.TV, genres, library, ::open) { w, t -> genre = w to t }
-                                Destination.Music -> platform.extensions?.MusicPage({ navigate(Destination.Settings) }, query)
+                                Destination.Music -> Unit
                                 Destination.Anime -> GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), { navigate(Destination.Home) }, ::open)
                                 Destination.CoreMedia -> extensions?.CoreMediaPage()
                                 Destination.Photos -> extensions?.PhotosPage(remoteProfile)
@@ -339,19 +310,13 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                 Destination.List -> SavedPage(t("My List"), library.saved + sharedWatchlist + platform.extensions?.importedWatchlist.orEmpty(), t("My List is empty. Tap “My List” on a title to add it."), genres, library, ::open, watchlist = true, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Likes -> SavedPage(t("Liked"), library.liked, t("You haven't liked anything yet."), genres, library, ::open, sync = syncServer?.let { { syncScope.launch { refreshAuraSync() }; Unit } })
                                 Destination.Apps -> platform.apps?.let { AppsPage(it) }
-                                Destination.Settings -> SettingsPage(platform, weather, ampEnabled, animeEnabled, auraLibraryEnabled,
+                                Destination.Settings -> SettingsPage(platform, weather, animeEnabled, auraLibraryEnabled,
                                     onAuraLibraryEnabled = { enabled ->
                                         auraLibraryEnabled = enabled
                                         platform.store.put("module.auraLibrary", enabled.toString())
                                     },
                                     onAnimeEnabled = { animeEnabled = it; platform.store.put("module.anime", it.toString()) },
-                                    onAmpEnabled = { enabled ->
-                                        if (profileAllowsMusic) {
-                                            ampEnabled = enabled
-                                            platform.store.put("module.amp", enabled.toString())
-                                            onAmpChanged(enabled)
-                                        }
-                                    }, openPlugins = openPluginSettings, onEditMenu = { editMenu = true }) { weatherReload++ }
+                                    openPlugins = openPluginSettings, onEditMenu = { editMenu = true }) { weatherReload++ }
                                 Destination.More -> PageColumn {
                                     orderedMenu.forEach { entry ->
                                         item(entry.id) {
@@ -370,9 +335,6 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
             if (metrics.compact) {
                 Column(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     Box(Modifier.weight(1f)) { content() }
-                    if (page == Destination.Music && details.isEmpty()) {
-                        Box(Modifier.padding(horizontal = metrics.gutter)) { platform.extensions?.MusicSidebar() }
-                    }
                     FloatingMenu(Modifier.padding(start = 18.dp, end = 18.dp, bottom = 10.dp)) {
                         orderedMenu.take(2).forEach { item ->
                             FloatingMenuButton(item.icon, item.label, !search && details.isEmpty() &&
@@ -382,7 +344,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                             }
                         }
                         FloatingMenuButton(Icons.Outlined.Search, t("Search"), search) { searchFocus.requestFocus() }
-                        ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact = true, dock = true, onAlert = ::openAlert)
+                        ReleaseNotificationBell(platform, savedForAlerts, compact = true, dock = true, onAlert = ::openAlert)
                         FloatingMenuButton(Destination.Settings.icon, t("Settings"), page == Destination.Settings) { navigate(Destination.Settings) }
                     }
                 }
@@ -390,12 +352,7 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
                     SideMenu(destinations.filterNot { it in setOf(Destination.Movies, Destination.Shows, Destination.Servers) }, if (!search && details.isEmpty() && pluginPage == null) page else null, ::navigate,
                         pluginPages = pluginPages, activePlugin = pluginPage?.key, onPlugin = ::openPlugin, menuOrder = menuOrder) {
-                        // AuraAmp has its own sidebar; every other page (titles, search and plugins too) shows Continue watching.
-                        if (page == Destination.Music) {
-                            if (details.isEmpty()) platform.extensions?.MusicSidebar()
-                        } else {
-                            platform.extensions?.ContinueRow(vertical = true, open = ::open)
-                        }
+                        if (platform.device == Device.DESKTOP) platform.extensions?.ContinueRow(vertical = true, open = ::open)
                     }
                     Box(Modifier.weight(1f)) { content() }
                 }
@@ -403,11 +360,11 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
             // Video plays inside the window: over the content area next to the menu, or over everything in fullscreen.
             // One place in the tree, so switching fullscreen does not restart the stream.
             platform.extensions?.let { ext ->
-                val inset = if (ext.videoExpanded || ext.musicExpanded) Modifier else if (metrics.compact)
+                val inset = if (ext.videoExpanded) Modifier else if (metrics.compact)
                     Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(bottom = 80.dp)
                 else Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(start = SideMenuWidth)
                 Box(Modifier.fillMaxSize().then(inset)) { ext.Overlay() }
-                if (!ext.videoExpanded && !ext.musicExpanded && platform.device != Device.TV)
+                if (!ext.videoExpanded && platform.device != Device.TV)
                     ext.RemoteButton(if (metrics.compact) 80.dp else 0.dp)
                 ext.ConnectPrompts()
                 if (ext.smartHomeDoorbell) no.aura.box.ui.DoorbellAlert(ext.smartHome)
@@ -424,7 +381,7 @@ internal fun SideMenu(destinations: List<Destination>, current: Destination?, na
                       pluginPages: List<AuraPluginPage> = emptyList(), activePlugin: String? = null,
                       onPlugin: (AuraPluginPage) -> Unit = {}, menuOrder: MenuOrder? = null, resume: @Composable () -> Unit) {
     // Two parts: the menu takes at most half the screen height and scrolls on its own, so the section below
-    // (Continue watching, or AuraAmp's sidebar) always stays in view however many pages and plugins there are.
+    // (Continue watching) always stays in view however many pages and plugins there are.
     BoxWithConstraints(Modifier.width(SideMenuWidth).fillMaxHeight()) {
     val menuMax = maxHeight * 0.5f
     Column(Modifier.fillMaxSize().padding(horizontal = 18.dp, vertical = 16.dp)) {
@@ -480,7 +437,7 @@ internal fun SideMenu(destinations: List<Destination>, current: Destination?, na
 @Composable
 internal fun TopBar(
     page: Destination, navigate: (Destination) -> Unit, query: String, onQuery: (String) -> Unit, placeholder: String, compact: Boolean,
-    platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, profileName: String,
+    platform: AuraPlatform, savedForAlerts: Set<String>, profileName: String,
     switchProfile: () -> Unit, onAlert: (ReleaseAlert) -> Unit, restrictedLabel: String? = null,
     searchFocus: androidx.compose.ui.focus.FocusRequester? = null, onMore: (() -> Unit)? = null,
     onPersonalSettings: (() -> Unit)? = null,
@@ -525,7 +482,7 @@ internal fun TopBar(
             if (onMore != null) HeaderIcon(Icons.Rounded.Menu, t("More"), compact) { onMore() }
             if (restrictedLabel == null && !compact) {
                 HeaderIcon(Icons.Outlined.Settings, t("Settings"), compact) { navigate(Destination.Settings) }
-                ReleaseNotificationBell(platform, savedForAlerts, ampEnabled, compact, onAlert = onAlert)
+                ReleaseNotificationBell(platform, savedForAlerts, compact, onAlert = onAlert)
             }
             Box {
                 val portrait = LocalProfilePortrait.current
@@ -565,13 +522,12 @@ private fun MorePage(items: List<Destination>, navigate: (Destination) -> Unit,
 
 @Composable
 fun ReleaseNotificationBell(
-    platform: AuraPlatform, savedForAlerts: Set<String>, ampEnabled: Boolean, compact: Boolean,
+    platform: AuraPlatform, savedForAlerts: Set<String>, compact: Boolean,
     profileId: String = LocalAuraRemoteProfile.current,
     dock: Boolean = false,
     onAlert: (ReleaseAlert) -> Unit,
 ) {
     val extensions = platform.extensions
-    val followedForAlerts = if (ampEnabled) extensions?.followedMusicArtists.orEmpty() else emptySet()
     var alerts by remember { mutableStateOf(emptyList<ReleaseAlert>()) }
     var alertsLoading by remember { mutableStateOf(false) }
     val pluginCount = extensions?.pluginCapacityCount ?: 0
@@ -601,10 +557,10 @@ fun ReleaseNotificationBell(
     var readAlerts by remember(platform) {
         mutableStateOf(platform.store.get("notifications.read")?.split(',')?.filter(String::isNotBlank)?.toSet().orEmpty())
     }
-    LaunchedEffect(savedForAlerts, followedForAlerts, ampEnabled, I18n.language) {
+    LaunchedEffect(savedForAlerts, I18n.language) {
         while (true) {
             alertsLoading = true
-            alerts = releaseAlerts(savedForAlerts, extensions.takeIf { ampEnabled && followedForAlerts.isNotEmpty() })
+            alerts = releaseAlerts(savedForAlerts)
             alertsLoading = false
             delay(30 * 60_000L)
         }
@@ -642,7 +598,7 @@ fun ReleaseNotificationBell(
                     AuraHeaderMenuItem(onClick = {
                         open = false
                         markRead(listOf(alert.id))
-                        if (alert.video != null || alert.artistKey != null) onAlert(alert)
+                        if (alert.video != null) onAlert(alert)
                     }, leading = {
                         Box(Modifier.size(7.dp).background(if (isNew) Brand else Muted, CircleShape))
                     }) {

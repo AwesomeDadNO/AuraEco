@@ -31,7 +31,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import no.aura.box.HomeMusicPlaylist
 import no.aura.os.v2.tmdb.TmdbImages
 import no.aura.os.v2.tmdb.TmdbTitle
 
@@ -50,43 +49,6 @@ internal data class SportsHomeCard(
 internal fun sportsHomeCard(match: FootballMatch, installedProviders: List<String>) = SportsHomeCard(
     match.homeCode, match.awayCode, match.score, match.status, installedProviders.distinct().take(4),
 )
-
-@Composable
-internal fun HomeAmpPlaylists(
-    playlists: List<HomeMusicPlaylist>,
-    menu: FocusRequester,
-    onFocused: (FocusRequester) -> Unit,
-    open: (HomeMusicPlaylist) -> Unit,
-) {
-    if (playlists.isEmpty()) return
-    val covers = listOf(R.drawable.hero_nattlys, R.drawable.cover_polarlys, R.drawable.cover_skumring, R.drawable.cover_fjellvind)
-    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        Text("AuraAmp-spillelister", fontSize = 21.sp, fontWeight = FontWeight.Bold)
-        LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-            itemsIndexed(playlists.take(10), key = { _, list -> list.id }) { index, list ->
-                val target = remember { FocusRequester() }
-                var focused by remember { mutableStateOf(false) }
-                val shape = RoundedCornerShape(10.dp)
-                Box(Modifier.width(142.dp).aspectRatio(1f).clip(shape)
-                    .focusRequester(target).focusProperties { if (index == 0) left = menu }
-                    .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused(target) }
-                    .clickable(onClickLabel = "Åpne ${list.title}") { open(list) }
-                    .border(if (focused) 3.dp else 1.dp, if (focused) Orange else Color(0x35FFFFFF), shape),
-                    contentAlignment = Alignment.BottomStart) {
-                    if (list.cover != null) {
-                        AsyncImage(list.cover, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    } else {
-                        Image(painterResource(covers[(list.id.hashCode() and Int.MAX_VALUE) % covers.size]), null,
-                            Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
-                    }
-                    Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Transparent, Night))))
-                    Text(list.title, Modifier.padding(11.dp), color = Orange, fontWeight = FontWeight.Bold,
-                        maxLines = 1)
-                }
-            }
-        }
-    }
-}
 
 @Composable
 internal fun SportsWidget(

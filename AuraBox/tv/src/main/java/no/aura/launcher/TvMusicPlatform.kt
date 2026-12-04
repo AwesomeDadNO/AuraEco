@@ -26,6 +26,7 @@ import no.aura.box.androidTvMusicRuntime
 
 internal class TvMusicPlatform(context: Context) : AuraPlatform {
     override val device = Device.TV
+    override val auraAmp = no.aura.box.AndroidAuraAmpCompanion(context, forTv = true)
     override val hasMouse = false
     override val notAvailable = emptyList<String>()
     private var activeProfile = "main"
@@ -60,39 +61,4 @@ internal class TvMusicPlatform(context: Context) : AuraPlatform {
     private fun languageKey(profileId: String) = if (profileId == "main") "language" else "profile.$profileId.language"
 
     override fun genreFont(typeface: String, bold: Boolean, italic: Boolean) = FontFamily.Default
-}
-
-@Composable
-internal fun TvMusicRuntime(platform: TvMusicPlatform, showSettings: Boolean, closeSettings: () -> Unit) {
-    val music = platform.extensions
-    CompositionLocalProvider(LocalPlatform provides platform) {
-        // AuraConnect: pairing approvals and "Play on" must show on the TV wherever the user is.
-        if (LocalProfiles.current?.active == "main") music.ConnectPrompts()
-        if (showSettings) Dialog(onDismissRequest = closeSettings, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-            Column(Modifier.fillMaxHeight(.90f).fillMaxWidth(.75f).background(Night)
-                .padding(20.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text("AuraAmp")
-                Pill("Lukk", onClick = closeSettings)
-                music.MusicSettings()
-            }
-        }
-        if (music.sharedVideoActive) Dialog(onDismissRequest = music::closeSharedVideo,
-            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            BackHandler { music.closeSharedVideo() }
-            DisposableEffect(Unit) {
-                no.aura.box.VideoActivity.begin()
-                onDispose { no.aura.box.VideoActivity.end() }
-            }
-            Box(Modifier.fillMaxSize().background(Color.Black)) { music.Overlay() }
-        }
-        if (music.musicExpanded && !music.sharedVideoActive) Dialog(onDismissRequest = music::closeExpandedMusic,
-            properties = DialogProperties(usePlatformDefaultWidth = false, dismissOnClickOutside = false)) {
-            BackHandler { music.closeExpandedMusic() }
-            Box(Modifier.fillMaxSize().background(Color.Black)) {
-                music.Overlay()
-                if (music.ambientActive) Box(Modifier.align(androidx.compose.ui.Alignment.TopEnd).padding(top = 70.dp, end = 20.dp)) {
-                }
-            }
-        }
-    }
 }

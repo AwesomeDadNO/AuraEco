@@ -41,7 +41,7 @@ private val RemoteText = Color(0xFFEEF3F5)
  * AuraBox TV over AuraConnect: arrows, OK, back, home, playback, volume and typing into the TV's search field.
  */
 @Composable
-internal fun AuraRemoteButton(amp: AmpConnections, bottomInset: androidx.compose.ui.unit.Dp) {
+internal fun AuraRemoteButton(amp: BoxConnections, bottomInset: androidx.compose.ui.unit.Dp) {
     val targets = amp.remoteTargets
     if (targets.isEmpty()) return
     var open by remember { mutableStateOf(false) }
@@ -56,7 +56,7 @@ internal fun AuraRemoteButton(amp: AmpConnections, bottomInset: androidx.compose
 }
 
 @Composable
-private fun AuraRemoteDialog(amp: AmpConnections, targets: List<no.aura.cortex.AuraConnect.PairedDevice>, close: () -> Unit) {
+private fun AuraRemoteDialog(amp: BoxConnections, targets: List<no.aura.cortex.AuraConnect.PairedDevice>, close: () -> Unit) {
     var target by remember { mutableStateOf(targets.first().deviceId) }
     val name = targets.firstOrNull { it.deviceId == target }?.name ?: targets.first().name
     var canType by remember(target) { mutableStateOf(false) }

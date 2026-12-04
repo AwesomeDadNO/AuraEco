@@ -32,9 +32,6 @@ import com.aura.amp.repository.sources.SourcePlaylist
 import com.aura.amp.repository.sources.SourceResult
 import com.aura.amp.repository.sources.SpotifySource
 import com.aura.amp.repository.sources.YouTubeMusicSource
-import com.aura.amp.ui.theme.AuraCard
-import com.aura.amp.ui.theme.AuraOrangeAccent
-import com.aura.amp.ui.theme.AuraTextSecondary
 import com.google.android.gms.auth.api.identity.Identity
 import kotlinx.coroutines.launch
 
@@ -46,12 +43,17 @@ import kotlinx.coroutines.launch
 fun StreamingSourcesCard() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    // Bumped whenever a connection changes so isConnected() is re-read.
     var refresh by remember { mutableIntStateOf(0) }
     val spotifyConnected by SpotifyAuthManager.connected.collectAsState()
     var busy by remember { mutableStateOf(false) }
     var progress by remember { mutableStateOf("") }
     var result by remember { mutableStateOf("") }
+
+    // Fallback connect dialog for YouTube Music when Google OAuth client isn't registered for this keystore
+    var showYouTubeChannelDialog by remember { mutableStateOf(false) }
+    var youtubeHandleInput by remember { mutableStateOf("") }
+    var youtubeDialogError by remember { mutableStateOf("") }
+    var youtubeDialogBusy by remember { mutableStateOf(false) }
 
     val appleLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { refresh++ }
     val youtubeLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { res ->
@@ -59,11 +61,82 @@ fun StreamingSourcesCard() {
             Identity.getAuthorizationClient(context).getAuthorizationResultFromIntent(res.data).accessToken != null
         } catch (_: Exception) { false }
         YouTubeMusicSource.markConnected(context, ok)
-        if (!ok) result = "YouTube sign-in was cancelled or failed"
+        if (!ok) {
+            // Fall back smoothly to channel/handle connect so the user isn't stuck on Google OAuth error
+            showYouTubeChannelDialog = true
+        }
         refresh++
     }
 
+    if (showYouTubeChannelDialog) {
+        AlertDialog(
+            onDismissRequest = { if (!youtubeDialogBusy) showYouTubeChannelDialog = false },
+            containerColor = AuraCard,
+            title = {
+                Text("Koble til YouTube Music", color = AuraTextPrimary, fontWeight = FontWeight.Bold)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        "Skriv inn ditt YouTube-brukernavn (@handle) eller kanal-URL for å hente dine spillelister direkte via YouTube API:",
+                        color = AuraTextSecondary,
+                        fontSize = 12.sp
+                    )
+                    OutlinedTextField(
+                        value = youtubeHandleInput,
+                        onValueChange = { youtubeHandleInput = it; youtubeDialogError = "" },
+                        singleLine = true,
+                        label = { Text("@brukernavn eller kanal-URL", color = AuraTextSecondary) },
+                        placeholder = { Text("@mittnavn", color = AuraTextSecondary) },
+                        modifier = Modifier.fillMaxWidth(),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedTextColor = Color.White,
+                            unfocusedTextColor = Color.White,
+                            focusedBorderColor = AuraOrangeAccent,
+                            unfocusedBorderColor = AuraFieldBorder
+                        )
+                    )
+                    if (youtubeDialogError.isNotBlank()) {
+                        Text(youtubeDialogError, color = Color(0xFFFF6B6B), fontSize = 12.sp)
+                    }
+                }
+            },
+            confirmButton = {
+                Button(
+                    enabled = !youtubeDialogBusy && youtubeHandleInput.isNotBlank(),
+                    colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
+                    onClick = {
+                        scope.launch {
+                            youtubeDialogBusy = true
+                            youtubeDialogError = ""
+                            when (val r = YouTubeMusicSource.connectByChannelInput(context, youtubeHandleInput)) {
+                                is SourceResult.Ok -> {
+                                    result = "Koblet til YouTube Music (${r.value})"
+                                    showYouTubeChannelDialog = false
+                                    youtubeHandleInput = ""
+                                    refresh++
+                                }
+                                is SourceResult.Err -> {
+                                    youtubeDialogError = r.reason
+                                }
+                            }
+                            youtubeDialogBusy = false
+                        }
+                    }
+                ) {
+                    Text(if (youtubeDialogBusy) "Kobler til…" else "Koble til", color = AuraOnAccent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(enabled = !youtubeDialogBusy, onClick = { showYouTubeChannelDialog = false }) {
+                    Text(tr("Cancel"), color = AuraTextSecondary)
+                }
+            }
+        )
+    }
+
     fun connect(source: MusicSource) {
+        result = ""
         when (source) {
             SpotifySource -> context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(SpotifyAuthManager.getAuthUrl(context))))
             AppleMusicSource -> appleLauncher.launch(Intent(context, AppleMusicAuthActivity::class.java))
@@ -73,11 +146,18 @@ fun StreamingSourcesCard() {
                     val pending = auth.pendingIntent
                     if (auth.hasResolution() && pending != null) {
                         youtubeLauncher.launch(IntentSenderRequest.Builder(pending.intentSender).build())
+                    } else if (auth.accessToken != null) {
+                        YouTubeMusicSource.markConnected(context, true)
+                        refresh++
                     } else {
-                        YouTubeMusicSource.markConnected(context, auth.accessToken != null); refresh++
+                        showYouTubeChannelDialog = true
                     }
                 }
-                .addOnFailureListener { e -> result = "YouTube sign-in failed: ${e.message ?: tr("unknown error")}" }
+                .addOnFailureListener {
+                    // Google Play Services AuthorizationClient fails with DEVELOPER_ERROR when release SHA-1
+                    // isn't bound to an Android OAuth client; seamlessly open YouTube handle/channel connect instead.
+                    showYouTubeChannelDialog = true
+                }
         }
     }
 
@@ -112,7 +192,7 @@ fun StreamingSourcesCard() {
                 LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), color = AuraOrangeAccent)
                 Text(progress, style = TextStyle(fontSize = 12.sp, color = AuraTextPrimary))
             }
-            if (result.isNotBlank()) Text(result, style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
+            if (result.isNotBlank()) Text(result, style = TextStyle(fontSize = 12.sp, color = AuraOrangeAccent))
 
             MusicSources.all.forEach { source ->
                 key(source.key, refresh, spotifyConnected) {
@@ -175,6 +255,14 @@ private fun SourceSection(
         loading = false
     }
 
+    val statusText = when {
+        !source.isConfigured() -> tr("Not set up in this build")
+        connected && source == YouTubeMusicSource && YouTubeMusicSource.connectedChannelTitle(context).isNotBlank() ->
+            "Tilkoblet • ${YouTubeMusicSource.connectedChannelTitle(context)}"
+        connected -> "Connected"
+        else -> tr("Not connected")
+    }
+
     Column(
         modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(AuraSurfaceVariant).padding(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
@@ -182,14 +270,7 @@ private fun SourceSection(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(source.displayName, style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                Text(
-                    when {
-                        !source.isConfigured() -> tr("Not set up in this build")
-                        connected -> "Connected"
-                        else -> tr("Not connected")
-                    },
-                    style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary),
-                )
+                Text(statusText, style = TextStyle(fontSize = 11.sp, color = if (connected) AuraStatusGreen else AuraTextSecondary))
             }
             if (source.isConfigured()) {
                 if (connected) {
@@ -205,7 +286,9 @@ private fun SourceSection(
         }
 
         if (connected) {
-            ImportRow(source.likedLabel, "", enabled = !busy) { onImport(SourceImporter.LIKED_ID, source.likedLabel) }
+            if (source != YouTubeMusicSource || YouTubeMusicSource.isOAuthConnected(context)) {
+                ImportRow(source.likedLabel, "", enabled = !busy) { onImport(SourceImporter.LIKED_ID, source.likedLabel) }
+            }
             when {
                 loading -> Text(tr("Loading playlists…"), style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary))
                 error.isNotBlank() -> Row(verticalAlignment = Alignment.CenterVertically) {

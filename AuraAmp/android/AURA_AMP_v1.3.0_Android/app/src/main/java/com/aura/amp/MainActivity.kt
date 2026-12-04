@@ -25,6 +25,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         DownloadManager.init(applicationContext)
         AuraNotificationManager.init(applicationContext)
+        com.aura.amp.player.AuraEqualizerManager.init(applicationContext)
         SpotifyAuthManager.init(applicationContext)
         com.aura.amp.ui.theme.AuraPalette.init(applicationContext)
         com.aura.amp.repository.PhotoBackup.schedule(applicationContext)
@@ -48,6 +49,14 @@ class MainActivity : ComponentActivity() {
                     MainScreen()
                 }
             }
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        com.aura.amp.repository.AuraSyncManager.syncIfStale(applicationContext)
+        scope.launch {
+            AuraNotificationManager.checkFollowedArtistsNewReleases(applicationContext)
         }
     }
 

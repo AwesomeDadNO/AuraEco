@@ -431,16 +431,21 @@ public final class AuraMediaService extends MediaLibraryService {
         sessionPlayer = new AuraSessionPlayer(player);
         player.setPreloadConfiguration(new ExoPlayer.PreloadConfiguration(2_000_000L));
         player.setAudioAttributes(new AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(), true);
+        com.aura.amp.player.AuraEqualizerManager.INSTANCE.attachToAudioSession(this, player.getAudioSessionId());
         Intent open = new Intent(this, MainActivity.class);
         PendingIntent pi = PendingIntent.getActivity(this,0,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
         session = new MediaLibrarySession.Builder(this, sessionPlayer, carCallback).setSessionActivity(pi).build();
         player.addListener(new Player.Listener() {
+            @Override public void onAudioSessionIdChanged(int audioSessionId) {
+                com.aura.amp.player.AuraEqualizerManager.INSTANCE.attachToAudioSession(AuraMediaService.this, audioSessionId);
+            }
             @Override public void onIsPlayingChanged(boolean state) {
                 storeAndRefresh();
                 setPlaybackStatsActive(state);
                 setWidgetProgressActive(state);
             }
             @Override public void onMediaItemTransition(@Nullable MediaItem item,int reason){storeAndRefresh();}
+            @Override public void onTracksChanged(androidx.media3.common.Tracks tracks){storeAndRefresh();}
             @Override public void onPlaybackStateChanged(int state){storeAndRefresh();}
             @Override public void onPositionDiscontinuity(Player.PositionInfo oldPosition, Player.PositionInfo newPosition, int reason){
                 storeAndRefresh();
@@ -458,12 +463,23 @@ public final class AuraMediaService extends MediaLibraryService {
     private void storeAndRefresh(){
         if(player==null)return;
         MediaItem item=player.getCurrentMediaItem();
-        String title=item==null||item.mediaMetadata.title==null?"AURA AMP":String.valueOf(item.mediaMetadata.title);
+        String title=item==null||item.mediaMetadata.title==null?null:String.valueOf(item.mediaMetadata.title);
         String artist=item==null||item.mediaMetadata.artist==null?"":String.valueOf(item.mediaMetadata.artist);
         String album=item==null||item.mediaMetadata.albumTitle==null?"":String.valueOf(item.mediaMetadata.albumTitle);
         Uri artwork=item==null?null:item.mediaMetadata.artworkUri;
         Uri mediaUri=(item!=null&&item.localConfiguration!=null)?item.localConfiguration.uri:null;
-        String mimeType=player.getAudioFormat()!=null?player.getAudioFormat().sampleMimeType:null;
+        androidx.media3.common.Format audioFormat=player.getAudioFormat();
+        String mimeType=audioFormat!=null?audioFormat.sampleMimeType:null;
+        int sampleRate=audioFormat!=null?audioFormat.sampleRate:-1;
+        int bitrate=audioFormat!=null?(audioFormat.bitrate>0?audioFormat.bitrate:audioFormat.averageBitrate):-1;
+        int pcmEncoding=audioFormat!=null?audioFormat.pcmEncoding:-1;
+        com.aura.amp.player.AudioPlayerManager.INSTANCE.updateFromExoFormat(
+                mimeType,
+                sampleRate,
+                bitrate,
+                pcmEncoding,
+                mediaUri!=null?mediaUri.toString():null
+        );
         long pos=Math.max(0L,player.getCurrentPosition());
         long dur=player.getDuration()>0L?player.getDuration():0L;
         AuraWidgetEngine.syncFromService(
@@ -484,9 +500,11 @@ public final class AuraMediaService extends MediaLibraryService {
         playbackStatsHandler.removeCallbacks(playbackStatsTicker);
         playbackStatsHandler.removeCallbacks(widgetProgressTicker);
         lastPlaybackStatsTickMs=0L;
+        com.aura.amp.player.AuraEqualizerManager.INSTANCE.release();
         if(session!=null)session.release();
         if(player!=null)player.release();
         session=null;sessionPlayer=null;player=null;
+        AuraAmpCompanionProvider.publish(null,null,false);
         super.onDestroy();
     }
 }

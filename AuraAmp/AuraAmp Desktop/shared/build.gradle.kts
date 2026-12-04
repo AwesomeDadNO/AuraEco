@@ -2,11 +2,22 @@ import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
+    id("com.android.kotlin.multiplatform.library")
     id("org.jetbrains.kotlin.plugin.compose")
     id("org.jetbrains.compose")
 }
 
 kotlin {
+    android {
+        namespace = "no.aura.amp.shared"
+        compileSdk = 37
+        minSdk = 26
+        androidResources { enable = true }
+        compilerOptions {
+            jvmTarget.set(JvmTarget.JVM_17)
+        }
+    }
+
     jvm("desktop") {
         compilerOptions {
             jvmTarget.set(JvmTarget.JVM_17)
@@ -27,11 +38,28 @@ kotlin {
             implementation("io.ktor:ktor-client-core:3.6.1")
         }
 
+        val jvmMain by creating {
+            dependsOn(commonMain.get())
+            dependencies {
+                compileOnly("org.json:json:20250517")
+            }
+        }
+
         val desktopMain by getting {
+            dependsOn(jvmMain)
             dependencies {
                 implementation("org.jetbrains.kotlinx:kotlinx-coroutines-swing:1.11.0")
                 implementation("io.ktor:ktor-client-java:3.6.1")
                 implementation("org.json:json:20250517")
+            }
+        }
+
+        val androidMain by getting {
+            dependsOn(jvmMain)
+            dependencies {
+                implementation("io.ktor:ktor-client-okhttp:3.6.1")
+                implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.11.0")
+                implementation("androidx.activity:activity-compose:1.13.0")
             }
         }
 

@@ -6,6 +6,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.os.Bundle
 import android.os.Message
+import android.view.Gravity
 import android.view.ViewGroup
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
@@ -13,31 +14,59 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.FrameLayout
+import android.widget.ProgressBar
 import android.widget.Toast
 import com.aura.amp.repository.sources.AppleMusicSource
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
- * Gets an Apple Music *Music User Token* through MusicKit JS (Apple's web sign-in), since Apple's native MusicKit for
- * Android SDK is a separate manual download. The token is stored encrypted by [AppleMusicSource]; the activity
- * finishes with RESULT_OK on success. Apple's sign-in opens as a popup window, which is hosted as a child WebView.
+ * Gets an Apple Music *Music User Token* through MusicKit JS (Apple's web sign-in).
+ * Automatically resolves an Apple Music developer token (build-time, user-supplied, or public web token)
+ * before initializing MusicKit JS.
  */
 class AppleMusicAuthActivity : Activity() {
     private lateinit var root: FrameLayout
     private var popup: WebView? = null
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val devToken = AppleMusicSource.developerToken
-        if (devToken.isBlank()) {
-            Toast.makeText(this, tr("Apple Music is not set up in this build"), Toast.LENGTH_LONG).show()
-            finish(); return
+        root = FrameLayout(this).apply {
+            setBackgroundColor(0xFF12141C.toInt())
         }
-        root = FrameLayout(this)
+        val spinner = ProgressBar(this)
+        root.addView(
+            spinner,
+            FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER)
+        )
+        setContentView(root)
+
+        scope.launch {
+            val devToken = AppleMusicSource.resolveDeveloperToken(applicationContext)
+            if (devToken.isNullOrBlank()) {
+                Toast.makeText(
+                    this@AppleMusicAuthActivity,
+                    "Kunne ikke hente Apple Music-tilgangstoken. Prøv igjen eller lim inn en Apple Music-spillelistelenke.",
+                    Toast.LENGTH_LONG
+                ).show()
+                finish()
+                return@launch
+            }
+            root.removeView(spinner)
+            launchWebView(devToken)
+        }
+    }
+
+    @SuppressLint("SetJavaScriptEnabled")
+    private fun launchWebView(devToken: String) {
         val web = WebView(this).apply { configure(settings) }
         root.addView(web, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        setContentView(root)
 
         web.addJavascriptInterface(Bridge(), "AuraApple")
         web.webViewClient = WebViewClient()
@@ -55,7 +84,7 @@ class AppleMusicAuthActivity : Activity() {
                 return true
             }
         }
-        web.loadDataWithBaseURL("https://aura-amp.app/apple-music-auth", page(devToken), "text/html", "utf-8", null)
+        web.loadDataWithBaseURL("https://music.apple.com", page(devToken), "text/html", "utf-8", null)
     }
 
     private fun configure(s: WebSettings) {
@@ -73,6 +102,11 @@ class AppleMusicAuthActivity : Activity() {
     @Deprecated("Deprecated in Java")
     override fun onBackPressed() {
         if (popup != null) closePopup() else super.onBackPressed()
+    }
+
+    override fun onDestroy() {
+        scope.cancel()
+        super.onDestroy()
     }
 
     private inner class Bridge {

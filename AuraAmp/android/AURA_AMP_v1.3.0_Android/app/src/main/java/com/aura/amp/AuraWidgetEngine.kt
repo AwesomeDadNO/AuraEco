@@ -137,6 +137,7 @@ object AuraWidgetEngine {
         castDeviceName: String? = null,
         localFilePath: String? = null,
     ) {
+        AuraAmpCompanionProvider.publish(track?.title, track?.artist, playing)
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (track == null) {
@@ -208,6 +209,7 @@ object AuraWidgetEngine {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: "AURA AMP"
+        AuraAmpCompanionProvider.publish(title, artist, playing)
         val resolvedArtist = artist.orEmpty()
         val resolvedAlbum = album.orEmpty()
 

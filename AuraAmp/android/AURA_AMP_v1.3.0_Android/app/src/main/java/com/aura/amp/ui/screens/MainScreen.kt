@@ -5,7 +5,9 @@ import com.aura.amp.i18n.tr
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.animation.togetherWith
 import androidx.compose.animation.AnimatedVisibility
@@ -116,8 +118,12 @@ fun MainScreen() {
     var dailyQuote by remember { mutableStateOf(UserPreferences.getDailyQuote(context)) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
     var showProfileScreen by remember { mutableStateOf(false) }
+    var showFollowedArtistsScreen by remember { mutableStateOf(false) }
+    var showAboutScreen by remember { mutableStateOf(false) }
+    var highlightAboutQuality by remember { mutableStateOf(false) }
     var selectedServerName by remember { mutableStateOf<String?>(null) }
     var selectedPlaylist by remember { mutableStateOf<Playlist?>(null) }
+    val unreadNotifications by com.aura.amp.data.AuraNotificationManager.unreadCount.collectAsState()
 
     val widgetOpenPlayerSignal by com.aura.amp.AuraWidgetEngine.openPlayerSignal.collectAsState()
     LaunchedEffect(widgetOpenPlayerSignal, currentTrack) {
@@ -134,6 +140,12 @@ fun MainScreen() {
         AuraConnectManager.init(context)
         PlaylistManager.init(context)
         FollowManager.init(context)
+        com.aura.amp.player.AuraEqualizerManager.init(context)
+        if (UserPreferences.isAuraCoreConnected(context)) {
+            com.aura.amp.repository.AuraSyncManager.startRealtimeSync(context)
+        }
+        // Check for new releases from followed artists
+        com.aura.amp.data.AuraNotificationManager.checkFollowedArtistsNewReleases(context)
     }
 
     LaunchedEffect(showWelcome) {
@@ -165,9 +177,14 @@ fun MainScreen() {
         lastStackSize = detailStack.size
     }
 
-    // System Back: close the full player first, then walk back through artist/album pages.
-    BackHandler(enabled = showFullPlayer || detailStack.isNotEmpty()) {
-        if (showFullPlayer) showFullPlayer = false else DetailNavigator.pop()
+    // System Back: close the full player first, then About, then detail pages, then followed artists overlay.
+    BackHandler(enabled = showFullPlayer || showAboutScreen || detailStack.isNotEmpty() || showFollowedArtistsScreen) {
+        when {
+            showFullPlayer -> showFullPlayer = false
+            showAboutScreen -> showAboutScreen = false
+            detailStack.isNotEmpty() -> DetailNavigator.pop()
+            showFollowedArtistsScreen -> showFollowedArtistsScreen = false
+        }
     }
 
     // Notifications Dialog Sheet
@@ -204,7 +221,13 @@ fun MainScreen() {
                         )
                     }
                     showProfileScreen -> {
-                        ProfileScreen(onClose = { showProfileScreen = false })
+                        ProfileScreen(
+                            onClose = { showProfileScreen = false },
+                            onOpenAbout = {
+                                highlightAboutQuality = false
+                                showAboutScreen = true
+                            }
+                        )
                     }
                     selectedServerName == "AuraCore" || selectedServerName == "AuraMusic" || selectedServerName == "AM" -> {
                         AmcServerScreen(
@@ -258,7 +281,8 @@ fun MainScreen() {
                                 onTrackSelect = { showFullPlayer = true },
                                 onOpenProfile = { showProfileScreen = true },
                                 onPlaylistSelect = { pl -> selectedPlaylist = pl },
-                                onOpenServer = { serverName -> selectedServerName = serverName }
+                                onOpenServer = { serverName -> selectedServerName = serverName },
+                                onSeeAllFollowedArtists = { showFollowedArtistsScreen = true }
                             )
                             2 -> SearchScreen(
                                 onTrackSelect = { showFullPlayer = true }
@@ -267,14 +291,41 @@ fun MainScreen() {
                                 onTrackSelect = { showFullPlayer = true },
                                 onOpenProfile = { showProfileScreen = true },
                                 onPlaylistSelect = { pl -> selectedPlaylist = pl },
-                                onOpenServer = { serverName -> selectedServerName = serverName }
+                                onOpenServer = { serverName -> selectedServerName = serverName },
+                                onSeeAllFollowedArtists = { showFollowedArtistsScreen = true }
                             )
-                            4 -> SettingsScreen()
+                            4 -> SettingsScreen(
+                                onOpenAbout = { highlightQuality ->
+                                    highlightAboutQuality = highlightQuality
+                                    showAboutScreen = true
+                                }
+                            )
                         }
                     }
                 }
 
-                // Fullscreen Player Overlay
+                // Followed Artists full screen animated smoothly in from the right (sits underneath ArtistDetail)
+                AnimatedVisibility(
+                    visible = showFollowedArtistsScreen && topDetail == null,
+                    enter = slideInHorizontally(animationSpec = tween(320)) { it } + fadeIn(tween(220)),
+                    exit = slideOutHorizontally(animationSpec = tween(260)) { it } + fadeOut(tween(180)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    FollowedArtistsScreen(onClose = { showFollowedArtistsScreen = false })
+                }
+
+                // About AuraAmp screen animated smoothly in from the right
+                AnimatedVisibility(
+                    visible = showAboutScreen,
+                    enter = slideInHorizontally(animationSpec = tween(320)) { it } + fadeIn(tween(220)),
+                    exit = slideOutHorizontally(animationSpec = tween(260)) { it } + fadeOut(tween(180)),
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    AboutScreen(
+                        highlightAudioQuality = highlightAboutQuality,
+                        onClose = { showAboutScreen = false }
+                    )
+                }
             }
         }
 
@@ -324,10 +375,13 @@ fun MainScreen() {
                         FloatingBottomNavBar(
                             selectedIndex = selectedItem,
                             icons = icons,
+                            unreadNotifications = unreadNotifications,
                             onSelectIndex = { index ->
                                 if (index == 3) showNotificationsSheet = true else {
                                     selectedItem = index
                                     showProfileScreen = false
+                                    showFollowedArtistsScreen = false
+                                    showAboutScreen = false
                                     DetailNavigator.clear()
                                     selectedServerName = null
                                     selectedPlaylist = null
@@ -349,25 +403,19 @@ fun MainScreen() {
         // One-tap pairing request from another device on this Wi-Fi (shown anywhere in the app).
         com.aura.amp.ui.components.AuraConnectIncomingPrompt()
 
-        // Global Track Context Menu Bottom Sheet (Top-level zIndex overlay)
+        // Global Track Context Menu Bottom Sheet (animated draggable ModalBottomSheet)
         if (contextTrack != null) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .zIndex(999f)
-            ) {
-                TrackContextMenuSheet(
-                    track = contextTrack!!,
-                    onDismiss = { ContextMenuNavigator.close() },
-                    onOpenInfo = { },
-                    onOpenArtist = {
-                        val name = contextTrack!!.artist
-                        val cover = contextTrack!!.coverUrl
-                        ContextMenuNavigator.close()
-                        ArtistNavigator.open(name, cover)
-                    }
-                )
-            }
+            TrackContextMenuSheet(
+                track = contextTrack!!,
+                onDismiss = { ContextMenuNavigator.close() },
+                onOpenInfo = { },
+                onOpenArtist = {
+                    val name = contextTrack!!.artist
+                    val cover = contextTrack!!.coverUrl
+                    ContextMenuNavigator.close()
+                    ArtistNavigator.open(name, cover)
+                }
+            )
         }
     }
 }
@@ -503,6 +551,7 @@ fun FloatingMiniPlayerCard(
 fun FloatingBottomNavBar(
     selectedIndex: Int,
     icons: List<androidx.compose.ui.graphics.vector.ImageVector>,
+    unreadNotifications: Int = 0,
     onSelectIndex: (Int) -> Unit
 ) {
     Surface(
@@ -536,6 +585,16 @@ fun FloatingBottomNavBar(
                         tint = if (isSelected) AuraNavActiveBtn else Color.White.copy(alpha = 0.75f),
                         modifier = Modifier.size(22.dp)
                     )
+                    if (index == 3 && unreadNotifications > 0) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(top = 8.dp, end = 8.dp)
+                                .size(9.dp)
+                                .clip(CircleShape)
+                                .background(AuraOrangeAccent)
+                        )
+                    }
                 }
             }
         }

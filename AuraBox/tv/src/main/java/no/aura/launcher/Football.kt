@@ -38,7 +38,10 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.delay
+import no.aura.os.v2.mediaserver.MediaRequest
+import no.aura.os.v2.mediaserver.UrlConnectionMediaHttp
 import no.aura.cortex.AndroidKeystoreStorage
 import no.aura.plugins.iptv.IptvChannelWithEpg
 import org.json.JSONArray
@@ -50,6 +53,17 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 
 internal val LocalFootball = staticCompositionLocalOf<FootballSettings?> { null }
+private suspend fun footballJson(url: String, headers: Map<String, String>): JSONObject? {
+    return try {
+        val reply = UrlConnectionMediaHttp(maxBody = 2 * 1024 * 1024).send(MediaRequest("GET", url, headers))
+        if (reply.code in 200..299) JSONObject(reply.body.orEmpty()) else null
+    } catch (cancel: CancellationException) {
+        throw cancel
+    } catch (_: Exception) {
+        null
+    }
+}
+
 private const val FootballBase = "https://api.sportmonks.com/v3/football"
 
 internal data class FootballMatch(
@@ -110,7 +124,7 @@ private suspend fun sportmonksRows(url: String, headers: Map<String, String>): J
     var page = 1
     repeat(20) {
         val separator = if ('?' in url) '&' else '?'
-        val root = ampJson("$url${separator}page=$page", headers) ?: return if (combined.length() == 0) null else combined
+        val root = footballJson("$url${separator}page=$page", headers) ?: return if (combined.length() == 0) null else combined
         val rows = root.optJSONArray("data") ?: return if (combined.length() == 0) null else combined
         rows.objects().forEach(combined::put)
         page = nextSportmonksPage(root) ?: return combined
@@ -184,7 +198,7 @@ internal class FootballSettings(context: Context) {
     private suspend fun search(kind: String, query: String): FootballSearchResult {
         val clean = query.trim().takeIf { it.length >= 2 } ?: return FootballSearchResult(emptyList())
         val token = secrets.get("token") ?: return FootballSearchResult(emptyList(), failed = true)
-        val root = ampJson("$FootballBase/$kind/search/${Uri.encode(clean)}?per_page=20",
+        val root = footballJson("$FootballBase/$kind/search/${Uri.encode(clean)}?per_page=20",
             mapOf("Authorization" to token)) ?: return FootballSearchResult(emptyList(), failed = true)
         // Sportmonks answers 200 without "data" when nothing matches, including
         // teams outside the leagues the subscription covers. That is no error.
@@ -259,7 +273,7 @@ internal class FootballSettings(context: Context) {
             matches = scheduled
             return
         }
-        val live = ampJson("$FootballBase/livescores/inplay?include=$include", headers)?.optJSONArray("data")
+        val live = footballJson("$FootballBase/livescores/inplay?include=$include", headers)?.optJSONArray("data")
         if (revision != sourceRevision) return
         unavailable = live == null && cachedDay != today
         if (live != null || cachedDay == today) {
@@ -357,7 +371,7 @@ internal fun FootballPreferences(settings: FootballSettings) {
     var invalid by remember { mutableStateOf(false) }
     Text(if (settings.configured) "Sportmonks-nøkkel lagret" else "Ingen Sportmonks-nøkkel · demomodus")
     if (editing) {
-        SecretConnectionField("Sportmonks API-nøkkel", secret) { secret = it.take(512) }
+        SettingsField("Sportmonks API-nøkkel", secret, { secret = it.take(512) }, secret = true)
         if (invalid) Text("Sjekk at API-nøkkelen er komplett.")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Pill("Lagre") {

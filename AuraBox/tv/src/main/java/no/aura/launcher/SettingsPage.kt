@@ -73,9 +73,10 @@ private enum class SettingsSection(private val labelKey: String) {
 @Composable
 internal fun SettingsPanel(
     playback: PlaybackSettings, tmdbConnected: Boolean, tvHistory: TvHistory, modules: ModuleSettings,
-    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openPlugins: Boolean = false, openMusicSettings: () -> Unit, onLanguageChange: (Language) -> Unit,
-    onEditMenu: () -> Unit, weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
-    ambientSettings: (@Composable () -> Unit)? = null, syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
+    tvEnabled: Boolean, canManageTvAccess: Boolean, setTvAccess: (Boolean) -> Unit, openPlugins: Boolean = false, onLanguageChange: (Language) -> Unit,
+    onEditMenu: () -> Unit, onEditHome: () -> Unit, onEditFavoriteApps: () -> Unit, onApproveApps: (() -> Unit)?,
+    weatherCity: String, onWeatherCityChange: (String) -> Unit, playbackOptions: @Composable () -> Unit,
+    syncSettings: @Composable () -> Unit, localSyncSettings: @Composable () -> Unit, connectSettings: @Composable () -> Unit, auraStore: @Composable () -> Unit, plugins: @Composable () -> Unit, installedPluginCount: Int, close: () -> Unit,
 ) {
     val servers = LocalMediaServers.current ?: return
     val simkl = LocalSimkl.current
@@ -154,9 +155,6 @@ internal fun SettingsPanel(
 
                                 SettingsSection.Playback -> {
                                     item { playbackOptions() }
-                                    if (owner && profiles?.active == "main" && ambientSettings != null) {
-                                        item { SettingsCard(t("Ambient mode")) { ambientSettings() } }
-                                    }
                                     if (owner) item {
                                         SettingsCard(t("True black bars")) {
                                             SettingsToggle(t("True black bars"), playback.trueBlackBars, playback::updateTrueBlackBars)
@@ -181,6 +179,9 @@ internal fun SettingsPanel(
                                 SettingsSection.General -> {
                                     item { SettingsHeading(t("Interface & system")) }
                                     item { SettingsRow(t("Menu editor"), open = onEditMenu) }
+                                    item { SettingsRow(t("Customize Home"), open = onEditHome) }
+                                    item { SettingsRow(t("Favorite apps"), open = onEditFavoriteApps) }
+                                    onApproveApps?.let { item { SettingsRow(t("Approved apps for children"), open = it) } }
                                     item {
                                         SettingsRow(t("Language"), I18n.language.native) {
                                             generalDetail = generalDetail.toggle(GeneralDetail.Language)
@@ -224,7 +225,7 @@ internal fun SettingsPanel(
                                     }
                                     if (owner) {
                                         val flags = modules.flags
-                                        val enabledModules = listOf(flags.amp, flags.auraLibrary, flags.anime, flags.live).count { it }
+                                        val enabledModules = listOf(flags.auraLibrary, flags.anime, flags.live).count { it }
                                         val core = auraCore?.server
                                         item { SettingsHeading(t("Quick status")) }
                                         item {
@@ -238,7 +239,6 @@ internal fun SettingsPanel(
                                         }
                                     } else item {
                                         SettingsCard(t("Modules")) {
-                                            SettingsToggle("AuraAmp", modules.flags.amp, modules::setAmp)
                                             SettingsToggle("Anime", modules.flags.anime, modules::setAnime)
                                             SettingsToggle("AuraLive", modules.flags.live, modules::setLive)
                                             SettingsToggle("AuraLibrary", modules.flags.auraLibrary, modules::setAuraLibrary)
@@ -261,7 +261,6 @@ internal fun SettingsPanel(
                                         SettingsCard(t("Connection status")) {
                                             Text(if (tmdbConnected) "TMDB · Katalog lastet" else "TMDB · Katalogen er ikke lastet")
                                             Text("AuraMax · " + if (playback.connected) t("Connected") else t("Disconnected"))
-                                            if (profiles?.active == "main") Pill("Se AuraAmp-tilkoblinger", onClick = openMusicSettings)
                                             Text("SIMKL · " + if (simkl?.connected == true) t("Connected") else t("Disconnected"))
                                             listOf(ServerKind.PLEX, ServerKind.EMBY, ServerKind.JELLYFIN).forEach { kind ->
                                                 val names = servers.accounts.filter { it.kind == kind }.joinToString { it.serverName }

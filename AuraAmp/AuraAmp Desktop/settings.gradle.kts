@@ -26,7 +26,7 @@ dependencyResolutionManagement {
 
 rootProject.name = "AuraAmp Desktop"
 
-include(":shared", ":desktop")
+include(":shared", ":desktop", ":androidTv")
 
 // Shared AuraConnect / AuraGuard / AuraPlay v2 core (no.aura.connect:auraconnect-core:4.0.0)
 includeBuild("../../AuraConnect/core")

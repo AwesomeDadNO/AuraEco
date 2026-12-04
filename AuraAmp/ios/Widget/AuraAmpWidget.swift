@@ -10,7 +10,6 @@ struct AuraAmpEntry: TimelineEntry {
     let playing: Bool
 }
 struct AuraAmpProvider: TimelineProvider {
-    private let appGroup = "group.com.aura.amp"
     func placeholder(in context: Context) -> AuraAmpEntry {
         AuraAmpEntry(date: .now, title: "AURA AMP", artist: "Music Experience", playing: false)
     }
@@ -18,22 +17,23 @@ struct AuraAmpProvider: TimelineProvider {
         completion(read())
     }
     func getTimeline(in context: Context, completion: @escaping (Timeline<AuraAmpEntry>) -> Void) {
-        completion(Timeline(entries: [read()], policy: .never))
+        let entry = read()
+        completion(Timeline(entries: [entry], policy: .after(entry.date.addingTimeInterval(600))))
     }
     private func read() -> AuraAmpEntry {
-        let shared = UserDefaults(suiteName: appGroup)
+        let snapshot = AuraAmpCompanionSnapshot.read()
         return AuraAmpEntry(
             date: .now,
-            title: shared?.string(forKey: "widget.title") ?? "AURA AMP",
-            artist: shared?.string(forKey: "widget.artist") ?? "Open to play music",
-            playing: shared?.bool(forKey: "widget.playing") ?? false
+            title: snapshot?.title ?? "AURA AMP",
+            artist: snapshot?.artist ?? "Open to play music",
+            playing: snapshot?.playing ?? false
         )
     }
 }
 struct AuraAmpWidgetView: View {
     let entry: AuraAmpEntry
     var body: some View {
-        Link(destination: URL(string: "auraamp://player")!) {
+        Link(destination: AuraAmpCompanionSnapshot.playerURL) {
             HStack(spacing: 12) {
                 Image(systemName: "waveform")
                     .font(.title2).foregroundStyle(.white)
@@ -44,12 +44,15 @@ struct AuraAmpWidgetView: View {
                     Text(entry.artist).font(.caption).foregroundStyle(.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 0)
-                Image(systemName: entry.playing ? "pause.fill" : "play.fill")
-                    .foregroundStyle(.orange)
+                if entry.playing {
+                    Image(systemName: "speaker.wave.2.fill")
+                        .foregroundStyle(.orange)
+                        .accessibilityLabel("Playing")
+                }
             }
             .padding(14)
         }
-        .widgetURL(URL(string: "auraamp://player"))
+        .widgetURL(AuraAmpCompanionSnapshot.playerURL)
     }
 }
 struct AuraAmpWidget: Widget {

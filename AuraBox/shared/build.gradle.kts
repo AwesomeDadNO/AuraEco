@@ -29,7 +29,6 @@ val keys: Map<String, String> = run {
         "SPORTMONKS_API_KEY" to key("SPORTMONKS_API_KEY", "._-"),
         "OMDB_API_KEY" to key("OMDB_API_KEY", ""),
         "SIMKL_CLIENT_ID" to key("SIMKL_CLIENT_ID", "_-"),
-        "SPOTIFY_CLIENT_ID" to key("SPOTIFY_CLIENT_ID", ""),
     )
 }
 

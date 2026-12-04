@@ -1,0 +1,330 @@
+package no.aura.amp.desktop.core
+
+import java.io.File
+import java.io.RandomAccessFile
+import java.nio.charset.Charset
+import java.nio.charset.StandardCharsets
+import java.security.MessageDigest
+
+data class AudioFileMetadata(
+    val title: String? = null,
+    val artist: String? = null,
+    val album: String? = null,
+    val trackNumber: Int? = null,
+    val durationSec: Int? = null,
+    val qualityLabel: String? = null,
+    val coverFileUri: String? = null,
+)
+
+/**
+ * Lightweight zero-dependency binary metadata & embedded album-art reader for:
+ *  - MP3 (ID3v2.3 / ID3v2.4: TIT2, TPE1, TALB, TRCK, APIC embedded cover; ID3v1 fallback)
+ *  - FLAC (STREAMINFO sample rate/bit depth/duration, VORBIS_COMMENT tags, METADATA_BLOCK_PICTURE cover)
+ */
+object AudioMetadataReader {
+    private val artworkCacheDir: File by lazy {
+        File(DesktopStorage.dataDir, "cache/artwork").apply { mkdirs() }
+    }
+
+    fun read(file: File, cacheDir: File = artworkCacheDir): AudioFileMetadata {
+        if (!file.isFile || file.length() < 16) return AudioFileMetadata()
+        return runCatching {
+            when (file.extension.lowercase()) {
+                "mp3" -> readMp3Id3(file, cacheDir)
+                "flac" -> readFlac(file, cacheDir)
+                else -> AudioFileMetadata()
+            }
+        }.getOrDefault(AudioFileMetadata())
+    }
+
+    // ---- MP3 ID3v2.3 / ID3v2.4 + ID3v1 -------------------------------------------------------
+
+    private fun readMp3Id3(file: File, cacheDir: File): AudioFileMetadata {
+        var title: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var trackNum: Int? = null
+        var coverUri: String? = null
+
+        RandomAccessFile(file, "r").use { raf ->
+            val header = ByteArray(10)
+            if (raf.read(header) == 10 &&
+                header[0] == 'I'.code.toByte() &&
+                header[1] == 'D'.code.toByte() &&
+                header[2] == '3'.code.toByte()
+            ) {
+                val major = header[3].toInt() and 0xFF
+                val flags = header[5].toInt() and 0xFF
+                val tagSize = syncSafeInt(header, 6)
+                val limit = minOf(file.length(), 10L + tagSize.toLong())
+
+                // Skip extended header if present (bit 6)
+                if ((flags and 0x40) != 0 && major in 3..4) {
+                    val extSizeBuf = ByteArray(4)
+                    if (raf.read(extSizeBuf) == 4) {
+                        val extSize = if (major == 4) syncSafeInt(extSizeBuf, 0) - 4 else bigEndianInt(extSizeBuf, 0)
+                        if (extSize > 0) raf.seek((raf.filePointer + extSize).coerceAtMost(limit))
+                    }
+                }
+
+                if (major in 3..4) {
+                    val frameHeader = ByteArray(10)
+                    while (raf.filePointer + 10 <= limit) {
+                        if (raf.read(frameHeader) != 10) break
+                        if (frameHeader[0] == 0.toByte()) break
+                        val frameId = String(frameHeader, 0, 4, StandardCharsets.ISO_8859_1)
+                        val frameSize = if (major == 4) syncSafeInt(frameHeader, 4) else bigEndianInt(frameHeader, 4)
+                        if (frameSize <= 0 || raf.filePointer + frameSize > limit || frameSize > 16 * 1024 * 1024) break
+
+                        when (frameId) {
+                            "TIT2", "TPE1", "TPE2", "TALB", "TRCK" -> {
+                                val data = ByteArray(frameSize)
+                                raf.readFully(data)
+                                val text = decodeId3Text(data).trim()
+                                if (text.isNotEmpty()) {
+                                    when (frameId) {
+                                        "TIT2" -> if (title == null) title = text
+                                        "TPE1" -> if (artist == null) artist = text
+                                        "TPE2" -> if (artist == null) artist = text
+                                        "TALB" -> if (album == null) album = text
+                                        "TRCK" -> trackNum = text.substringBefore('/').toIntOrNull()
+                                    }
+                                }
+                            }
+                            "APIC" -> {
+                                if (coverUri == null) {
+                                    val data = ByteArray(frameSize)
+                                    raf.readFully(data)
+                                    extractApicImage(data)?.let { (ext, bytes) ->
+                                        coverUri = writeArtworkCache(cacheDir, bytes, ext)
+                                    }
+                                } else {
+                                    raf.seek(raf.filePointer + frameSize)
+                                }
+                            }
+                            else -> raf.seek(raf.filePointer + frameSize)
+                        }
+                    }
+                }
+            }
+
+            // ID3v1 fallback at EOF (last 128 bytes)
+            if ((title == null || artist == null || album == null) && file.length() >= 128) {
+                raf.seek(file.length() - 128)
+                val v1 = ByteArray(128)
+                raf.readFully(v1)
+                if (v1[0] == 'T'.code.toByte() && v1[1] == 'A'.code.toByte() && v1[2] == 'G'.code.toByte()) {
+                    fun field(off: Int, len: Int) =
+                        String(v1, off, len, StandardCharsets.ISO_8859_1).trim { it <= ' ' || it == '\u0000' }.ifBlank { null }
+                    if (title == null) title = field(3, 30)
+                    if (artist == null) artist = field(33, 30)
+                    if (album == null) album = field(63, 30)
+                }
+            }
+        }
+
+        return AudioFileMetadata(
+            title = title,
+            artist = artist,
+            album = album,
+            trackNumber = trackNum,
+            coverFileUri = coverUri,
+        )
+    }
+
+    private fun decodeId3Text(data: ByteArray): String {
+        if (data.isEmpty()) return ""
+        val encoding = data[0].toInt() and 0xFF
+        val payload = data.copyOfRange(1, data.size)
+        val raw = when (encoding) {
+            0 -> String(payload, StandardCharsets.ISO_8859_1)
+            1 -> String(payload, StandardCharsets.UTF_16)
+            2 -> String(payload, StandardCharsets.UTF_16BE)
+            3 -> String(payload, StandardCharsets.UTF_8)
+            else -> String(payload, StandardCharsets.UTF_8)
+        }
+        return raw.substringBefore('\u0000').trim()
+    }
+
+    private fun extractApicImage(data: ByteArray): Pair<String, ByteArray>? {
+        if (data.size < 8) return null
+        val encoding = data[0].toInt() and 0xFF
+        var pos = 1
+        // MIME type (null-terminated ISO-8859-1)
+        val mimeStart = pos
+        while (pos < data.size && data[pos] != 0.toByte()) pos++
+        val mime = String(data, mimeStart, pos - mimeStart, StandardCharsets.ISO_8859_1).lowercase()
+        pos++ // skip null
+        if (pos >= data.size) return null
+        pos++ // skip picture type byte
+        // Description (null-terminated according to encoding: 1 byte for ISO/UTF-8, 2 bytes for UTF-16)
+        if (encoding == 1 || encoding == 2) {
+            while (pos + 1 < data.size && !(data[pos] == 0.toByte() && data[pos + 1] == 0.toByte())) pos += 2
+            pos += 2
+        } else {
+            while (pos < data.size && data[pos] != 0.toByte()) pos++
+            pos++
+        }
+        if (pos >= data.size) return null
+        val imageBytes = data.copyOfRange(pos, data.size)
+        if (imageBytes.size < 32) return null
+        val ext = when {
+            "png" in mime || (imageBytes[0] == 0x89.toByte() && imageBytes[1] == 0x50.toByte()) -> "png"
+            else -> "jpg"
+        }
+        return ext to imageBytes
+    }
+
+    // ---- FLAC STREAMINFO + VORBIS_COMMENT + METADATA_BLOCK_PICTURE ---------------------------
+
+    private fun readFlac(file: File, cacheDir: File): AudioFileMetadata {
+        var title: String? = null
+        var artist: String? = null
+        var album: String? = null
+        var trackNum: Int? = null
+        var durationSec: Int? = null
+        var qualityLabel: String? = null
+        var coverUri: String? = null
+
+        RandomAccessFile(file, "r").use { raf ->
+            val magic = ByteArray(4)
+            if (raf.read(magic) != 4 || String(magic, StandardCharsets.ISO_8859_1) != "fLaC") {
+                return AudioFileMetadata()
+            }
+            var isLast = false
+            val blockHdr = ByteArray(4)
+            while (!isLast && raf.filePointer + 4 <= file.length()) {
+                if (raf.read(blockHdr) != 4) break
+                val first = blockHdr[0].toInt() and 0xFF
+                isLast = (first and 0x80) != 0
+                val blockType = first and 0x7F
+                val length = ((blockHdr[1].toInt() and 0xFF) shl 16) or
+                    ((blockHdr[2].toInt() and 0xFF) shl 8) or
+                    (blockHdr[3].toInt() and 0xFF)
+                if (length < 0 || raf.filePointer + length > file.length() || length > 20 * 1024 * 1024) break
+
+                when (blockType) {
+                    0 -> { // STREAMINFO (34 bytes)
+                        val info = ByteArray(length)
+                        raf.readFully(info)
+                        if (info.size >= 18) {
+                            val sampleRate = ((info[10].toInt() and 0xFF) shl 12) or
+                                ((info[11].toInt() and 0xFF) shl 4) or
+                                ((info[12].toInt() and 0xF0) ushr 4)
+                            val bps = (((info[12].toInt() and 0x01) shl 4) or ((info[13].toInt() and 0xF0) ushr 4)) + 1
+                            val totalSamples = ((info[13].toLong() and 0x0FL) shl 32) or
+                                ((info[14].toLong() and 0xFFL) shl 24) or
+                                ((info[15].toLong() and 0xFFL) shl 16) or
+                                ((info[16].toLong() and 0xFFL) shl 8) or
+                                (info[17].toLong() and 0xFFL)
+                            if (sampleRate > 0) {
+                                if (totalSamples > 0) durationSec = (totalSamples / sampleRate).toInt().coerceAtLeast(1)
+                                val khz = if (sampleRate % 1000 == 0) "${sampleRate / 1000} kHz" else "${((sampleRate / 100.0).toInt() / 10.0)} kHz"
+                                qualityLabel = "FLAC $bps-bit • $khz"
+                            }
+                        }
+                    }
+                    4 -> { // VORBIS_COMMENT
+                        val data = ByteArray(length)
+                        raf.readFully(data)
+                        parseVorbisComments(data).forEach { (k, v) ->
+                            when (k.uppercase()) {
+                                "TITLE" -> if (title == null) title = v
+                                "ARTIST" -> if (artist == null) artist = v
+                                "ALBUMARTIST" -> if (artist == null) artist = v
+                                "ALBUM" -> if (album == null) album = v
+                                "TRACKNUMBER" -> trackNum = v.substringBefore('/').toIntOrNull()
+                            }
+                        }
+                    }
+                    6 -> { // METADATA_BLOCK_PICTURE
+                        if (coverUri == null) {
+                            val data = ByteArray(length)
+                            raf.readFully(data)
+                            extractFlacPicture(data)?.let { (ext, bytes) ->
+                                coverUri = writeArtworkCache(cacheDir, bytes, ext)
+                            }
+                        } else {
+                            raf.seek(raf.filePointer + length)
+                        }
+                    }
+                    else -> raf.seek(raf.filePointer + length)
+                }
+            }
+        }
+
+        return AudioFileMetadata(
+            title = title,
+            artist = artist,
+            album = album,
+            trackNumber = trackNum,
+            durationSec = durationSec,
+            qualityLabel = qualityLabel,
+            coverFileUri = coverUri,
+        )
+    }
+
+    private fun parseVorbisComments(data: ByteArray): List<Pair<String, String>> {
+        val out = mutableListOf<Pair<String, String>>()
+        if (data.size < 8) return out
+        var pos = 0
+        val vendorLen = littleEndianInt(data, pos); pos += 4
+        if (vendorLen < 0 || pos + vendorLen + 4 > data.size) return out
+        pos += vendorLen
+        val count = littleEndianInt(data, pos); pos += 4
+        for (i in 0 until count.coerceIn(0, 256)) {
+            if (pos + 4 > data.size) break
+            val len = littleEndianInt(data, pos); pos += 4
+            if (len < 0 || pos + len > data.size) break
+            val entry = String(data, pos, len, StandardCharsets.UTF_8)
+            pos += len
+            val eq = entry.indexOf('=')
+            if (eq > 0) out.add(entry.substring(0, eq) to entry.substring(eq + 1).trim())
+        }
+        return out
+    }
+
+    private fun extractFlacPicture(data: ByteArray): Pair<String, ByteArray>? {
+        if (data.size < 32) return null
+        var pos = 4 // skip picture type
+        val mimeLen = bigEndianInt(data, pos); pos += 4
+        if (mimeLen < 0 || pos + mimeLen + 4 > data.size) return null
+        val mime = String(data, pos, mimeLen, StandardCharsets.ISO_8859_1).lowercase(); pos += mimeLen
+        val descLen = bigEndianInt(data, pos); pos += 4
+        if (descLen < 0 || pos + descLen + 20 > data.size) return null
+        pos += descLen
+        pos += 16 // width, height, color depth, indexed colors
+        val imgLen = bigEndianInt(data, pos); pos += 4
+        if (imgLen < 32 || pos + imgLen > data.size) return null
+        val bytes = data.copyOfRange(pos, pos + imgLen)
+        val ext = if ("png" in mime) "png" else "jpg"
+        return ext to bytes
+    }
+
+    private fun writeArtworkCache(cacheDir: File, bytes: ByteArray, ext: String): String {
+        cacheDir.mkdirs()
+        val digest = MessageDigest.getInstance("SHA-256").digest(bytes)
+            .take(12).joinToString("") { "%02x".format(it) }
+        val target = File(cacheDir, "$digest.$ext")
+        if (!target.isFile) target.writeBytes(bytes)
+        return target.toURI().toString()
+    }
+
+    private fun syncSafeInt(buf: ByteArray, offset: Int): Int =
+        ((buf[offset].toInt() and 0x7F) shl 21) or
+            ((buf[offset + 1].toInt() and 0x7F) shl 14) or
+            ((buf[offset + 2].toInt() and 0x7F) shl 7) or
+            (buf[offset + 3].toInt() and 0x7F)
+
+    private fun bigEndianInt(buf: ByteArray, offset: Int): Int =
+        ((buf[offset].toInt() and 0xFF) shl 24) or
+            ((buf[offset + 1].toInt() and 0xFF) shl 16) or
+            ((buf[offset + 2].toInt() and 0xFF) shl 8) or
+            (buf[offset + 3].toInt() and 0xFF)
+
+    private fun littleEndianInt(buf: ByteArray, offset: Int): Int =
+        (buf[offset].toInt() and 0xFF) or
+            ((buf[offset + 1].toInt() and 0xFF) shl 8) or
+            ((buf[offset + 2].toInt() and 0xFF) shl 16) or
+            ((buf[offset + 3].toInt() and 0xFF) shl 24)
+}

@@ -6,7 +6,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 
 internal data class ModuleFlags(
-    val amp: Boolean = true,
     val live: Boolean = true,
     val anime: Boolean = true,
     /** The old AuraHome module switch: only read to move it over to the AuraHome plugin, and kept in backups. */
@@ -14,10 +13,10 @@ internal data class ModuleFlags(
     val auraLibrary: Boolean = true,
 )
 
-internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean): List<Destination> =
+internal fun visibleDestinations(flags: ModuleFlags, hasVideoServer: Boolean, ampInstalled: Boolean = false): List<Destination> =
     Destination.entries.filter { destination ->
         when (destination) {
-            Destination.Music -> flags.amp
+            Destination.Music -> ampInstalled
             Destination.Live -> flags.live
             Destination.Anime -> flags.anime
             Destination.CoreMedia -> flags.auraLibrary
@@ -35,14 +34,12 @@ internal class ModuleSettings(context: Context, namespace: String = "aura_module
         private set
 
     private fun load() = ModuleFlags(
-        amp = prefs.getBoolean("amp", defaults.amp),
         live = prefs.getBoolean("live", defaults.live),
         anime = prefs.getBoolean("anime", defaults.anime),
         auraHome = prefs.getBoolean("auraHome", defaults.auraHome),
         auraLibrary = prefs.getBoolean("auraLibrary", defaults.auraLibrary),
     )
 
-    fun setAmp(enabled: Boolean) = update(flags.copy(amp = enabled))
     fun setAnime(enabled: Boolean) = update(flags.copy(anime = enabled))
     fun setLive(enabled: Boolean) = update(flags.copy(live = enabled))
     fun setAuraLibrary(enabled: Boolean) = update(flags.copy(auraLibrary = enabled))
@@ -50,7 +47,7 @@ internal class ModuleSettings(context: Context, namespace: String = "aura_module
 
     private fun update(next: ModuleFlags) {
         flags = next
-        prefs.edit().putBoolean("amp", next.amp).putBoolean("live", next.live).putBoolean("anime", next.anime)
+        prefs.edit().putBoolean("live", next.live).putBoolean("anime", next.anime)
             .putBoolean("auraHome", next.auraHome).putBoolean("auraLibrary", next.auraLibrary).apply()
     }
 }

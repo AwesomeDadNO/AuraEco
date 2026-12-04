@@ -57,21 +57,17 @@ Xcode-prosjektet kaller `./gradlew :ipad:embedAndSignAppleFrameworkForXcode` sel
 
 ## Design (desktop og nettbrett)
 
-Designet gjelder hele appen, også AuraAmp, som skal ligne mest mulig på den frittstående AuraAmp-appen:
 - Ny hvit AuraBox-logo (`ui/Logos.kt`): en ring rundt fem lydstolper som danner en avspillingstrekant. Den viser at appen samler film og musikk.
 - Menyen er en smal pille med utfylte ikoner. Aktivt ikon er oransje uten bakgrunn, og AuraAmp har sitt eget lydbølgeikon.
-- Søkefeltet øverst skriver man rett i. I AuraAmp søker det i musikk (Deezer og AMC), ellers i filmer og serier (TMDB).
+- Søkefeltet øverst søker etter filmer og serier.
 - Store avrundede paneler og en mørk bakgrunn med grønt skjær. «Spill nå» er en hvit pille med en sort spillesirkel og oransje ring, valgte chips er mintgrønne og hjertet er rødt.
-- **AuraAmp:**
-  - Navigasjon med tekstfaner og en glidende linje (ingen piller): Home, Discover, Radio, AMC library, Media servers og Downloads.
-  - Home har «Trending», «Playlists for you» og «New charts» med hjerte, spill og flere valg.
-  - Artistsiden har fanene Overview, Releases, Similar artists og About, med siste utgivelser, offisielle lenker og populære spor.
-  - Spilleliste- og albumsider har en sportabell (#, tittel, album, varighet).
-  - Høyre kolonne har «Now playing» med lydbølge og «My Library» (likte sanger og spillelister).
-  - Spillerlinjen nederst, med lydbølge, gjelder bare AuraAmp-området.
-- **Bla gjennom musikk:**
-  - AuraMusic Companion (AMC): artister → album → spor, «nylig lagt til» og søk i biblioteket (`/api/library/*`).
-  - Plex, Jellyfin og Emby: musikkbibliotek → artister → album → spor, med omslag via en lokal relé der tokenet blir i headerne.
+## AuraAmp
+
+Installer AuraAmp separat. AuraBox legger til en snarvei når den finner appen. På Hjem kan hovedprofilen se «Spilles nå» eller «Fortsett å lytte» fra den separate spilleren. Widgeten åpner AuraAmp.
+
+- Android og TV leser widgetstatus når appene er signert med samme sertifikat. Snarveien åpner også eldre installasjoner uten widgetstatus.
+- Desktop finner Mac-appen i Program-mappene eller via Spotlight, og vanlige Windows- og Linux-installasjoner. Oppdatert AuraAmp publiserer kortvarig avspillingsstatus i brukerens lokale appdata.
+- iPad åpner en separat AuraAmp-app som registrerer `auraamp-companion://player`. Widgeten krever at begge appene er provisionert for appgruppen `group.com.aura.amp.widget`. AuraAmp-repoet har foreløpig iOS-kildemaler.
 
 ## Språk
 
@@ -102,8 +98,6 @@ Integrasjonene fra TV-appen ligger i `shared/src/jvmMain`, et felles kildesett f
 | UltraMax | `os/v2/ultramax/UltraMax.kt` og `UltraCodeStore.kt` | Ingen. Keystore-lagringen ligger i `androidMain`, og desktop bruker en fil-vault. |
 | SIMKL (AUTH V2) | `os/v2/simkl/SimklV2Client.kt` og `jvm/Simkl.kt` | Android sin `Base64` er byttet til `java.util.Base64` med samme API. |
 | AMC (AuraMusic Companion) | `jvm/Amc.kt` | Enhetsnavn og -type kommer fra plattformen (TABLET/PHONE/DESKTOP). |
-| AuraAmp (Deezer, Eclipse-ARL, spillelister, kø) | `jvm/AmpMusic.kt` og `jvm/AmpConnections.kt` | Spilleren går gjennom `AudioBackend` (Media3 på Android). |
-| Spotify-import (PKCE) | `jvm/Spotify.kt` | Portert fra AuraMusicEngine sin `SpotifyImport.java`. Bruker de registrerte redirectene: `auraamp://spotify/callback` (Android) og `http://127.0.0.1:8765/callback` (desktop). |
 | Sportmonks | `commonMain/.../Sports.kt` | Felles kode (også for iPad): favorittlag og -ligaer, TV-region, internasjonale tilbydere, TV-kanaler og «Din kamp». |
 | TMDB | `commonMain/.../tmdb` | Felles kode med samme repository, buffere og regler |
 
@@ -120,8 +114,7 @@ Nøklene `TMDB_READ_TOKEN`, `SIMKL_CLIENT_ID`, `SPORTMONKS_API_KEY`, `OMDB_API_K
   - TMDB, SIMKL og Sportmonks.
   - UltraMax «Se nå».
   - Plex, Jellyfin og Emby: egen side og «Spill fra …» på tittelsider.
-  - AuraAmp (nytt design) med AMC, Deezer, radio, favoritter, nylig spilt, servermusikk og nedlastinger.
-  - AuraConnect-mottak og Spotify-import.
+  - AuraConnect for synkronisering og TV-fjernstyring.
   - «Alle apper».
 - Avspilling skjer i appen med Media3 1.9.0 og Jellyfins FFmpeg-dekoder (`org.jellyfin.media3:media3-ffmpeg-decoder:1.9.0+1`):
   - Video bruker enhetens maskinvaredekoding, som er best for batteri og HDR.
@@ -130,7 +123,6 @@ Nøklene `TMDB_READ_TOKEN`, `SIMKL_CLIENT_ID`, `SPORTMONKS_API_KEY`, `OMDB_API_K
   - Media3 er låst til 1.9.0, versjonen FFmpeg-dekoderen er bygget mot. TV-appen bruker fortsatt 1.11.1.
   - R8 beholder FFmpeg-rendereren med en egen keep-regel (`android-tablet/proguard-rules.pro`), sjekket i release-APK-en.
 - Valgt i stedet for libVLC, som ga en APK på 59 MB per arkitektur.
-- Spotify bruker `auraamp://spotify/callback`. Er både AuraAmp og AuraBox installert, spør Android hvilken app som skal åpne lenken.
 
 ### Mac, Windows og Linux (`desktop/`)
 - Versjon 1.1.0 for alle tre. Bygget på Mac med `desktop/packaging/build-installers.sh` og `:desktop:packageDmg`:
@@ -141,7 +133,6 @@ Nøklene `TMDB_READ_TOKEN`, `SIMKL_CLIENT_ID`, `SPORTMONKS_API_KEY`, `OMDB_API_K
   - NSIS (`makensis`) hentes som Homebrew-flaske og pakkes ut i `tools/nsis` (git-ignorert), uten å installeres: `brew fetch makensis`, og pakk ut fila fra `brew --cache makensis`.
 - Med: samme integrasjoner som nettbrettet, unntatt «Alle apper».
 - Avspilling skjer i appen med innebygd libVLC 3.0.24 fra videolan.org (SHA-256 kontrollert):
-  - Musikk spilles i AuraAmp.
   - Video vises inne i hovedvinduet over innholdet, med menyen synlig. libVLC-bildene tegnes av Compose.
   - Videokontroller: fullskjerm (F eller knapp) som dekker menyen og setter vinduet i fullskjerm, Esc for å gå ut, hopp med ←/→, mellomrom for pause, og volum.
   - Kontrollene skjules etter 3 sekunder uten musebevegelse. Sjekket med `./gradlew :desktop:videoSnapshot`.
@@ -149,30 +140,28 @@ Nøklene `TMDB_READ_TOKEN`, `SIMKL_CLIENT_ID`, `SPORTMONKS_API_KEY`, `OMDB_API_K
   - Windows-zip (≈149 MB) har libVLC ved siden av jar-filen.
   - Linux bruker systemets libvlc (`apt install vlc`).
 - Testet på Mac med innebygd libVLC (`./gradlew :desktop:vlcSmoke`):
-  - Lyd fra Deezer spilte (posisjon 3,6 av 30 s).
   - Video ble dekodet til 1280×720 (209 bilder på 8 s).
 - Strømmer fra medieservere går gjennom en lokal relé (`127.0.0.1`), så servertokenet aldri når spilleren.
 - Hemmeligheter lagres i `~/Library/Application Support/AuraBox/vault` som filer bare brukeren kan lese. Forslag: Keychain.
 - Ikke kjørt på Windows eller Linux. Pakkene er bare kontrollert her: installasjonsfila kjører uten administrator («asInvoker»), og .deb-fila har riktige filrettigheter, eier, menyoppføring og avhengigheter.
 
 ### iPad (`ipad/`): fullversjon
-- Samme funksjoner som Android og desktop: AuraAmp (Deezer, AMC, Plex/Jellyfin/Emby, Spotify-import), AuraConnect (mottaker for AuraAmp på mobil), AMC, SIMKL, UltraMax og «Watch» med automatisk beste kilde og bytte av lyd, undertekst og kilde.
+- SIMKL, UltraMax, AuraConnect og videoavspilling med valg av lyd, undertekst og kilde.
 - Integrasjonene er flyttet fra `jvmMain` til felles kode (`commonMain`). `no.aura.compat` har felles utgaver av Java-kallene koden brukte (org.json, URLEncoder, Base64, SHA-256, URI, låser). HTTP går gjennom Ktor: OkHttp på Android, Java HttpClient på desktop og NSURLSession på iPad.
 - Plattformdeler på iPad (`shared/src/iosMain`, `ipad/`):
   - AuraConnect: ktor-network for TCP og UDP. Kryptoen er P-256 ECDH og AES-256-GCM på OpenSSL (cryptography-kotlin), med samme nøkkelformat som JCA. Test på simulatoren viser at resultatet er byte for byte likt JVM-en.
   - Hemmeligheter lagres i Keychain (kun denne enheten). Innstillinger lagres i NSUserDefaults.
-  - Musikk og video spilles med MobileVLCKit 3.7.5 fra videolan.org, sjekket med SHA-256. Musikken fortsetter i bakgrunnen.
-  - Spotify-innlogging går gjennom ASWebAuthenticationSession med `auraamp://spotify/callback`.
+  - Video spilles med MobileVLCKit 3.7.5 fra videolan.org, sjekket med SHA-256.
   - Swift-siden ligger i `ipad/iosApp/iosApp/NativeBridge.swift`.
 - MobileVLCKit (git-ignorert) må ligge i `ipad/iosApp/Vendor/MobileVLCKit.xcframework`. Den hentes fra CocoaPods-specen (`MobileVLCKit-3.7.5-a213fd11-6de05adc.tar.xz`, sha256 `a76f7a6c…e6be`).
 - Bygg: `ipad/build-ipa.sh` → `dist/AuraBox-ipad-unsigned.ipa` (arm64, iPadOS 16+). AltStore/SideStore med AltServer på Windows-serveren signerer appen og fornyer signaturen hver 7. dag.
 - Testet: krypto-interop, TCP-transport, strømrelé, JSON/URL/SHA og oppstart av alle integrasjoner (`:shared:iosSimulatorArm64Test`, `:ipad:iosSimulatorArm64Test`).
 - Ikke testet: appen på en ekte iPad og i simulatorvinduet.
 - Begrenset av iPadOS:
-  - Automatisk oppdaging av enheter (UDP-kringkasting) krever Apples multicast-tillatelse, som en sideinstallert app ikke får. AMC-adressen må skrives inn. AuraAmp på mobil kobler til via QR-koden eller adressen.
+  - Automatisk oppdaging av enheter (UDP-kringkasting) krever Apples multicast-tillatelse, som en sideinstallert app ikke får. Direkte paring kan bruke QR-kode eller adresse.
   - «Alle apper» og direkte-TV finnes ikke på iPad.
   - Plassering til været hentes ikke. Sett by i Innstillinger.
 
 ### Felles, ikke med ennå
 - Profiler. AuraBox har én profil, «main», og samme eierprofil som TV-en for SIMKL.
-- AuraAmp-skjermsparer og Live/TV-kanaler. Live/TV-kanaler finnes bare på Android TV.
+- Live/TV-kanaler finnes bare på Android TV.

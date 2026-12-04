@@ -47,16 +47,20 @@ object LocalAudioLoader {
         file.extension.lowercase() in supportedExtensions
 
     fun toTrackItem(file: File, number: Int = 1): TrackItem {
+        val meta = AudioMetadataReader.read(file)
         val stem = file.nameWithoutExtension.replace(Regex("^\\d{1,2}\\s*[-.]\\s*"), "").trim()
         val parts = stem.split(" - ", limit = 2)
-        val (artist, title) = if (parts.size == 2) {
+        val (fallbackArtist, fallbackTitle) = if (parts.size == 2) {
             parts[0].trim() to parts[1].trim()
         } else {
             (file.parentFile?.parentFile?.name?.takeIf { it.isNotBlank() && it != "Music" } ?: "Lokal fil") to stem
         }
-        val album = file.parentFile?.name?.takeIf { it.isNotBlank() } ?: "Lokale filer"
+        val title = meta.title?.takeIf { it.isNotBlank() } ?: fallbackTitle.ifBlank { file.nameWithoutExtension }
+        val artist = meta.artist?.takeIf { it.isNotBlank() } ?: fallbackArtist
+        val album = meta.album?.takeIf { it.isNotBlank() }
+            ?: file.parentFile?.name?.takeIf { it.isNotBlank() } ?: "Lokale filer"
         val ext = file.extension.uppercase()
-        val quality = when (ext) {
+        val quality = meta.qualityLabel ?: when (ext) {
             "FLAC" -> "FLAC • Tapsfri lokal fil"
             "WAV" -> "WAV • Ukomprimert PCM"
             "M4A" -> "M4A • ALAC / AAC"
@@ -64,13 +68,14 @@ object LocalAudioLoader {
         }
         return TrackItem(
             id = "local:${file.absolutePath}",
-            number = number,
-            title = title.ifBlank { file.nameWithoutExtension },
+            number = meta.trackNumber ?: number,
+            title = title,
             artist = artist,
             album = album,
-            durationSec = 0,
+            durationSec = meta.durationSec ?: 0,
             qualityLabel = quality,
             artwork = paletteForKey("$artist|$album"),
+            coverUrl = meta.coverFileUri.orEmpty(),
             localPath = file.absolutePath,
             origin = "local",
             sourceRef = file.absolutePath,

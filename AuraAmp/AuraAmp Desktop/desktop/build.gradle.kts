@@ -79,6 +79,7 @@ compose.desktop {
             macOS {
                 bundleID = "no.aura.amp.desktop"
                 dockName = "AuraAmp"
+                iconFile.set(project.file("icons/AuraAmp.icns"))
             }
             windows {
                 menuGroup = "AuraSystems"

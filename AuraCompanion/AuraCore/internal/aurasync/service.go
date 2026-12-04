@@ -116,6 +116,8 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 			mux.Handle(strings.Replace(pattern, "GET /api/v1/", "GET /api/", 1), handler)
 		} else if strings.HasPrefix(pattern, "POST /api/v1/") {
 			mux.Handle(strings.Replace(pattern, "POST /api/v1/", "POST /api/", 1), handler)
+		} else if strings.HasPrefix(pattern, "PUT /api/v1/") {
+			mux.Handle(strings.Replace(pattern, "PUT /api/v1/", "PUT /api/", 1), handler)
 		} else if strings.HasPrefix(pattern, "DELETE /api/v1/") {
 			mux.Handle(strings.Replace(pattern, "DELETE /api/v1/", "DELETE /api/", 1), handler)
 		}
@@ -124,6 +126,13 @@ func (s *Service) RegisterRoutes(mux *http.ServeMux) {
 	// Health & Info
 	mux.HandleFunc("GET /healthz", s.health)
 	register("GET /api/v1/sync/healthz", http.HandlerFunc(s.health))
+
+	// Unified AuraSync v3 Handshake, Atomic ProfileBundle (+ profile-bound ARL) & Backup
+	register("GET /api/v1/sync/hello", s.authorize(http.HandlerFunc(s.getHello)))
+	register("GET /api/v1/sync/bundle", s.authorize(http.HandlerFunc(s.getBundle)))
+	register("PUT /api/v1/sync/bundle", s.authorize(http.HandlerFunc(s.putBundle)))
+	register("POST /api/v1/sync/bundle", s.authorize(http.HandlerFunc(s.putBundle)))
+	register("GET /api/v1/sync/backup", s.authorize(http.HandlerFunc(s.getBackup)))
 
 	// Low-level CRDT Sync Protocol
 	register("POST /api/v1/sync/events", s.authorize(http.HandlerFunc(s.push)))
@@ -180,7 +189,7 @@ func (s *Service) authorize(next http.Handler) http.Handler {
 			writeJSON(w, status, map[string]string{"error": http.StatusText(status)})
 			return
 		}
-		profile, status := selectProfile(r, scope.Profiles, admin)
+		profile, status := SelectProfile(r, scope.Profiles, admin)
 		if status != http.StatusOK {
 			writeJSON(w, status, map[string]string{"error": http.StatusText(status)})
 			return
@@ -240,7 +249,8 @@ func (s *Service) requestScope(r *http.Request) (DeviceScope, bool, int) {
 	return DeviceScope{}, false, http.StatusUnauthorized
 }
 
-func selectProfile(r *http.Request, allowed []string, admin bool) (string, int) {
+// SelectProfile resolves a request against profiles already granted by the server.
+func SelectProfile(r *http.Request, allowed []string, admin bool) (string, int) {
 	query := r.URL.Query()
 	selectors := append([]string{r.PathValue("profileId")}, r.Header.Values("X-Profile-ID")...)
 	selectors = append(selectors, query["profile_id"]...)

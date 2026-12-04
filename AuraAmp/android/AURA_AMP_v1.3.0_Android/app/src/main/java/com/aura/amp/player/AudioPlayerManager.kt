@@ -77,6 +77,122 @@ object AudioPlayerManager {
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
     val queue: StateFlow<List<Track>> = _queue.asStateFlow()
 
+    private val _activeAudioQuality = MutableStateFlow("")
+    /** Real-time decoded audio quality badge (e.g. "FLAC • 16-bit • 44.1 kHz", "MP3 • 320 kbps"). */
+    val activeAudioQuality: StateFlow<String> = _activeAudioQuality.asStateFlow()
+
+    /** Called by AuraMediaService whenever ExoPlayer reports the actual decoded audio stream format. */
+    fun updateFromExoFormat(
+        mimeType: String?,
+        sampleRate: Int,
+        bitrate: Int,
+        pcmEncoding: Int,
+        uri: String?,
+    ) {
+        val label = formatQualityLabel(mimeType, sampleRate, bitrate, pcmEncoding, uri)
+        if (label.isNotBlank()) {
+            _activeAudioQuality.value = label
+        }
+    }
+
+    private fun formatQualityLabel(
+        mimeType: String?,
+        sampleRate: Int,
+        bitrate: Int,
+        pcmEncoding: Int,
+        uri: String?,
+    ): String {
+        val mime = mimeType?.lowercase().orEmpty()
+        val uriLower = uri?.lowercase().orEmpty()
+        val cleanUri = uriLower.substringBefore('?')
+        val query = uriLower.substringAfter('?', "")
+
+        var codec = when {
+            "flac" in mime -> "FLAC"
+            "alac" in mime -> "ALAC"
+            "opus" in mime -> "OPUS"
+            "vorbis" in mime -> "OGG"
+            "mp4a" in mime || "aac" in mime -> "AAC"
+            "mpeg" in mime || "mp3" in mime -> "MP3"
+            "wav" in mime -> "WAV"
+            "raw" in mime && cleanUri.endsWith(".wav") -> "WAV"
+            "raw" in mime -> "PCM"
+            else -> ""
+        }
+        if (codec.isBlank()) {
+            codec = when {
+                cleanUri.endsWith(".flac") || "format=flac" in query || "quality=flac" in query -> "FLAC"
+                cleanUri.endsWith(".alac") -> "ALAC"
+                cleanUri.endsWith(".wav") -> "WAV"
+                cleanUri.endsWith(".opus") -> "OPUS"
+                cleanUri.endsWith(".ogg") -> "OGG"
+                cleanUri.endsWith(".m4a") || cleanUri.endsWith(".aac") -> "AAC"
+                cleanUri.endsWith(".mp3") -> "MP3"
+                cleanUri.endsWith(".dsf") || cleanUri.endsWith(".dff") -> "DSD"
+                else -> ""
+            }
+        }
+        if (codec.isBlank()) {
+            // Check local file header magic bytes (e.g. downloaded offline FLAC saved under .mp3 name)
+            val localFile = when {
+                uri?.startsWith("file://") == true -> File(Uri.parse(uri).path ?: "")
+                uri?.startsWith("/") == true -> File(uri)
+                else -> null
+            }
+            if (localFile != null && localFile.isFile && localFile.length() >= 4) {
+                codec = runCatching {
+                    val hdr = ByteArray(4)
+                    localFile.inputStream().use { it.read(hdr) }
+                    when {
+                        hdr[0] == 'f'.code.toByte() && hdr[1] == 'L'.code.toByte() &&
+                            hdr[2] == 'a'.code.toByte() && hdr[3] == 'C'.code.toByte() -> "FLAC"
+                        hdr[0] == 'R'.code.toByte() && hdr[1] == 'I'.code.toByte() &&
+                            hdr[2] == 'F'.code.toByte() && hdr[3] == 'F'.code.toByte() -> "WAV"
+                        hdr[0] == 'O'.code.toByte() && hdr[1] == 'g'.code.toByte() &&
+                            hdr[2] == 'g'.code.toByte() && hdr[3] == 'S'.code.toByte() -> "OGG"
+                        hdr[0] == 'I'.code.toByte() && hdr[1] == 'D'.code.toByte() &&
+                            hdr[2] == '3'.code.toByte() -> "MP3"
+                        (hdr[0].toInt() and 0xFF) == 0xFF && (hdr[1].toInt() and 0xE0) == 0xE0 -> "MP3"
+                        else -> ""
+                    }
+                }.getOrDefault("")
+            }
+        }
+
+        // If Deezer HiFi proxy is active and ExoPlayer only sees audio/raw or hasn't reported codec yet,
+        // prefer the exact resolved Deezer HiFi label (which already distinguishes FLAC vs MP3 320 vs MP3 128).
+        val eclipseLabel = EclipseManager.lastResolvedQuality.value
+        if (codec.isBlank() && _currentTrack.value?.origin == "deezer" && eclipseLabel.isNotBlank()) {
+            return eclipseLabel
+        }
+        if (codec.isBlank()) return ""
+
+        val bits = when (pcmEncoding) {
+            androidx.media3.common.C.ENCODING_PCM_16BIT -> "16-bit"
+            androidx.media3.common.C.ENCODING_PCM_24BIT,
+            androidx.media3.common.C.ENCODING_PCM_24BIT_BIG_ENDIAN -> "24-bit"
+            androidx.media3.common.C.ENCODING_PCM_32BIT,
+            androidx.media3.common.C.ENCODING_PCM_32BIT_BIG_ENDIAN,
+            androidx.media3.common.C.ENCODING_PCM_FLOAT -> "32-bit"
+            else -> ""
+        }
+        val khz = if (sampleRate > 0) {
+            val k = sampleRate / 1000.0
+            if (k == k.toInt().toDouble()) "${k.toInt()} kHz" else String.format(java.util.Locale.US, "%.1f kHz", k)
+        } else ""
+        val kbps = if (bitrate > 0) "${(bitrate / 1000)} kbps" else ""
+
+        val parts = mutableListOf(codec)
+        if (codec == "FLAC" || codec == "ALAC" || codec == "WAV" || codec == "PCM") {
+            if (bits.isNotBlank()) parts += bits
+            if (khz.isNotBlank()) parts += khz
+        } else {
+            if (kbps.isNotBlank()) parts += kbps
+            else if (khz.isNotBlank()) parts += khz
+        }
+        return parts.joinToString(" • ")
+    }
+
     // Playback order over baseQueue indices; pos is the current position within it.
     private var baseQueue: List<Track> = emptyList()
     private var playOrder: List<Int> = emptyList()
@@ -405,15 +521,21 @@ object AudioPlayerManager {
         val track = baseQueue.getOrNull(playOrder.getOrNull(pos) ?: -1) ?: return
         _currentTrack.value = track
         _progressFraction.value = 0f
+        _activeAudioQuality.value = ""
         val ctx = appContext
         if (track.origin == "local") {
             val file = ctx?.let { LocalAudioManager.localFile(it, track.id) }
-            if (file != null) playUrl(ctx, file.absolutePath, "", track) else _isPlaying.value = false
+            if (file != null) {
+                _activeAudioQuality.value = formatQualityLabel(null, -1, -1, -1, file.absolutePath)
+                playUrl(ctx, file.absolutePath, "", track)
+            } else _isPlaying.value = false
             return
         }
         // Offline: if this track was downloaded, play the local file directly (no network).
         if (ctx != null && track.id.isNotBlank() && DownloadManager.isDownloaded(ctx, track.id)) {
-            playUrl(ctx, DownloadManager.localFile(ctx, track.id).absolutePath, "", track)
+            val localPath = DownloadManager.localFile(ctx, track.id).absolutePath
+            _activeAudioQuality.value = formatQualityLabel(null, -1, -1, -1, localPath)
+            playUrl(ctx, localPath, "", track)
             return
         }
         val primaryUrl = track.streamUrl.ifBlank { track.previewUrl }
@@ -422,6 +544,12 @@ object AudioPlayerManager {
             val resolvedUrl = if (track.origin == "deezer" && ctx != null && track.id.isNotBlank()) {
                 EclipseManager.resolveFullStreamUrl(ctx, track, primaryUrl.ifBlank { fallbackUrl })
             } else primaryUrl.ifBlank { fallbackUrl }
+            val initialQuality = if (track.origin == "deezer" && EclipseManager.lastResolvedQuality.value.isNotBlank()) {
+                EclipseManager.lastResolvedQuality.value
+            } else {
+                formatQualityLabel(null, -1, -1, -1, resolvedUrl)
+            }
+            if (initialQuality.isNotBlank()) _activeAudioQuality.value = initialQuality
             playUrl(ctx, resolvedUrl, fallbackUrl, track)
         }
     }

@@ -67,12 +67,12 @@ fun LibraryScreen(
     onTrackSelect: (Track) -> Unit = {},
     onOpenProfile: () -> Unit = {},
     onPlaylistSelect: (Playlist) -> Unit = {},
-    onOpenServer: (String) -> Unit = {}
+    onOpenServer: (String) -> Unit = {},
+    onSeeAllFollowedArtists: () -> Unit = {}
 ) {
     val context = LocalContext.current
     var showCreatePlaylistDialog by remember { mutableStateOf(false) }
     var showAllLiked by remember { mutableStateOf(false) }
-    var showAllArtists by remember { mutableStateOf(false) }
     var showAllDownloaded by remember { mutableStateOf(false) }
     var importNotice by remember { mutableStateOf<String?>(null) }
     var importingLocalFiles by remember { mutableStateOf(false) }
@@ -93,16 +93,16 @@ fun LibraryScreen(
 
     val userAvatar = remember { UserPreferences.getUserAvatar(context) }
 
-    // AMC State
+    // AMC State (reactively reflects AuraCore music library updates)
     val isAmcConnected = remember { UserPreferences.isAmcConnected(context) }
     val amcServerName = remember { UserPreferences.getAmcServerName(context) }
-    var amcTracks by remember { mutableStateOf<List<Track>>(emptyList()) }
+    val amcTracks by com.aura.amp.repository.AmcManager.libraryTracks.collectAsState()
     var isLoadingAmc by remember { mutableStateOf(false) }
 
     LaunchedEffect(isAmcConnected) {
         if (isAmcConnected) {
             isLoadingAmc = true
-            amcTracks = com.aura.amp.repository.AmcManager.fetchMusic(context)
+            com.aura.amp.repository.AmcManager.fetchMusic(context)
             isLoadingAmc = false
         }
     }
@@ -212,22 +212,20 @@ fun LibraryScreen(
             }
         }
 
-        // 2. Followed Artists: up to 9 in a 3-column grid, with a link to see all the rest.
+        // 2. Followed Artists: preview up to 9 in a 3-column grid, "See all" slides in full FollowedArtistsScreen from the right.
         if (followedArtists.isNotEmpty()) {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(com.aura.amp.i18n.twoTone("Followed Artists").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
                     Text(com.aura.amp.i18n.twoTone("Followed Artists").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
                 }
-                if (followedArtists.size > 9) {
-                    Text(
-                        text = if (showAllArtists) tr("Show less") else tr("See all (%s)", followedArtists.size),
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
-                        modifier = Modifier.clickable { showAllArtists = !showAllArtists }
-                    )
-                }
+                Text(
+                    text = tr("See all (%s)", followedArtists.size) + " →",
+                    style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent),
+                    modifier = Modifier.clickable { onSeeAllFollowedArtists() }
+                )
             }
-            val shownArtists = if (showAllArtists) followedArtists else followedArtists.take(9)
+            val shownArtists = followedArtists.take(9)
             Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
                 shownArtists.chunked(3).forEach { rowArtists ->
                     Row(horizontalArrangement = Arrangement.spacedBy(14.dp), modifier = Modifier.fillMaxWidth()) {
@@ -383,7 +381,7 @@ fun LibraryScreen(
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Text(com.aura.amp.i18n.twoTone("Downloaded songs").first, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
-                    Text(com.aura.amp.i18n.twoTone("Downloaded songs").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = DownloadedGreen))
+                    Text(com.aura.amp.i18n.twoTone("Downloaded songs").second, style = TextStyle(fontSize = 22.sp, fontWeight = FontWeight.Bold, color = AuraOrangeAccent))
                 }
                 if (downloadedTracks.size > 5) {
                     Text(

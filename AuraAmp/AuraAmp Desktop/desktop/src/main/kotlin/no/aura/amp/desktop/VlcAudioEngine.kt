@@ -20,9 +20,11 @@ import no.aura.amp.desktop.model.TrackItem
 import uk.co.caprica.vlcj.binding.support.runtime.RuntimeUtil
 import uk.co.caprica.vlcj.factory.MediaPlayerFactory
 import uk.co.caprica.vlcj.factory.discovery.NativeDiscovery
+import uk.co.caprica.vlcj.player.base.Equalizer
 import uk.co.caprica.vlcj.player.base.MediaPlayer
 import uk.co.caprica.vlcj.player.base.MediaPlayerEventAdapter
 import java.io.File
+import kotlin.math.roundToInt
 import kotlin.random.Random
 
 /**
@@ -96,6 +98,21 @@ internal object VlcRuntime {
     }
 
     val available: Boolean get() = factory != null
+
+    /** Dedicated video-enabled, muted libVLC factory for looping MP4 live wallpapers in Screensaver mode. */
+    val videoFactory: MediaPlayerFactory? by lazy {
+        // Ensure native libVLC search path is initialized first via `factory`
+        if (factory == null) return@lazy null
+        runCatching {
+            MediaPlayerFactory(
+                null as NativeDiscovery?,
+                "--no-audio",
+                "--no-video-title-show",
+                "--no-osd",
+                "--quiet",
+            )
+        }.getOrNull()
+    }
 }
 
 /**
@@ -107,6 +124,7 @@ class VlcAudioEngine(
 ) : AudioEngine {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private val player: MediaPlayer? = runCatching { factory?.mediaPlayers()?.newMediaPlayer() }.getOrNull()
+    private val vlcEqualizer: Equalizer? = runCatching { factory?.equalizer()?.newEqualizer() }.getOrNull()
     private var pollJob: Job? = null
     @Volatile private var loadedSource: String? = null
     @Volatile private var loadedTrackId: String? = null
@@ -134,6 +152,12 @@ class VlcAudioEngine(
 
     private val _shuffle = MutableStateFlow(false)
     override val shuffle: StateFlow<Boolean> = _shuffle.asStateFlow()
+
+    private val _volume = MutableStateFlow(0.85f)
+    override val volume: StateFlow<Float> = _volume.asStateFlow()
+
+    private val _isMuted = MutableStateFlow(false)
+    override val isMuted: StateFlow<Boolean> = _isMuted.asStateFlow()
 
     private val _errorMessage = MutableStateFlow<String?>(null)
     override val errorMessage: StateFlow<String?> = _errorMessage.asStateFlow()
@@ -267,6 +291,10 @@ class VlcAudioEngine(
         }
     }
 
+    override fun updateQueueKeepingCurrent(tracks: List<TrackItem>) {
+        _queue.value = tracks
+    }
+
     override fun play(track: TrackItem?) {
         if (track != null) {
             if (_queue.value.none { it.id == track.id }) {
@@ -337,7 +365,18 @@ class VlcAudioEngine(
             if (!started) {
                 _status.value = PlaybackStatus.ERROR
                 _errorMessage.value = "libVLC kunne ikke åpne: ${track.title}"
+            } else {
+                applyVolumeToVlc(mp)
             }
+        }
+    }
+
+    private fun applyVolumeToVlc(mp: MediaPlayer) {
+        val muted = _isMuted.value
+        val pct = (_volume.value.coerceIn(0f, 1f) * 100f).roundToInt().coerceIn(0, 100)
+        runCatching {
+            mp.audio().setMute(muted)
+            mp.audio().setVolume(if (muted) 0 else pct)
         }
     }
 
@@ -421,6 +460,39 @@ class VlcAudioEngine(
 
     override fun toggleShuffle() {
         _shuffle.value = !_shuffle.value
+    }
+
+    override fun setVolume(volume: Float) {
+        val clamped = volume.coerceIn(0f, 1f)
+        _volume.value = clamped
+        if (clamped > 0f) _isMuted.value = false
+        val mp = player ?: return
+        scope.launch { applyVolumeToVlc(mp) }
+    }
+
+    override fun toggleMute() {
+        _isMuted.value = !_isMuted.value
+        val mp = player ?: return
+        scope.launch { applyVolumeToVlc(mp) }
+    }
+
+    override fun applyEqualizer(enabled: Boolean, preampDb: Float, bandGainsDb: List<Float>) {
+        val mp = player ?: return
+        val eq = vlcEqualizer ?: return
+        scope.launch {
+            runCatching {
+                if (!enabled) {
+                    mp.audio().setEqualizer(null)
+                } else {
+                    eq.setPreamp(preampDb.coerceIn(-20f, 20f))
+                    val count = eq.bandCount().coerceAtMost(bandGainsDb.size)
+                    for (i in 0 until count) {
+                        eq.setAmp(i, bandGainsDb[i].coerceIn(-20f, 20f))
+                    }
+                    mp.audio().setEqualizer(eq)
+                }
+            }
+        }
     }
 
     override fun release() {

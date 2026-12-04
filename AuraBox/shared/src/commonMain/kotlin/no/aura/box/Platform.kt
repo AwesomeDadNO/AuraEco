@@ -38,6 +38,8 @@ interface AuraPlatform {
     val hasMouse: Boolean
     /** Installed apps; null where a launcher makes no sense (desktop, iPad). */
     val apps: AppCatalog? get() = null
+    val homeApps: AppCatalog? get() = apps
+    val auraAmp: AuraAmpCompanion? get() = null
     val hasLocalNetworkAccess: Boolean get() = true
     fun requestLocalNetworkAccess() {}
     /** Whether the device's own location can be used for the weather. */
@@ -50,7 +52,7 @@ interface AuraPlatform {
     suspend fun deviceLocation(): Pair<Double, Double>? = null
     /** Things the TV app has that this build leaves out, for Settings → Om denne versjonen. */
     val notAvailable: List<String>
-    /** The TV app's own integrations (AuraAmp/AMC, AuraConnect, SIMKL, Spotify, UltraMax). Null where not ported (iPad). */
+    /** AuraBox integrations for media servers, AuraSync, AuraConnect and plugins. */
     val extensions: AuraExtensions? get() = null
     /** A typeface for a genre card ("serif", "casual" …: the Android names the TV app uses). */
     fun genreFont(typeface: String, bold: Boolean, italic: Boolean): FontFamily
@@ -67,7 +69,6 @@ expect fun KeepPinDialogPosition()
  * The integrations carried over from AuraOS TV. They are JVM code (sockets, JCA crypto, org.json, Media3), so Android
  * and desktop provide them; the UI calls them through this interface.
  */
-data class HomeMusicPlaylist(val id: String, val title: String, val cover: String?)
 
 enum class AuraIntegrationSection { Core, Connect, Connections, Playback }
 
@@ -126,9 +127,10 @@ interface AuraExtensions {
     suspend fun coreMediaSources(title: String, titleKey: String, season: Int?, episode: Int?): List<AuraStoreSource> = emptyList()
     val sharedVideoActive: Boolean get() = false
     fun closeSharedVideo() {}
-    fun selectMusicProfile(id: String) {}
+    fun selectPlaybackProfile(id: String) {}
     /** AuraPlay for video: [play] is called on the UI thread when a phone, pad or desktop asks this TV to play a title. */
     fun receiveRemoteVideo(play: ((RemoteVideo) -> Unit)?) {}
+    fun receiveRemoteVideoQueue(enqueue: ((RemoteVideo, (Boolean) -> Unit) -> Unit)?) {}
     fun portablePlayback(): AuraPlaybackPreferences = AuraPlaybackPreferences()
     @Composable fun LocalProfileSyncSettings() {}
     @Composable fun BindLocalProfiles(canManage: Boolean, rows: () -> List<AuraBackupProfile>, read: (String) -> String?,
@@ -162,16 +164,11 @@ interface AuraExtensions {
     suspend fun pushAuraVideoChange(key: String, watchlist: Boolean, enabled: Boolean, profileId: String = "p_admin"): Boolean = false
 
     val syncSimklPlayback: Boolean get() = false
-    val ambientActive: Boolean get() = false
     fun reloadAuraCoreConnection() {}
-    /** Starts background work (AMC events, SIMKL sync, AuraConnect receiver). Called once from the app root. */
-    @Composable fun Startup(ampEnabled: Boolean = true, receiveAuraPlay: Boolean = false)
-    /** The AuraAmp page (AMC library, Deezer, playlists, player). */
-    @Composable fun MusicSidebar() {}
-    @Composable fun MusicPlaybackAccounting() {}
-    @Composable fun MusicPage(openSettings: () -> Unit, query: String)
-    /** Settings sections: UltraMax, SIMKL, AMC, AuraConnect, Deezer ARL, Spotify. */
-    @Composable fun SettingsSections(ampEnabled: Boolean = true, section: AuraIntegrationSection = AuraIntegrationSection.Connections)
+    /** Starts background work for SIMKL, AuraSync and AuraConnect. Called once from the app root. */
+    @Composable fun Startup(receiveAuraPlay: Boolean = false)
+    /** Settings for playback, media servers, AuraConnect and AuraCore. */
+    @Composable fun SettingsSections(section: AuraIntegrationSection = AuraIntegrationSection.Connections)
     /** Send a user-initiated local watchlist addition to connected services. */
     fun watchlistAdded(ref: no.aura.os.v2.tmdb.TitleRef)
     /** "Se nå" on a title page: UltraMax streams (with season/episode for series). */
@@ -187,23 +184,12 @@ interface AuraExtensions {
     /** The video player, drawn by the app shell over the content area (or the whole window when [videoExpanded]). */
     @Composable fun Overlay()
     val videoExpanded: Boolean
-    val musicExpanded: Boolean get() = false
-    fun closeExpandedMusic() {}
     fun closeProfilePlayback() {}
-    fun noteMusicInteraction() {}
     val seriesInProgress: Set<String> get() = emptySet()
-    val followedMusicArtists: Set<String> get() = emptySet()
-    suspend fun musicReleaseAlerts(from: String, through: String): List<ReleaseAlert> = emptyList()
-    fun openMusicAlert(artistKey: String) {}
-    fun openMusicPlaylist(id: String) {}
-    val homeMusicPlaylists: List<HomeMusicPlaylist> get() = emptyList()
-    @Composable fun MusicSettings() {}
     /** AuraConnect prompts (pairing approval, check numbers, "Play on") drawn above everything. */
     @Composable fun ConnectPrompts() {}
     /** A remote-control button in the corner that steers a paired TV; [bottomInset] keeps it above a bottom menu. */
     @Composable fun RemoteButton(bottomInset: androidx.compose.ui.unit.Dp) {}
-    /** Ambient mode settings (when it starts, after how long, background). */
-    @Composable fun AmbientSettings() {}
     /** SIMKL's "plan to watch" keys, shown in Min liste. */
     val importedWatchlist: Set<String>
     /** SIMKL's "Fortsett å se" row on Home. */

@@ -55,6 +55,9 @@ class AuraVideoTarget(private val connect: AuraConnect, private val play: (AuraV
 
 /** Controller side: "Play on TV" on a title. The result arrives on AuraConnect's callback thread. */
 class AuraVideoControl(private val connect: AuraConnect) {
+    fun enqueue(deviceId: String, request: AuraVideoRequest, onResult: (CommandResult) -> Unit = {}) =
+        connect.call(deviceId, AuraConnectContract.VIDEO_QUEUE_ADD, request.toWire(), onResult)
+
     fun play(deviceId: String, request: AuraVideoRequest, onResult: (CommandResult) -> Unit = {}) =
         connect.call(deviceId, AuraConnectContract.VIDEO_PLAY, request.toWire(), onResult)
 }

@@ -342,7 +342,7 @@ internal val LocalAuraProfileSettings = staticCompositionLocalOf<(@Composable ()
 internal fun SharedProfileGate(
     platform: AuraPlatform,
     onAppearanceChanged: (AuraAppearance) -> Unit,
-    content: @Composable (AuraPlatform, LocalProfile, () -> Unit, (Boolean) -> Unit) -> Unit,
+    content: @Composable (AuraPlatform, LocalProfile, () -> Unit) -> Unit,
 ) {
     remember(platform) {
         I18n.language = platform.store.get("language")?.let { code -> Language.entries.firstOrNull { it.code == code } }
@@ -352,7 +352,6 @@ internal fun SharedProfileGate(
     var active by remember(platform) { mutableStateOf(profiles.lastProfile()) }
     var picker by remember(platform) { mutableStateOf(true) }
     var splash by remember(platform) { mutableStateOf(true) }
-    var allowMusic by remember(platform) { mutableStateOf(platform.store.get("module.amp") != "false") }
     val progress = remember { Animatable(0f) }
     LaunchedEffect(platform) {
         delay(260)
@@ -384,17 +383,13 @@ internal fun SharedProfileGate(
         val policy = profile?.let(profiles::options)
         platform.extensions?.selectAuraStoreProfile(profile?.let { profiles.remoteId(it.id) } ?: "p_admin",
             policy?.restricted != false, policy)
-        profile?.let { platform.extensions?.selectMusicProfile(it.id) }
+        profile?.let { platform.extensions?.selectPlaybackProfile(it.id) }
     }
     LaunchedEffect(profile?.id) {
         val id = profile?.id ?: return@LaunchedEffect
         I18n.language = Language.fromCode(profiles.storeFor(id).get("language") ?: platform.store.get("language").orEmpty())
     }
-    val musicAvailable = profile?.let { profiles.options(it).allowsMusic } == true
-    var personalAmpChanged by remember(profile?.id) { mutableStateOf<Boolean?>(null) }
-    val profileMusicEnabled = if (profile?.id == "main") allowMusic else personalAmpChanged ?:
-        (profile?.let { profiles.storeFor(it.id).get("module.amp")?.let { value -> value != "false" } } ?: allowMusic)
-    platform.extensions?.Startup(musicAvailable && profileMusicEnabled && !splash && !picker)
+    platform.extensions?.Startup()
     val appearance = profile?.let { profiles.appearance(it.id) } ?: AuraAppearance.Classic
     LaunchedEffect(appearance) { onAppearanceChanged(appearance) }
     if (splash) {
@@ -442,7 +437,7 @@ internal fun SharedProfileGate(
                     val switch = {
                         if (next.id != profile?.id) {
                             platform.extensions?.closeProfilePlayback()
-                            platform.extensions?.selectMusicProfile(next.id)
+                            platform.extensions?.selectPlaybackProfile(next.id)
                         }
                         profiles.setActive(next.id); active = next; picker = false
                     }
@@ -473,6 +468,8 @@ internal fun SharedProfileGate(
                     val childPlatform = remember(platform, profile.id) {
                         object : AuraPlatform by platform {
                             override val store = profiles.storeFor(profile.id)
+                            override val apps: AppCatalog? = null
+                            override val homeApps = platform.homeApps?.approvedHomeApps(platform.store)
                             override val extensions = platform.extensions?.let { ProfileVideoExtensions(it) }
                         }
                     }
@@ -480,8 +477,7 @@ internal fun SharedProfileGate(
                         LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfileSettingsAccess provides false,
                         LocalOpenProfileManager provides personalProfile, LocalProfilePortrait provides portrait) {
                         val childLibrary = remember(childPlatform, profiles.localRevision) { Library(childPlatform.store) }
-                        if (musicAvailable) childPlatform.extensions?.MusicPlaybackAccounting()
-                        ChildProfileHome(profile.name, options, childLibrary, childPlatform.extensions, musicAvailable && profileMusicEnabled, choose)
+                        ChildProfileHome(profile.name, options, childLibrary, childPlatform.extensions, choose)
                     }
                 } else {
                     val scoped = remember(platform, profile.id) {
@@ -489,10 +485,10 @@ internal fun SharedProfileGate(
                             override val store = profiles.storeFor(profile.id)
                             override val extensions: AuraExtensions? = platform.extensions?.let { ProfileVideoExtensions(it, allowPlaybackSettings = true) }
                             override val apps: AppCatalog? = null
+                            override val homeApps = platform.homeApps
                         }
                     }
                     CompositionLocalProvider(LocalPlatform provides scoped, LocalPlaybackAccounting provides record) {
-                        scoped.extensions?.MusicPlaybackAccounting()
                         val profileSettings: (@Composable () -> Unit)? = if (profile.id == "main" && ext != null) {
                             {
                                 AuraSyncSettings(ext, profiles.backupRows(), profiles::archiveByRemoteId,
@@ -500,7 +496,7 @@ internal fun SharedProfileGate(
                                     removeLocal = profiles::removeByRemoteId,
                                     onRestored = profiles::reload,
                                     settings = {
-                                        AuraPortableSettings(I18n.language, platform.store.get("module.amp") != "false",
+                                        AuraPortableSettings(I18n.language, false,
                                             false, platform.store.get("module.anime") != "false",
                                             platform.store.get("module.auraHome") != "false",
                                             platform.store.get("module.auraLibrary") != "false").encode()
@@ -509,12 +505,10 @@ internal fun SharedProfileGate(
                                         val settings = AuraPortableSettings.decode(data)
                                         if (settings == null) false else {
                                             platform.store.put("language", settings.language.code)
-                                            platform.store.put("module.amp", settings.amp.toString())
                                             platform.store.put("module.anime", settings.anime.toString())
                                             platform.store.put("module.auraHome", settings.auraHome.toString())
                                             settings.auraLibrary?.let { platform.store.put("module.auraLibrary", it.toString()) }
                                             I18n.language = settings.language
-                                            allowMusic = settings.amp
                                             profiles.reload()
                                             true
                                         }
@@ -525,7 +519,7 @@ internal fun SharedProfileGate(
                         CompositionLocalProvider(LocalAuraProfileSettings provides profileSettings,
                             LocalOpenProfileManager provides personalProfile, LocalOpenUsers provides openProfile.takeIf { profile.id == "main" }, LocalProfileSettingsAccess provides owner, LocalAuraProfileRevision provides profiles.localRevision,
                             LocalAuraRemoteProfile provides profiles.remoteId(profile.id), LocalProfilePortrait provides portrait) {
-                            content(scoped, profile, choose) { if (owner) allowMusic = it else personalAmpChanged = it }
+                            content(scoped, profile, choose)
                         }
                     }
                 }
@@ -575,7 +569,7 @@ internal fun SharedProfileGate(
                     }
                     if (profile?.child == true && profiles.hasPin) requirePin(removeProfile) else removeProfile()
                 },
-                activeId = profile?.id, playlists = platform.extensions?.homeMusicPlaylists?.size ?: 0, platform = platform,
+                activeId = profile?.id, playlists = 0, platform = platform,
             )
         }
     }
@@ -586,16 +580,10 @@ private class ProfileVideoExtensions(private val base: AuraExtensions, private v
     override val syncSimklPlayback = false
     override val importedWatchlist = emptySet<String>()
     override val seriesInProgress = emptySet<String>()
-    override val followedMusicArtists = emptySet<String>()
-    override val homeMusicPlaylists = emptyList<HomeMusicPlaylist>()
     override fun watchlistAdded(ref: TitleRef) = Unit
-    @Composable override fun SettingsSections(ampEnabled: Boolean, section: AuraIntegrationSection) { if (allowPlaybackSettings && section == AuraIntegrationSection.Playback) base.SettingsSections(ampEnabled, section) }
+    @Composable override fun SettingsSections(section: AuraIntegrationSection) { if (allowPlaybackSettings && section == AuraIntegrationSection.Playback) base.SettingsSections(section) }
     @Composable override fun ConnectPrompts() = Unit
-    @Composable override fun MusicPlaybackAccounting() = base.MusicPlaybackAccounting()
-    @Composable override fun MusicSidebar() = base.MusicSidebar()
-    @Composable override fun MusicPage(openSettings: () -> Unit, query: String) = base.MusicPage({}, query)
     @Composable override fun ServersPage(open: (TmdbTitle) -> Unit, openSettings: () -> Unit) = Unit
-    override suspend fun musicReleaseAlerts(from: String, through: String) = emptyList<ReleaseAlert>()
 }
 
 @OptIn(ExperimentalLayoutApi::class)
@@ -627,14 +615,22 @@ private fun ProfilePicker(
 }
 
 @Composable
-private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Library, player: AuraExtensions?, musicEnabled: Boolean, change: () -> Unit) {
+private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Library, player: AuraExtensions?, change: () -> Unit) {
+    val platform = LocalPlatform.current
+    val amp = platform.auraAmp.takeIf { policy.allowsMusic }
+    val ampAvailability = rememberAuraAmp(amp)
     val availableSections = buildList {
         addAll(listOf(Destination.Home, Destination.Popular, Destination.ComingSoon, Destination.List, Destination.Likes))
         if (policy.allowAnime) add(Destination.Anime)
-        if (musicEnabled && player != null) add(Destination.Music)
+        if (ampAvailability.installed) add(Destination.Music)
     }
-    val platform = LocalPlatform.current
     val menuOrder = remember(platform.store) { MenuOrder(platform.store) }
+    val layout = remember(platform.store) { HomeLayout(platform.store) }
+    val favorites = remember(platform.store) { HomeFavorites(platform.store) }
+    val homeRows = sharedHomeRows(platform, music = false, restricted = true)
+    val apps = platform.homeApps
+    var editApps by remember { mutableStateOf(false) }
+    if (editApps && apps != null) HomeAppPicker(apps, favorites.ids, "Favorite apps", favorites::save) { editApps = false }
     val sections = availableSections.filter { menuOrder.isVisible(it.name) }
     val homeLabel = t(policy.age.label)
     val menuItems = menuEntries(availableSections.sortedBy { if (it == Destination.Home) 0 else if (it == Destination.Likes) 1 else 2 },
@@ -648,7 +644,10 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
     if (personalSettings) AlertDialog(
         onDismissRequest = { personalSettings = false },
         title = { Text(t("Settings")) },
-        text = { Pill(t("Menu editor")) { personalSettings = false; editMenu = true } },
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Pill(t("Menu editor")) { personalSettings = false; editMenu = true }
+            HomeSettingsButtons(layout, homeRows, apps, favorites)
+        } },
         confirmButton = { TextButton(t("Close")) { personalSettings = false } },
     )
     val pluginPages = player?.pluginPages.orEmpty()
@@ -669,7 +668,7 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
     }
     fun allowed(title: TmdbTitle?, detail: TmdbDetails?): Boolean {
         if (detail == null) return false
-        val rating = detail.norwegianCertification?.takeIf { policy.age == ProfileAge.TEEN } ?: detail.certification
+        val rating = detail.norwegianCertification?.takeIf(String::isNotBlank) ?: detail.certification
         return policy.canWatch(rating, detail.originalLanguage == "ja",
             title?.genreIds.isNullOrEmpty() || title?.genreIds?.contains(16) == true)
     }
@@ -692,8 +691,10 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                     else -> null
                 }
                 val latest = tab == Destination.Popular
-                val movies = async { titles(Catalog.browse(MediaType.MOVIE, genre, latest)) }
-                val shows = async { titles(Catalog.browse(MediaType.TV, genre, latest)) }
+                suspend fun candidates(type: MediaType) = if (genre == 10751) Catalog.familyCandidates(type, latest)
+                    else titles(Catalog.browse(type, genre, latest))
+                val movies = async { candidates(MediaType.MOVIE) }
+                val shows = async { candidates(MediaType.TV) }
                 movies.await() + shows.await()
             }
         }
@@ -707,6 +708,10 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
     }
     fun navigate(destination: Destination) {
         if (destination !in sections) return
+        if (destination == Destination.Music) {
+            amp?.open()
+            return
+        }
         tab = destination
         query = ""
         selected = null
@@ -728,14 +733,12 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
             val content: @Composable () -> Unit = {
                 Column(Modifier.fillMaxSize().padding(horizontal = metrics.gutter)) {
                     TopBar(tab, ::navigate, query, { query = it; selected = null },
-                        t(if (tab == Destination.Music) "Search by artists, songs or albums" else "Search movies or series"),
-                        metrics.compact, platform, emptySet(), false, name, change, onAlert = {}, restrictedLabel = homeLabel,
+                        t("Search movies or series"),
+                        metrics.compact, platform, emptySet(), name, change, onAlert = {}, restrictedLabel = homeLabel,
                         searchFocus = searchFocus, onPersonalSettings = if (!metrics.compact) ({ personalSettings = true }) else null)
                     Box(Modifier.weight(1f)) {
                         val title = selected
-                        if (tab == Destination.Music) {
-                            player?.MusicPage({}, query)
-                        } else if (title != null) {
+                        if (title != null) {
                             TitleDetails(title, library, onRelated = {}, onClose = { selected = null },
                                 allowDetails = { allowed(title, it) }, allowPlayback = tab != Destination.ComingSoon)
                         } else if (query.isBlank() && plugin != null) {
@@ -749,6 +752,10 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                         } else key(tab, query.isNotBlank()) {
                             PageColumn {
                                 val items = rows
+                                val onHome = tab == Destination.Home && query.isBlank()
+                                if (items.isNullOrEmpty() && onHome && apps != null && layout.isShown(HomeRow.Apps)) {
+                                    item(HomeRow.Apps.name) { HomeAppsRow(apps, favorites) { editApps = true } }
+                                }
                                 when {
                                     items == null -> item { StatusText(t("Loading …")) }
                                     items.isEmpty() -> item { StatusText(t("No titles are available for this age group.")) }
@@ -761,14 +768,29 @@ private fun ChildProfileHome(name: String, policy: ProfileOptions, library: Libr
                                             }
                                         }
                                         val (movies, shows) = items.partition { it.ref.type == MediaType.MOVIE }
-                                        if (movies.isNotEmpty()) item("movies") { HomePosters(movies, { selected = it }, t("Movies")) }
-                                        if (shows.isNotEmpty()) item("shows") { HomePosters(shows, { selected = it }, t("TV Shows")) }
+                                        if (onHome) {
+                                            for (row in layout.arranged(homeRows).filter { layout.isShown(it) }) {
+                                                val titles = when (row) {
+                                                    HomeRow.Movies -> movies
+                                                    HomeRow.Series -> shows
+                                                    HomeRow.Family -> items.filter { 10751 in it.genreIds || 10762 in it.genreIds }
+                                                    HomeRow.Animation -> items.filter { 16 in it.genreIds }
+                                                    else -> emptyList()
+                                                }
+                                                if (row == HomeRow.Apps && apps != null) item(row.name) {
+                                                    HomeAppsRow(apps, favorites) { editApps = true }
+                                                }
+                                                if (titles.isNotEmpty()) item(row.name) { HomePosters(titles, { selected = it }, t(row.label)) }
+                                            }
+                                        } else {
+                                            if (movies.isNotEmpty()) item("movies") { HomePosters(movies, { selected = it }, t("Movies")) }
+                                            if (shows.isNotEmpty()) item("shows") { HomePosters(shows, { selected = it }, t("TV Shows")) }
+                                        }
                                     }
                                 }
                             }
                         }
                     }
-                    if (tab == Destination.Music) player?.MusicSidebar()
                 }
             }
             if (metrics.compact) {

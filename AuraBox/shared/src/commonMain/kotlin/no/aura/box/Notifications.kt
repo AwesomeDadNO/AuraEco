@@ -17,18 +17,16 @@ data class ReleaseAlert(
     val description: String,
     val date: String,
     val video: TmdbTitle? = null,
-    val artistKey: String? = null,
 )
 
-internal suspend fun releaseAlerts(saved: Set<String>, extensions: AuraExtensions?): List<ReleaseAlert> = coroutineScope {
+internal suspend fun releaseAlerts(saved: Set<String>): List<ReleaseAlert> = coroutineScope {
     val through = LocalDate.parse(today())
     val from = (through - DatePeriod(days = 13)).toString()
     val until = through.toString()
-    val music = async { extensions?.musicReleaseAlerts(from, until).orEmpty() }
     val video = saved.mapNotNull(TitleRef::parse).chunked(4).flatMap { batch ->
         batch.map { ref -> async { videoReleaseAlerts(ref, from..until) } }.awaitAll().flatten()
     }
-    (video + music.await()).distinctBy(ReleaseAlert::id).sortedByDescending(ReleaseAlert::date)
+    video.distinctBy(ReleaseAlert::id).sortedByDescending(ReleaseAlert::date)
 }
 
 private suspend fun videoReleaseAlerts(ref: TitleRef, window: ClosedRange<String>): List<ReleaseAlert> {

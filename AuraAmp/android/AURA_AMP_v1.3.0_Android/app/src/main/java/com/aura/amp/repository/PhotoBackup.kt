@@ -151,6 +151,7 @@ object PhotoBackup {
     private fun send(c: Context, base: String, token: String, item: Item): Boolean {
         val bytes = c.contentResolver.openInputStream(item.uri)?.use { it.readBytes() } ?: return true // gone since: skip
         val id = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
+        val profileId = UserPreferences.getAuraCoreProfileId(c)
         val conn = (URL("$base/api/v1/photos").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 8_000
@@ -158,6 +159,7 @@ object PhotoBackup {
             doOutput = true
             setFixedLengthStreamingMode(bytes.size)
             setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-Profile-ID", profileId)
             setRequestProperty("Content-Type", item.mime)
             setRequestProperty("X-Aura-Photo-Id", id)
             setRequestProperty("X-Aura-Taken-At", (if (item.taken > 0) item.taken else item.added * 1000).toString())
@@ -184,6 +186,7 @@ object PhotoBackup {
             readTimeout = 15_000
             doOutput = true
             setRequestProperty("Authorization", "Bearer $token")
+            setRequestProperty("X-Profile-ID", UserPreferences.getAuraCoreProfileId(c))
             setRequestProperty("Content-Type", "image/jpeg")
         }
         conn.outputStream.use { it.write(jpeg) }

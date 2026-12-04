@@ -1,4 +1,3 @@
-import AuthenticationServices
 import AVFoundation
 import Foundation
 import MobileVLCKit
@@ -6,17 +5,9 @@ import Security
 import UIKit
 import AuraBoxIpad
 
-/// The iPad's native services for the Kotlin side (see NativeBridge.kt): Keychain, VLCKit players and web sign-in.
-final class AppBridge: NSObject, NativeBridge, ASWebAuthenticationPresentationContextProviding {
+/// The native Keychain and video services used by AuraBox.
+final class AppBridge: NSObject, NativeBridge {
     static let shared = AppBridge()
-    private var authSession: ASWebAuthenticationSession?
-
-    override init() {
-        super.init()
-        // Music keeps playing with the screen locked or in another app (UIBackgroundModes: audio).
-        try? AVAudioSession.sharedInstance().setCategory(.playback, mode: .moviePlayback)
-        try? AVAudioSession.sharedInstance().setActive(true)
-    }
 
     // MARK: Keychain (generic passwords, this device only). Values are never logged.
 
@@ -56,26 +47,17 @@ final class AppBridge: NSObject, NativeBridge, ASWebAuthenticationPresentationCo
 
     func createPlayer() -> any NativePlayer { VlcPlayer() }
 
-    func keepScreenOn(on: Bool) {
-        DispatchQueue.main.async { UIApplication.shared.isIdleTimerDisabled = on }
-    }
-
-    // MARK: Web sign-in (Spotify)
-
-    func webAuthenticate(url: String, callbackScheme: String, completion: @escaping (String?) -> Void) {
-        guard let u = URL(string: url) else { completion(nil); return }
-        let session = ASWebAuthenticationSession(url: u, callbackURLScheme: callbackScheme) { [weak self] back, _ in
-            self?.authSession = nil
-            completion(back?.absoluteString)
+    func setVideoMode(active: Bool) {
+        DispatchQueue.main.async {
+            UIApplication.shared.isIdleTimerDisabled = active
+            let audio = AVAudioSession.sharedInstance()
+            if active {
+                try? audio.setCategory(.playback, mode: .moviePlayback)
+                try? audio.setActive(true)
+            } else {
+                try? audio.setActive(false, options: .notifyOthersOnDeactivation)
+            }
         }
-        session.presentationContextProvider = self
-        session.prefersEphemeralWebBrowserSession = false
-        authSession = session
-        if !session.start() { authSession = nil; completion(nil) }
-    }
-
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
     }
 }
 
@@ -88,7 +70,6 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
         v.isUserInteractionEnabled = false
         return v
     }()
-    private weak var listenerRef: AnyObject?
     private var listener: (any NativePlayerListener)?
     private var wasPlaying = false
 
@@ -107,12 +88,9 @@ final class VlcPlayer: NSObject, NativePlayer, VLCMediaPlayerDelegate {
 
     func play() { player.play() }
     func pause() { if player.isPlaying { player.pause() } }
-    func stop() { player.stop() }
     func seekTo(ms: Int64) { player.time = VLCTime(int: Int32(clamping: ms)) }
-    func setVolume(value: Float) { player.audio?.volume = Int32(max(0, min(1, value)) * 100) }
     func positionMs() -> Int64 { Int64(player.time.intValue) }
     func durationMs() -> Int64 { Int64(player.media?.length.intValue ?? 0) }
-    func seekable() -> Bool { player.isSeekable }
     func playing() -> Bool { player.isPlaying }
 
     private func tracks(_ ids: [Any]?, _ names: [Any]?) -> [NativeTrack] {

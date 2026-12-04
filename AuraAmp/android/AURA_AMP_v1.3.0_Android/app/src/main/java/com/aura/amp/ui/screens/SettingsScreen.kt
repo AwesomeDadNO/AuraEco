@@ -11,7 +11,10 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
@@ -25,10 +28,14 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.OffsetMapping
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.TransformedText
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.aura.amp.AuraConnectManager
+import com.aura.amp.data.FollowManager
 import com.aura.amp.data.PlaylistManager
 import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.data.UserPreferences
@@ -49,7 +56,9 @@ import java.util.Date
 import java.util.Locale
 
 @Composable
-fun SettingsScreen() {
+fun SettingsScreen(
+    onOpenAbout: (highlightAudioQuality: Boolean) -> Unit = {},
+) {
     val context = LocalContext.current
     val clipboardManager = LocalClipboardManager.current
     val scrollState = rememberScrollState()
@@ -89,10 +98,14 @@ fun SettingsScreen() {
     var isSyncingAuraCore by remember { mutableStateOf(false) }
     var auraCoreDiscoveredServers by remember { mutableStateOf<List<AmcServerInfo>>(emptyList()) }
     var auraCoreStatusMsg by remember { mutableStateOf("") }
-    var amcSummary by remember { mutableStateOf<AmcLibrarySummary?>(null) }
+    val amcSummaryFlow by AmcManager.librarySummary.collectAsState()
+    var amcSummary by remember { mutableStateOf<AmcLibrarySummary?>(amcSummaryFlow) }
     val syncStatus by AuraSyncManager.syncStatus.collectAsState()
+    val auraProfiles by AuraSyncManager.profiles.collectAsState()
+    val activeAuraProfile by AuraSyncManager.activeProfile.collectAsState()
     val likedTracks by PlaylistManager.likedTracks.collectAsState()
     val userPlaylists by PlaylistManager.userPlaylists.collectAsState()
+    val followedArtists by FollowManager.followedArtists.collectAsState()
 
     LaunchedEffect(auraCoreConnected) {
         if (auraCoreConnected) {
@@ -101,6 +114,7 @@ fun SettingsScreen() {
                 amcSummary = res.getOrNull()
             }
             AuraSyncManager.pullAndMerge(context)
+            auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
         }
     }
 
@@ -186,7 +200,7 @@ fun SettingsScreen() {
                                 )
                             }
                             Text(
-                                text = "AuraCore 1.0.7-alpha",
+                                text = "AuraCore $auraCoreVersion",
                                 style = TextStyle(fontSize = 10.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold)
                             )
                         }
@@ -283,11 +297,70 @@ fun SettingsScreen() {
                                     Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
                                 }
                             }
+                            val linkedProfileName = activeAuraProfile?.name
+                                ?: syncStatus.activeProfileName.ifBlank { UserPreferences.getAuraCoreProfileName(context) }
+                                    .ifBlank { syncStatus.activeProfileId }
+                            val phoneUserName = UserPreferences.getUserName(context).trim()
                             Text(
-                                text = tr("%s liked songs • %s playlists synced with AuraCore", likedTracks.size, userPlaylists.size),
+                                text = "AuraCore-profil: $linkedProfileName (${syncStatus.activeProfileId})" +
+                                    if (phoneUserName.isNotBlank()) " • Mobil: $phoneUserName" else "",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = AuraTextPrimary
+                            )
+                            Text(
+                                text = "${likedTracks.size} likte sanger • ${userPlaylists.size} spillelister • ${followedArtists.size} fulgte artister",
                                 fontSize = 11.sp,
                                 color = AuraTextSecondary
                             )
+                            if (syncStatus.profileMatchNote.isNotBlank()) {
+                                Text(
+                                    text = syncStatus.profileMatchNote,
+                                    fontSize = 11.sp,
+                                    color = AuraOrangeAccent,
+                                    lineHeight = 15.sp
+                                )
+                            }
+                            if (auraProfiles.size > 1) {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    items(auraProfiles) { profile ->
+                                        val selected = profile.profileId == syncStatus.activeProfileId
+                                        Surface(
+                                            shape = RoundedCornerShape(12.dp),
+                                            color = when {
+                                                selected -> AuraOrangeAccent
+                                                profile.granted -> AuraPill
+                                                else -> Color(0x22FFFFFF)
+                                            },
+                                            modifier = Modifier.clickable(enabled = profile.granted && !isSyncingAuraCore) {
+                                                scope.launch {
+                                                    isSyncingAuraCore = true
+                                                    auraCoreStatusMsg = "Bytter AuraCore-profil til ${profile.name} …"
+                                                    val res = AuraSyncManager.selectAuraCoreProfile(context, profile.profileId)
+                                                    isSyncingAuraCore = false
+                                                    auraCoreStatusMsg = if (res.isSuccess) {
+                                                        "Synkronisert med ${profile.name}!"
+                                                    } else {
+                                                        res.exceptionOrNull()?.message ?: "Kunne ikke bytte profil."
+                                                    }
+                                                }
+                                            }
+                                        ) {
+                                            Text(
+                                                text = buildString {
+                                                    if (profile.avatar.isNotBlank()) append("${profile.avatar} ")
+                                                    append(profile.name)
+                                                    if (!profile.granted) append(" 🔒")
+                                                },
+                                                fontSize = 11.sp,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (selected) AuraOnAccent else if (profile.granted) AuraTextPrimary else AuraTextSecondary,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
                             if (syncStatus.lastSyncedAt > 0L) {
                                 val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(syncStatus.lastSyncedAt))
                                 Text(
@@ -301,7 +374,8 @@ fun SettingsScreen() {
                                     scope.launch {
                                         isSyncingAuraCore = true
                                         auraCoreStatusMsg = tr("Syncing with AuraSync …")
-                                        val res = AuraSyncManager.pullAndMerge(context)
+                                        val res = AuraSyncManager.pullAndMerge(context, force = true)
+                                        auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
                                         isSyncingAuraCore = false
                                         auraCoreStatusMsg = if (res.isSuccess) tr("AuraSync done!") else tr("Sync failed: %s", res.exceptionOrNull()?.message)
                                     }
@@ -415,7 +489,8 @@ fun SettingsScreen() {
                                     if (res.isSuccess) {
                                         amcSummary = res.getOrNull()
                                     }
-                                    AuraSyncManager.pullAndMerge(context)
+                                    AuraSyncManager.pullAndMerge(context, force = true)
+                                    auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
                                     auraCoreStatusMsg = tr("AuraCore updated!")
                                 }
                             },
@@ -535,7 +610,8 @@ fun SettingsScreen() {
                             scope.launch {
                                 isPairingAuraCore = true
                                 auraCoreStatusMsg = tr("Connecting to AuraCore …")
-                                val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput)
+                                val stableDeviceId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
+                                val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput, deviceId = stableDeviceId)
                                 isPairingAuraCore = false
                                 if (res.isSuccess) {
                                     val pair = res.getOrThrow()
@@ -546,10 +622,12 @@ fun SettingsScreen() {
                                     auraCoreServerName = pair.serverName
                                     auraCoreStatusMsg = tr("Connected to AuraCore!")
 
-                                    // Run initial library & sync pull
+                                    // Run initial library, profile-match & bidirectional sync pull + live SSE stream
                                     val sumRes = AmcManager.fetchLibrarySummary(context)
                                     if (sumRes.isSuccess) amcSummary = sumRes.getOrNull()
-                                    AuraSyncManager.pullAndMerge(context)
+                                    AuraSyncManager.pullAndMerge(context, force = true)
+                                    AuraSyncManager.startRealtimeSync(context)
+                                    auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
                                 } else {
                                     auraCoreStatusMsg = res.exceptionOrNull()?.message ?: tr("Pairing failed.")
                                 }
@@ -739,11 +817,21 @@ fun SettingsScreen() {
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                 )
 
+                // Mask Deezer ARL token so ONLY the first 5 characters are shown and the rest are hidden
+                val arlMaskTransformation = remember {
+                    VisualTransformation { text ->
+                        val raw = text.text
+                        val masked = if (raw.length <= 5) raw else raw.take(5) + "•".repeat(raw.length - 5)
+                        TransformedText(AnnotatedString(masked), OffsetMapping.Identity)
+                    }
+                }
+
                 OutlinedTextField(
                     value = deezerArlInput,
                     onValueChange = { deezerArlInput = it },
                     label = { Text(tr("Deezer ARL Token"), color = AuraTextSecondary) },
                     singleLine = true,
+                    visualTransformation = arlMaskTransformation,
                     modifier = Modifier.fillMaxWidth(),
                     colors = OutlinedTextFieldDefaults.colors(
                         focusedTextColor = Color.White,
@@ -767,15 +855,18 @@ fun SettingsScreen() {
                 }
 
                 if (deezerArlSaved) {
+                    val savedPreview = deezerArlInput.trim().let { t ->
+                        if (t.length <= 5) t else t.take(5) + "••••••••"
+                    }
                     Text(
-                        text = tr("🟢 Connected • Eclipse (Deezer ARL)"),
+                        text = tr("🟢 Connected • Eclipse (Deezer ARL)") + " ($savedPreview)",
                         style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraStatusGreen)
                     )
                 }
             }
         }
 
-        // Section 4: Audio Quality (Streaming & Download)
+        // Section 4: Audio Quality (Streaming & Download) — persisted in UserPreferences & forced on Deezer/Eclipse
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
@@ -791,22 +882,64 @@ fun SettingsScreen() {
                     style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                 )
 
-                val qualities = listOf("Standard (128 kbps)", "High (320 kbps)", "Lossless FLAC (Highest Possible)")
-                var selectedQuality by remember { mutableStateOf("Lossless FLAC (Highest Possible)") }
+                var selectedQuality by remember {
+                    mutableStateOf(UserPreferences.getPreferredAudioQuality(context))
+                }
 
-                qualities.forEach { q ->
+                UserPreferences.AudioQuality.entries.forEach { q ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { selectedQuality = q }
+                            .clickable {
+                                selectedQuality = q
+                                UserPreferences.setPreferredAudioQuality(context, q)
+                            }
                             .padding(vertical = 6.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(q, style = TextStyle(fontSize = 14.sp, color = AuraTextPrimary))
+                        if (q == UserPreferences.AudioQuality.LOSSLESS_FLAC) {
+                            Row(
+                                modifier = Modifier.weight(1f),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Lossless FLAC",
+                                    style = TextStyle(fontSize = 14.sp, color = AuraTextPrimary)
+                                )
+                                Text(
+                                    text = "(ingen garanti)",
+                                    style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(AuraOrangeAccent.copy(alpha = 0.14f))
+                                        .border(1.dp, AuraOrangeAccent.copy(alpha = 0.85f), CircleShape)
+                                        .clickable { onOpenAbout(true) },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = "?",
+                                        style = TextStyle(
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = AuraOrangeAccent
+                                        )
+                                    )
+                                }
+                            }
+                        } else {
+                            Text(q.label, style = TextStyle(fontSize = 14.sp, color = AuraTextPrimary))
+                        }
                         RadioButton(
                             selected = selectedQuality == q,
-                            onClick = { selectedQuality = q },
+                            onClick = {
+                                selectedQuality = q
+                                UserPreferences.setPreferredAudioQuality(context, q)
+                            },
                             colors = RadioButtonDefaults.colors(selectedColor = AuraOrangeAccent)
                         )
                     }
@@ -815,6 +948,52 @@ fun SettingsScreen() {
         }
         // Section 5: Streaming services (Spotify, Apple Music, YouTube Music) — catalog + Deezer matching
         com.aura.amp.ui.components.StreamingSourcesCard()
+
+        // Section 6: About AuraAmp & Audio Quality FAQ
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, AuraBorderGlass, RoundedCornerShape(20.dp))
+                .clickable { onOpenAbout(false) },
+            shape = RoundedCornerShape(20.dp),
+            colors = CardDefaults.cardColors(containerColor = AuraCard)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(16.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        text = "About AuraAmp",
+                        style = TextStyle(fontSize = 16.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                    )
+                    Text(
+                        text = "Versjon ${com.aura.amp.BuildConfig.VERSION_NAME} • Lydkvalitet & Lossless FLAC-info",
+                        style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(AuraOrangeAccent.copy(alpha = 0.14f))
+                        .border(1.dp, AuraOrangeAccent.copy(alpha = 0.7f), CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = "?",
+                        style = TextStyle(
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AuraOrangeAccent
+                        )
+                    )
+                }
+            }
+        }
 
     }
 }

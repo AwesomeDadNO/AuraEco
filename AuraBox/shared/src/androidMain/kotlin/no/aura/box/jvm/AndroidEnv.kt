@@ -37,7 +37,7 @@ import no.aura.os.v2.ultramax.UltraCodeStore
 import java.io.File
 import java.util.concurrent.Executor
 
-/** Android (tablet/phone): Keystore-encrypted storage, Media3 for music and video, the activity for Spotify's redirect. */
+/** Android (tablet/phone): Keystore-encrypted storage and Media3 video's redirect. */
 class AndroidEnv(
     context: Context,
     override val deviceName: String,
@@ -63,9 +63,6 @@ class AndroidEnv(
     }
     override val mediaAccounts: no.aura.os.v2.mediaserver.MediaAccountStore = no.aura.os.v2.mediaserver.KeystoreMediaAccountStore(app)
     override val callbackExecutor: no.aura.compat.Executor = no.aura.compat.Executor { block -> app.mainExecutor.execute(block) }
-    override val localCastAudioCache by lazy { JvmLocalCastAudioCache(File(app.cacheDir, "auraplay-audio")) }
-    override fun audio(): AudioBackend = Media3Audio(app)
-    override val spotify: SpotifyRedirect = AndroidSpotifyRedirect(app)
     override val remoteKeys: RemoteKeys? by lazy {
         (app as? android.app.Application)?.takeIf { deviceType == AuraConnect.DeviceType.TV }?.let(::AndroidRemoteKeys)
     }
@@ -73,31 +70,6 @@ class AndroidEnv(
     override fun RemoteHost() {
         val activity = LocalContext.current as? android.app.Activity
         LaunchedEffect(activity) { if (activity != null) (remoteKeys as? AndroidRemoteKeys)?.attach(activity) }
-    }
-
-    @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
-    @Composable
-    override fun ScreensaverVideo(resourcePath: String, modifier: Modifier) {
-        val context = LocalContext.current
-        val player = remember(context) {
-            ExoPlayer.Builder(context).build().apply {
-                volume = 0f
-                repeatMode = Player.REPEAT_MODE_ONE
-            }
-        }
-        DisposableEffect(player) { onDispose { player.release() } }
-        LaunchedEffect(player, resourcePath) {
-            player.setMediaItem(MediaItem.fromUri(Res.getUri(resourcePath)))
-            player.prepare()
-            player.play()
-        }
-        AndroidView({ PlayerView(it).apply {
-            this.player = player
-            useController = false
-            resizeMode = androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-            keepScreenOn = true
-            isFocusable = false
-        } }, modifier)
     }
 
     @Composable
@@ -114,52 +86,3 @@ internal fun newPlayer(context: Context): ExoPlayer =
     ExoPlayer.Builder(context, DefaultRenderersFactory(context).setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
         .setEnableDecoderFallback(true))
         .setAudioAttributes(AudioAttributes.DEFAULT, true).build()
-
-/** The TV app's ExoPlayer setup for AuraAmp. */
-private class Media3Audio(context: Context) : AudioBackend {
-    private val player = newPlayer(context)
-    override val inApp = true
-    override var listener: AudioBackend.Listener? = null
-    init {
-        player.addListener(object : Player.Listener {
-            override fun onIsPlayingChanged(isPlaying: Boolean) { listener?.playingChanged(isPlaying) }
-            override fun onPlaybackStateChanged(state: Int) { if (state == Player.STATE_ENDED) listener?.ended() }
-            override fun onPlayerError(error: PlaybackException) { listener?.error() }
-        })
-    }
-    override fun load(url: String) { player.setMediaItem(MediaItem.fromUri(url)); player.prepare() }
-    override fun play() = player.play()
-    override fun pause() = player.pause()
-    override fun stop() { player.stop(); player.clearMediaItems() }
-    override fun seekTo(ms: Long) = player.seekTo(ms)
-    override fun setVolume(value: Float) { player.volume = value }
-    override val position get() = player.currentPosition
-    override val duration get() = player.duration.coerceAtLeast(0)
-    override val seekable get() = player.isCurrentMediaItemSeekable
-    override val ended get() = player.playbackState == Player.STATE_ENDED
-    override val failed get() = player.playerError != null
-    override fun release() = player.release()
-}
-
-/**
- * Spotify sends the browser back to auraamp://spotify/callback, the redirect already registered for AuraAmp's
- * client id. AuraBox's activity receives it (see android-tablet's manifest) and hands it to [deliver].
- */
-class AndroidSpotifyRedirect(private val app: Context) : SpotifyRedirect {
-    override val redirectUri = "auraamp://spotify/callback"
-    override suspend fun authorize(authorizeUrl: String, timeoutMs: Long): String? {
-        val wait = CompletableDeferred<String>()
-        pending = wait
-        app.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(authorizeUrl)).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        return try { withTimeoutOrNull(timeoutMs) { wait.await() } } finally { if (pending === wait) pending = null }
-    }
-    companion object {
-        @Volatile private var pending: CompletableDeferred<String>? = null
-        /** Called by the activity with the redirect it received. Returns true when it was for Spotify. */
-        fun deliver(uri: Uri?): Boolean {
-            if (uri == null || "${uri.scheme}://${uri.host}${uri.path}" != "auraamp://spotify/callback") return false
-            pending?.complete(uri.toString())
-            return true
-        }
-    }
-}

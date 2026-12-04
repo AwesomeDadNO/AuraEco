@@ -102,6 +102,33 @@ object UserPreferences {
             .apply()
     }
 
+    // Eclipse / Deezer Audio Quality Preference
+    enum class AudioQuality(
+        val key: String,
+        val label: String,
+        val deezerFormat: String,
+        val eclipseBitrate: String,
+    ) {
+        STANDARD_128("128", "Standard (128 kbps)", "MP3_128", "1"),
+        HIGH_320("320", "High (320 kbps)", "MP3_320", "3"),
+        LOSSLESS_FLAC("flac", "Lossless FLAC (ingen garanti)", "FLAC", "9");
+
+        companion object {
+            fun fromKey(raw: String?): AudioQuality =
+                entries.firstOrNull { it.key.equals(raw?.trim(), ignoreCase = true) } ?: LOSSLESS_FLAC
+        }
+    }
+
+    private const val KEY_AUDIO_QUALITY = "preferred_audio_quality"
+
+    fun getPreferredAudioQuality(context: Context): AudioQuality {
+        return AudioQuality.fromKey(prefs(context).getString(KEY_AUDIO_QUALITY, AudioQuality.LOSSLESS_FLAC.key))
+    }
+
+    fun setPreferredAudioQuality(context: Context, quality: AudioQuality) {
+        prefs(context).edit().putString(KEY_AUDIO_QUALITY, quality.key).apply()
+    }
+
     // Eclipse Deezer ARL Token
     fun getDeezerArlToken(context: Context): String {
         return prefs(context).getString(KEY_DEEZER_ARL, "") ?: ""
@@ -164,9 +191,54 @@ object UserPreferences {
 
     // AuraCore & AuraMusic Companion (AMC) connection state
     private const val KEY_AURACORE_VERSION = "auracore_version"
+    private const val KEY_AURACORE_DEVICE_ID = "auracore_device_id"
+    private const val KEY_AURACORE_PROFILE_ID = "auracore_profile_id"
+    private const val KEY_AURACORE_PROFILE_NAME = "auracore_profile_name"
+    private const val KEY_AURACORE_PROFILE_MANUAL = "auracore_profile_manual"
 
     private const val KEY_AURACORE_PLAIN_URL = "auracore_plain_url"
     private const val KEY_AURACORE_PIN = "auracore_tls_pin"
+
+    /** Stable device ID for AuraCore pairing so re-pairing keeps granted profile access. */
+    fun getOrCreateAuraCoreDeviceId(context: Context): String {
+        val stored = prefs(context).getString(KEY_AURACORE_DEVICE_ID, "").orEmpty()
+        if (stored.isNotBlank()) return stored
+        val generated = "auraamp_mobile_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)
+        prefs(context).edit().putString(KEY_AURACORE_DEVICE_ID, generated).apply()
+        return generated
+    }
+
+    /** Active AuraCore sync profile ID (defaults to main profile "p_admin"). Never alters local phone user name. */
+    fun getAuraCoreProfileId(context: Context): String {
+        val raw = prefs(context).getString(KEY_AURACORE_PROFILE_ID, "").orEmpty().trim()
+        return if (raw.isBlank() || raw == "default" || raw == "main") "p_admin" else raw
+    }
+
+    fun getAuraCoreProfileName(context: Context): String =
+        prefs(context).getString(KEY_AURACORE_PROFILE_NAME, "").orEmpty()
+
+    fun isAuraCoreProfileManual(context: Context): Boolean =
+        prefs(context).getBoolean(KEY_AURACORE_PROFILE_MANUAL, false)
+
+    fun setAuraCoreProfileBinding(
+        context: Context,
+        profileId: String,
+        profileName: String = "",
+        manual: Boolean = false
+    ) {
+        val canonical = profileId.trim().let { if (it.isBlank() || it == "default" || it == "main") "p_admin" else it }
+        prefs(context).edit()
+            .putString(KEY_AURACORE_PROFILE_ID, canonical)
+            .putString(KEY_AURACORE_PROFILE_NAME, profileName.trim())
+            .putBoolean(KEY_AURACORE_PROFILE_MANUAL, manual)
+            .apply()
+    }
+
+    fun setAuraCoreVersion(context: Context, version: String) {
+        if (version.isNotBlank()) {
+            prefs(context).edit().putString(KEY_AURACORE_VERSION, version).apply()
+        }
+    }
 
     /** Where calls to AuraCore go: its encrypted address once paired with its key, else the plain one. */
     fun getAuraCoreServerUrl(context: Context) = prefs(context).getString(KEY_AMC_URL, "").orEmpty()
@@ -215,6 +287,9 @@ object UserPreferences {
             .remove(KEY_AMC_SERVER_ID)
             .remove(KEY_AMC_SERVER_NAME)
             .remove(KEY_AURACORE_VERSION)
+            .remove(KEY_AURACORE_PROFILE_ID)
+            .remove(KEY_AURACORE_PROFILE_NAME)
+            .remove(KEY_AURACORE_PROFILE_MANUAL)
             .apply()
     }
 

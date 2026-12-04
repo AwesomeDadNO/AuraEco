@@ -8,18 +8,15 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 
-/** The iPad's startup without UI: the whole integration layer (AuraAmp, AMC, SIMKL, Spotify, UltraMax, servers) on a fake native side. */
+/** The iPad's startup without UI: the shared video and AuraConnect integrations on a fake native side. */
 class StartupTest {
     private class FakePlayer : NativePlayer {
         override fun load(url: String) {}
         override fun play() {}
         override fun pause() {}
-        override fun stop() {}
         override fun seekTo(ms: Long) {}
-        override fun setVolume(value: Float) {}
         override fun positionMs() = 0L
         override fun durationMs() = 0L
-        override fun seekable() = false
         override fun playing() = false
         override fun audioTracks() = emptyList<NativeTrack>()
         override fun currentAudioTrack() = -1
@@ -38,8 +35,7 @@ class StartupTest {
         override fun keychainSet(service: String, key: String, value: String): Boolean { keychain["$service/$key"] = value; return true }
         override fun keychainRemove(service: String, key: String) { keychain.remove("$service/$key") }
         override fun createPlayer(): NativePlayer = FakePlayer()
-        override fun webAuthenticate(url: String, callbackScheme: String, completion: (String?) -> Unit) = completion(null)
-        override fun keepScreenOn(on: Boolean) {}
+        override fun setVideoMode(active: Boolean) {}
     }
 
     @Test fun integrationsStart() {
@@ -47,8 +43,6 @@ class StartupTest {
         val env = IosEnv(bridge)
         val ext = JvmExtensions(env)
         assertNotNull(ext.importedWatchlist)
-        // AMC keeps its device id in the Keychain.
-        assertNotNull(bridge.keychain.keys.firstOrNull { it.startsWith("no.aura.box.aura_amc/") })
         env.prefs("test").putString("k", "v"); assertEquals("v", env.prefs("test").getString("k"))
         env.prefs("test").putString("k", null); assertNull(env.prefs("test").getString("k"))
         env.vault("v").put("a", "b"); assertEquals("b", env.vault("v").get("a"))

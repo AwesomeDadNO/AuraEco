@@ -7,14 +7,17 @@ import com.aura.amp.BuildConfig
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 import java.util.Locale
 
 /**
  * Apple Music API as a catalog source.
  *
- * - Public catalog playlists (share links) need only the developer token from `local.properties`.
- * - The user's library needs a Music User Token as well, obtained through MusicKit JS in [AppleMusicAuthActivity]
- *   and stored encrypted. Library songs carry no ISRC themselves, so `include=catalog` pulls it from the catalog.
+ * - Resolves a Developer Token from (1) build-time `APPLE_MUSIC_DEVELOPER_TOKEN`, (2) user-supplied token stored
+ *   encrypted in [SourceTokenStore], or (3) Apple Music's public web player MusicKit token fetched on demand and cached.
+ * - Public catalog playlists (`music.apple.com/.../playlist/...`) work immediately without build-time setup.
+ * - User library playlists & songs use a Music User Token obtained via MusicKit JS in [AppleMusicAuthActivity].
  */
 object AppleMusicSource : MusicSource {
     override val key = "apple_music"
@@ -22,32 +25,63 @@ object AppleMusicSource : MusicSource {
     override val likedLabel = "Library songs"
     private const val API = "https://api.music.apple.com"
     private const val TOKEN_USER = "apple.music_user_token"
+    private const val TOKEN_DEV = "apple.developer_token"
+    private const val TOKEN_WEB_DEV = "apple.web_developer_token"
+    private const val TOKEN_WEB_DEV_TS = "apple.web_developer_token_ts"
     private const val TOKEN_STOREFRONT = "apple.storefront"
+    private const val WEB_TOKEN_TTL_MS = 12L * 60 * 60 * 1000L
 
     val developerToken: String get() = BuildConfig.APPLE_MUSIC_DEVELOPER_TOKEN
 
-    override fun isConfigured() = developerToken.isNotBlank()
-    override fun isConnected(context: Context) = isConfigured() && SourceTokenStore.get(context, TOKEN_USER) != null
+    /** Always configurable/ready: either via build token, saved token, or auto-fetched Apple Music web token. */
+    override fun isConfigured() = true
+
+    override fun isConnected(context: Context) =
+        SourceTokenStore.get(context, TOKEN_USER) != null
+
+    fun saveDeveloperToken(context: Context, token: String?) {
+        SourceTokenStore.put(context, TOKEN_DEV, token?.trim())
+    }
 
     fun saveUserToken(context: Context, token: String) {
         SourceTokenStore.put(context, TOKEN_USER, token)
-        SourceTokenStore.put(context, TOKEN_STOREFRONT, null) // re-read for the (possibly different) account
+        SourceTokenStore.put(context, TOKEN_STOREFRONT, null)
     }
 
     override fun disconnect(context: Context) = SourceTokenStore.clear(context, TOKEN_USER, TOKEN_STOREFRONT)
+
+    /** Resolves an active Apple Music developer token (build -> user-saved -> cached/fetched web player token). */
+    suspend fun resolveDeveloperToken(context: Context): String? = withContext(Dispatchers.IO) {
+        developerToken.takeIf { it.isNotBlank() }?.let { return@withContext it }
+        SourceTokenStore.get(context, TOKEN_DEV)?.takeIf { it.isNotBlank() }?.let { return@withContext it }
+
+        val cached = SourceTokenStore.get(context, TOKEN_WEB_DEV)
+        val cachedTs = SourceTokenStore.get(context, TOKEN_WEB_DEV_TS)?.toLongOrNull() ?: 0L
+        if (!cached.isNullOrBlank() && System.currentTimeMillis() - cachedTs < WEB_TOKEN_TTL_MS) {
+            return@withContext cached
+        }
+
+        val fetched = fetchPublicWebDeveloperToken()
+        if (!fetched.isNullOrBlank()) {
+            SourceTokenStore.put(context, TOKEN_WEB_DEV, fetched)
+            SourceTokenStore.put(context, TOKEN_WEB_DEV_TS, System.currentTimeMillis().toString())
+            return@withContext fetched
+        }
+        cached
+    }
 
     // Catalog: music.apple.com/no/playlist/name/pl.xxxx — library: music.apple.com/library/playlist/p.xxxx
     override fun playlistIdFromLink(link: String): String? {
         val m = Regex("""music\.apple\.com/(?:([a-z]{2})/)?(?:library/)?playlist/(?:[^/?#]+/)?((?:pl|p)\.[A-Za-z0-9._-]+)""")
             .find(link) ?: return null
         val storefront = m.groupValues[1].ifBlank { defaultStorefront() }
-        // Encode the storefront into the id so playlistTracks knows which catalog to read.
         return if (m.groupValues[2].startsWith("pl.")) "$storefront/${m.groupValues[2]}" else m.groupValues[2]
     }
 
     override suspend fun playlistName(context: Context, playlistId: String): String? = withContext(Dispatchers.IO) {
         val path = if (playlistId.startsWith("p.")) "/v1/me/library/playlists/$playlistId" else catalogPath(playlistId)
-        val res = SourceHttp.get(API + path, headers(context, needsUser = playlistId.startsWith("p.")) ?: return@withContext null)
+        val h = headers(context, needsUser = playlistId.startsWith("p.")) ?: return@withContext null
+        val res = SourceHttp.get(API + path, h)
         res.json?.optJSONArray("data")?.optJSONObject(0)?.optJSONObject("attributes")?.optString("name")?.ifBlank { null }
     }
 
@@ -87,7 +121,6 @@ object AppleMusicSource : MusicSource {
         return err ?: SourceResult.Ok(out)
     }
 
-    /** Follows Apple's relative `next` paths. Returns an error result, or null when every page was read. */
     private fun paged(firstPath: String, h: Map<String, String>, onItem: (JSONObject) -> Unit): SourceResult.Err? {
         var path: String? = firstPath
         var pages = 0
@@ -103,7 +136,7 @@ object AppleMusicSource : MusicSource {
 
     private fun parseSong(item: JSONObject): SourceTrack? {
         val type = item.optString("type")
-        if (type != "songs" && type != "library-songs") return null // music videos etc.
+        if (type != "songs" && type != "library-songs") return null
         val a = item.optJSONObject("attributes") ?: return null
         val catalog = item.optJSONObject("relationships")?.optJSONObject("catalog")
             ?.optJSONArray("data")?.optJSONObject(0)
@@ -123,24 +156,57 @@ object AppleMusicSource : MusicSource {
         attrs.optJSONObject("artwork")?.optString("url", "").orEmpty()
             .replace("{w}", "600").replace("{h}", "600").replace("{f}", "jpg")
 
-    /** "no/pl.xxx" → /v1/catalog/no/playlists/pl.xxx */
     private fun catalogPath(id: String): String {
         val sf = id.substringBefore('/', defaultStorefront())
         return "/v1/catalog/$sf/playlists/${id.substringAfter('/')}"
     }
 
-    private fun headers(context: Context, needsUser: Boolean): Map<String, String>? {
-        if (!isConfigured()) return null
-        val h = mutableMapOf("Authorization" to "Bearer $developerToken")
+    private suspend fun headers(context: Context, needsUser: Boolean): Map<String, String>? {
+        val devToken = resolveDeveloperToken(context) ?: return null
+        val h = mutableMapOf(
+            "Authorization" to "Bearer $devToken",
+            "Origin" to "https://music.apple.com",
+            "Referer" to "https://music.apple.com/",
+        )
         val user = SourceTokenStore.get(context, TOKEN_USER)
         if (needsUser && user == null) return null
         if (user != null) h["Music-User-Token"] = user
         return h
     }
 
+    /**
+     * Fetches the public MusicKit JWT embedded in Apple Music's web player bundle so catalog & MusicKit JS
+     * authorization work out of the box without requiring manual build-time key injection.
+     */
+    private fun fetchPublicWebDeveloperToken(): String? = runCatching {
+        val html = fetchText("https://music.apple.com/us/browse") ?: return@runCatching null
+        val jwtRegex = Regex("""eyJh[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{20,}""")
+        jwtRegex.find(html)?.value?.let { return@runCatching it }
+
+        val scriptRegex = Regex("""(?:src|href)="(/assets/index[^"]*\.js)"""")
+        val scriptPath = scriptRegex.find(html)?.groupValues?.get(1) ?: return@runCatching null
+        val js = fetchText("https://music.apple.com$scriptPath") ?: return@runCatching null
+        jwtRegex.find(js)?.value
+    }.getOrNull()
+
+    private fun fetchText(url: String): String? = runCatching {
+        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8_000
+            readTimeout = 10_000
+            setRequestProperty(
+                "User-Agent",
+                "Mozilla/5.0 (Macintosh; Intel Mac OS X 14_0) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+            )
+        }
+        try {
+            if (conn.responseCode in 200..299) conn.inputStream.bufferedReader().use { it.readText() } else null
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrNull()
+
     private fun defaultStorefront() = Locale.getDefault().country.lowercase().ifBlank { "no" }
 
-    private fun notConnected() = SourceResult.Err(
-        if (!isConfigured()) "Apple Music needs a developer token in this build" else tr("Not connected to Apple Music — connect again")
-    )
+    private fun notConnected() = SourceResult.Err(tr("Not connected to Apple Music — connect again"))
 }

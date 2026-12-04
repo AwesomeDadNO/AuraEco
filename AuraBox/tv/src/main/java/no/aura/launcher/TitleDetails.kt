@@ -55,7 +55,7 @@ import no.aura.os.v2.tmdb.TmdbTitle
 internal fun TitleDetails(
     item: TmdbTitle, settings: PlaybackSettings, resume: ResumeItem?, loved: Boolean, onLove: () -> Unit, saved: Boolean, imported: Boolean, onWatchlist: () -> Unit,
     nav: FocusRequester, primary: FocusRequester, modifier: Modifier,
-    onRelated: (TmdbTitle) -> Unit, onClose: () -> Unit,
+    onRelated: (TmdbTitle) -> Unit, onClose: () -> Unit, onQueue: (PlaySelection) -> Unit,
     onPlay: (PlaySelection, Pair<ServerMatch, ServerPlayback>?) -> Unit,
 ) {
     key(item.ref) {
@@ -241,6 +241,10 @@ internal fun TitleDetails(
                                                 open = ::playInAuraBox,
                                             )
                                         }
+                                        if ((item.ref.type == MediaType.MOVIE || episode != null) &&
+                                            (!isChild || profiles?.canWatchTitle(detail, item.genreIds) == true)) {
+                                            DetailAction(Icons.Outlined.PlaylistAdd, t("Add to queue")) { onQueue(selection()) }
+                                        }
                                         if (item.ref.type == MediaType.MOVIE || episode != null) {
                                             val seen = episodeKey in watched
                                             DetailAction(Icons.Outlined.Check, if (seen) "Merk som usett" else "Merk som sett", seen) {
@@ -412,8 +416,10 @@ private fun DetailPlay(
     var focused by remember { mutableStateOf(false) }
     var logoFailed by remember(provider?.logo) { mutableStateOf(false) }
     val ink = if (primary) Night else Color.White
-    Row(modifier.height(37.dp).clip(CircleShape).background(if (primary) Color.White else SurfaceColor)
-        .border(2.dp, if (focused) Orange else Color.Transparent, CircleShape)
+    Row(modifier.height(37.dp).clip(CircleShape)
+        .then(if (primary) Modifier.background(Brush.horizontalGradient(listOf(Color(0xFFFF9742), Color(0xFFFF761C))))
+            else Modifier.background(SurfaceColor))
+        .border(2.dp, if (focused) { if (primary) Night else Orange } else Color.Transparent, CircleShape)
         .onFocusChanged { focused = it.isFocused }.clickable(onClick = open)
         .padding(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
         verticalAlignment = Alignment.CenterVertically) {

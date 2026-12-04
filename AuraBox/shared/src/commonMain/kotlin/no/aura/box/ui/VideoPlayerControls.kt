@@ -57,6 +57,7 @@ fun VideoPlayerControls(
     skipForward: () -> Unit,
     close: () -> Unit,
     nextEpisode: (() -> Unit)? = null,
+    openQueue: (() -> Unit)? = null,
     toggleFullscreen: (() -> Unit)? = null,
     aspectRatioOptions: List<Pair<Int, String>> = emptyList(),
     selectedAspectRatio: Int = 0,
@@ -75,6 +76,9 @@ fun VideoPlayerControls(
                 Text(title, fontSize = 21.sp, color = Color.White, fontWeight = FontWeight.SemiBold,
                     maxLines = 1, overflow = TextOverflow.Ellipsis)
                 subtitle?.takeIf(String::isNotBlank)?.let { Text(it, fontSize = 12.sp, color = Color.LightGray) }
+            }
+            if (openQueue != null) TextButton(onClick = openQueue, modifier = Modifier.videoFocusRing(RoundedCornerShape(12.dp))) {
+                Text(t("Video queue"), color = Color.White)
             }
             IconButton(onClick = close, modifier = Modifier.videoFocusRing()) { Icon(Icons.Outlined.Close, t("Close"), tint = Color.White) }
         }

@@ -1,30 +1,64 @@
 package no.aura.amp.desktop
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.window.WindowDraggableArea
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Window
+import androidx.compose.ui.window.WindowPlacement
 import androidx.compose.ui.window.application
 import androidx.compose.ui.window.rememberWindowState
 import no.aura.amp.desktop.audio.PlaybackStatus
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import no.aura.amp.desktop.core.AuraBoxNowPlayingPublisher
 import no.aura.amp.desktop.core.DesktopAuraCoreRepository
 import no.aura.amp.desktop.core.DesktopAuraPlayGateway
+import no.aura.amp.desktop.core.DesktopCatalogGateway
+import no.aura.amp.desktop.core.DesktopEqualizerStore
 import no.aura.amp.desktop.core.DesktopLyricsFetcher
+import no.aura.amp.desktop.core.DesktopMediaServersGateway
+import no.aura.amp.desktop.core.DesktopPlaylistStore
+import no.aura.amp.desktop.core.DesktopSpotifyImportGateway
+import no.aura.amp.desktop.core.DesktopTopWidgetStore
+import no.aura.amp.desktop.core.DesktopUserProfileStore
 import no.aura.amp.desktop.core.LocalAudioLoader
+import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.AuraAmpApp
 
 fun main() = application {
     val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp))
+    val isMac = remember { System.getProperty("os.name").startsWith("Mac", ignoreCase = true) }
+
     val audioEngine = remember { VlcAudioEngine() }
+    val nowPlayingPublisher = remember { AuraBoxNowPlayingPublisher() }
     val auraCore = remember { DesktopAuraCoreRepository() }
     val auraPlay = remember { DesktopAuraPlayGateway() }
+    val catalog = remember { DesktopCatalogGateway() }
+    val mediaServers = remember { DesktopMediaServersGateway() }
+    val playlistStore = remember { DesktopPlaylistStore() }
+    val userProfileStore = remember { DesktopUserProfileStore() }
+    val topWidgetStore = remember { DesktopTopWidgetStore() }
+    val equalizerStore = remember { DesktopEqualizerStore() }
+    val spotifyImport = remember { DesktopSpotifyImportGateway() }
     val lyricsFetcher = remember { DesktopLyricsFetcher() }
 
     DisposableEffect(Unit) {
         onDispose {
+            nowPlayingPublisher.clear()
             auraPlay.stop()
             audioEngine.release()
         }
@@ -39,6 +73,17 @@ fun main() = application {
         state = windowState,
         title = "AuraAmp Desktop",
     ) {
+        // Frameless transparent macOS titlebar matching AuraBox's desktop chrome
+        SideEffect {
+            window.minimumSize = java.awt.Dimension(980, 640)
+            if (isMac) {
+                window.background = java.awt.Color(AuraColors.BgTopLeft.toArgb())
+                window.rootPane.putClientProperty("apple.awt.fullWindowContent", true)
+                window.rootPane.putClientProperty("apple.awt.transparentTitleBar", true)
+                window.rootPane.putClientProperty("apple.awt.windowTitleVisible", false)
+            }
+        }
+
         val localTrack by audioEngine.currentTrack.collectAsState()
         val localPos by audioEngine.positionMs.collectAsState()
         val localDur by audioEngine.durationMs.collectAsState()
@@ -57,6 +102,19 @@ fun main() = application {
             localStatus == PlaybackStatus.PLAYING || localStatus == PlaybackStatus.BUFFERING
         }
 
+        LaunchedEffect(nowTitle, nowArtist, nowPlaying) {
+            withContext(Dispatchers.IO) {
+                if (nowTitle.isBlank()) {
+                    nowPlayingPublisher.clear()
+                } else {
+                    while (true) {
+                        nowPlayingPublisher.publish(nowTitle, nowArtist, nowPlaying)
+                        delay(3_000)
+                    }
+                }
+            }
+        }
+
         DesktopMediaKeys(
             title = nowTitle,
             artist = nowArtist,
@@ -70,12 +128,43 @@ fun main() = application {
             onPrevious = { if (isRemote) auraPlay.previous() else audioEngine.previous() },
         )
 
-        AuraAmpApp(
-            audioEngine = audioEngine,
-            auraCore = auraCore,
-            auraPlay = auraPlay,
-            lyricsFetcher = lyricsFetcher,
-            onPickLocalAudioFiles = LocalAudioLoader::pickLocalAudioFiles,
-        )
+        Box(modifier = Modifier.fillMaxSize()) {
+            AuraAmpApp(
+                audioEngine = audioEngine,
+                auraCore = auraCore,
+                auraPlay = auraPlay,
+                catalog = catalog,
+                mediaServers = mediaServers,
+                playlistStore = playlistStore,
+                userProfileStore = userProfileStore,
+                topWidgetStore = topWidgetStore,
+                equalizerStore = equalizerStore,
+                spotifyImport = spotifyImport,
+                lyricsFetcher = lyricsFetcher,
+                onPickLocalAudioFiles = LocalAudioLoader::pickLocalAudioFiles,
+                onPickProfilePhotoBase64 = no.aura.amp.desktop.core.DesktopProfilePhotoPicker::pickProfilePhotoBase64,
+                onOpenExternalUrl = { url ->
+                    runCatching {
+                        val uri = java.net.URI(url)
+                        if (java.awt.Desktop.isDesktopSupported() && java.awt.Desktop.getDesktop().isSupported(java.awt.Desktop.Action.BROWSE)) {
+                            java.awt.Desktop.getDesktop().browse(uri)
+                        } else if (isMac) {
+                            ProcessBuilder("open", url).start()
+                        }
+                    }
+                },
+                screensaverWallpaperContent = { wp -> DesktopLiveWallpaper(wp) },
+            )
+
+            // Invisible top drag strip so the frameless macOS window can be dragged smoothly
+            if (isMac && windowState.placement != WindowPlacement.Fullscreen) {
+                WindowDraggableArea(
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .fillMaxWidth()
+                        .height(22.dp),
+                )
+            }
+        }
     }
 }

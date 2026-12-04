@@ -913,3 +913,10 @@ svg.fill { fill: currentColor; stroke: none; }
 .qr-box svg { display: block; width: 200px; height: 200px; max-width: 100%; border-radius: 12px; }
 .qr-box svg path { fill: #000; stroke: none; }
 .qr-box svg rect { fill: #fff; stroke: none; }
+
+/* Device profile grants */
+.profile-access-dialog { width: min(420px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); color: var(--text); border: 1px solid var(--nav); overflow: auto; }
+.profile-access-dialog:not([open]) { display: none; }
+.profile-access-dialog::backdrop { background: #0009; }
+.profile-access-dialog .row { justify-content: flex-start; cursor: pointer; }
+.profile-access-dialog input[type="checkbox"] { accent-color: var(--accent); }
