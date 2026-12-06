@@ -49,7 +49,7 @@ func (s *Server) jarvisPage(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_, _ = w.Write([]byte("<!doctype html><html><head><meta charset=\"utf-8\"><title>Sentinel Jarvis</title></head><body>" + status.Page + "</body></html>"))
+	_, _ = w.Write([]byte("<!doctype html><html><head><meta charset=\"utf-8\"><title>Jarvis</title></head><body>" + status.Page + "</body></html>"))
 }
 func (s *Server) controlJarvis(w http.ResponseWriter, r *http.Request) {
 	var input struct {

@@ -66,6 +66,7 @@ type Server struct {
 	bridgeState       bridgeState
 	guard             *guard.Guard
 	jarvis            atomic.Pointer[jarvis.Supervisor]
+	jarvisAgent       atomic.Pointer[jarvis.Agent]
 	seen              *deviceSeen
 	nest              nestStates
 	tailnet           tailnetState
@@ -157,6 +158,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}", s.photoLink(false))
 	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}/thumb", s.photoLink(true))
 	mux.Handle("GET /api/v1/system/status", s.requireAdmin(s.getSystemStatus))
+	mux.Handle("GET /api/v1/jarvis/stream", s.requireAdmin(s.jarvisStream))
+	mux.Handle("GET /api/v1/jarvis/terminal", s.requireAdmin(s.jarvisTerminal))
+	mux.Handle("POST /api/v1/jarvis/patches/{id}", s.requireAdmin(s.jarvisPatchDecision))
 	mux.Handle("GET /api/v1/jarvis", s.requireAdmin(s.getJarvis))
 	mux.Handle("GET /api/v1/jarvis/page", s.requireAdmin(s.jarvisPage))
 	mux.Handle("POST /api/v1/jarvis", s.requireAdmin(s.controlJarvis))

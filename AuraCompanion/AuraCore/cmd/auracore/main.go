@@ -66,6 +66,9 @@ func run() string {
 	auraGuardDir := flag.String("auraguard-dir", "", "enable the loopback AuraGuard pilot with this private credential directory")
 	auraGuardAddr := flag.String("auraguard-addr", "127.0.0.1:19445", "loopback AuraGuard pilot address")
 	jarvisHome := flag.String("jarvis-home", jarvis.DefaultHome(), "directory containing the local Jarvis module")
+	jarvisModelEndpoint := flag.String("jarvis-model-endpoint", "http://127.0.0.1:11434", "literal loopback URL of the local Jarvis model server")
+	jarvisModel := flag.String("jarvis-model", "llama3.2", "installed local model name used by Jarvis")
+	jarvisSource := flag.String("jarvis-source", ".", "local AuraCore checkout for Jarvis code review")
 	flag.Parse()
 
 	if *showVersion {
@@ -119,7 +122,15 @@ func run() string {
 	defer stop()
 
 	srv := web.New(store, db, g)
-	sentinel := jarvis.New(*jarvisHome, filepath.Join(filepath.Dir(store.Path()), "jarvis"), g.Vault())
+	jarvisData := filepath.Join(filepath.Dir(store.Path()), "jarvis")
+	agent, err := jarvis.OpenAgent(jarvisData, *jarvisSource, *jarvisModelEndpoint, *jarvisModel)
+	if err != nil {
+		log.Printf("Jarvis assistant unavailable: %v", err)
+	} else {
+		srv.AttachJarvisAgent(agent)
+		defer agent.Close()
+	}
+	sentinel := jarvis.New(*jarvisHome, jarvisData, g.Vault())
 	srv.AttachJarvis(sentinel)
 	defer sentinel.Close()
 	if err := sentinel.Start(ctx); err != nil {

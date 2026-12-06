@@ -81,7 +81,7 @@
     ['sync', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
     ['integrations', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
     ['security', 'AuraGuard', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
-    ['jarvis', 'Sentinel Jarvis', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
+    ['jarvis', 'Jarvis', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
     ['dnsfilter', 'DNS filter', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
@@ -1120,6 +1120,7 @@
     if (tab === 'library') refreshMM(true);
     if (tab === 'security') refreshSecurity();
     if (tab === 'jarvis') refreshJarvis();
+    else closeJarvisConnections();
     if (tab === 'dnsfilter') refreshDNS();
   }
 
@@ -2726,16 +2727,120 @@
 
   // ---- Security ----------------------------------------------------------------
 
-  setInterval(() => { if (store.tab === 'jarvis' && !document.hidden && !store.needLogin) refreshJarvis(); }, 5000);
+  let jarvisEvents, jarvisSocket;
+  const jarvisMessages = [];
+  function closeJarvisConnections() {
+    if (jarvisEvents) jarvisEvents.close();
+    if (jarvisSocket) jarvisSocket.close();
+    jarvisEvents = jarvisSocket = null;
+  }
+  function startJarvisStream() {
+    if (jarvisEvents || store.tab !== 'jarvis' || store.needLogin) return;
+    const connection = jarvisEvents = new EventSource('/api/v1/jarvis/stream');
+    connection.onmessage = ({ data }) => {
+      if (jarvisEvents !== connection || store.tab !== 'jarvis') return;
+      store.jarvisAgent = JSON.parse(data);
+      if (store.jarvisAgent.sentinel) {
+        const changed = JSON.stringify(store.jarvis) !== JSON.stringify(store.jarvisAgent.sentinel);
+        store.jarvis = store.jarvisAgent.sentinel;
+        if (changed && !busyUI()) renderPage();
+      }
+      drawJarvisLive();
+    };
+    connection.onerror = () => {
+      if (jarvisEvents !== connection) return;
+      const live = $('#jarvis-live');
+      if (live) live.textContent = t('Live status is temporarily unavailable.');
+    };
+  }
   async function refreshJarvis() {
     try { store.jarvis = await api('/api/v1/jarvis'); }
     catch (_) { store.jarvis = { available: false, error: 'Jarvis is unavailable.' }; }
-    if (store.tab === 'jarvis') renderPage();
+    if (store.tab === 'jarvis') { renderPage(); startJarvisStream(); }
   }
   async function controlJarvis(body) {
     try { store.jarvis = await api('/api/v1/jarvis', { method: 'POST', body }); setSave(t('Saved'), 'ok'); }
     catch (e) { setSave(e.message, 'error'); }
     renderPage();
+  }
+  function drawJarvisLive() {
+    const live = $('#jarvis-live'), agent = store.jarvisAgent;
+    if (!live || !agent) return;
+    live.replaceChildren(
+      h('p', {}, agent.state, agent.current_task ? ' · ' + agent.current_task : ''),
+      h('p', {}, agent.reasoning_summary),
+      agent.confidence == null ? null : h('p', {}, t('Confidence'), ' ', Math.round(agent.confidence * 100) + '%'),
+      agent.last_audit ? h('p', {}, t('Last audit'), ' ', fmtDate(agent.last_audit)) : null,
+      (agent.events || []).length ? h('ul', {}, agent.events.map(event => h('li', {}, event))) : null,
+      h('h3', {}, t('Pending patches')),
+      ...(agent.pending_patches || []).map(patch => h('details', { open: live.querySelector('[data-patch="' + patch.id + '"][open]') != null, 'data-patch': patch.id },
+        h('summary', {}, patch.path), h('p', {}, patch.explanation), h('p', {}, patch.tests),
+        h('pre', { style: 'overflow:auto;max-height:16rem' }, patch.diff),
+        h('div', { class: 'actions' },
+          btn(t('Approve'), () => decideJarvisPatch(patch, 'approved')),
+          btn(t('Reject'), () => decideJarvisPatch(patch, 'rejected'))))),
+      (agent.pending_patches || []).length ? null : h('p', { class: 'muted' }, t('No pending patches.')));
+  }
+  async function decideJarvisPatch(patch, decision) {
+    try {
+      await api('/api/v1/jarvis/patches/' + patch.id, { method: 'POST', body: { decision } });
+      store.jarvisAgent.pending_patches = store.jarvisAgent.pending_patches.filter(item => item.id !== patch.id);
+      if (decision === 'approved') {
+        addJarvisMessage('Jarvis', t('Approval saved. The diff is ready to download.'));
+        const url = URL.createObjectURL(new Blob([patch.diff], { type: 'text/x-diff' }));
+        h('a', { href: url, download: 'jarvis-' + patch.id + '.patch' }).click();
+        setTimeout(() => URL.revokeObjectURL(url), 1000);
+      }
+      drawJarvisLive();
+    } catch (error) { setSave(error.message, 'error'); }
+  }
+  function addJarvisMessage(speaker, message) {
+    jarvisMessages.push([speaker, message]);
+    if (jarvisMessages.length > 30) jarvisMessages.shift();
+    const output = $('#jarvis-terminal-output');
+    if (!output) return;
+    output.replaceChildren(...jarvisMessages.map(([name, text]) =>
+      h('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, h('strong', {}, name + ' '), text)));
+    output.scrollTop = output.scrollHeight;
+  }
+  function sendJarvisMessage(message) {
+    addJarvisMessage(t('You'), message);
+    if (!jarvisSocket || jarvisSocket.readyState > WebSocket.OPEN) {
+      const endpoint = new URL('/api/v1/jarvis/terminal', location.href);
+      endpoint.protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+      jarvisSocket = new WebSocket(endpoint);
+      jarvisSocket.onmessage = ({ data }) => {
+        const { reply, error } = JSON.parse(data);
+        addJarvisMessage('Jarvis', reply || error);
+      };
+      jarvisSocket.onerror = () => addJarvisMessage('Jarvis', t('Terminal connection unavailable.'));
+    }
+    const socket = jarvisSocket;
+    const send = () => socket.send(JSON.stringify({ message }));
+    if (socket.readyState === WebSocket.OPEN) send();
+    else socket.addEventListener('open', send, { once: true });
+  }
+  function jarvisAssistant() {
+    const draft = h('input', { type: 'text', 'aria-label': t('Jarvis message'), maxlength: 1500,
+      placeholder: t('Message Jarvis'), value: store.jarvisDraft || '',
+      onInput: event => { store.jarvisDraft = event.target.value; } });
+    const live = h('div', { id: 'jarvis-live' }, t('Connecting to live status …'));
+    const output = h('div', { id: 'jarvis-terminal-output', role: 'log', style: 'max-height:18rem;overflow:auto' });
+    output.replaceChildren(...jarvisMessages.map(([name, text]) =>
+      h('p', { style: 'white-space:pre-wrap;overflow-wrap:anywhere' }, h('strong', {}, name + ' '), text)));
+    queueMicrotask(() => { if (live.isConnected) { drawJarvisLive(); startJarvisStream(); } });
+    return [
+      card({ title: t('Live status'), cls: 'wide' }, live),
+      card({ title: t('Jarvis terminal'), cls: 'wide' }, output,
+        h('form', { class: 'actions', onSubmit: event => {
+          event.preventDefault();
+          const message = draft.value.trim();
+          if (!message) return;
+          draft.value = ''; store.jarvisDraft = '';
+          sendJarvisMessage(message);
+        } }, draft, h('button', { type: 'submit', class: 'btn primary' }, t('Send'))),
+        h('p', { class: 'muted' }, '/status · /review · /rule <text> · /profile <text> · /remember <text>')),
+    ];
   }
 
   async function refreshSecurity() {
@@ -3193,13 +3298,14 @@
     dnsfilter() { return dnsPage(); },
     jarvis() {
       const state = store.jarvis;
-      if (!state) return [card({ title: 'Sentinel Jarvis' }, empty(t('Loading …')))];
-      return [card({ title: 'Sentinel Jarvis', sub: t('Local monitoring alongside AuraGuard'), cls: 'wide' },
+      if (!state) return [card({ title: 'Jarvis' }, empty(t('Loading …'))), ...jarvisAssistant()];
+      return [card({ title: 'Jarvis', sub: t('Local monitoring alongside AuraGuard'), cls: 'wide' },
         h('p', {}, state.available ? (state.running ? t('Running') : t('Stopped')) : t(state.error || 'Jarvis is unavailable.')),
         state.available ? h('div', { class: 'rows' },
           h('div', { class: 'row' }, t('Mode'), h('strong', {}, state.mode === 'LIVE' ? t('Active defence') : t('Monitoring only'))),
           h('div', { class: 'row' }, t('Observed devices'), h('strong', {}, num(state.protected_devices || 0))),
           h('div', { class: 'row' }, t('Security events received'), h('strong', {}, num(state.event_count || 0))),
+          h('div', { class: 'row' }, t('Blocked'), h('strong', {}, num(state.blocked_threats || 0))),
           h('div', { class: 'row' }, t('Latest event'), h('span', {}, state.last_event || t('Nothing yet.')))) : null,
         h('p', { class: 'muted' }, t('Stopping Jarvis leaves AuraGuard protection active.')),
         h('div', { class: 'actions' },
@@ -3207,6 +3313,7 @@
           state.available ? btn(state.mode === 'LIVE' ? t('Use monitoring only') : t('Enable active defence'), () => controlJarvis({ mode: state.mode === 'LIVE' ? 'DRY_RUN' : 'LIVE' })) : null,
           btn(t('Refresh'), refreshJarvis, 'small'),
           state.available ? h('a', { class: 'btn small', href: '/api/v1/jarvis/page', target: '_blank', rel: 'noopener' }, t('Open Jarvis report')) : null)),
+        ...jarvisAssistant(),
       ];
     },
     security() {
