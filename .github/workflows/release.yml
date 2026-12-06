@@ -1,3 +1,117 @@
-cd "/Users/awesomedad/Documents/GitHub/AuraSystems "
-mkdir -p .github/workflows
-pbpaste > .github/workflows/release.yml
+name: Release AuraCore (Linux & Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Valgfri release-tagg for manuell kjoring (f.eks. v0.1.0)'
+        required: false
+        default: ''
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+env:
+  AURACORE_DIR: AuraCompanion/AuraCore
+
+jobs:
+  build-auracore:
+    name: Build (${{ matrix.os_label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            os_label: linux-amd64
+            goos: linux
+            goarch: amd64
+            ext: ""
+            archive: tar.gz
+          - runner: windows-latest
+            os_label: windows-amd64
+            goos: windows
+            goarch: amd64
+            ext: ".exe"
+            archive: zip
+
+    runs-on: ${{ matrix.runner }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: ${{ env.AURACORE_DIR }}/go.mod
+          cache: true
+          cache-dependency-path: ${{ env.AURACORE_DIR }}/go.sum
+
+      - name: Verify Go build & tests
+        working-directory: ${{ env.AURACORE_DIR }}
+        run: |
+          go test -count=1 ./cmd/... ./internal/jarvis/... ./internal/jarvisintel/...
+
+      - name: Build auracore & jarvis-intel binaries
+        working-directory: ${{ env.AURACORE_DIR }}
+        shell: bash
+        env:
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          mkdir -p dist/package
+          go build -trimpath -ldflags="-s -w" -o "dist/package/auracore${{ matrix.ext }}" ./cmd/auracore
+          go build -trimpath -ldflags="-s -w" -o "dist/package/jarvis-intel${{ matrix.ext }}" ./cmd/jarvis-intel
+
+      - name: Package release archive & checksum
+        working-directory: ${{ env.AURACORE_DIR }}/dist
+        shell: bash
+        run: |
+          ARTIFACT_NAME="AuraCore-${{ matrix.os_label }}"
+          if [ "${{ matrix.archive }}" = "tar.gz" ]; then
+            tar -czf "${ARTIFACT_NAME}.tar.gz" -C package .
+            sha256sum "${ARTIFACT_NAME}.tar.gz" > "${ARTIFACT_NAME}.tar.gz.sha256"
+          else
+            7z a -tzip "${ARTIFACT_NAME}.zip" ./package/*
+            sha256sum "${ARTIFACT_NAME}.zip" > "${ARTIFACT_NAME}.zip.sha256"
+          fi
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: auracore-${{ matrix.os_label }}
+          path: |
+            ${{ env.AURACORE_DIR }}/dist/AuraCore-${{ matrix.os_label }}.*
+
+  publish-release:
+    name: Publish GitHub Release
+    needs: [build-auracore]
+    if: startsWith(github.ref, 'refs/tags/') || inputs.tag_name != ''
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download all artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: release-assets
+          merge-multiple: true
+
+      - name: Resolve release tag
+        id: tag
+        shell: bash
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=${{ inputs.tag_name }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.name }}
+          name: "AuraCore ${{ steps.tag.outputs.name }}"
+          generate_release_notes: true
+          files: release-assets/*
