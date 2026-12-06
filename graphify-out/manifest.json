@@ -780,9 +780,9 @@
     "semantic_hash": "1dce5425a4a38346caa8e9c55285b089"
   },
   "AuraCompanion/AuraCore/cmd/auracore/main.go": {
-    "mtime": 1796578467.3043337,
-    "seen": 1796585064.7062771,
-    "ast_hash": "45fd5ffd81bb4b30bfd076838c423e6c",
+    "mtime": 1796585826.7742836,
+    "seen": 1796586906.73001,
+    "ast_hash": "ce96c34c5863011e083bc7003a2795dc",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/go.mod": {
@@ -876,9 +876,9 @@
     "semantic_hash": "0afcbebe30524555d073f621a91dff2c"
   },
   "AuraCompanion/AuraCore/internal/web/server.go": {
-    "mtime": 1796576850.760969,
-    "seen": 1796585064.7064419,
-    "ast_hash": "b4e3e6ff5afa97f9dc053afe4a8fd743",
+    "mtime": 1796585826.7945654,
+    "seen": 1796586906.730253,
+    "ast_hash": "75bf1b921b625b6034d0ccb73947feac",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/mac/AuraCoreMenuBar.m": {
@@ -3048,15 +3048,15 @@
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/internal/web/ui/app.js": {
-    "mtime": 1796577874.9222262,
-    "seen": 1796585064.7064488,
-    "ast_hash": "97bc368c3965b318312973acf23492cc",
+    "mtime": 1796586436.3517795,
+    "seen": 1796586906.730261,
+    "ast_hash": "807f66a78590536793fa28bd894067da",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/internal/web/ui/i18n.js": {
-    "mtime": 1796576747.0501993,
-    "seen": 1796585064.7064488,
-    "ast_hash": "c424a497cee317acb8618e8bf51dd714",
+    "mtime": 1796586436.3613381,
+    "seen": 1796586906.730262,
+    "ast_hash": "cfd662bdc2c1f47c9528116f7e01f5ae",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/matter/aura-matter.mjs": {
@@ -6324,9 +6324,9 @@
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/internal/web/jarvis.go": {
-    "mtime": 1796565895.7938452,
-    "seen": 1796585064.7064,
-    "ast_hash": "10589aaac92933def070af223ce347a6",
+    "mtime": 1796586436.355983,
+    "seen": 1796586906.7301729,
+    "ast_hash": "ac1f36b2d8c277f38dc3487b1566e380",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/internal/web/jarvis_test.go": {
@@ -7113,6 +7113,48 @@
     "mtime": 1796378899.8460624,
     "seen": 1796585064.706738,
     "ast_hash": "fb622a124b1eefc406c86a0b42a947ff",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/jarvis/agent.go": {
+    "mtime": 1796585826.776902,
+    "seen": 1796586906.7300951,
+    "ast_hash": "50a07c9a9021cfab7a7e2bc20c2309d1",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/jarvis/agent_test.go": {
+    "mtime": 1796585826.7791305,
+    "seen": 1796586906.7300968,
+    "ast_hash": "a88139a17d087e8dec4898aa39a91d08",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/jarvis/memory.go": {
+    "mtime": 1796585826.7815495,
+    "seen": 1796586906.730099,
+    "ast_hash": "149272e2b5bf735411777fc2666b377e",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/jarvis/model.go": {
+    "mtime": 1796585826.7845705,
+    "seen": 1796586906.7301,
+    "ast_hash": "a7105a0d60bf0f045f9beb8b2917d0a6",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/jarvis/review.go": {
+    "mtime": 1796585826.7875013,
+    "seen": 1796586906.7301,
+    "ast_hash": "e5546eb0a67027bef1b445ec9ea1a3dc",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/web/jarvis_agent.go": {
+    "mtime": 1796585826.789755,
+    "seen": 1796586906.730174,
+    "ast_hash": "f4b9bd5cca2d760d856d547e6d113694",
+    "semantic_hash": ""
+  },
+  "AuraCompanion/AuraCore/internal/web/jarvis_agent_test.go": {
+    "mtime": 1796585826.7919824,
+    "seen": 1796586906.730175,
+    "ast_hash": "d61248a8f3be550f5bc725fdd5571ba6",
     "semantic_hash": ""
   },
   "AuraCompanion/AuraCore/matter/package-lock.json": {
