@@ -6,12 +6,14 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -71,6 +73,7 @@ func TestLocalModelConversationUsesLoopbackEndpointAndHouseholdContext(t *testin
 		t.Fatal(err)
 	}
 	defer agent.Close()
+	agent.buildInfoProvider = func() (*debug.BuildInfo, bool) { return nil, false }
 	if err := agent.memory.addRule(context.Background(), "Keep the hallway quiet after 21:00"); err != nil {
 		t.Fatal(err)
 	}
@@ -179,6 +182,7 @@ func TestIntelAlertsMatchGoModAndLocalTailscaleState(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer agent.Close()
+	agent.buildInfoProvider = func() (*debug.BuildInfo, bool) { return nil, false }
 	agent.SetTailscaleStatusProvider(func() jarvisintel.TailscaleStatus {
 		return jarvisintel.TailscaleStatus{Available: true, Running: true, Hostname: "aura", IP: "100.64.0.4"}
 	})
@@ -207,6 +211,51 @@ func TestIntelAlertsMatchGoModAndLocalTailscaleState(t *testing.T) {
 	var auditCount int
 	if err := agent.memory.QueryRow("SELECT count(*) FROM jarvis_audit_log WHERE event LIKE 'Security alert %'").Scan(&auditCount); err != nil || auditCount != 2 {
 		t.Fatalf("security alerts not persisted to audit log: %d %v", auditCount, err)
+	}
+}
+
+func TestIntelAndChatWorkWithoutGoModUsingBuildInfo(t *testing.T) {
+	if _, err := os.Stat("/go.mod"); !os.IsNotExist(err) {
+		t.Skip("test requires no go.mod at filesystem root")
+	}
+	info, ok := debug.ReadBuildInfo()
+	if !ok || len(info.Deps) == 0 {
+		t.Fatal("test binary does not contain dependency build information")
+	}
+	modules := modulesFromBuildInfo(info)
+	if len(modules) == 0 {
+		t.Fatal("test binary has no versioned module dependency")
+	}
+	modulePath, moduleVersion := modules[0].Path, modules[0].Version
+	agent, err := OpenAgent(filepath.Join(t.TempDir(), "state"), "/", "http://127.0.0.1:11434", "offline-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer agent.Close()
+	store, err := jarvisintel.NewStore(agent.memory.DB)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now().UTC()
+	raw := []byte(fmt.Sprintf(`[{"ghsa_id":"GHSA-0000-0000-0000","summary":"Build info fixture","vulnerabilities":[{"package":{"ecosystem":"Go","name":%q},"vulnerable_version_range":"< 9999.0.0","first_patched_version":"9999.0.0"}]}]`, modulePath))
+	source := jarvisintel.Sources()[1]
+	if err := store.Put(context.Background(), jarvisintel.Record{Source: source.Name, URL: source.URL, FetchedAt: now, ExpiresAt: now.Add(time.Hour), RawBody: raw, Summary: []jarvisintel.Summary{{ID: "GHSA-0000-0000-0000", Title: "Build info fixture", Affected: []jarvisintel.AffectedPackage{{Ecosystem: "Go", Name: modulePath, VersionRange: "< 9999.0.0", FixedVersion: "9999.0.0"}}}}}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := agent.IntelSnapshot(context.Background())
+	if err != nil {
+		t.Fatalf("intel should use embedded build info without /go.mod: %v", err)
+	}
+	if snapshot.ModuleCount == 0 || len(snapshot.Alerts) != 1 || snapshot.Alerts[0].Module != modulePath || snapshot.Alerts[0].InstalledVersion != moduleVersion {
+		t.Fatalf("intel did not match the compiled module at filesystem root: modules=%d alerts=%+v, expected %s@%s", snapshot.ModuleCount, snapshot.Alerts, modulePath, moduleVersion)
+	}
+	status, err := agent.Converse(context.Background(), "/status", "")
+	if err != nil || !strings.Contains(status, "idle: Waiting for a local request.") {
+		t.Fatalf("deterministic status failed without a local model or go.mod: %q, %v", status, err)
+	}
+	answer, err := agent.Converse(context.Background(), "hello", "")
+	if err != nil || !strings.Contains(answer, "deterministic mode") || strings.Contains(answer, "go.mod") {
+		t.Fatalf("chat did not fall back cleanly without a local model or go.mod: %q, %v", answer, err)
 	}
 }
 

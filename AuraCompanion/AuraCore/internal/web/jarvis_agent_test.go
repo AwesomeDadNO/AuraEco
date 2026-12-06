@@ -7,11 +7,13 @@ import (
 	"database/sql"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"testing"
 	"time"
@@ -74,6 +76,27 @@ func TestJarvisIntelReadAPIIsAuthenticatedAndOmitsRawFeed(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer agent.Close()
+	buildInfo, ok := debug.ReadBuildInfo()
+	if !ok {
+		t.Fatal("test binary does not contain build information")
+	}
+	var modulePath, moduleVersion string
+	for _, dep := range buildInfo.Deps {
+		if dep == nil {
+			continue
+		}
+		module := dep
+		if dep.Replace != nil {
+			module = dep.Replace
+		}
+		if module.Path != "" && jarvisintel.VersionInRange(module.Version, "= "+module.Version) {
+			modulePath, moduleVersion = module.Path, module.Version
+			break
+		}
+	}
+	if modulePath == "" {
+		t.Fatal("test binary has no versioned dependency")
+	}
 	agent.SetTailscaleStatusProvider(func() jarvis.TailscaleStatus {
 		return jarvis.TailscaleStatus{Available: true, Running: true, Hostname: "aura"}
 	})
@@ -81,11 +104,10 @@ func TestJarvisIntelReadAPIIsAuthenticatedAndOmitsRawFeed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	source := jarvisintel.Sources()[0]
+	source := jarvisintel.Sources()[1]
 	now := time.Now().UTC()
-	description := "This vulnerability is fixed in Tailscale version 1.98.9 or newer."
-	raw := []byte(`<rss><channel><item><title>TS-1</title><description>` + description + `</description></item></channel></rss>`)
-	record := jarvisintel.Record{Source: source.Name, URL: source.URL, FetchedAt: now, ExpiresAt: now.Add(time.Hour), RawBody: raw, Summary: []jarvisintel.Summary{{ID: "TS-1", Title: "TS-1", Description: description, Affected: []jarvisintel.AffectedPackage{{Ecosystem: "Go", Name: "tailscale.com", VersionRange: "< 1.98.9", FixedVersion: "1.98.9"}}}}}
+	raw := []byte(fmt.Sprintf(`[{"ghsa_id":"GHSA-api-fixture","summary":"API build-info fixture","vulnerabilities":[{"package":{"ecosystem":"Go","name":%q},"vulnerable_version_range":"< 9999.0.0","first_patched_version":"9999.0.0"}]}]`, modulePath))
+	record := jarvisintel.Record{Source: source.Name, URL: source.URL, FetchedAt: now, ExpiresAt: now.Add(time.Hour), RawBody: raw, Summary: []jarvisintel.Summary{{ID: "GHSA-api-fixture", Title: "API build-info fixture", Affected: []jarvisintel.AffectedPackage{{Ecosystem: "Go", Name: modulePath, VersionRange: "< 9999.0.0", FixedVersion: "9999.0.0"}}}}}
 	if err := store.Put(context.Background(), record); err != nil {
 		t.Fatal(err)
 	}
@@ -95,14 +117,14 @@ func TestJarvisIntelReadAPIIsAuthenticatedAndOmitsRawFeed(t *testing.T) {
 		t.Fatalf("intel exposed to unpaired client: %d", w.Code)
 	}
 	w := send(handler, "GET", "/api/v1/jarvis/intel", "127.0.0.1:5000", "localhost", "")
-	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "TS-1") || strings.Contains(w.Body.String(), "secret raw feed") {
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "GHSA-api-fixture") || strings.Contains(w.Body.String(), "secret raw feed") {
 		t.Fatalf("unexpected local intel response: %d %s", w.Code, w.Body.String())
 	}
 	var snapshot jarvis.IntelSnapshot
 	if err := json.Unmarshal(w.Body.Bytes(), &snapshot); err != nil {
 		t.Fatal(err)
 	}
-	if snapshot.ModuleCount != 1 || snapshot.Tailscale.Version != "v1.90.7" || !snapshot.Tailscale.Running || len(snapshot.Alerts) != 1 || snapshot.Alerts[0].AdvisoryID != "TS-1" {
+	if snapshot.ModuleCount == 0 || !snapshot.Tailscale.Running || len(snapshot.Alerts) != 1 || snapshot.Alerts[0].AdvisoryID != "GHSA-api-fixture" || snapshot.Alerts[0].Module != modulePath || snapshot.Alerts[0].InstalledVersion != moduleVersion {
 		t.Fatalf("endpoint did not match the local environment: %+v", snapshot)
 	}
 }

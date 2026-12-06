@@ -103,9 +103,10 @@ func (s *Server) jarvisTerminal(w http.ResponseWriter, r *http.Request) {
 		ctx, cancel := context.WithTimeout(r.Context(), 4*time.Minute)
 		reply, err := agent.Converse(ctx, input.Message, strings.Join(history, "\n"))
 		cancel()
-		result := map[string]string{"reply": reply}
+		result := map[string]string{"reply": reply, "error": ""}
 		if err != nil {
-			result = map[string]string{"error": err.Error()}
+			result["reply"] = ""
+			result["error"] = err.Error()
 		} else if !strings.HasPrefix(strings.TrimSpace(input.Message), "/") {
 			history = append(history, "User: "+truncate(input.Message, 1500)+"\nJarvis: "+truncate(reply, 1500))
 			if len(history) > 4 {

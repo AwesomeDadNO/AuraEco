@@ -2766,16 +2766,18 @@
   function drawJarvisLive() {
     const live = $('#jarvis-live'), agent = store.jarvisAgent;
     if (!live || !agent) return;
+    const state = agent.state ?? '';
+    const task = agent.current_task ?? '';
     live.replaceChildren(
-      h('p', {}, agent.state, agent.current_task ? ' · ' + agent.current_task : ''),
-      h('p', {}, agent.reasoning_summary),
+      h('p', {}, state + (task ? ' · ' + task : '')),
+      h('p', {}, agent.reasoning_summary ?? ''),
       agent.confidence == null ? null : h('p', {}, t('Confidence'), ' ', Math.round(agent.confidence * 100) + '%'),
       agent.last_audit ? h('p', {}, t('Last audit'), ' ', fmtDate(agent.last_audit)) : null,
-      (agent.events || []).length ? h('ul', {}, agent.events.map(event => h('li', {}, event))) : null,
+      (agent.events ?? []).filter(Boolean).length ? h('ul', {}, (agent.events ?? []).filter(Boolean).map(event => h('li', {}, event ?? ''))) : null,
       h('h3', {}, t('Pending patches')),
       ...(agent.pending_patches || []).map(patch => h('details', { open: live.querySelector('[data-patch="' + patch.id + '"][open]') != null, 'data-patch': patch.id },
-        h('summary', {}, patch.path), h('p', {}, patch.explanation), h('p', {}, patch.tests),
-        h('pre', { style: 'overflow:auto;max-height:16rem' }, patch.diff),
+        h('summary', {}, patch.path ?? ''), h('p', {}, patch.explanation ?? ''), h('p', {}, patch.tests ?? ''),
+        h('pre', { style: 'overflow:auto;max-height:16rem' }, patch.diff ?? ''),
         h('div', { class: 'actions' },
           btn(t('Approve'), () => decideJarvisPatch(patch, 'approved')),
           btn(t('Reject'), () => decideJarvisPatch(patch, 'rejected'))))),
@@ -2811,7 +2813,7 @@
       jarvisSocket = new WebSocket(endpoint);
       jarvisSocket.onmessage = ({ data }) => {
         const { reply, error } = JSON.parse(data);
-        addJarvisMessage('Jarvis', reply || error);
+        addJarvisMessage('Jarvis', reply ?? error ?? '');
       };
       jarvisSocket.onerror = () => addJarvisMessage('Jarvis', t('Terminal connection unavailable.'));
     }
