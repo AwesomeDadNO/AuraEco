@@ -12,10 +12,10 @@ Her ligger ferdige, lokale installasjonsfiler per app. Byggnumrene under viser d
 | AuraBox | Android, ordinær app-ID | [Bygg 75](AuraBox/AuraBox-Android-build75.apk) | Eldre arkivpakke |
 | AuraBox | Windows | [1.1.0 · bygg 71](AuraBox/AuraBox-Setup-1.1.0-build71.exe) | Eldre arkivpakke |
 | AuraBox | Linux, CachyOS / Arch, x86-64 | [1.1.0 · bygg 69](AuraBox/aurabox-1.1.0-69-x86_64.pkg.tar.xz) | Eldre arkivpakke |
-| AuraAmp | Mac, Apple silicon | [Desktop 1.0.2](AuraAmp/AuraAmp-Desktop-1.0.2-mac-arm64.dmg) | Ferdig pakket 6. desember (lokal Sonos LAN-strøm + UPnP SOAP bridge + Range/HEAD buffer-fiks + lokal mute under Sonos-sesjon) |
+| AuraAmp | Mac, Apple silicon | [Desktop 1.0.4](AuraAmp/AuraAmp-Desktop-1.0.4-mac-arm64.dmg) | Ferdig pakket 6. desember (AuraConnect & Settings-UI samkjørt med AuraBox + `tag:auraamp` + AuraGuard/Tailscale) |
 | AuraAmp | Windows x64 | [1.0.0 release ZIP](AuraAmp/AuraAmp-windows-x64-release-v1.0.0.zip) | Ferdig pakket (Uber-JAR + `Run-AuraAmp.bat`) |
 | AuraAmp | Google TV / Android TV | [1.0.0 release](AuraAmp/AuraAmp-androidTv-release-v1.0.0.apk) | Bekreftet på Google TV Streamer (fast rail, Back-hierarki, D-pad playlists, lyttestatistikk) |
-| AuraAmp | Android | [1.3.7-alpha · bygg 10312](AuraAmp/AuraAmp-Android-1.3.7-build10312-sonos.apk) | Installert på Galaxy S26 Ultra via ADB 6. desember (AuraConnect Sonos SSDP-oppdagelse + UPnP/Range-strømming) |
+| AuraAmp | Android | [1.3.7-alpha · bygg 10314](AuraAmp/AuraAmp-Android-1.3.7-build10314-auraconnect.apk) | Installert på Galaxy S26 Ultra via ADB 6. desember (moderne tilkoblings-UI fra AuraBox Settings, AuraGuard status, `tag:auraamp` + i18n) |
 | AuraCore | Mac, Apple silicon | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-macOS-AppleSilicon.dmg) | Ferdig pakket 4. desember (også som PKG og ZIP, ny AuraConnect + Matter) |
 | AuraCore | Windows x64 | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-x64.zip) | Ferdig pakket 4. desember (`AuraCore.exe` + Matter `node.exe`) |
 | AuraCore | Windows ARM64 | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-ARM64.zip) | Ferdig pakket 4. desember (`AuraCore.exe`) |

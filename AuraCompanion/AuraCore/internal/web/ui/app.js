@@ -2832,6 +2832,7 @@
     return [
       card({ title: t('Live status'), cls: 'wide' }, live),
       card({ title: t('Jarvis terminal'), cls: 'wide' }, output,
+        h('a', { class: 'btn small', href: '/api/v1/jarvis/reviews', target: '_blank', rel: 'noopener' }, t('View review history')),
         h('form', { class: 'actions', onSubmit: event => {
           event.preventDefault();
           const message = draft.value.trim();
@@ -2839,7 +2840,7 @@
           draft.value = ''; store.jarvisDraft = '';
           sendJarvisMessage(message);
         } }, draft, h('button', { type: 'submit', class: 'btn primary' }, t('Send'))),
-        h('p', { class: 'muted' }, '/status · /review · /rule <text> · /profile <text> · /remember <text>')),
+        h('p', { class: 'muted' }, '/status · /review · /intel · /rule <text> · /profile <text> · /remember <text> · /memories · /edit-memory <id> <text> · /forget <id>')),
     ];
   }
 

@@ -187,6 +187,68 @@ fun SettingsScreen(
                 }
 
                 if (auraCoreConnected) {
+                    val plainUrl = UserPreferences.getAuraCorePlainUrl(context)
+                    val connectionType = when {
+                        guardActive -> "AuraGuard (TLS-pinned)"
+                        UserPreferences.getAuraCorePin(context).isNotBlank() -> "HTTPS (TLS-pinned)"
+                        else -> "LAN"
+                    }
+
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(AuraSurfaceVariant)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = "${tr("Connected")} · ${auraCoreServerName.ifBlank { "AuraCore" }}",
+                            color = AuraTextPrimary,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${tr("Connection")}: $connectionType",
+                            color = AuraTextSecondary,
+                            fontSize = 12.sp
+                        )
+                        Text(
+                            text = "${tr("Local URL")}: ${plainUrl.ifBlank { auraCoreServerUrl }}",
+                            color = AuraTextSecondary,
+                            fontSize = 11.5.sp
+                        )
+                        if (auraCoreServerUrl.isNotBlank() && auraCoreServerUrl != plainUrl) {
+                            Text(
+                                text = "${tr("Secure URL")}: $auraCoreServerUrl",
+                                color = AuraTextSecondary,
+                                fontSize = 11.5.sp
+                            )
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "AuraGuard:",
+                                color = AuraTextPrimary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Text(
+                                text = when {
+                                    guardActive -> tr("Protected with AuraGuard.")
+                                    MobileAuraGuard.available(context) -> tr("AuraGuard is waiting for activation.")
+                                    else -> tr("AuraGuard is not available on this device.")
+                                },
+                                color = if (guardActive) AuraStatusGreen else AuraTextSecondary,
+                                fontSize = 12.sp
+                            )
+                        }
+                    }
+
                     val linkedProfileName = activeAuraProfile?.name
                         ?: syncStatus.activeProfileName.ifBlank { UserPreferences.getAuraCoreProfileName(context) }
                             .ifBlank { syncStatus.activeProfileId }
@@ -276,9 +338,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (guardActive) {
-                        Text("AuraGuard", color = AuraTextPrimary)
-                    } else if (MobileAuraGuard.available(context)) {
+                    if (!guardActive && MobileAuraGuard.available(context)) {
                         OutlinedTextField(
                             value = guardOffer,
                             onValueChange = { guardOffer = it.trim().take(12_000) },

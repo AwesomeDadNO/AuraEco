@@ -162,3 +162,34 @@ func (s *Server) jarvisPatchDecision(w http.ResponseWriter, r *http.Request) {
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"decision": input.Decision})
 }
+
+func (s *Server) jarvisReviews(w http.ResponseWriter, r *http.Request) {
+	agent := s.jarvisAgent.Load()
+	if agent == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Jarvis assistant is unavailable.")
+		return
+	}
+	reviews, err := agent.RecentReviews(r.Context(), 20)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Jarvis reviews could not be read.")
+		return
+	}
+	writeJSON(w, http.StatusOK, reviews)
+}
+
+func (s *Server) jarvisIntel(w http.ResponseWriter, r *http.Request) {
+	agent := s.jarvisAgent.Load()
+	if agent == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Jarvis assistant is unavailable.")
+		return
+	}
+	snapshot, err := agent.IntelSnapshot(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Local threat information could not be read.")
+		return
+	}
+	for i := range snapshot.Records {
+		snapshot.Records[i].RawBody = nil
+	}
+	writeJSON(w, http.StatusOK, snapshot)
+}

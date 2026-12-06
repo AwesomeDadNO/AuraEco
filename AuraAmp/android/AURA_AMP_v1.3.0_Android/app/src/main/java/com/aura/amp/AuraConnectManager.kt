@@ -207,6 +207,7 @@ object AuraConnectManager {
                 name = deviceName,
                 platform = Platform.ANDROID,
                 role = NodeRole.CLIENT,
+                capabilities = setOf("tag:auraamp", "aura.amp", "amp.player"),
             ),
             storage = storage,
             handoff = handoff,

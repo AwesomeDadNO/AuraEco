@@ -226,7 +226,7 @@ func (n *TailscaleNode) Start(ctx context.Context, handler http.Handler) error {
 	}()
 
 	go func() {
-		httpSrv := &http.Server{Handler: handler}
+		httpSrv := &http.Server{Handler: handler, ReadHeaderTimeout: 10 * time.Second}
 		_ = httpSrv.Serve(ln)
 	}()
 

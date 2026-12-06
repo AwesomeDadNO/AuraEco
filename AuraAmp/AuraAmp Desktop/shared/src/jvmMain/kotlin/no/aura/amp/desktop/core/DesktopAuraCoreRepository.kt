@@ -167,6 +167,7 @@ class DesktopAuraCoreRepository(
                 put("device_id", "auraamp_" + (System.currentTimeMillis() % 1000000))
                 put("name", deviceName.ifBlank { DesktopStorage.deviceName })
                 put("type", "DESKTOP")
+                put("tag", "tag:auraamp")
             }
 
             fun postClaim(base: String, path: String): Pair<Int, String> {

@@ -176,6 +176,7 @@ object AmcManager {
                 put("device_id", deviceId?.takeIf { it.isNotBlank() } ?: ("auraamp_mobile_" + (System.currentTimeMillis() % 100000)))
                 put("name", deviceName)
                 put("type", "PHONE")
+                put("tag", "tag:auraamp")
             }
 
             val conn = AuraCoreTls.openPairing(URL("$cleanUrl/api/link/claim"), twin?.pin).apply {

@@ -218,6 +218,12 @@ func run() string {
 
 	tsNode := network.NewTailscaleNode(store.Get().Tailscale, filepath.Dir(store.Path()))
 	srv.TailscaleNode = tsNode
+	if agent != nil {
+		agent.SetTailscaleStatusProvider(func() jarvis.TailscaleStatus {
+			status := tsNode.Status()
+			return jarvis.TailscaleStatus{Available: true, Running: status.Running, Hostname: status.Hostname, IP: status.IP, Error: status.Error}
+		})
+	}
 	defer tsNode.Stop()
 
 	if *discoveryPort > 0 {

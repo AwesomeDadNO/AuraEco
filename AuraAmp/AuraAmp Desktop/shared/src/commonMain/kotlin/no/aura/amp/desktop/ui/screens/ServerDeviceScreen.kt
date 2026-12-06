@@ -527,35 +527,72 @@ fun ServerDeviceScreen(
 
                 // Clean paired summary (AuraCore + paired devices)
                 if (auraCoreInfo.connected) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(8.dp))
                             .background(Color.White.copy(alpha = 0.04f))
-                            .padding(horizontal = 12.dp, vertical = 8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        Column(modifier = Modifier.weight(1f)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${t("Connected")} · ${auraCoreInfo.serverName.ifBlank { "AuraCore" }}",
+                                    color = Color.White,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                )
+                                Text(
+                                    text = "${t("Connection")}: ${if (auraCoreInfo.guardActive) "AuraGuard (TLS-pinned)" else if (auraCoreInfo.tlsPinned) "HTTPS (TLS-pinned)" else "LAN"}  •  ${auraCoreInfo.tracksCount} ${t("Songs").lowercase()}",
+                                    color = AuraColors.TextSecondary,
+                                    fontSize = 12.sp,
+                                )
+                                Text(
+                                    text = "${t("Local URL")}: ${auraCoreInfo.plainUrl.ifBlank { auraCoreInfo.baseUrl }}",
+                                    color = AuraColors.TextSecondary,
+                                    fontSize = 11.5.sp,
+                                )
+                                if (auraCoreInfo.baseUrl != auraCoreInfo.plainUrl && auraCoreInfo.baseUrl.isNotBlank()) {
+                                    Text(
+                                        text = "${t("Secure URL")}: ${auraCoreInfo.baseUrl}",
+                                        color = AuraColors.TextSecondary,
+                                        fontSize = 11.5.sp,
+                                    )
+                                }
+                            }
+                            SecondaryActionChip(label = t("Unpair"), isTvMode = isTvMode, onClick = onUnpairCore)
+                        }
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
                             Text(
-                                text = auraCoreInfo.serverName.ifBlank { "AuraCore" },
+                                text = "AuraGuard:",
                                 color = Color.White,
-                                fontSize = 13.5.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "${auraCoreInfo.baseUrl}  •  ${auraCoreInfo.tracksCount} tracks",
-                                color = AuraColors.TextSecondary,
-                                fontSize = 11.5.sp,
+                                text = when {
+                                    auraCoreInfo.guardActive -> "Beskyttet med AuraGuard (aktiv)."
+                                    auraCoreInfo.guardAvailable -> "AuraGuard klar for aktivering."
+                                    else -> "Ikke konfigurert."
+                                },
+                                color = if (auraCoreInfo.guardActive) AuraColors.Accent else AuraColors.TextSecondary,
+                                fontSize = 12.sp,
                             )
                         }
-                        SecondaryActionChip(label = t("Unpair"), isTvMode = isTvMode, onClick = onUnpairCore)
                     }
                 }
 
-                if (auraCoreInfo.guardActive) {
-                    Text("AuraGuard", color = AuraColors.Accent, fontSize = 12.sp)
-                } else if (auraCoreInfo.guardAvailable) {
+                if (!auraCoreInfo.guardActive && auraCoreInfo.guardAvailable) {
                     CompactField(
                         value = guardOffer,
                         onValueChange = { guardOffer = it.trim().take(12_000) },

@@ -158,6 +158,8 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}", s.photoLink(false))
 	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}/thumb", s.photoLink(true))
 	mux.Handle("GET /api/v1/system/status", s.requireAdmin(s.getSystemStatus))
+	mux.Handle("GET /api/v1/jarvis/reviews", s.requireAdmin(s.jarvisReviews))
+	mux.Handle("GET /api/v1/jarvis/intel", s.requireAdmin(s.jarvisIntel))
 	mux.Handle("GET /api/v1/jarvis/stream", s.requireAdmin(s.jarvisStream))
 	mux.Handle("GET /api/v1/jarvis/terminal", s.requireAdmin(s.jarvisTerminal))
 	mux.Handle("POST /api/v1/jarvis/patches/{id}", s.requireAdmin(s.jarvisPatchDecision))

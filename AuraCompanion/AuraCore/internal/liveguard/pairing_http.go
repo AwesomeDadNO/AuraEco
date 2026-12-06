@@ -80,7 +80,7 @@ func StartPairingHTTPS(ctx context.Context, address, directory string, endpoint 
 	pair := &PairingHTTPS{Addr: socket.Addr(), endpoint: endpoint, server: identity.Leaf, issuer: authority.Leaf, signer: signer, deviceExists: deviceExists}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /pair", pair.claim)
-	host := &http.Server{Handler: mux, TLSConfig: config, ConnState: pair.observeConnection, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
+	host := &http.Server{Handler: mux, TLSConfig: config, ConnState: pair.observeConnection, ReadHeaderTimeout: 10 * time.Second, ReadTimeout: 10 * time.Second, WriteTimeout: 10 * time.Second, MaxHeaderBytes: 8 << 10}
 	pair.host = host
 	go func() {
 		stop := context.AfterFunc(ctx, func() { _ = host.Close() })

@@ -3,6 +3,8 @@ package jarvis
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"go/ast"
@@ -218,13 +220,14 @@ func isolatedCommand(ctx context.Context, area, program string, args ...string) 
 			return nil, err
 		}
 		policy := "(version 1)(allow default)(deny network*)(allow network-bind network-inbound (local ip \"localhost:*\"))(allow network-outbound (remote ip \"localhost:*\"))(deny file-write*)(allow file-write* (subpath " + strconv.Quote(area) + ") (literal \"/dev/null\"))"
-		return exec.CommandContext(ctx, launcher, append([]string{"-p", policy, executable}, args...)...), nil
+		wrapped := append([]string{"/bin/sh", "-c", "ulimit -t 180 && ulimit -f 1048576 && exec \"$@\"", "jarvis-limits", executable}, args...)
+		return exec.CommandContext(ctx, launcher, append([]string{"-p", policy}, wrapped...)...), nil
 	case "linux":
 		launcher, err := exec.LookPath("bwrap")
 		if err != nil {
 			return nil, errors.New("offline test isolation requires bubblewrap")
 		}
-		flags := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", area, area, "--", executable}
+		flags := []string{"--unshare-all", "--die-with-parent", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--bind", area, area, "--", "/bin/sh", "-c", "ulimit -t 180 && ulimit -f 1048576 && exec \"$@\"", "jarvis-limits", executable}
 		return exec.CommandContext(ctx, launcher, append(flags, args...)...), nil
 	default:
 		return nil, errors.New("offline test isolation is unavailable on this platform")
@@ -234,27 +237,89 @@ func isolatedCommand(ctx context.Context, area, program string, args ...string) 
 func (a *Agent) review(ctx context.Context) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, 4*time.Minute)
 	defer cancel()
-	edits, hints, count, err := indexSource(ctx, a.root)
+	started := time.Now()
+	index, err := buildIndex(ctx, a.root)
 	if err != nil {
 		return "", err
 	}
-	report := []string{fmt.Sprintf("Indexed %d Go source files. Found %d files with HTTP servers missing a header read timeout.", count, len(edits))}
-	report = append(report, hints...)
-	if len(edits) > 0 {
-		queued, err := a.validateEdits(ctx, edits)
-		if err != nil {
-			return "", fmt.Errorf("%s Patch validation stopped: %w", strings.Join(report, "\n"), err)
-		}
-		report = append(report, fmt.Sprintf("Validated %d patch(es). Queued %d new proposal(s).", len(edits), queued))
-	}
-	if _, err := a.memory.ExecContext(ctx, "INSERT INTO jarvis_audit_log(event) VALUES(?)", "Local source audit completed."); err != nil {
+	previousID, previousIndex, hasPrevious, err := a.memory.latestReviewIndex(ctx)
+	if err != nil {
 		return "", err
+	}
+	observedAt := started.UTC().Format(time.RFC3339Nano)
+	for i := range index.Evidence {
+		index.Evidence[i].ObservedAt = observedAt
+	}
+	id, err := a.memory.saveReview(ctx, started, a.model.model, index, "read-only deterministic checks completed; no tests required")
+	if err != nil {
+		return "", err
+	}
+	for _, finding := range index.Evidence {
+		if finding.ExceptionReason == "" {
+			continue
+		}
+		event := fmt.Sprintf("Accepted scanner exception %s:%d %s: %s", finding.Source, finding.Line, finding.Subject, finding.ExceptionReason)
+		if _, err := a.memory.ExecContext(ctx, "INSERT INTO jarvis_audit_log(event) SELECT ? WHERE NOT EXISTS (SELECT 1 FROM jarvis_audit_log WHERE event=?)", event, event); err != nil {
+			return "", err
+		}
 	}
 	now := time.Now()
 	a.mu.Lock()
 	a.state.LastAudit = &now
+	a.state.LastReviewID = id
+	a.state.IndexedFiles = len(index.Files)
+	a.state.IndexedSymbols = len(index.Symbols)
 	a.mu.Unlock()
-	return strings.Join(report, "\n"), nil
+	exceptions := 0
+	for _, finding := range index.Evidence {
+		if finding.ExceptionReason != "" {
+			exceptions++
+		}
+	}
+	summary := fmt.Sprintf("Indexed %d local files, %d Go symbols, %d configuration entries, %d module tags, and %d network endpoints. Review #%d stored with source hashes and deterministic findings; %d accepted exceptions recorded in the audit log.", len(index.Files), len(index.Symbols), len(index.Configs), len(index.ModuleTags), len(index.NetworkEndpoints), id, exceptions)
+	if hasPrevious {
+		delta := reviewFileDelta(index.Files, previousIndex.Files)
+		summary += fmt.Sprintf(" Compared with review #%d: %d added, %d changed, %d removed.", previousID, len(delta.AddedFiles), len(delta.ChangedFiles), len(delta.RemovedFiles))
+	} else {
+		summary += " This is the initial review baseline."
+	}
+	if len(index.Evidence) == 0 {
+		return summary + " No configured checks reported findings.", nil
+	}
+	var report strings.Builder
+	report.WriteString(summary)
+	limit := len(index.Evidence)
+	if limit > 20 {
+		limit = 20
+	}
+	for _, finding := range index.Evidence[:limit] {
+		fmt.Fprintf(&report, "\n%s:%d %s [%s/%s, confidence %.2f] %s", finding.Source, finding.Line, finding.Subject, finding.Classification, finding.Severity, finding.Confidence, finding.Finding)
+	}
+	if len(index.Evidence) > limit {
+		fmt.Fprintf(&report, "\n%d additional findings are stored in the review record.", len(index.Evidence)-limit)
+	}
+	return report.String(), nil
+}
+
+type limitedOutput struct {
+	buffer bytes.Buffer
+}
+
+func (output *limitedOutput) Write(data []byte) (int, error) {
+	const maximum = 64 << 10
+	remaining := maximum - output.buffer.Len()
+	if remaining > 0 {
+		if len(data) > remaining {
+			_, _ = output.buffer.Write(data[:remaining])
+		} else {
+			_, _ = output.buffer.Write(data)
+		}
+	}
+	return len(data), nil
+}
+
+func (output *limitedOutput) String() string {
+	return output.buffer.String()
 }
 
 func (a *Agent) validateEdits(ctx context.Context, edits []sourceEdit) (int64, error) {
@@ -299,7 +364,8 @@ func (a *Agent) validateEdits(ctx context.Context, edits []sourceEdit) (int64, e
 		if !slices.Contains(packages, pkg) {
 			packages = append(packages, pkg)
 		}
-		proposals = append(proposals, Patch{Path: edit.path, Diff: diff, Explanation: "Bound HTTP header read time to five seconds to limit resource use from slow clients."})
+		digest := sha256.Sum256(edit.before)
+		proposals = append(proposals, Patch{Path: edit.path, Diff: diff, SourceHash: hex.EncodeToString(digest[:]), Explanation: "Bound HTTP header read time to five seconds to limit resource use from slow clients."})
 	}
 	args := append([]string{"test", "-timeout=90s"}, packages...)
 	cmd, err := isolatedCommand(ctx, area, "go", args...)
@@ -310,10 +376,14 @@ func (a *Agent) validateEdits(ctx context.Context, edits []sourceEdit) (int64, e
 	cmd.Env = []string{
 		"PATH=" + os.Getenv("PATH"), "HOME=" + area, "TMPDIR=" + filepath.Join(area, "tmp"),
 		"GOCACHE=" + filepath.Join(area, "cache"), "GOMODCACHE=" + moduleCache(),
-		"GOFLAGS=-mod=readonly", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOENV=off", "GIT_CONFIG_NOSYSTEM=1",
+		"GOFLAGS=-mod=readonly -p=2", "GOMAXPROCS=2", "GOMEMLIMIT=768MiB", "GOPROXY=off", "GOSUMDB=off", "GOTOOLCHAIN=local", "GOWORK=off", "GOENV=off", "GIT_CONFIG_NOSYSTEM=1",
 	}
-	if err := cmd.Run(); err != nil {
-		return 0, fmt.Errorf("isolated local tests did not pass: %w", err)
+	var output limitedOutput
+	cmd.Stdout = &output
+	cmd.Stderr = &output
+	err = cmd.Run()
+	if err != nil {
+		return 0, fmt.Errorf("isolated local tests did not pass: %w: %s", err, strings.TrimSpace(output.String()))
 	}
 	tx, err := a.memory.BeginTx(ctx, nil)
 	if err != nil {
@@ -322,8 +392,8 @@ func (a *Agent) validateEdits(ctx context.Context, edits []sourceEdit) (int64, e
 	defer tx.Rollback()
 	var count int64
 	for _, patch := range proposals {
-		result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO jarvis_patches(path,explanation,diff,tests) VALUES(?,?,?,?)",
-			patch.Path, patch.Explanation, patch.Diff, "Passed: go "+strings.Join(args, " "))
+		result, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO jarvis_patches(path,explanation,diff,tests,source_hash) VALUES(?,?,?,?,?)",
+			patch.Path, patch.Explanation, patch.Diff, "Passed: go "+strings.Join(args, " "), patch.SourceHash)
 		if err != nil {
 			return 0, err
 		}
