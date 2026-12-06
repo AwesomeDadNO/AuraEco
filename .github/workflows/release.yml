@@ -1,0 +1,3 @@
+cd "/Users/awesomedad/Documents/GitHub/AuraSystems "
+mkdir -p .github/workflows
+pbpaste > .github/workflows/release.yml
