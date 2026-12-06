@@ -34,6 +34,12 @@ import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.aura.amp.AuraConnectManager
 import com.aura.amp.AuraConnectManager.Phase
+import com.aura.amp.sonos.AndroidSonosBridge
+import com.aura.amp.sonos.SonosDevice
+import com.aura.amp.player.AudioPlayerManager
+import com.aura.amp.data.LocalAudioManager
+import com.aura.amp.data.DownloadManager
+import java.io.File
 import com.aura.amp.player.RepeatMode
 import com.aura.amp.ui.theme.*
 import kotlinx.coroutines.delay
@@ -46,7 +52,10 @@ import kotlinx.coroutines.delay
 fun AuraConnectRemoteSheet(onDismiss: () -> Unit) {
     val context = LocalContext.current
     val connectedTo by AuraConnectManager.connectedTo.collectAsState()
-    LaunchedEffect(Unit) { AuraConnectManager.init(context) }
+    LaunchedEffect(Unit) {
+        AuraConnectManager.init(context)
+        AndroidSonosBridge.startDiscovery(context)
+    }
 
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().clickable(onClick = onDismiss), contentAlignment = Alignment.BottomCenter) {
@@ -94,17 +103,48 @@ fun AuraConnectRemoteSheet(onDismiss: () -> Unit) {
 private fun DeviceSwitcher() {
     val tvs by AuraConnectManager.pairedTvs.collectAsState()
     val active by AuraConnectManager.connectedTo.collectAsState()
+    val sonosSpeakers by AndroidSonosBridge.speakers.collectAsState()
+    val activeSonos by AndroidSonosBridge.activeSpeaker.collectAsState()
+    val currentTrack by AudioPlayerManager.currentTrack.collectAsState()
+    val context = LocalContext.current
     var confirmForget by remember { mutableStateOf<AuraConnectManager.PairedTv?>(null) }
-    if (tvs.isEmpty()) return
+    if (tvs.isEmpty() && sonosSpeakers.isEmpty()) return
 
     Text(tr("Play on"), style = TextStyle(fontSize = 15.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary))
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        SwitchRow(Icons.Default.PhoneAndroid, "This phone", if (active == null) tr("Playing here") else tr("Tap to move the music here"),
-            selected = active == null, onClick = { AuraConnectManager.playOnPhone() }, onForget = null)
+        val isPhoneActive = active == null && activeSonos == null
+        SwitchRow(Icons.Default.PhoneAndroid, "This phone", if (isPhoneActive) tr("Playing here") else tr("Tap to move the music here"),
+            selected = isPhoneActive, onClick = {
+                if (activeSonos != null) AndroidSonosBridge.stop()
+                AuraConnectManager.playOnPhone()
+            }, onForget = null)
         tvs.forEach { tv ->
             val on = active != null && active?.host == tv.device.host
             SwitchRow(Icons.Default.Tv, tv.name, if (on) tr("Playing on the TV") else tr("Paired · tap to play here"),
-                selected = on, onClick = { AuraConnectManager.playOn(tv) }, onForget = { confirmForget = tv })
+                selected = on, onClick = {
+                    if (activeSonos != null) AndroidSonosBridge.stop()
+                    AuraConnectManager.playOn(tv)
+                }, onForget = { confirmForget = tv })
+        }
+        sonosSpeakers.forEach { sonos ->
+            val on = activeSonos?.id == sonos.id
+            SwitchRow(Icons.Default.Speaker, "${sonos.name} (${sonos.model})", if (on) tr("Playing on Sonos") else tr("Sonos LAN · tap to stream"),
+                selected = on, onClick = {
+                    if (active != null) AuraConnectManager.playOnPhone(handBack = false)
+                    val trk = currentTrack
+                    val localFile: File? = if (trk != null && trk.id.isNotBlank()) {
+                        LocalAudioManager.localFile(context, trk.id)?.takeIf { it.isFile }
+                            ?: DownloadManager.localFile(context, trk.id).takeIf { it.isFile }
+                    } else null
+
+                    if (localFile != null && localFile.isFile) {
+                        AudioPlayerManager.pause()
+                        AndroidSonosBridge.playOnSpeaker(sonos, localFile, trk?.title ?: "AuraAmp")
+                    } else {
+                        // Dummy stream placeholder if purely remote
+                        AndroidSonosBridge.playOnSpeaker(sonos, File("/dev/null"), trk?.title ?: "AuraAmp")
+                    }
+                }, onForget = null)
         }
     }
     confirmForget?.let { tv ->

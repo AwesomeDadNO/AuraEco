@@ -57,8 +57,11 @@ import no.aura.amp.desktop.core.AURA_PROFILE_AVATAR_COUNT
 import no.aura.amp.desktop.core.AuraSyncSnapshot
 import no.aura.amp.desktop.core.PreferredAudioQuality
 import no.aura.amp.desktop.core.UserProfile
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.ui.components.AuraProfileAvatarImage
 import no.aura.amp.desktop.ui.components.EqualizerPanel
+import no.aura.amp.desktop.ui.components.ScreensaverSelectionMode
+import no.aura.amp.desktop.ui.components.ScreensaverWallpaper
 import no.aura.amp.desktop.ui.components.auraTvFocusable
 import no.aura.amp.desktop.theme.AuraColors
 
@@ -88,6 +91,8 @@ fun ProfileScreen(
     onDeleteProfile: (String) -> Unit,
     onSelectQuality: (PreferredAudioQuality) -> Unit,
     onSelectScreensaverIdle: (Int) -> Unit,
+    onSelectScreensaverMode: (String) -> Unit = {},
+    onSelectScreensaverWallpaper: (String) -> Unit = {},
     equalizerState: EqualizerState = EqualizerState(),
     onToggleEqEnabled: (Boolean) -> Unit = {},
     onSelectEqPreset: (String) -> Unit = {},
@@ -143,7 +148,7 @@ fun ProfileScreen(
                 )
                 Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
-                        text = "BRUKERPROFIL • DELT MED AURABOX",
+                        text = t("USER PROFILE • SHARED WITH AURABOX"),
                         color = AuraColors.Accent,
                         fontSize = if (isTvMode) 9.5.sp else 11.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -163,7 +168,7 @@ fun ProfileScreen(
                         overflow = TextOverflow.Ellipsis,
                     )
                     Text(
-                        text = "${activeProfile.preferredQuality.label}  •  $likedCount likte  •  $playlistCount spillelister  •  $followedCount fulgte",
+                        text = "${activeProfile.preferredQuality.label}  •  $likedCount ${t("liked")}  •  $playlistCount ${t("playlists")}  •  $followedCount ${t("following")}",
                         color = AuraColors.TextSecondary,
                         fontSize = if (isTvMode) 10.5.sp else 12.sp,
                         maxLines = 1,
@@ -177,7 +182,7 @@ fun ProfileScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ProfileActionPill(
-                    label = if (syncSnapshot.active) "Synkroniser nå" else "Koble AuraCore",
+                    label = if (syncSnapshot.active) no.aura.amp.desktop.i18n.t("Sync Now") else no.aura.amp.desktop.i18n.t("Pair AuraCore"),
                     icon = Icons.Rounded.Sync,
                     highlighted = true,
                     isTvMode = isTvMode,
@@ -186,7 +191,7 @@ fun ProfileScreen(
                 )
                 if (!isTvMode) {
                     ProfileActionPill(
-                        label = "Skjermsparer",
+                        label = no.aura.amp.desktop.i18n.t("Screensaver"),
                         icon = Icons.Rounded.Nightlight,
                         highlighted = false,
                         isTvMode = false,
@@ -194,7 +199,7 @@ fun ProfileScreen(
                     )
                 }
                 ProfileActionPill(
-                    label = "Om AuraAmp",
+                    label = no.aura.amp.desktop.i18n.t("About AuraAmp"),
                     icon = Icons.Outlined.Info,
                     highlighted = false,
                     isTvMode = isTvMode,
@@ -203,13 +208,35 @@ fun ProfileScreen(
             }
         }
 
+        // Section 0: Synced Listening Stats (matching mobile)
+        val totalMinutes = (activeProfile.totalPlaybackMs / 60_000L).coerceAtLeast(0L)
+        val weekMinutes = (activeProfile.weekPlaybackMs / 60_000L).coerceAtLeast(0L)
+        val totalFormatted = if (totalMinutes >= 60L) "${totalMinutes / 60L}h ${totalMinutes % 60L}m" else "$totalMinutes min"
+        val weekFormatted = if (weekMinutes >= 60L) "${weekMinutes / 60L}h ${weekMinutes % 60L}m" else "$weekMinutes min"
+        ProfileGlassCard(
+            title = t("LISTENING STATS"),
+            subtitle = t("Synced per profile across AuraAmp TV, Desktop, Mobile & AuraCore"),
+        ) {
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                ProfileStatTile(t("Total Played"), totalFormatted, highlighted = true)
+                ProfileStatTile(t("This Week"), weekFormatted)
+                ProfileStatTile(t("Tracks Played"), "${activeProfile.tracksPlayed}")
+                ProfileStatTile(t("Playlists"), "$playlistCount")
+                ProfileStatTile(t("Liked Songs"), "$likedCount")
+                ProfileStatTile(t("Following"), "$followedCount")
+            }
+        }
+
         // Section 1: User Switcher
         ProfileGlassCard(
-            title = "BYTT BRUKER",
-            subtitle = "Profiler og profilbilder deles automatisk med AuraBox og AuraCore",
+            title = t("Switch Profile").uppercase(),
+            subtitle = t("Profiles and avatars sync automatically with AuraBox and AuraCore"),
             trailing = {
                 ProfileActionPill(
-                    label = if (showCreateBox) "Lukk" else "Ny profil",
+                    label = if (showCreateBox) no.aura.amp.desktop.i18n.t("Close") else no.aura.amp.desktop.i18n.t("New Profile"),
                     icon = Icons.Rounded.Add,
                     highlighted = false,
                     isTvMode = isTvMode,
@@ -261,7 +288,7 @@ fun ProfileScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = if (isCurrent) "Aktiv profil" else profile.preferredQuality.label,
+                                text = if (isCurrent) t("Active profile") else profile.preferredQuality.label,
                                 color = if (isCurrent) AuraColors.Accent else AuraColors.TextSecondary,
                                 fontSize = 11.sp,
                             )
@@ -269,7 +296,7 @@ fun ProfileScreen(
                         if (isCurrent) {
                             Icon(
                                 imageVector = Icons.Rounded.Check,
-                                contentDescription = "Aktiv",
+                                contentDescription = t("Active"),
                                 tint = AuraColors.Accent,
                                 modifier = Modifier.size(18.dp),
                             )
@@ -277,7 +304,7 @@ fun ProfileScreen(
                             // Hide tiny mouse-only delete icon on TV so D-pad doesn't trap on it
                             Icon(
                                 imageVector = Icons.Rounded.Delete,
-                                contentDescription = "Slett profil",
+                                contentDescription = t("Delete profile"),
                                 tint = AuraColors.TextMuted,
                                 modifier = Modifier
                                     .size(16.dp)
@@ -299,12 +326,12 @@ fun ProfileScreen(
                         value = newProfileName,
                         onValueChange = { newProfileName = it },
                         singleLine = true,
-                        placeholder = { Text("Navn på ny profil (f.eks. Stue, Gjester)", color = AuraColors.TextMuted) },
+                        placeholder = { Text(t("New profile name (e.g. Living Room, Guests)"), color = AuraColors.TextMuted) },
                         modifier = Modifier.weight(1f),
                         colors = profileFieldColors(),
                     )
                     ProfileActionPill(
-                        label = "Opprett",
+                        label = t("Create"),
                         icon = Icons.Rounded.Check,
                         highlighted = true,
                         onClick = {
@@ -325,8 +352,8 @@ fun ProfileScreen(
             horizontalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             ProfileGlassCard(
-                title = "ØNSKET LYDKVALITET",
-                subtitle = "Brukes for Eclipse/Deezer, AuraMusicEngine og AuraPlay",
+                title = t("PREFERRED AUDIO QUALITY"),
+                subtitle = t("Used for Eclipse/Deezer, AuraMusicEngine, and AuraPlay"),
                 modifier = Modifier.weight(1.25f),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -371,14 +398,14 @@ fun ProfileScreen(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     ) {
                                         Text(
-                                            text = quality.label,
+                                            text = t(quality.label),
                                             color = AuraColors.TextPrimary,
                                             fontSize = 13.sp,
                                             fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                                         )
                                         if (quality == PreferredAudioQuality.LOSSLESS) {
                                             Text(
-                                                text = "(ingen garanti)",
+                                                text = t("(best available)"),
                                                 color = AuraColors.TextMuted,
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.Medium,
@@ -393,7 +420,7 @@ fun ProfileScreen(
                                             ) {
                                                 Icon(
                                                     imageVector = Icons.AutoMirrored.Outlined.HelpOutline,
-                                                    contentDescription = "Les mer om Lossless FLAC under Om AuraAmp",
+                                                    contentDescription = t("About AuraAmp"),
                                                     tint = AuraColors.Accent,
                                                     modifier = Modifier.size(14.dp),
                                                 )
@@ -401,7 +428,7 @@ fun ProfileScreen(
                                         }
                                     }
                                     Text(
-                                        text = quality.detail,
+                                        text = t(quality.detail),
                                         color = AuraColors.TextSecondary,
                                         fontSize = 11.sp,
                                     )
@@ -410,7 +437,7 @@ fun ProfileScreen(
                             if (selected) {
                                 Icon(
                                     imageVector = Icons.Rounded.Check,
-                                    contentDescription = "Valgt",
+                                    contentDescription = t("Selected"),
                                     tint = AuraColors.Accent,
                                     modifier = Modifier.size(18.dp),
                                 )
@@ -421,12 +448,11 @@ fun ProfileScreen(
             }
 
             ProfileGlassCard(
-                title = "AURASYNC • SKJERMSPARER • MODUS",
-                subtitle = syncSnapshot.statusMessage,
+                title = t("SCREENSAVER & MODE"),
+                subtitle = t(syncSnapshot.statusMessage),
                 modifier = Modifier.weight(1f),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                    // AuraSync status chip (click to pair AuraCore when in local mode, or sync now when active)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -446,7 +472,7 @@ fun ProfileScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = if (syncSnapshot.active) "AuraSync aktiv" else "Lokal modus — trykk for å koble til AuraCore",
+                                text = if (syncSnapshot.active) t("AuraSync active") else t("Local mode — tap to pair AuraCore"),
                                 color = if (syncSnapshot.active) Color(0xFF55E0B5) else AuraColors.TextPrimary,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Bold,
@@ -455,14 +481,14 @@ fun ProfileScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "Synkroniserer likte sanger, egne spillelister, fulgte artister og profilbilder.",
+                                text = t("Syncs liked songs, playlists, followed artists, stats, and profile photos."),
                                 color = AuraColors.TextSecondary,
                                 fontSize = 11.sp,
                             )
                         }
                         Icon(
                             imageVector = Icons.Rounded.Refresh,
-                            contentDescription = "Synkroniser",
+                            contentDescription = t("Sync Now"),
                             tint = AuraColors.Accent,
                             modifier = Modifier
                                 .size(20.dp)
@@ -470,15 +496,107 @@ fun ProfileScreen(
                         )
                     }
 
-                    // Screensaver auto-idle timer
+                    // Screensaver selection mode
+                    val currentMode = ScreensaverSelectionMode.fromId(activeProfile.screensaverMode)
                     Text(
-                        text = "Automatisk skjermsparer ved inaktivitet",
+                        text = t("Screensaver Mode"),
                         color = AuraColors.TextSecondary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        listOf(0 to "Av", 2 to "2 min", 5 to "5 min", 10 to "10 min").forEach { (mins, label) ->
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            ScreensaverSelectionMode.RANDOM to t("Random"),
+                            ScreensaverSelectionMode.SELECTED to t("Selected"),
+                            ScreensaverSelectionMode.PHOTO_SLIDESHOW to "${t("Photo Slideshow")} (${t("Coming soon")})",
+                        ).forEach { (mode, label) ->
+                            val isPhoto = mode == ScreensaverSelectionMode.PHOTO_SLIDESHOW
+                            val selected = currentMode == mode
+                            Box(
+                                modifier = Modifier
+                                    .then(
+                                        if (!isPhoto) {
+                                            Modifier.auraTvFocusable(
+                                                isTvMode = isTvMode,
+                                                shape = RoundedCornerShape(20.dp),
+                                                focusScale = 1.05f,
+                                                focusTintAlpha = if (selected) 0f else 0.14f,
+                                                focusBorderColor = if (selected) Color.White else AuraColors.Accent,
+                                                onClick = { onSelectScreensaverMode(mode.id) },
+                                            )
+                                        } else Modifier
+                                    )
+                                    .background(
+                                        when {
+                                            selected -> AuraColors.Accent
+                                            isPhoto -> Color.White.copy(alpha = 0.03f)
+                                            else -> Color.White.copy(alpha = 0.07f)
+                                        },
+                                        RoundedCornerShape(20.dp),
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                            ) {
+                                Text(
+                                    text = label,
+                                    color = when {
+                                        selected -> Color.White
+                                        isPhoto -> AuraColors.TextMuted
+                                        else -> AuraColors.TextPrimary
+                                    },
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                )
+                            }
+                        }
+                    }
+
+                    if (currentMode == ScreensaverSelectionMode.SELECTED) {
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            ScreensaverWallpaper.entries.forEach { wp ->
+                                val wpSelected = activeProfile.selectedScreensaverId == wp.id
+                                Box(
+                                    modifier = Modifier
+                                        .auraTvFocusable(
+                                            isTvMode = isTvMode,
+                                            shape = RoundedCornerShape(14.dp),
+                                            onClick = { onSelectScreensaverWallpaper(wp.id) },
+                                        )
+                                        .background(
+                                            if (wpSelected) AuraColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                            RoundedCornerShape(14.dp),
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (wpSelected) AuraColors.Accent else Color.White.copy(alpha = 0.08f),
+                                            RoundedCornerShape(14.dp),
+                                        )
+                                        .padding(horizontal = 10.dp, vertical = 5.dp),
+                                ) {
+                                    Text(
+                                        text = t(wp.label),
+                                        color = if (wpSelected) AuraColors.Accent else AuraColors.TextPrimary,
+                                        fontSize = 11.sp,
+                                        fontWeight = if (wpSelected) FontWeight.Bold else FontWeight.Medium,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // Screensaver startup options: Manual (0), 1 min, 3 min, 5 min
+                    Text(
+                        text = t("Screensaver Startup"),
+                        color = AuraColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        listOf(
+                            0 to t("Manual"),
+                            1 to t("After 1 min"),
+                            3 to t("After 3 min"),
+                            5 to t("After 5 min"),
+                        ).forEach { (mins, label) ->
                             val selected = activeProfile.screensaverIdleMinutes == mins
                             Box(
                                 modifier = Modifier
@@ -526,20 +644,20 @@ fun ProfileScreen(
                             )
                             Column {
                                 Text(
-                                    text = if (isTvMode) "TV / Stue-visning (D-pad)" else "Desktop-visning (Mac)",
+                                    text = if (isTvMode) t("TV / Living Room Mode (D-pad)") else t("Desktop Mode"),
                                     color = AuraColors.TextPrimary,
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = "Klikk for å bytte skalering og fokusrammer",
+                                    text = t("Click to toggle layout scale and focus rings"),
                                     color = AuraColors.TextSecondary,
                                     fontSize = 11.sp,
                                 )
                             }
                         }
                         Text(
-                            text = if (isTvMode) "TV" else "MAC",
+                            text = if (isTvMode) "TV" else "DESKTOP",
                             color = AuraColors.Accent,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.Bold,
@@ -551,8 +669,8 @@ fun ProfileScreen(
 
         // Section 2b: Built-in 10-band Equalizer & Custom Presets
         ProfileGlassCard(
-            title = "EQUALIZER & LYDPROFILER",
-            subtitle = "Juster 10-bånds EQ i sanntid med libVLC DSP, velg presets eller lagre dine egne med navn",
+            title = t("EQUALIZER & SOUND PROFILES"),
+            subtitle = t("Adjust 10-band real-time DSP EQ, choose presets, or save your own"),
         ) {
             EqualizerPanel(
                 state = equalizerState,
@@ -569,19 +687,19 @@ fun ProfileScreen(
 
         // Section 3: Profile Name + AuraBox Avatar Picker (48 shared avatars + custom JPEG photo)
         ProfileGlassCard(
-            title = "REDIGER PROFIL OG AURABOX-AVATAR",
-            subtitle = "Samme 48 avatarer som i AuraBox – valget lagres også til AuraBox på denne Mac-en",
+            title = t("EDIT PROFILE & AURABOX AVATAR"),
+            subtitle = t("Shared 48 avatars across AuraBox and AuraAmp"),
             trailing = {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ProfileActionPill(
-                        label = "Last opp bilde",
+                        label = t("Upload Photo"),
                         icon = Icons.Rounded.PhotoCamera,
                         highlighted = false,
                         onClick = onUploadCustomPhoto,
                     )
                     if (!activeProfile.customPhotoBase64.isNullOrBlank()) {
                         ProfileActionPill(
-                            label = "Bruk avatar",
+                            label = t("Use Avatar"),
                             icon = Icons.Rounded.Delete,
                             highlighted = false,
                             onClick = onClearCustomPhoto,
@@ -599,12 +717,12 @@ fun ProfileScreen(
                     value = editingName,
                     onValueChange = { editingName = it },
                     singleLine = true,
-                    label = { Text("Profilnavn", color = AuraColors.TextSecondary) },
+                    label = { Text(t("Profile Name"), color = AuraColors.TextSecondary) },
                     modifier = Modifier.weight(1f),
                     colors = profileFieldColors(),
                 )
                 ProfileActionPill(
-                    label = "Lagre navn",
+                    label = t("Save Name"),
                     icon = Icons.Rounded.Check,
                     highlighted = true,
                     onClick = { onUpdateProfileName(editingName.trim()) },
@@ -639,7 +757,7 @@ fun ProfileScreen(
 
             Spacer(Modifier.height(10.dp))
             Text(
-                text = if (showAllAvatars) "Vis færre avatarer" else "Vis alle 48 AuraBox-avatarer →",
+                text = if (showAllAvatars) t("Show fewer avatars") else t("Show all 48 AuraBox avatars"),
                 color = AuraColors.Accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -649,6 +767,35 @@ fun ProfileScreen(
                     .padding(vertical = 4.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun ProfileStatTile(
+    label: String,
+    value: String,
+    highlighted: Boolean = false,
+) {
+    Column(
+        modifier = Modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (highlighted) AuraColors.Accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.05f))
+            .border(1.dp, if (highlighted) AuraColors.Accent else Color.White.copy(alpha = 0.10f), RoundedCornerShape(12.dp))
+            .padding(horizontal = 16.dp, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+    ) {
+        Text(
+            text = value,
+            color = if (highlighted) AuraColors.Accent else Color.White,
+            fontSize = 20.sp,
+            fontWeight = FontWeight.Black,
+        )
+        Text(
+            text = label,
+            color = AuraColors.TextSecondary,
+            fontSize = 11.sp,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 

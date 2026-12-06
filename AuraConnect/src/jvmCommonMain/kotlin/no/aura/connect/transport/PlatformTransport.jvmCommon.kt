@@ -88,21 +88,70 @@ class KtorJvmNodeTransport : NodeTransport {
 
     private var server: EmbeddedServer<CIOApplicationEngine, CIOApplicationEngine.Configuration>? = null
 
+    @Volatile
+    var boundPort: Int = 0
+        private set
+
+    override val actualPort: Int get() = boundPort
+
+    private fun pickAvailablePort(preferredPort: Int): Int {
+        val candidates = if (preferredPort > 0) {
+            (preferredPort..(preferredPort + 32)).toList() + 0
+        } else {
+            listOf(0)
+        }
+        for (candidate in candidates) {
+            val picked = runCatching {
+                java.net.ServerSocket().use { sock ->
+                    sock.reuseAddress = true
+                    sock.bind(java.net.InetSocketAddress(candidate))
+                    sock.localPort
+                }
+            }.getOrNull()
+            if (picked != null && picked > 0) return picked
+        }
+        return preferredPort
+    }
+
     override suspend fun startServer(
         port: Int,
         localDeviceId: String,
         pairingEngine: PairingEngine,
         resolvePeerKey: (peerId: String) -> String?,
         onChannelAccepted: suspend (EncryptedChannel) -> Unit,
+        onPairingRequested: (PairingPromptRequest, String?) -> PairingPromptResponse,
     ) {
         if (server != null) return
-        val embedded = embeddedServer(ServerCIO, host = "0.0.0.0", port = port) {
+        val chosenPort = pickAvailablePort(port)
+        boundPort = chosenPort
+        val embedded = embeddedServer(ServerCIO, host = "0.0.0.0", port = chosenPort) {
             install(ServerWebSockets) {
                 pingPeriod = 20.seconds
                 timeout = 45.seconds
                 maxFrameSize = 4L * 1024L * 1024L
             }
             routing {
+                post("/auraconnect/pair/request") {
+                    val body = call.receiveText()
+                    val req = runCatching { AuraJson.decodeFromString<PairingPromptRequest>(body) }.getOrNull()
+                    if (req == null) {
+                        call.respondText(
+                            text = """{"ok":false,"error":"invalid pairing prompt payload"}""",
+                            contentType = ContentType.Application.Json,
+                            status = HttpStatusCode.BadRequest,
+                        )
+                        return@post
+                    }
+                    val remoteHost = call.request.local.remoteAddress.takeIf { it.isNotBlank() }
+                    val resp = onPairingRequested(req, remoteHost)
+                    val status = if (resp.ok) HttpStatusCode.OK else HttpStatusCode.Conflict
+                    call.respondText(
+                        text = AuraJson.encodeToString(resp),
+                        contentType = ContentType.Application.Json,
+                        status = status,
+                    )
+                }
+
                 post("/auraconnect/pair/init") {
                     val body = call.receiveText()
                     val req = runCatching { AuraJson.decodeFromString<PairingInitRequest>(body) }.getOrNull()
@@ -114,7 +163,15 @@ class KtorJvmNodeTransport : NodeTransport {
                         )
                         return@post
                     }
-                    pairingEngine.handleInit(req).fold(
+                    val remoteHost = call.request.local.remoteAddress.takeIf { it.isNotBlank() }
+                    val clientEp = remoteHost?.let { h ->
+                        NodeEndpoint(
+                            host = h.removePrefix("::ffff:").substringBefore('%'),
+                            port = NodeEndpoint.DEFAULT_PORT,
+                            isTailscale = DiscoveryProvider.isTailscaleHost(h),
+                        )
+                    }
+                    pairingEngine.handleInit(req, clientEndpoint = clientEp).fold(
                         onSuccess = { challenge ->
                             call.respondText(
                                 text = AuraJson.encodeToString(challenge),
@@ -188,6 +245,11 @@ class KtorJvmNodeTransport : NodeTransport {
         embedded.start(wait = false)
         server = embedded
     }
+
+    override suspend fun pairPrompt(
+        endpoint: NodeEndpoint,
+        request: PairingPromptRequest,
+    ): Result<PairingPromptResponse> = ktorPairPrompt(httpClient, endpoint, request)
 
     override suspend fun pairInit(
         endpoint: NodeEndpoint,

@@ -71,6 +71,7 @@ interface AudioEngine {
     fun toggleShuffle()
     fun setVolume(volume: Float) = Unit
     fun toggleMute() = Unit
+    fun setMute(muted: Boolean) = Unit
     fun applyEqualizer(enabled: Boolean, preampDb: Float, bandGainsDb: List<Float>) = Unit
     fun release()
 }
@@ -227,6 +228,10 @@ class StaticAudioEngine(
         val clamped = volume.coerceIn(0f, 1f)
         _volume.value = clamped
         if (clamped > 0f) _isMuted.value = false
+    }
+
+    override fun setMute(muted: Boolean) {
+        _isMuted.value = muted
     }
 
     override fun toggleMute() {

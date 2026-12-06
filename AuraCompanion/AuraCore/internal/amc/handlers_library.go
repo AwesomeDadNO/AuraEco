@@ -12,6 +12,7 @@ import (
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/amc/library"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/liveguard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/signurl"
 )
 
@@ -37,24 +38,32 @@ type artistJSON struct {
 }
 
 type views struct {
-	ix   *library.Index
-	sign *signurl.Signer
+	ix      *library.Index
+	sign    *signurl.Signer
+	guarded bool
 }
 
 func (s *Service) views(r *http.Request, ix *library.Index) views {
 	dev := s.deviceFrom(r)
-	return views{ix: ix, sign: signurl.For(s.store, dev.ID)}
+	return views{ix: ix, sign: signurl.For(s.store, dev.ID), guarded: liveguard.DeviceOnly(r.Context())}
+}
+
+func (v views) link(path string) string {
+	if v.guarded {
+		return v.sign.GuardedLibraryURL(path)
+	}
+	return v.sign.URL(path)
 }
 
 func (v views) coverURL(al *library.Album) string {
 	if al == nil || !al.HasCover {
 		return ""
 	}
-	return v.sign.URL("/api/library/cover/" + al.ID)
+	return v.link("/api/library/cover/" + al.ID)
 }
 
 func (v views) track(t *library.Track) trackJSON {
-	return trackJSON{Track: t, StreamURL: v.sign.URL("/api/library/stream/" + t.ID), CoverURL: v.coverURL(v.ix.Album(t.AlbumID))}
+	return trackJSON{Track: t, StreamURL: v.link("/api/library/stream/" + t.ID), CoverURL: v.coverURL(v.ix.Album(t.AlbumID))}
 }
 
 func (v views) tracks(ts []*library.Track) []trackJSON {
@@ -177,7 +186,16 @@ func (s *Service) registerLibraryRoutes(
 	}
 
 	reqDeviceOrSigned := func(h http.HandlerFunc) http.Handler {
-		byToken := requireDevice(h)
+		byToken := requireDevice(func(w http.ResponseWriter, r *http.Request) {
+			if liveguard.DeviceOnly(r.Context()) {
+				device := s.deviceFrom(r)
+				if (strings.Contains(r.URL.Path, "/stream/") && !device.CanStream) || !signurl.VerifyGuardedLibrary(s.store, r, device.ID) {
+					writeErr(w, http.StatusForbidden, "A signed AuraGuard music library link is required.")
+					return
+				}
+			}
+			h(w, r)
+		})
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if authHdr := r.Header.Get("Authorization"); authHdr == "" {
 				if s.adminLogged != nil && s.adminLogged(r) {

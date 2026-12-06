@@ -122,12 +122,12 @@ internal fun HomePage(
             homeHeroItems(matchedGenre.filter { it.ref.type == MediaType.MOVIE }, matchedGenre.filter { it.ref.type == MediaType.TV })
         }
     }
-    LaunchedEffect(activeGenre?.id, heroes.isNotEmpty()) {
-        if (list.firstVisibleItemIndex != 0 || list.firstVisibleItemScrollOffset != 0) {
-            list.animateScrollToItem(0)
-        }
-    }
+    val arrangedRows = remember(layout, rows) { layout.arranged(rows).filter { layout.isShown(it) } }
+    val musicAtTop = auraAmp != null && arrangedRows.firstOrNull() == no.aura.box.HomeRow.Music
     PageColumn(list) {
+        if (musicAtTop) item("auraamp-top") {
+            no.aura.box.AuraAmpHomeWidget(auraAmp!!, ampPlayback)
+        }
         if (featured.isNotEmpty() || activeGenre != null) item("hero") {
             HomeHeroCarousel(
                 featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open,
@@ -158,7 +158,8 @@ internal fun HomePage(
             }
             return@PageColumn
         }
-        for (row in layout.arranged(rows).filter { layout.isShown(it) }) {
+        for (row in arrangedRows) {
+            if (row == no.aura.box.HomeRow.Music && musicAtTop) continue
             val items = when (row) {
                 no.aura.box.HomeRow.Trending -> popular
                 no.aura.box.HomeRow.Movies -> movies
@@ -190,9 +191,12 @@ internal fun HomePage(
 private class Rows(val hero: TmdbTitle?, val rows: List<Pair<String, List<TmdbTitle>>>)
 
 @Composable
-internal fun PopularPage(genres: Map<Int, String>, library: Library, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit) {
-    var data by remember { mutableStateOf<Rows?>(null) }
-    LaunchedEffect(Unit) {
+internal fun PopularPage(genres: Map<Int, String>, library: Library, open: (TmdbTitle) -> Unit) {
+    var data by remember(I18n.language) { mutableStateOf<Rows?>(null) }
+    var selectedGenre by remember { mutableIntStateOf(0) }
+    var sortMode by remember { mutableIntStateOf(0) }
+    val categoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(I18n.language) {
         data = coroutineScope {
             val pm = async { titles(Catalog.browse(MediaType.MOVIE, null, false)) }
             val pt = async { titles(Catalog.browse(MediaType.TV, null, false)) }
@@ -203,21 +207,57 @@ internal fun PopularPage(genres: Map<Int, String>, library: Library, open: (Tmdb
                 t("Popular movies") to movies, t("Popular series") to pt.await(), t("New movies") to lm.await(), t("New series") to lt.await()))
         }
     }
-    val rows = data
     val animeEnabled = LocalAnimeEnabled.current
+    val choices = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, animeEnabled)
+    val activeGenre = choices.firstOrNull { it.id == selectedGenre }
+    var genreRows by remember(activeGenre?.id, I18n.language) { mutableStateOf<List<Pair<String, List<TmdbTitle>>>?>(null) }
+    LaunchedEffect(activeGenre?.id, I18n.language) {
+        if (activeGenre != null) genreRows = loadGenreRows(activeGenre.id, listOf(MediaType.MOVIE, MediaType.TV))
+    }
+    val rows = data
+    val baseRows = if (activeGenre == null) rows?.rows else genreRows
+    val filteredRows = remember(baseRows, sortMode) {
+        baseRows?.filterIndexed { idx, _ ->
+            when (sortMode) {
+                1 -> if (activeGenre == null) idx == 0 || idx == 1 else idx % 2 == 0
+                2 -> if (activeGenre == null) idx == 2 || idx == 3 else idx % 2 == 1
+                else -> true
+            }
+        }
+    }
     PageColumn {
-        val featured = (listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second })
-            .filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
+        val heroSource = if (activeGenre == null) {
+            listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second }
+        } else {
+            genreRows.orEmpty().flatMap { it.second }.ifEmpty {
+                listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second }
+            }
+        }
+        val featured = heroSource.filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
         if (featured.isNotEmpty()) item("featured") {
-            HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open)
+            HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open,
+                compact = activeGenre != null, animateHeight = true)
         }
-        val choices = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, animeEnabled)
         if (choices.isNotEmpty()) item("genres") {
-            HomeCategories(choices) { openGenre(it, listOf(MediaType.MOVIE, MediaType.TV)) }
+            HomeCategories(
+                listOf(WheelGenre(0, t("All"))) + choices,
+                selectedGenre = activeGenre?.id ?: 0,
+                state = categoryScroll,
+            ) { selectedGenre = it.id }
         }
-        if (rows == null) item("loading") { StatusText(t("Loading …")) }
-        else rows.rows.forEach { (label, titles) ->
-            if (titles.isNotEmpty()) item(label) { HomePosters(titles, open, label) }
+        item("sort-tabs") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterButton(t("All"), sortMode == 0) { sortMode = 0 }
+                FilterButton(t("Trending"), sortMode == 1) { sortMode = 1 }
+                FilterButton(t("New today"), sortMode == 2) { sortMode = 2 }
+            }
+        }
+        if (filteredRows == null) item("loading") {
+            StatusText(if (activeGenre != null) t("Loading %s …", activeGenre.name) else t("Loading …"))
+        } else if (filteredRows.all { it.second.isEmpty() }) {
+            item("empty") { StatusText(t("No titles found.")) }
+        } else filteredRows.forEach { (label, titles) ->
+            if (titles.isNotEmpty()) item("row-$selectedGenre-$sortMode-$label") { HomePosters(titles, open, label) }
         }
     }
 }
@@ -291,11 +331,14 @@ internal fun ComingSoonPage(genres: Map<Int, String>, library: Library, open: (T
 }
 
 @Composable
-internal fun MediaPage(type: MediaType, genres: Map<Int, String>, library: Library, open: (TmdbTitle) -> Unit, openGenre: (WheelGenre, List<MediaType>) -> Unit) {
-    var data by remember(type) { mutableStateOf<Rows?>(null) }
-    var typeGenres by remember(type) { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    LaunchedEffect(type) { typeGenres = Catalog.genres(type) }
-    LaunchedEffect(type) {
+internal fun MediaPage(type: MediaType, genres: Map<Int, String>, library: Library, open: (TmdbTitle) -> Unit) {
+    var data by remember(type, I18n.language) { mutableStateOf<Rows?>(null) }
+    var typeGenres by remember(type, I18n.language) { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var selectedGenre by remember(type) { mutableIntStateOf(0) }
+    var sortMode by remember(type) { mutableIntStateOf(0) }
+    val categoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
+    LaunchedEffect(type, I18n.language) { typeGenres = Catalog.genres(type) }
+    LaunchedEffect(type, I18n.language) {
         val shelves = if (type == MediaType.MOVIE) listOf(t("Comedy") to 35, t("Documentaries") to 99, t("Western") to 37, t("Gangster") to 80)
         else listOf(t("Comedy") to 35, t("Documentaries") to 99, t("Crime") to 80, t("Drama") to 18)
         data = coroutineScope {
@@ -307,21 +350,60 @@ internal fun MediaPage(type: MediaType, genres: Map<Int, String>, library: Libra
                 listOf(t("Recommended for you") to primary.drop(1), t("New today") to latest.await()) + genreRows.map { (n, d) -> n to d.await() })
         }
     }
+    val wheel = genreWheel(typeGenres, type, LocalAnimeEnabled.current)
+    val activeGenre = wheel.firstOrNull { it.id == selectedGenre }
+    var activeGenreRows by remember(type, activeGenre?.id, I18n.language) { mutableStateOf<List<Pair<String, List<TmdbTitle>>>?>(null) }
+    LaunchedEffect(type, activeGenre?.id, I18n.language) {
+        if (activeGenre != null) activeGenreRows = loadGenreRows(activeGenre.id, listOf(type))
+    }
     val rows = data
-    PageColumn {
-        val featured = (listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second })
-            .filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
-        if (featured.isNotEmpty()) item("featured") {
-            HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open)
-        }
-        if (typeGenres.isNotEmpty()) item("categories") {
-            HomeCategories(listOf(WheelGenre(0, t("Trending"))) + genreWheel(typeGenres, type, LocalAnimeEnabled.current)) {
-                if (it.id != 0) openGenre(it, listOf(type))
+    val baseRows = if (activeGenre == null) rows?.rows else activeGenreRows
+    val filteredRows = remember(baseRows, sortMode, activeGenre?.id) {
+        baseRows?.filterIndexed { idx, _ ->
+            when (sortMode) {
+                1 -> if (activeGenre == null) idx != 1 else idx == 0
+                2 -> idx == 1
+                else -> true
             }
         }
-        if (rows == null) item("loading") { StatusText(if (Catalog.configured) t("Loading …") else no.aura.os.v2.tmdb.TmdbError.NOT_CONFIGURED.message()) }
-        else rows.rows.forEach { (name, titles) ->
-            if (titles.isNotEmpty()) item(name) { HomePosters(titles, open, name) }
+    }
+    PageColumn {
+        val heroSource = if (activeGenre == null) {
+            listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second }
+        } else {
+            activeGenreRows.orEmpty().flatMap { it.second }.ifEmpty {
+                listOfNotNull(rows?.hero) + rows?.rows.orEmpty().flatMap { it.second }
+            }
+        }
+        val featured = heroSource.filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
+        if (featured.isNotEmpty()) item("featured") {
+            HomeHeroCarousel(featured, genres, library.liked, { library.toggleLiked(it.ref.key) }, open,
+                compact = activeGenre != null, animateHeight = true)
+        }
+        if (wheel.isNotEmpty()) item("categories") {
+            HomeCategories(
+                listOf(WheelGenre(0, t("Trending"))) + wheel,
+                selectedGenre = activeGenre?.id ?: 0,
+                state = categoryScroll,
+            ) { selectedGenre = it.id }
+        }
+        item("sort-tabs") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                FilterButton(t("All"), sortMode == 0) { sortMode = 0 }
+                FilterButton(t("Trending"), sortMode == 1) { sortMode = 1 }
+                FilterButton(t("New today"), sortMode == 2) { sortMode = 2 }
+            }
+        }
+        if (filteredRows == null) item("loading") {
+            StatusText(when {
+                !Catalog.configured -> no.aura.os.v2.tmdb.TmdbError.NOT_CONFIGURED.message()
+                activeGenre != null -> t("Loading %s …", activeGenre.name)
+                else -> t("Loading …")
+            })
+        } else if (filteredRows.all { it.second.isEmpty() }) {
+            item("empty") { StatusText(t("No titles found.")) }
+        } else filteredRows.forEach { (name, titles) ->
+            if (titles.isNotEmpty()) item("media-$selectedGenre-$sortMode-$name") { HomePosters(titles, open, name) }
         }
     }
 }
@@ -845,7 +927,7 @@ internal fun AppsPage(apps: AppCatalog) {
 // ---- Innstillinger ---------------------------------------------------------------
 
 private enum class AuraSettingsSection(val label: String, val integration: AuraIntegrationSection? = null) {
-    General("General"), Store("AuraStore"), Plugins("Plugins"), LocalSync("AuraSync"), Core("AuraCore", AuraIntegrationSection.Core),
+    General("General"), Store("AuraStore"), Plugins("Plugins"), Core("AuraCore", AuraIntegrationSection.Core),
     Connections("Connections", AuraIntegrationSection.Connections),
     Playback("Playback", AuraIntegrationSection.Playback), Users("Users"), About("About"),
 }
@@ -900,13 +982,13 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, animeEn
                     if (section == AuraSettingsSection.Users && openUsers != null) item("users") {
                         Pill(t("Manage profiles"), onClick = openUsers)
                     }
-                    if (section == AuraSettingsSection.LocalSync && profileSync != null) item("local-profile-sync") {
-                        SettingsCard("AuraSync") { platform.extensions?.LocalProfileSyncSettings() }
-                    }
-                    if (section == AuraSettingsSection.Core && profileSync != null) {
-                        item("auracore-profile-sync") { SettingsCard(t("AuraCore backup and sync")) { profileSync() } }
+                    if (section == AuraSettingsSection.Core) {
                         platform.extensions?.let { extension ->
-                            item("auracore-services") { extension.SettingsSections(AuraIntegrationSection.Connect) }
+                            item("auracore-connection") { extension.SettingsSections(AuraIntegrationSection.Core) }
+                        }
+                        if (profileSync != null) {
+                            item("auracore-profile-sync") { SettingsCard(t("AuraCore backup and sync")) { profileSync() } }
+                            item("local-profile-sync") { SettingsCard("AuraSync") { platform.extensions?.LocalProfileSyncSettings() } }
                         }
                     }
                     if (owner && section == AuraSettingsSection.General && apps?.supportsDefaultHome == true) {
@@ -954,7 +1036,7 @@ internal fun SettingsPage(platform: AuraPlatform, weather: LocalWeather, animeEn
                             weather.place?.let { Text(t("Showing the weather for: %s", it), fontSize = 13.sp) }
                         }
                     }
-                    section.integration?.let { group ->
+                    section.integration?.takeIf { section != AuraSettingsSection.Core }?.let { group ->
                         platform.extensions?.let { ext -> item("integrations") { ext.SettingsSections(group) } }
                     }
                     if (section == AuraSettingsSection.About) item("services") {

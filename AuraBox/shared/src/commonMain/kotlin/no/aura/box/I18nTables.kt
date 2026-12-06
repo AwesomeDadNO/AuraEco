@@ -6,7 +6,7 @@ internal object I18nTables {
 }
 
 internal object I18nParts {
-    val all: List<Map<String, Array<String>>> get() = listOf(I18nPart1, I18nPart2, I18nPart3, I18nPart4, I18nReleaseAlerts, tvUiTranslations, I18nSmartHome, I18nAuraStorePlugins, I18nTailnet, I18nRemote)
+    val all: List<Map<String, Array<String>>> get() = listOf(I18nPart1, I18nPart2, I18nPart3, I18nPart4, I18nReleaseAlerts, tvUiTranslations, I18nSmartHome, I18nAuraStorePlugins, I18nTailnet, I18nRemote, I18nUnified)
 }
 
 private val I18nReleaseAlerts = mapOf(

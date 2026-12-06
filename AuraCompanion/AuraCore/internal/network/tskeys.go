@@ -19,6 +19,7 @@ import (
 // without the user handling keys. It uses a Tailscale OAuth client (scope "auth_keys", owning the device tag):
 // every key is single-use, pre-approved, tagged and short-lived.
 type DeviceKeys struct {
+	ManagedTags  []string // application tags visible to administration; excludes Core itself
 	ClientID     string
 	ClientSecret string
 	Tag          string // e.g. "tag:aurabox"
@@ -135,7 +136,7 @@ func (k *DeviceKeys) Mint(ctx context.Context, description string) (string, erro
 		if msg == "" {
 			msg = fmt.Sprintf("HTTP %d", res.StatusCode)
 		}
-		return "", fmt.Errorf("tailscale could not create a device key: %s", msg)
+		return "", fmt.Errorf("tailscale could not create a device key (HTTP %d): %s", res.StatusCode, msg)
 	}
 	return out.Key, nil
 }
@@ -220,8 +221,14 @@ func (k *DeviceKeys) Devices(ctx context.Context) ([]TailnetDevice, error) {
 	list := []TailnetDevice{}
 	for _, d := range out.Devices {
 		tagged := false
+		managedTags := k.ManagedTags
+		if len(managedTags) == 0 {
+			managedTags = []string{k.Tag}
+		}
 		for _, t := range d.Tags {
-			tagged = tagged || t == k.Tag
+			for _, managed := range managedTags {
+				tagged = tagged || t == managed
+			}
 		}
 		if !tagged {
 			continue

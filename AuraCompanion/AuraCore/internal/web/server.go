@@ -28,6 +28,8 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/info"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/jarvis"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/liveguard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/remote"
@@ -43,31 +45,37 @@ var setupHTML []byte
 
 // Server represents the master HTTP server for AuraCore.
 type Server struct {
-	store         *config.Store
-	db            *database.DB
-	devices       *auth.DeviceManager
-	sessions      *auth.Sessions
-	remoteHub     *remote.Hub
-	kernel        *core.Kernel // event log, home model, modules (nil in tests that do not need it)
-	automationsMu sync.Mutex
-	twoFA         twoFactorState
-	automations   *automate.Engine // while AuraHome runs
-	dns           dnsState         // AuraGuard's DNS filter
-	home          *home.Service
-	matter        MatterControl
-	bridge        BridgeControl
-	bridgeState   bridgeState
-	guard         *guard.Guard
-	seen          *deviceSeen
-	nest          nestStates
-	tailnet       tailnetState
-	energy        *energy.Service
-	info          *info.Service
-	media         *media.Service
-	TailscaleNode *network.TailscaleNode
-	AMC           *amc.Service
+	codePairs         codePairState
+	EnableHTTPS       func() error
+	tlsStartupError   string
+	GuardDeviceHTTPS  *liveguard.DeviceHTTPS
+	GuardPairingHTTPS *liveguard.PairingHTTPS
+	store             *config.Store
+	db                *database.DB
+	devices           *auth.DeviceManager
+	sessions          *auth.Sessions
+	remoteHub         *remote.Hub
+	kernel            *core.Kernel // event log, home model, modules (nil in tests that do not need it)
+	automationsMu     sync.Mutex
+	twoFA             twoFactorState
+	automations       *automate.Engine // while AuraHome runs
+	dns               dnsState         // AuraGuard's DNS filter
+	home              *home.Service
+	matter            MatterControl
+	bridge            BridgeControl
+	bridgeState       bridgeState
+	guard             *guard.Guard
+	jarvis            atomic.Pointer[jarvis.Supervisor]
+	seen              *deviceSeen
+	nest              nestStates
+	tailnet           tailnetState
+	energy            *energy.Service
+	info              *info.Service
+	media             *media.Service
+	TailscaleNode     *network.TailscaleNode
+	AMC               *amc.Service
 	// root is the whole handler, so an AuraConnect operation is carried out exactly as its route would be.
-	root     atomic.Pointer[http.Handler]
+	root        atomic.Pointer[http.Handler]
 	photos      photoStore
 	AuraConnect *auraconnect.Hub
 
@@ -135,7 +143,9 @@ func (s *Server) Handler() http.Handler {
 	// Unified AuraConnect Hub API (/api/auraconnect/hello, /snapshot, /dispatch, /stream)
 	if s.AuraConnect != nil {
 		s.AuraConnect.SetAuthorizer(s.authorizeAuraConnect)
-		s.AuraConnect.RegisterRoutes(mux)
+		syncMux := http.NewServeMux()
+		s.AuraConnect.RegisterRoutes(syncMux)
+		mux.Handle("/api/auraconnect/", s.guardedSyncRoute(syncMux))
 	}
 	mux.HandleFunc("GET /api/v1/photos", s.photosList)
 	mux.HandleFunc("GET /api/v1/photos/sorted", s.photosSorted)
@@ -147,6 +157,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}", s.photoLink(false))
 	mux.HandleFunc("GET /api/v1/photo-links/{profile}/{id}/thumb", s.photoLink(true))
 	mux.Handle("GET /api/v1/system/status", s.requireAdmin(s.getSystemStatus))
+	mux.Handle("GET /api/v1/jarvis", s.requireAdmin(s.getJarvis))
+	mux.Handle("GET /api/v1/jarvis/page", s.requireAdmin(s.jarvisPage))
+	mux.Handle("POST /api/v1/jarvis", s.requireAdmin(s.controlJarvis))
 	mux.HandleFunc("POST /api/v1/setup", s.setup)
 	mux.HandleFunc("POST /api/v1/login", s.login)
 	mux.HandleFunc("POST /api/v1/logout", s.logout)
@@ -164,10 +177,14 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/v1/tailscale/status", s.requireAdmin(s.tailscaleStatus))
 	mux.Handle("POST /api/v1/admin/tailscale/oauth/test", s.requireAdmin(s.tailnetOAuthTest))
 	mux.Handle("POST /api/v1/tailnet/join", s.requireDevice(s.tailnetJoin))
+	mux.Handle("GET /api/v1/link/auraguard", s.requireDevice(s.guardConnectionStatus))
+	mux.Handle("POST /api/v1/link/auraguard/enroll", s.requireDevice(s.selfGuardEnrollment))
+	mux.Handle("PUT /api/v1/link/auraguard", s.requireDevice(s.setConnectionGuard))
 	mux.Handle("GET /api/v1/admin/tailnet/devices", s.requireAdmin(s.adminTailnetDevices))
 	mux.Handle("DELETE /api/v1/admin/tailnet/devices/{id}", s.requireAdmin(s.adminTailnetDelete))
 	mux.Handle("POST /api/v1/admin/devices/{id}/tailnet", s.requireAdmin(s.adminDeviceTailnet))
 	mux.Handle("PUT /api/v1/admin/devices/{id}/profiles", s.requireAdmin(s.adminDeviceProfiles))
+	mux.Handle("POST /api/v1/admin/devices/{id}/auraguard/offer", s.requireAdmin(s.offerGuardPairing))
 	mux.Handle("DELETE /api/v1/admin/devices/{id}", s.requireAdmin(s.adminDeviceRemove))
 	mux.Handle("POST /api/v1/admin/server/restart", s.requireAdmin(s.adminServerAction("restart")))
 	mux.Handle("POST /api/v1/admin/server/quit", s.requireAdmin(s.adminServerAction("quit")))
@@ -177,14 +194,19 @@ func (s *Server) Handler() http.Handler {
 	// AuraConnect Device Pairing API
 	mux.HandleFunc("GET /api/v1/link/info", s.linkInfo)
 	mux.HandleFunc("GET /api/link/info", s.linkInfo)
+	mux.HandleFunc("POST /api/v1/link/code/start", s.codePairStart)
+	mux.HandleFunc("POST /api/v1/link/code/finish", s.codePairFinish)
 	mux.HandleFunc("POST /api/v1/link/claim", s.linkClaim)
 	mux.HandleFunc("POST /api/link/claim", s.linkClaim)
 	mux.Handle("POST /api/v1/link/invite", s.requireDevice(s.deviceNewCode))
 	mux.Handle("GET /api/v1/link/me", s.requireDevice(s.linkMe))
+	mux.Handle("DELETE /api/v1/link/me", s.requireDevice(s.deviceUnpair))
+	mux.Handle("DELETE /api/link/me", s.requireDevice(s.deviceUnpair))
 	mux.Handle("GET /api/link/me", s.requireDevice(s.linkMe))
 	mux.Handle("GET /api/v1/link/devices", s.requireDevice(s.linkDevices))
 
 	// Profiles & TMDB Rules API
+	mux.Handle("GET /api/v1/profiles/{id}/state", s.requireProfileReader(s.profileContent))
 	mux.Handle("GET /api/v1/profiles", s.requireProfileReader(s.listProfiles))
 	mux.Handle("POST /api/v1/profiles", s.requireProfileManager(s.saveProfile))
 	mux.Handle("PUT /api/v1/profiles/{id}", s.requireProfileManager(s.putProfile))
@@ -200,6 +222,7 @@ func (s *Server) Handler() http.Handler {
 	s.registerMaintenance(mux)
 
 	// AuraRemote (ARC) Stream
+	mux.Handle("GET /api/v1/remote/devices", s.requireDevice(s.guardedRemoteDevices))
 	mux.Handle("GET /api/v1/remote/stream", s.requireDevice(s.remoteStream))
 	mux.Handle("POST /api/v1/remote/command", s.requireDevice(s.remoteCommand))
 	mux.Handle("POST /api/v1/remote/state", s.requireDevice(s.remotePublishState))
@@ -227,7 +250,7 @@ func (s *Server) Handler() http.Handler {
 		})
 	}
 
-	var root http.Handler = securityHeaders(mux)
+	var root http.Handler = securityHeaders(s.enforceDeviceGuard(mux))
 	s.root.Store(&root)
 	return root
 }
@@ -292,15 +315,16 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"server_id":        cfg.ServerID,
-		"server_name":      cfg.ServerName,
-		"setup_complete":   cfg.SetupComplete,
-		"devices_count":    len(cfg.Devices),
-		"devices":          devs,
-		"tailscale_active": tsActive,
-		"version":          s.Version,
+		"server_id":          cfg.ServerID,
+		"server_name":        cfg.ServerName,
+		"setup_complete":     cfg.SetupComplete,
+		"devices_count":      len(cfg.Devices),
+		"devices":            devs,
+		"tailscale_active":   tsActive,
+		"version":            s.Version,
 		"amc_active":         s.AMC != nil && cfg.AMC.Enabled,
 		"auraconnect_active": s.AuraConnect != nil,
+		"auraguard_pairing":  s.GuardPairingHTTPS != nil,
 	})
 }
 
@@ -425,6 +449,7 @@ func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 		serverType = "SERVER"
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
+		"application": "auracore",
 		"server_id":   cfg.ServerID,
 		"server_name": cfg.ServerName,
 		"type":        serverType,
@@ -435,10 +460,11 @@ func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 }
 
 type claimRequest struct {
-	Code     string `json:"code"`
-	DeviceID string `json:"device_id"`
-	Name     string `json:"name"`
-	Type     string `json:"type"`
+	Application string `json:"application"`
+	Code        string `json:"code"`
+	DeviceID    string `json:"device_id"`
+	Name        string `json:"name"`
+	Type        string `json:"type"`
 }
 
 func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
@@ -456,7 +482,7 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 			"detail": "Too many wrong pairing codes. Try again in " + wait.String() + "."})
 		return
 	}
-	token, dev, err := s.devices.ClaimCode(in.Code, in.DeviceID, in.Name, in.Type)
+	token, dev, err := s.devices.ClaimCode(in.Code, in.DeviceID, in.Name, in.Type, in.Application)
 	if err != nil {
 		if errors.Is(err, auth.ErrBadCode) {
 			// A six-digit code can be guessed with enough tries: lock the address out, and cancel every open
@@ -524,7 +550,7 @@ func (s *Server) deviceNewCode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, code)
+	s.writePairingCode(w, r, &code)
 }
 
 func (s *Server) adminNewCode(w http.ResponseWriter, r *http.Request) {
@@ -533,7 +559,7 @@ func (s *Server) adminNewCode(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err.Error())
 		return
 	}
-	writeJSON(w, http.StatusOK, code)
+	s.writePairingCode(w, r, &code)
 }
 
 func (s *Server) getSettings(w http.ResponseWriter, r *http.Request) {
@@ -581,7 +607,11 @@ func (s *Server) putSettings(w http.ResponseWriter, r *http.Request) {
 	after := cfg.Tailscale
 	if s.TailscaleNode != nil && (before.Enabled != after.Enabled || before.Hostname != after.Hostname ||
 		before.AuthKey != after.AuthKey || before.HTTPS != after.HTTPS) {
-		_ = s.TailscaleNode.UpdateConfig(r.Context(), cfg.Tailscale, s.Handler())
+		if err := s.TailscaleNode.UpdateConfig(r.Context(), cfg.Tailscale, s.Handler()); err != nil {
+			_, _ = s.store.Update(func(c *config.Config) error { c.Tailscale = before; return nil })
+			writeErr(w, http.StatusConflict, err.Error())
+			return
+		}
 	}
 	writeJSON(w, http.StatusOK, viewSettings(cfg))
 }
@@ -722,18 +752,44 @@ func (s *Server) remoteStream(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Connection", "keep-alive")
 
-	ch := s.remoteHub.Subscribe(dev.ID)
+	guarded := liveguard.DeviceOnly(r.Context())
+	var ch <-chan []byte
+	if guarded {
+		events, close := s.remoteHub.SubscribeGuarded(dev.ID)
+		defer close()
+		ch = events
+	} else {
+		ch = s.remoteHub.Subscribe(dev.ID)
+	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
 		writeErr(w, http.StatusInternalServerError, "Streaming unsupported")
 		return
 	}
 
+	flusher.Flush()
+	heartbeat := time.NewTicker(20 * time.Second)
+	defer heartbeat.Stop()
 	for {
 		select {
 		case <-r.Context().Done():
 			return
-		case msg := <-ch:
+		case <-heartbeat.C:
+			_, _ = w.Write([]byte(": ping\n\n"))
+			flusher.Flush()
+		case msg, ok := <-ch:
+			if !ok {
+				return
+			}
+			if guarded {
+				current, valid := s.devices.AuthenticateToken(auth.BearerToken(r))
+				if !valid || current.ID != dev.ID {
+					return
+				}
+				if !s.guardedRemoteMessageAllowed(current, msg) {
+					continue
+				}
+			}
 			w.Write([]byte("data: "))
 			w.Write(msg)
 			w.Write([]byte("\n\n"))
@@ -750,7 +806,17 @@ func (s *Server) remotePublishState(w http.ResponseWriter, r *http.Request) {
 	}
 	state.DeviceID = dev.ID
 	state.DeviceName = dev.Name
-	if err := s.remoteHub.PublishState(state); err != nil {
+	publish := s.remoteHub.PublishState
+	if liveguard.DeviceOnly(r.Context()) {
+		profile, ok := remoteDeviceProfile(dev, state.ProfileID)
+		if !ok {
+			writeErr(w, http.StatusForbidden, "This device cannot publish that profile.")
+			return
+		}
+		state.ProfileID = profile
+		publish = s.remoteHub.PublishGuardedState
+	}
+	if err := publish(state); err != nil {
 		writeErr(w, http.StatusBadRequest, err.Error())
 		return
 	}
@@ -764,7 +830,15 @@ func (s *Server) remoteCommand(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cmd.SenderDeviceID = dev.ID
-	if err := s.remoteHub.SendCommand(cmd); err != nil {
+	send := s.remoteHub.SendCommand
+	if liveguard.DeviceOnly(r.Context()) {
+		if !s.guardedRemoteCommandAllowed(dev, cmd) {
+			writeErr(w, http.StatusForbidden, "This device cannot control that playback session.")
+			return
+		}
+		send = s.remoteHub.SendGuardedCommand
+	}
+	if err := send(cmd); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -782,6 +856,9 @@ const deviceKey contextKey = "device"
 // web page act as the admin), and neither does a Host header that merely says "localhost": only the
 // connection's own address proves the request comes from this machine.
 func (s *Server) loggedIn(r *http.Request) (string, bool) {
+	if liveguard.DeviceOnly(r.Context()) {
+		return "", false
+	}
 	cross := crossSite(r)
 	if cross && !safeMethod(r.Method) {
 		if s.guard != nil {
@@ -861,8 +938,9 @@ func truncate(s string, n int) string {
 
 // tlsInfo tells devices where HTTPS is and which key to trust, or nil when HTTPS is off.
 func (s *Server) tlsInfo() map[string]any {
-	if s.TLSPort == 0 || s.TLSPin == "" {
+	port, pin, _ := s.TLSStatus()
+	if port == 0 || pin == "" {
 		return nil
 	}
-	return map[string]any{"port": s.TLSPort, "pin": s.TLSPin}
+	return map[string]any{"port": port, "pin": pin}
 }

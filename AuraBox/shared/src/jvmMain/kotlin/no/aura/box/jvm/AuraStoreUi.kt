@@ -60,8 +60,9 @@ internal fun AuraStoreContent(
     modules: List<AuraStoreModule>,
     urlField: (@Composable (String, (String) -> Unit) -> Unit)?,
     ultraMax: AuraStoreBuiltInPlugin? = null,
+    tab: Int,
+    onTabSelected: (Int) -> Unit,
 ) {
-    var tab by remember { mutableIntStateOf(0) }
     var officialList by remember { mutableStateOf(OFFICIAL_PLUGINS) }
     var communityList by remember { mutableStateOf(COMMUNITY_PLUGINS) }
 
@@ -80,7 +81,7 @@ internal fun AuraStoreContent(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             val installed = store.count
             listOf(t("Discover"), "${t("Installed")} ($installed)", "+ ${t("Add plugin")}").forEachIndexed { index, label ->
-                FilterButton(label, selected = tab == index, selectedColor = Orange) { tab = index }
+                FilterButton(label, selected = tab == index, selectedColor = Orange) { onTabSelected(index) }
             }
         }
         when (tab) {
@@ -105,7 +106,7 @@ internal fun AuraStoreContent(
                     if (index < communityList.size) {
                         CatalogPluginCard(store, communityList[index], modifier)
                     } else {
-                        AddCustomPlugin(modifier) { tab = 2 }
+                        AddCustomPlugin(modifier) { onTabSelected(2) }
                     }
                 }
             }
@@ -133,7 +134,7 @@ internal fun AuraStoreContent(
                 if (ultraInstalled && ultraMax != null) UltraMaxStoreListing(ultraMax)
                 if (!store.available && !ultraInstalled) Text(t("No plugins installed."))
             }
-            2 -> ImportStorePlugin(store, urlField) { tab = 1 }
+            2 -> ImportStorePlugin(store, urlField) { onTabSelected(1) }
         }
     }
 }

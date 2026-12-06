@@ -376,3 +376,104 @@ func (s *Server) putHomeConfig(w http.ResponseWriter, r *http.Request) {
 	s.home.Forget()
 	writeJSON(w, http.StatusOK, s.homeSnapshot(ctx))
 }
+
+// Tuya LAN: add/update and delete local Ledvance Smart+ Wi-Fi plugs
+func (s *Server) saveTuyaDevice(w http.ResponseWriter, r *http.Request) {
+	var in struct {
+		Name     string `json:"name"`
+		DeviceID string `json:"device_id"`
+		LocalKey string `json:"local_key"`
+		IP       string `json:"ip"`
+		Version  string `json:"version"`
+	}
+	if !readJSON(w, r, &in) {
+		return
+	}
+	devID := strings.TrimSpace(in.DeviceID)
+	locKey := strings.TrimSpace(in.LocalKey)
+	name := strings.TrimSpace(in.Name)
+	ip := strings.TrimSpace(in.IP)
+	ver := strings.TrimSpace(in.Version)
+	if ver == "" {
+		ver = "3.3"
+	}
+
+	if devID == "" {
+		writeErr(w, http.StatusBadRequest, "Device ID is required.")
+		return
+	}
+
+	// Update store
+	var saved config.TuyaDevice
+	_, err := s.store.Update(func(c *config.Config) error {
+		found := false
+		for i, d := range c.SmartHome.Tuya {
+			if d.DeviceID == devID {
+				if name != "" {
+					d.Name = name
+				}
+				if locKey != "" {
+					d.LocalKey = locKey
+				}
+				if ip != "" {
+					d.IP = ip
+				}
+				d.Version = ver
+				c.SmartHome.Tuya[i] = d
+				saved = d
+				found = true
+				break
+			}
+		}
+		if !found {
+			if locKey == "" {
+				return errors.New("Local Key is required for new device.")
+			}
+			if name == "" {
+				name = "Ledvance Plug " + devID
+			}
+			saved = config.TuyaDevice{
+				Name:     name,
+				DeviceID: devID,
+				LocalKey: locKey,
+				IP:       ip,
+				Version:  ver,
+			}
+			c.SmartHome.Tuya = append(c.SmartHome.Tuya, saved)
+		}
+		return nil
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+
+	// Register in Sentinel Jarvis with LAN allowed and WAN blocked
+	s.RegisterJarvisTuyaDevice(saved.DeviceID, saved.IP)
+
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "device": saved})
+}
+
+func (s *Server) deleteTuyaDevice(w http.ResponseWriter, r *http.Request) {
+	id := r.PathValue("id")
+	if id == "" {
+		writeErr(w, http.StatusBadRequest, "Device ID missing.")
+		return
+	}
+	_, err := s.store.Update(func(c *config.Config) error {
+		list := make([]config.TuyaDevice, 0, len(c.SmartHome.Tuya))
+		for _, d := range c.SmartHome.Tuya {
+			if d.DeviceID != id {
+				list = append(list, d)
+			}
+		}
+		c.SmartHome.Tuya = list
+		return nil
+	})
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+}
+

@@ -45,7 +45,7 @@ func (s *Server) securityChecks(r *http.Request) []securityCheck {
 		}
 	}
 	switch {
-	case s.TLSPort == 0:
+	case func() bool { port, _, _ := s.TLSStatus(); return port == 0 }():
 		checks = append(checks, securityCheck{ID: "lan", Variant: "off", Status: "bad", Title: "Traffic on the home network is not encrypted",
 			Detail: "HTTPS is off, so Aura devices talk to AuraCore without encryption on the home network."})
 	case plain > 0:
@@ -114,7 +114,8 @@ func (s *Server) getSecurity(w http.ResponseWriter, r *http.Request) {
 		events = events[:100]
 	}
 	c := s.store.Get()
-	writeJSON(w, http.StatusOK, map[string]any{"checks": s.securityChecks(r), "events": events,
+	_, _, httpsError := s.TLSStatus()
+	writeJSON(w, http.StatusOK, map[string]any{"https_error": httpsError, "can_enable_https": s.EnableHTTPS != nil, "checks": s.securityChecks(r), "events": events,
 		"require_tls": c.Security.RequireTLS, "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil,
 		"guard": map[string]any{"encrypted": s.guardVault() != nil, "key_protection": guard.KeyProtection(),
 			"covers": []string{"settings_secrets", "event_log", "https_key", "sync_tokens", "room_photos", "backups"}}})
@@ -122,12 +123,24 @@ func (s *Server) getSecurity(w http.ResponseWriter, r *http.Request) {
 
 func (s *Server) putSecurity(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		RequireTLS *bool `json:"require_tls"`
+		RequireTLS  *bool `json:"require_tls"`
+		EnableHTTPS bool  `json:"enable_https"`
 	}
 	if !readJSON(w, r, &in) {
 		return
 	}
-	if in.RequireTLS != nil && *in.RequireTLS && s.TLSPort == 0 {
+	if in.EnableHTTPS {
+		if s.EnableHTTPS == nil {
+			writeErr(w, 503, "HTTPS startup is unavailable.")
+			return
+		}
+		if err := s.EnableHTTPS(); err != nil {
+			writeErr(w, 503, "Could not enable HTTPS: "+err.Error())
+			return
+		}
+	}
+	port, _, _ := s.TLSStatus()
+	if in.RequireTLS != nil && *in.RequireTLS && port == 0 {
 		writeErr(w, http.StatusConflict, "HTTPS is off, so AuraCore cannot require it.")
 		return
 	}

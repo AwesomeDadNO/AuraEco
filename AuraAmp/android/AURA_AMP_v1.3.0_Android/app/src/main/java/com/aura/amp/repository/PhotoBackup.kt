@@ -152,7 +152,7 @@ object PhotoBackup {
         val bytes = c.contentResolver.openInputStream(item.uri)?.use { it.readBytes() } ?: return true // gone since: skip
         val id = MessageDigest.getInstance("SHA-256").digest(bytes).joinToString("") { "%02x".format(it) }
         val profileId = UserPreferences.getAuraCoreProfileId(c)
-        val conn = (URL("$base/api/v1/photos").openConnection() as HttpURLConnection).apply {
+        val conn = AuraCoreTls.openProtected(URL("$base/api/v1/photos")).apply {
             requestMethod = "POST"
             connectTimeout = 8_000
             readTimeout = 60_000
@@ -180,7 +180,7 @@ object PhotoBackup {
         if (Build.VERSION.SDK_INT < 29) return
         val bitmap = c.contentResolver.loadThumbnail(item.uri, Size(360, 360), null)
         val jpeg = ByteArrayOutputStream().also { bitmap.compress(Bitmap.CompressFormat.JPEG, 78, it) }.toByteArray()
-        val conn = (URL("$base/api/v1/photos/$id/thumb").openConnection() as HttpURLConnection).apply {
+        val conn = AuraCoreTls.openProtected(URL("$base/api/v1/photos/$id/thumb")).apply {
             requestMethod = "PUT"
             connectTimeout = 8_000
             readTimeout = 15_000

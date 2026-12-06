@@ -17,13 +17,14 @@ class AuraCoreLinkTest {
         val client = AuraCoreClient(object : MediaHttp {
             override suspend fun send(request: MediaRequest): MediaResponse {
                 requests += request
-                val path = request.url.substringAfter("/api/v1")
+                val path = java.net.URI(request.url).path.removePrefix("/api/v1")
                 return when (path) {
                     "/link/info" -> MediaResponse(200, """{"server_id":"core-one","server_name":"Home","type":"CORE","api":1}""")
                     "/link/claim" -> MediaResponse(200, """{"token":"$token","server":{"server_id":"core-one","type":"CORE"}}""")
                     "/link/me" -> MediaResponse(200, """{"device":{"id":"tv-one"}}""")
                     "/profiles/retired" -> MediaResponse(409, """{"error":"Profilen er fjernet. Oppdater AuraSync-profiler."}""")
-                    "/sync/state" -> MediaResponse(409, """{"error":"retired_profile","canonical_profile_id":"kept"}""")
+                    "/api/auraconnect/dispatch" -> MediaResponse(202, null)
+                    "/api/auraconnect/snapshot" -> MediaResponse(200, """{"modules":{}}""")
                     else -> MediaResponse(200, "{}")
                 }
             }
@@ -41,13 +42,16 @@ class AuraCoreLinkTest {
         assertEquals("000123", parseCoreJson(requests[1].jsonBody)?.get("code"))
         assertEquals("Bearer $token", requests.last().headers["Authorization"])
         assertIs<CoreResult.Ok>(client.syncProgress("tmdb:tv:123:s2e4", "tv", "Example", 2, 4, 5_000, 20_000, "PAUSED"))
-        assertTrue(requests.last().url.endsWith("/sync/progress"))
-        assertEquals("tmdb:tv:123:s2e4", parseCoreJson(requests.last().jsonBody)?.get("media_id"))
+        assertTrue(requests.last().url.endsWith("/api/auraconnect/dispatch"))
+        val envelope = parseCoreJson(requests.last().jsonBody)
+        assertEquals("progress", envelope?.get("action"))
+        assertEquals("tmdb:tv:123:s2e4", (envelope?.get("payload") as? Map<*, *>)?.get("mediaId"))
         val profileConflict = assertIs<CoreResult.Error>(client.saveProfile("retired", mapOf("name" to "Former profile")))
         assertEquals(409, profileConflict.status)
         assertEquals("AuraCore har slått sammen eller slettet denne profilen. Oppdater AuraSync-profiler på enheten.",
             profileConflict.description)
-        assertEquals(profileConflict, client.syncState("retired"))
+        assertIs<CoreResult.Ok>(client.syncState("retired"))
+        assertTrue(requests.last().url.endsWith("/api/auraconnect/snapshot"))
         assertEquals(200, client.remoteEvents {})
         assertTrue(client.forget())
         assertNull(vault.get("pairing"))

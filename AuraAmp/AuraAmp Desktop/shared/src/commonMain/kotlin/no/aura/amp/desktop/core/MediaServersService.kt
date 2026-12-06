@@ -17,7 +17,7 @@ data class MediaServerStatus(
     val serverUrl: String = "",
     val userName: String = "",
     val tracksCount: Int = 0,
-    val statusMessage: String = "Ikke tilkoblet",
+    val statusMessage: String = "Not connected",
 )
 
 data class PlexPinState(

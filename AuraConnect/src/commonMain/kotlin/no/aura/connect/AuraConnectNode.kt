@@ -37,8 +37,11 @@ import no.aura.connect.transport.DiscoveredNode
 import no.aura.connect.transport.DiscoveryProvider
 import no.aura.connect.transport.EcKeyPairMaterial
 import no.aura.connect.transport.EncryptedChannel
+import no.aura.connect.transport.IncomingPairPrompt
 import no.aura.connect.transport.NodeTransport
 import no.aura.connect.transport.PairingEngine
+import no.aura.connect.transport.PairingPromptRequest
+import no.aura.connect.transport.PairingPromptResponse
 import no.aura.connect.transport.PairingSession
 import no.aura.connect.transport.createPlatformDiscoveryProvider
 import no.aura.connect.transport.createPlatformNodeTransport
@@ -89,6 +92,11 @@ class AuraConnectNode(
 
     private val _connectedPeers = MutableStateFlow<List<ConnectedPeer>>(emptyList())
     val connectedPeers: StateFlow<List<ConnectedPeer>> = _connectedPeers.asStateFlow()
+
+    private val _incomingPairPrompt = MutableStateFlow<IncomingPairPrompt?>(null)
+    val incomingPairPrompt: StateFlow<IncomingPairPrompt?> = _incomingPairPrompt.asStateFlow()
+
+    private val requesterEndpoints = LinkedHashMap<String, NodeEndpoint>()
 
     val discoveredNodes: StateFlow<List<DiscoveredNode>> get() = discovery.discovered
 
@@ -142,15 +150,21 @@ class AuraConnectNode(
         getOrCreateIdentityKeyPair()
         _sessionState.value = SessionState.Discovering
 
-        transport.startServer(
-            port = listenPort,
-            localDeviceId = device.id,
-            pairingEngine = pairingEngine,
-            resolvePeerKey = { peerId -> pairedMap[peerId]?.sharedKeyBase64 },
-            onChannelAccepted = { channel -> attachChannel(channel, initiateHello = true) },
-        )
+        runCatching {
+            transport.startServer(
+                port = listenPort,
+                localDeviceId = device.id,
+                pairingEngine = pairingEngine,
+                resolvePeerKey = { peerId -> pairedMap[peerId]?.sharedKeyBase64 },
+                onChannelAccepted = { channel -> attachChannel(channel, initiateHello = true) },
+                onPairingRequested = { req, remoteHost ->
+                    handleIncomingPairingPrompt(req, remoteHost)
+                },
+            )
+        }
 
-        discovery.startAdvertising(currentDeviceInfo(), listenPort)
+        val advertisedPort = transport.actualPort.takeIf { it > 0 } ?: listenPort
+        discovery.startAdvertising(currentDeviceInfo(), advertisedPort)
         discovery.startBrowsing()
 
         // Automatically reconnect to previously paired nodes (preferring CORE)
@@ -225,6 +239,13 @@ class AuraConnectNode(
             if (trusted.deviceId == device.id || trusted.deviceId == coreCreds?.coreDeviceId) continue
             val platform = Platform.entries.firstOrNull { it.name.equals(trusted.platform, ignoreCase = true) }
                 ?: Platform.ANDROID
+            val ep = trusted.host.trim().takeIf { it.isNotEmpty() }?.let { h ->
+                NodeEndpoint(
+                    host = h,
+                    port = trusted.port.takeIf { it > 0 } ?: NodeEndpoint.DEFAULT_PORT,
+                    isTailscale = DiscoveryProvider.isTailscaleHost(h),
+                )
+            }
             savePairedPeer(
                 PairedPeer(
                     device = DeviceInfo(
@@ -235,6 +256,7 @@ class AuraConnectNode(
                     ),
                     publicKeyBase64 = "",
                     sharedKeyBase64 = trusted.sharedSecretBase64,
+                    lastEndpoint = ep,
                     pairedAtMs = snapshot.createdAt,
                 )
             )
@@ -277,6 +299,57 @@ class AuraConnectNode(
         val session = pairingEngine.openPairingSession(ttlMs)
         _sessionState.value = SessionState.Pairing(pin = session.pin, peerName = null)
         return session
+    }
+
+    /** Dismiss an active incoming pairing prompt on this device (cancelling the PIN window). */
+    fun dismissIncomingPairPrompt() {
+        _incomingPairPrompt.value = null
+        pairingEngine.cancelPairingSession()
+        refreshSessionState()
+    }
+
+    /**
+     * Push-triggered pairing: ask a remote Aura device to open a 6-digit PIN popup on its screen
+     * so the user can type that code here to link the two devices immediately.
+     */
+    suspend fun requestPairingPrompt(endpoint: NodeEndpoint): Result<PairingPromptResponse> {
+        val local = currentDeviceInfo()
+        val ownPort = transport.actualPort.takeIf { it > 0 } ?: listenPort
+        return transport.pairPrompt(
+            endpoint = endpoint,
+            request = PairingPromptRequest(
+                requesterId = local.id,
+                requesterName = local.name,
+                platform = local.platform.name,
+                requesterPort = ownPort,
+            ),
+        )
+    }
+
+    private fun handleIncomingPairingPrompt(req: PairingPromptRequest, remoteHost: String?): PairingPromptResponse {
+        val session = pairingEngine.getOrOpenPairingSession()
+        val cleanHost = remoteHost?.removePrefix("::ffff:")?.substringBefore('%')?.trim().orEmpty()
+        if (cleanHost.isNotEmpty() && req.requesterId.isNotBlank()) {
+            val port = req.requesterPort.takeIf { it > 0 } ?: NodeEndpoint.DEFAULT_PORT
+            requesterEndpoints[req.requesterId] = NodeEndpoint(
+                host = cleanHost,
+                port = port,
+                isTailscale = DiscoveryProvider.isTailscaleHost(cleanHost),
+            )
+        }
+        val name = req.requesterName.trim().ifBlank { "Aura Device" }
+        _sessionState.value = SessionState.Pairing(pin = session.pin, peerName = name)
+        _incomingPairPrompt.value = IncomingPairPrompt(
+            requesterId = req.requesterId,
+            requesterName = name,
+            pin = session.pin,
+            expiresAtMs = session.expiresAtMs,
+        )
+        return PairingPromptResponse(
+            ok = true,
+            hostName = device.name,
+            expiresAtMs = session.expiresAtMs,
+        )
     }
 
     /** Pair with a remote node using its 6-digit one-time PIN, then immediately connect encrypted. */
@@ -546,7 +619,15 @@ class AuraConnectNode(
     }
 
     private fun savePairedPeer(peer: PairedPeer) {
-        pairedMap[peer.device.id] = peer
+        val rememberedEp = requesterEndpoints.remove(peer.device.id)
+        val mergedEp = when {
+            rememberedEp != null && peer.lastEndpoint != null -> peer.lastEndpoint.copy(port = rememberedEp.port)
+            rememberedEp != null -> rememberedEp
+            else -> peer.lastEndpoint
+        }
+        val enriched = if (mergedEp != peer.lastEndpoint) peer.copy(lastEndpoint = mergedEp) else peer
+        pairedMap[enriched.device.id] = enriched
+        _incomingPairPrompt.value = null
         persistPeers()
     }
 

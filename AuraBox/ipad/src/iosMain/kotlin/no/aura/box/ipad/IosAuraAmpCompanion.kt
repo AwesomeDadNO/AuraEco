@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import no.aura.box.AuraAmpCompanion
 import no.aura.box.AuraAmpWidgetState
+import no.aura.box.auraAmpArtwork
 import platform.Foundation.NSFileManager
 import platform.Foundation.NSNumber
 import platform.Foundation.NSURL
@@ -42,7 +43,7 @@ internal object IosAuraAmpCompanion : AuraAmpCompanion {
             val playing = (snapshot["playing"] as? NSNumber)?.boolValue ?: return@withContext null
             val age = Clock.System.now().toEpochMilliseconds() / 1_000.0 - updatedAt
             if (age !in -30.0..snapshotMaxAgeSeconds.toDouble()) return@withContext null
-            AuraAmpWidgetState(title, artist, playing)
+            AuraAmpWidgetState(title, artist, playing, auraAmpArtwork(snapshot["artwork"] as? String))
         }
     }
 }

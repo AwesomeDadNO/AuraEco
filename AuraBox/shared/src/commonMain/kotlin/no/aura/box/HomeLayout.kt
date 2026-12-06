@@ -178,8 +178,8 @@ internal fun HomeSettingsButtons(
 }
 
 internal fun sharedHomeRows(platform: AuraPlatform, music: Boolean, restricted: Boolean = false) = buildList {
-    if (platform.homeApps != null) add(HomeRow.Apps)
     if (music && !restricted) add(HomeRow.Music)
+    if (platform.homeApps != null) add(HomeRow.Apps)
     if (!restricted) add(HomeRow.Trending)
     if (!restricted && platform.device != Device.DESKTOP) add(HomeRow.Continue)
     add(HomeRow.Movies)

@@ -35,6 +35,8 @@ data class AuraCoreConnectionInfo(
     val tracksCount: Int = 0,
     val musicEngine: AuraMusicEngineStatus = AuraMusicEngineStatus(),
     val statusMessage: String = "Ikke tilkoblet AuraCore / AuraMusicEngine",
+    val guardAvailable: Boolean = false,
+    val guardActive: Boolean = false,
 )
 
 data class AuraCorePlaylist(
@@ -81,6 +83,7 @@ interface AuraCoreRepository {
         code: String,
         deviceName: String = "AuraAmp Desktop",
     ): Result<AuraCoreConnectionInfo>
+    suspend fun activateAuraGuard(offer: String): Boolean = false
     suspend fun loadLibrary(): Result<AuraCoreLibraryData>
     fun isLiveProxyUrl(url: String): Boolean = false
     suspend fun resolveTrackStreamUrl(track: TrackItem): String = track.streamUrl
@@ -94,6 +97,7 @@ interface AuraCoreRepository {
     suspend fun syncProfile(profile: UserProfile)
     suspend fun pushSnapshot(snapshot: AuraSnapshot): Boolean = false
     suspend fun pullSnapshot(): AuraSnapshot? = null
+    suspend fun createSystemBackup(snapshot: AuraSnapshot): Result<String> = Result.failure(UnsupportedOperationException("Not connected"))
     suspend fun observeEvents(onLibraryUpdated: () -> Unit)
     suspend fun unpair()
 }

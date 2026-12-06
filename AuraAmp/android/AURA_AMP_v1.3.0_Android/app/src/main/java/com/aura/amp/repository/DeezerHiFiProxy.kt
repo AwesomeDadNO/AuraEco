@@ -29,6 +29,19 @@ object DeezerHiFiProxy {
         val expiresAtMs: Long,
     )
 
+    private data class GuardedRoute(val expiresAtMs: Long, val serve: (String, String?, OutputStream) -> Boolean)
+    private val guardedRoutes = ConcurrentHashMap<String, GuardedRoute>()
+
+    fun proxyGuardedStream(serve: (String, String?, OutputStream) -> Boolean): String? {
+        val port = ensureStarted() ?: return null
+        val now = System.currentTimeMillis()
+        guardedRoutes.entries.removeIf { it.value.expiresAtMs <= now }
+        if (guardedRoutes.size >= 8_000) return null
+        val token = randomToken()
+        guardedRoutes[token] = GuardedRoute(now + ROUTE_TTL_MS, serve)
+        return "http://127.0.0.1:$port/stream/$token"
+    }
+
     private val random = SecureRandom()
     private val routes = ConcurrentHashMap<String, DeezerRoute>()
     private val executor = Executors.newCachedThreadPool { r ->
@@ -118,6 +131,12 @@ object DeezerHiFiProxy {
                     return
                 }
                 val token = path.removePrefix("/stream/").substringBefore('?')
+                guardedRoutes[token]?.let {
+                    if (it.expiresAtMs <= System.currentTimeMillis() || !it.serve(method, rangeHeader, out)) {
+                        writeSimple(out, 502, "Bad Gateway")
+                    }
+                    return
+                }
                 val route = routes[token]
                 if (route == null) {
                     writeSimple(out, 404, "Not Found")

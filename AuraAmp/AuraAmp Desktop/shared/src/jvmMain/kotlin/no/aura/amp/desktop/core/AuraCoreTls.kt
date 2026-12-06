@@ -2,22 +2,18 @@ package no.aura.amp.desktop.core
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import no.aura.connect.storage.SecureStorage
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.Socket
 import java.net.URI
-import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.Certificate
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLEngine
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509ExtendedTrustManager
+import javax.net.ssl.SSLSocketFactory
 import javax.net.ssl.X509TrustManager
 
 /**
@@ -27,81 +23,56 @@ import javax.net.ssl.X509TrustManager
  * so receivers (and libVLC/Coil) can fetch them seamlessly.
  */
 object AuraCoreTls {
-    @Volatile private var pins: Set<String> = emptySet()
-    @Volatile private var installed = false
-    @Volatile private var upgradeTried = false
-    @Volatile private var cachedSslContext: SSLContext? = null
-    @Volatile private var cachedHostnameVerifier: HostnameVerifier? = null
+    fun pinOf(cert: Certificate): String = Base64.getEncoder().encodeToString(
+        MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
+    )
 
-    private val system: X509TrustManager by lazy {
-        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply {
-            init(null as KeyStore?)
-        }.trustManagers.first { it is X509TrustManager } as X509TrustManager
+    internal fun sameOrigin(first: URI, second: URI): Boolean =
+        first.userInfo == null && second.userInfo == null && first.host != null && second.host != null &&
+            first.scheme.equals(second.scheme, ignoreCase = true) && first.host.equals(second.host, ignoreCase = true) &&
+            effectivePort(first) == effectivePort(second)
+
+    private fun effectivePort(uri: URI): Int =
+        if (uri.port != -1) uri.port else if (uri.scheme.equals("https", ignoreCase = true)) 443 else 80
+
+    fun openProtected(uri: URI, pin: String?): HttpsURLConnection {
+        require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null && uri.userInfo == null) {
+            "AuraCore credentials require HTTPS. Pair again with a secure AuraCore address."
+        }
+        return (uri.toURL().openConnection() as HttpsURLConnection).apply {
+            instanceFollowRedirects = false
+            if (!pin.isNullOrBlank()) {
+                require(validPin(pin)) { "Invalid AuraCore certificate fingerprint." }
+                sslSocketFactory = pinnedFactory(pin)
+                hostnameVerifier = HostnameVerifier { host, session ->
+                    host.equals(uri.host, ignoreCase = true) &&
+                        runCatching { pinOf(session.peerCertificates.first()) == pin }.getOrDefault(false)
+                }
+            }
+        }
     }
 
-    fun pinOf(cert: Certificate): String =
-        Base64.getEncoder().encodeToString(
-            MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
-        )
-
-    private fun pinned(chain: Array<out Certificate>?): Boolean =
-        chain?.firstOrNull()?.let { runCatching { pinOf(it) in pins }.getOrDefault(false) } == true
-
-    private val manager = object : X509ExtendedTrustManager() {
-        private val ext get() = system as? X509ExtendedTrustManager
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
-            if (pinned(chain)) return
-            ext?.checkServerTrusted(chain, authType, socket) ?: system.checkServerTrusted(chain, authType)
-        }
-
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {
-            if (pinned(chain)) return
-            ext?.checkServerTrusted(chain, authType, engine) ?: system.checkServerTrusted(chain, authType)
-        }
-
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            if (!pinned(chain)) system.checkServerTrusted(chain, authType)
-        }
-
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
-            ext?.checkClientTrusted(chain, authType, socket) ?: system.checkClientTrusted(chain, authType)
-
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
-            ext?.checkClientTrusted(chain, authType, engine) ?: system.checkClientTrusted(chain, authType)
-
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) =
-            system.checkClientTrusted(chain, authType)
-
-        override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
-    }
+    @Volatile private var cachedFactory: Pair<String, SSLSocketFactory>? = null
 
     @Synchronized
-    fun trust(pin: String) {
-        if (pin.isBlank()) return
-        if (pin !in pins) pins = pins + pin
-        if (installed) return
-        installed = true
-        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
-        val usual = HttpsURLConnection.getDefaultHostnameVerifier()
-        val verifier = HostnameVerifier { host, session ->
-            runCatching { pinned(session.peerCertificates) }.getOrDefault(false) || usual.verify(host, session)
-        }
-        cachedSslContext = context
-        cachedHostnameVerifier = verifier
-        HttpsURLConnection.setDefaultSSLSocketFactory(context.socketFactory)
-        HttpsURLConnection.setDefaultHostnameVerifier(verifier)
-    }
+    private fun pinnedFactory(pin: String): SSLSocketFactory {
+        cachedFactory?.takeIf { it.first == pin }?.let { return it.second }
+        val manager = object : X509TrustManager {
+            override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                val leaf = chain.firstOrNull() ?: throw CertificateException("Missing AuraCore certificate.")
+                leaf.checkValidity()
+                if (pinOf(leaf) != pin) throw CertificateException("AuraCore certificate fingerprint mismatch.")
+            }
 
-    /**
-     * Explicitly applies our pinned SSLSocketFactory & HostnameVerifier to an individual [HttpURLConnection].
-     * Essential on Android TV / Conscrypt where per-connection factories may otherwise bypass static defaults.
-     */
-    fun applyTo(conn: HttpURLConnection) {
-        if (conn !is HttpsURLConnection) return
-        val ctx = cachedSslContext
-        val hv = cachedHostnameVerifier
-        if (ctx != null) conn.sslSocketFactory = ctx.socketFactory
-        if (hv != null) conn.hostnameVerifier = hv
+            override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+                throw CertificateException("Client certificate validation is unavailable.")
+            }
+
+            override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+        }
+        val factory = SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }.socketFactory
+        cachedFactory = pin to factory
+        return factory
     }
 
     fun validPin(pin: String): Boolean =
@@ -135,42 +106,6 @@ object AuraCoreTls {
                 conn.disconnect()
             }
         }.getOrNull()
-    }
-
-    /**
-     * Upgrades an existing plain HTTP pairing to pinned HTTPS if the AuraCore server now exposes TLS.
-     */
-    suspend fun upgrade(vault: SecureStorage) {
-        if (upgradeTried) return
-        upgradeTried = true
-        val url = vault.get(KEY_SERVER_URL).orEmpty()
-        val token = vault.get(KEY_ACCESS_TOKEN).orEmpty()
-        if (url.isBlank() || token.isBlank() || !vault.get(KEY_TLS_PIN).isNullOrBlank()) return
-        val twin = encryptedTwin(url) ?: return
-        val serverId = vault.get(KEY_SERVER_ID).orEmpty()
-        if (serverId.isNotBlank() && twin.serverId.isNotBlank() && twin.serverId != serverId) return
-        trust(twin.pin)
-        val works = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = (URI("${twin.url}/api/v1/link/me").toURL().openConnection() as HttpURLConnection).apply {
-                    applyTo(this)
-                    connectTimeout = 4_000
-                    readTimeout = 4_000
-                    instanceFollowRedirects = false
-                    setRequestProperty("Authorization", "Bearer $token")
-                }
-                try {
-                    conn.responseCode in 200..299
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrDefault(false)
-        }
-        if (works) {
-            vault.put(KEY_SERVER_URL, twin.url)
-            vault.put(KEY_PLAIN_URL, url)
-            vault.put(KEY_TLS_PIN, twin.pin)
-        }
     }
 
     fun mediaBase(plainUrl: String?, base: String): String =

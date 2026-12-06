@@ -283,6 +283,15 @@ func (s *Service) sonosDo(ctx context.Context, a Action) error {
 		return av("Next", "")
 	case "previous":
 		return av("Previous", "")
+	case "play_stream":
+		if a.Option == "" {
+			return ErrBadArgs
+		}
+		bridge := NewSonosLanBridge(s)
+		if err := bridge.SetAVTransportURI(ctx, target.ip, a.Option, "AuraAmp Stream"); err != nil {
+			return err
+		}
+		return av("Play", "<Speed>1</Speed>")
 	case "volume":
 		if a.Value == nil {
 			return ErrBadArgs

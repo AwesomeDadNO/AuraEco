@@ -3,6 +3,7 @@ package com.aura.amp.repository
 import android.content.Context
 import com.aura.amp.data.FollowManager
 import com.aura.amp.data.FollowedArtist
+import com.aura.amp.data.ListeningStatsManager
 import com.aura.amp.data.PlaylistManager
 import com.aura.amp.data.UserPreferences
 import com.aura.amp.i18n.tr
@@ -156,8 +157,8 @@ object AuraSyncManager {
         val canManageProfiles: Boolean
     )
 
-    private fun fetchDeviceInfo(baseUrl: String, token: String): DeviceLinkProfileInfo {
-        val resp = httpGet(baseUrl, "/api/v1/link/me", token) ?: return DeviceLinkProfileInfo(listOf("p_admin"), false)
+    private suspend fun fetchDeviceInfo(context: Context, baseUrl: String, token: String): DeviceLinkProfileInfo {
+        val resp = httpGet(context, baseUrl, "/api/v1/link/me", token) ?: return DeviceLinkProfileInfo(listOf("p_admin"), false)
         if (resp.first !in 200..299 || resp.second.isBlank()) return DeviceLinkProfileInfo(listOf("p_admin"), false)
         return runCatching {
             val root = JSONObject(resp.second)
@@ -175,8 +176,8 @@ object AuraSyncManager {
         }.getOrDefault(DeviceLinkProfileInfo(listOf("p_admin"), false))
     }
 
-    private fun fetchRemoteProfiles(baseUrl: String, token: String, grantedIds: Set<String>): List<AuraCoreProfile> {
-        val resp = httpGet(baseUrl, "/api/v1/profiles", token) ?: return emptyList()
+    private suspend fun fetchRemoteProfiles(context: Context, baseUrl: String, token: String, grantedIds: Set<String>): List<AuraCoreProfile> {
+        val resp = httpGet(context, baseUrl, "/api/v1/profiles", token) ?: return emptyList()
         if (resp.first !in 200..299 || resp.second.isBlank()) return emptyList()
         return runCatching {
             val raw = resp.second.trim()
@@ -217,9 +218,9 @@ object AuraSyncManager {
         val token = UserPreferences.getAuraCoreAccessToken(context)
         if (baseUrl.isBlank() || token.isBlank()) return@withContext null
 
-        val deviceInfo = fetchDeviceInfo(baseUrl, token)
+        val deviceInfo = fetchDeviceInfo(context, baseUrl, token)
         val grantedSet = deviceInfo.grantedProfiles.map(::canonicalProfileId).toSet()
-        val remoteList = fetchRemoteProfiles(baseUrl, token, grantedSet).toMutableList()
+        val remoteList = fetchRemoteProfiles(context, baseUrl, token, grantedSet).toMutableList()
 
         for (gid in deviceInfo.grantedProfiles) {
             val cid = canonicalProfileId(gid)
@@ -274,7 +275,7 @@ object AuraSyncManager {
         }
 
         if (localName.isNotBlank() && deviceInfo.canManageProfiles && isGenericProfileName(chosen.name)) {
-            if (putRemoteProfile(baseUrl, token, chosen.profileId, localName, localAvatar, chosen.isKids)) {
+            if (putRemoteProfile(context, baseUrl, token, chosen.profileId, localName, localAvatar, chosen.isKids)) {
                 chosen = chosen.copy(name = localName, avatar = localAvatar.ifBlank { chosen.avatar })
                 val idx = remoteList.indexOfFirst { it.profileId == chosen.profileId }
                 if (idx >= 0) remoteList[idx] = chosen
@@ -324,7 +325,7 @@ object AuraSyncManager {
             if (bound != null && _syncStatus.value.canManageProfiles && newName.isNotBlank()) {
                 val sameNameOrGeneric = bound.name.equals(newName.trim(), ignoreCase = true) || isGenericProfileName(bound.name)
                 if (sameNameOrGeneric) {
-                    putRemoteProfile(baseUrl, token, bound.profileId, newName.trim(), newAvatar, bound.isKids)
+                    putRemoteProfile(context, baseUrl, token, bound.profileId, newName.trim(), newAvatar, bound.isKids)
                 }
             }
             pullAndMerge(appContext, force = true)
@@ -350,7 +351,6 @@ object AuraSyncManager {
      */
     suspend fun pullAndMerge(context: Context, force: Boolean = false): Result<Boolean> = withContext(Dispatchers.IO) {
         val appContext = context.applicationContext
-        AuraCoreTls.upgrade(appContext)
         val baseUrl = UserPreferences.getAuraCoreServerUrl(appContext)
         val token = UserPreferences.getAuraCoreAccessToken(appContext)
         if (baseUrl.isBlank() || token.isBlank()) {
@@ -375,7 +375,7 @@ object AuraSyncManager {
             val boundProfile = resolveAndBindProfile(appContext)
             val profileId = boundProfile?.profileId ?: UserPreferences.getAuraCoreProfileId(appContext)
 
-            val snapResp = httpGet(cleanUrl, "/api/auraconnect/snapshot", token, profileId)
+            val snapResp = httpGet(context, cleanUrl, "/api/auraconnect/snapshot", token, profileId)
             if (snapResp == null || snapResp.first !in 200..299 || snapResp.second.isBlank()) {
                 val code = snapResp?.first ?: 0
                 val msg = if (code == 403) "Ingen profiltilgang på AuraCore (HTTP 403)" else "AuraConnect sync feilet (HTTP $code)"
@@ -529,10 +529,28 @@ object AuraSyncManager {
                 Triple(uLikes, uPlaylists, uFollows)
             }
 
+            // Merge per-profile listening stats from AuraAmpBundle
+            val remoteAmpBundle = remoteSnapshot.decodeModule<AuraAmpBundle>(AuraAmpBundle.MODULE_KEY)
+            if (remoteAmpBundle != null) {
+                ListeningStatsManager.mergeRemoteStats(
+                    context = appContext,
+                    totalMs = remoteAmpBundle.totalPlaybackMs,
+                    weekStartDay = remoteAmpBundle.weekStartEpochDay,
+                    weekMs = remoteAmpBundle.weekPlaybackMs,
+                    tracksPlayed = remoteAmpBundle.tracksPlayed,
+                )
+            }
+            val localStats = ListeningStatsManager.readRawState(appContext)
+            val statsNeedPush = remoteAmpBundle == null ||
+                localStats.totalPlaybackMs > remoteAmpBundle.totalPlaybackMs ||
+                localStats.weekPlaybackMs > remoteAmpBundle.weekPlaybackMs ||
+                localStats.tracksPlayed > remoteAmpBundle.tracksPlayed
+
             val hasLocalChanges = unsentLikes.isNotEmpty() ||
                 unsentPlaylists.playlists.isNotEmpty() ||
                 unsentPlaylists.items.isNotEmpty() ||
                 unsentFollows.isNotEmpty() ||
+                statsNeedPush ||
                 (localArl.isNotBlank() && localArl != remoteArl)
 
             if (hasLocalChanges) {
@@ -581,10 +599,21 @@ object AuraSyncManager {
                 val profileId = UserPreferences.getAuraCoreProfileId(appContext)
                 if (baseUrl.isBlank() || token.isBlank()) break
 
+                if (MobileAuraGuard.active(appContext)) {
+                    val identity = MobileAuraGuard.read(appContext, baseUrl, "/api/v1/link/me", token)
+                    val id = runCatching { JSONObject(identity.orEmpty()).optJSONObject("device")?.optString("id") }.getOrNull()
+                    if (!id.isNullOrBlank()) {
+                        val path = "/api/auraconnect/stream?deviceId=" + URLEncoder.encode(id, "UTF-8")
+                        MobileAuraGuard.events(appContext, baseUrl, token, path, profileId) { scheduleDebouncedPull(appContext) }
+                    }
+                    delay(backoffMs)
+                    continue
+                }
+
                 var conn: HttpURLConnection? = null
                 try {
                     val deviceId = URLEncoder.encode("auraamp-android", "UTF-8")
-                    conn = (URL("$baseUrl/api/auraconnect/stream?deviceId=$deviceId").openConnection() as HttpURLConnection).apply {
+                    conn = AuraCoreTls.openProtected(URL("$baseUrl/api/auraconnect/stream?deviceId=$deviceId")).apply {
                         requestMethod = "GET"
                         connectTimeout = 10_000
                         readTimeout = 0
@@ -652,7 +681,7 @@ object AuraSyncManager {
         }
     }
 
-    private fun pushCurrentSnapshot(
+    private suspend fun pushCurrentSnapshot(
         context: Context,
         cleanUrl: String,
         token: String,
@@ -698,10 +727,15 @@ object AuraSyncManager {
         val likedTracks = PlaylistManager.likedTracks.value
         val playlists = PlaylistManager.userPlaylists.value
         val followed = FollowManager.followedArtists.value
+        val localStats = ListeningStatsManager.readRawState(context)
 
         val ampBundle = AuraAmpBundle(
             likedTrackIds = likedTracks.map { it.id },
             followedArtistIds = followed.map { FollowManager.syncId(it) },
+            totalPlaybackMs = localStats.totalPlaybackMs,
+            weekPlaybackMs = localStats.weekPlaybackMs,
+            weekStartEpochDay = localStats.weekStartEpochDay,
+            tracksPlayed = localStats.tracksPlayed,
             updatedAt = now,
         )
 
@@ -752,9 +786,79 @@ object AuraSyncManager {
             modules = nextModules,
         )
 
-        val ok = httpSendRaw(cleanUrl, "/api/auraconnect/snapshot", "POST", token, profileId, AuraJson.encodeToString(nextSnap))
+        val ok = httpSendRaw(context, cleanUrl, "/api/auraconnect/snapshot", "POST", token, profileId, AuraJson.encodeToString(nextSnap))
         if (ok) lastSnapshot = nextSnap
+        scope.launch {
+            runCatching {
+                com.aura.amp.AuraConnectManager.handoffProvider?.publishLocalSnapshot(buildLocalHandoffSnapshot(context))
+            }
+        }
         return ok
+    }
+
+    fun buildLocalHandoffSnapshot(context: Context): AuraSnapshot {
+        val appContext = context.applicationContext
+        val now = System.currentTimeMillis()
+        val profileId = UserPreferences.getAuraCoreProfileId(appContext).ifBlank { "p_admin" }
+        val activeName = _activeProfile.value?.name?.ifBlank { UserPreferences.getAuraCoreProfileName(appContext) }
+            ?: UserPreferences.getUserName(appContext).ifBlank { "Hovedprofil" }
+        val localAvatar = UserPreferences.getUserAvatar(appContext).ifBlank { "avatar_1" }
+        val localArl = UserPreferences.getDeezerArlToken(appContext).trim().takeIf { it.isNotBlank() }
+
+        val trusted = com.aura.amp.AuraConnectManager.node?.pairedPeers?.value.orEmpty().map { p ->
+            no.aura.connect.model.TrustedPeerDevice(
+                deviceId = p.device.id,
+                name = p.device.name,
+                platform = p.device.platform.name,
+                sharedSecretBase64 = p.sharedKeyBase64,
+                host = p.lastEndpoint?.host.orEmpty(),
+                port = p.lastEndpoint?.port ?: 0,
+            )
+        }
+
+        val base = lastSnapshot
+        val localStats = ListeningStatsManager.readRawState(appContext)
+        val handoffAmpBundle = AuraAmpBundle(
+            likedTrackIds = PlaylistManager.likedTracks.value.map { it.id },
+            followedArtistIds = FollowManager.followedArtists.value.map { FollowManager.syncId(it) },
+            totalPlaybackMs = localStats.totalPlaybackMs,
+            weekPlaybackMs = localStats.weekPlaybackMs,
+            weekStartEpochDay = localStats.weekStartEpochDay,
+            tracksPlayed = localStats.tracksPlayed,
+            updatedAt = now,
+        )
+        val profile = AuraProfile(
+            id = profileId,
+            name = activeName,
+            avatarKey = localAvatar,
+            credentials = ProfileCredentials(deezerArl = localArl, updatedAt = now),
+            updatedAt = now,
+        )
+
+        return if (base != null) {
+            val mergedProfiles = base.core.profiles.filterNot { canonicalProfileId(it.id) == canonicalProfileId(profileId) } + profile
+            base.copy(
+                createdAt = now,
+                sourceApp = "AuraAmp",
+                core = base.core.copy(
+                    activeProfileId = profileId,
+                    profiles = mergedProfiles,
+                    trustedPeers = if (trusted.isNotEmpty()) trusted else base.core.trustedPeers,
+                ),
+            ).withModule(AuraAmpBundle.MODULE_KEY, handoffAmpBundle)
+        } else {
+            AuraSnapshot(
+                snapshotId = "amp-local-$now",
+                createdAt = now,
+                sourceApp = "AuraAmp",
+                sourceDeviceId = "auraamp-android",
+                core = CoreBundle(
+                    activeProfileId = profileId,
+                    profiles = listOf(profile),
+                    trustedPeers = trusted,
+                ),
+            ).withModule(AuraAmpBundle.MODULE_KEY, handoffAmpBundle)
+        }
     }
 
     private fun trackToJson(t: Track): JsonObject = buildJsonObject {
@@ -792,9 +896,53 @@ object AuraSyncManager {
         // Playback progress is broadcast live over AuraPlay (`play.state`) via AuraConnectManager.
     }
 
+    /** Admin-only manual system backup: pushes full snapshot and triggers AuraCore system backup. */
+    suspend fun createSystemBackup(context: Context): Result<String> = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        val baseUrl = UserPreferences.getAuraCoreServerUrl(appContext).trim().trimEnd('/')
+        val token = UserPreferences.getAuraCoreAccessToken(appContext)
+        if (baseUrl.isBlank() || token.isBlank()) {
+            return@withContext Result.failure(IllegalStateException("Not connected to AuraCore."))
+        }
+        val profileId = UserPreferences.getAuraCoreProfileId(appContext)
+        val pushed = pushCurrentSnapshot(appContext, baseUrl, token, profileId)
+        val created = httpSendRaw(context, baseUrl, "/api/v1/backup/create", "POST", token, profileId, "{}")
+        if (pushed || created) {
+            Result.success(tr("System backup saved."))
+        } else {
+            Result.failure(IllegalStateException("System backup failed."))
+        }
+    }
+
+    /** Import profile, credentials (Deezer ARL), language, and library from an [AuraSnapshot] (Transfer from…). */
+    suspend fun importSnapshot(context: Context, snapshot: AuraSnapshot): Boolean = withContext(Dispatchers.IO) {
+        val appContext = context.applicationContext
+        lastSnapshot = snapshot
+        val activeProf = snapshot.core.profiles.firstOrNull { it.id == snapshot.core.activeProfileId }
+            ?: snapshot.core.profiles.firstOrNull()
+        val lang = snapshot.core.globalPreferences.language.trim()
+        if (lang.isNotBlank()) {
+            UserPreferences.setAppLanguage(appContext, lang)
+        }
+        activeProf?.credentials?.deezerArl?.trim()?.takeIf { it.length >= 32 }?.let { arl ->
+            UserPreferences.setDeezerArlToken(appContext, arl)
+        }
+        snapshot.decodeModule<AuraAmpBundle>(AuraAmpBundle.MODULE_KEY)?.let { amp ->
+            ListeningStatsManager.mergeRemoteStats(
+                context = appContext,
+                totalMs = amp.totalPlaybackMs,
+                weekStartDay = amp.weekStartEpochDay,
+                weekMs = amp.weekPlaybackMs,
+                tracksPlayed = amp.tracksPlayed,
+            )
+        }
+        true
+    }
+
     // ---- Low-level HTTP helpers ----
 
-    private fun putRemoteProfile(
+    private suspend fun putRemoteProfile(
+        context: Context,
         cleanUrl: String,
         token: String,
         profileId: String,
@@ -808,17 +956,19 @@ object AuraSyncManager {
             if (avatar.isNotBlank()) put("avatar", avatar)
             put("is_kids", isKids)
         }
-        return httpSendRaw(cleanUrl, "/api/v1/profiles/${encodePathSegment(profileId)}", "PUT", token, profileId, body.toString())
+        return httpSendRaw(context, cleanUrl, "/api/v1/profiles/${encodePathSegment(profileId)}", "PUT", token, profileId, body.toString())
     }
 
-    private fun httpGet(
+    private suspend fun httpGet(
+        context: Context,
         baseUrl: String,
         path: String,
         token: String,
         profileId: String? = null,
         timeoutMs: Int = 8000
     ): Pair<Int, String>? = runCatching {
-        val conn = (URL("${baseUrl.trimEnd('/')}$path").openConnection() as HttpURLConnection).apply {
+        if (MobileAuraGuard.active(context)) return@runCatching MobileAuraGuard.request(context, baseUrl, token, "GET", path, profileId)
+        val conn = AuraCoreTls.openProtected(URL("${baseUrl.trimEnd('/')}$path")).apply {
             requestMethod = "GET"
             connectTimeout = 6000
             readTimeout = timeoutMs
@@ -836,7 +986,8 @@ object AuraSyncManager {
         }
     }.getOrNull()
 
-    private fun httpSendRaw(
+    private suspend fun httpSendRaw(
+        context: Context,
         baseUrl: String,
         path: String,
         method: String,
@@ -845,7 +996,8 @@ object AuraSyncManager {
         rawBody: String?,
         timeoutMs: Int = 5000
     ): Boolean = runCatching {
-        val conn = (URL("${baseUrl.trimEnd('/')}$path").openConnection() as HttpURLConnection).apply {
+        if (MobileAuraGuard.active(context)) return@runCatching (MobileAuraGuard.request(context, baseUrl, token, method, path, profileId, rawBody)?.first ?: 0) in 200..299
+        val conn = AuraCoreTls.openProtected(URL("${baseUrl.trimEnd('/')}$path")).apply {
             requestMethod = method
             connectTimeout = timeoutMs
             readTimeout = timeoutMs

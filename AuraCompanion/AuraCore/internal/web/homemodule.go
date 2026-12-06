@@ -2,6 +2,7 @@ package web
 
 import (
 	"context"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/home"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/core"
 )
@@ -49,6 +50,10 @@ func (m homeModule) Register(h *core.Host) error {
 	h.Handle("POST", "/media/sonos", core.Admin, s.addSonos)
 	h.Handle("DELETE", "/media/{which}", core.Admin, s.forgetMedia)
 
+	// Tuya LAN: Ledvance Smart+ Wi-Fi plugs
+	h.Handle("PUT", "/tuya", core.Admin, s.saveTuyaDevice)
+	h.Handle("DELETE", "/tuya/{id}", core.Admin, s.deleteTuyaDevice)
+
 	// Google Nest: setup, account linking, live view and event images.
 	h.Handle("PUT", "/nest/config", core.Admin, s.putNestConfig)
 	h.Handle("GET", "/nest/link", core.Admin, s.nestLink)
@@ -69,6 +74,7 @@ func (m homeModule) Register(h *core.Host) error {
 // Run keeps the Zigbee/Z-Wave (MQTT) connection and the Nest event feed open, and runs the automations, while
 // AuraHome is on.
 func (m homeModule) Run(ctx context.Context) {
+	home.StartTuyaDiscovery(ctx)
 	go m.s.home.RunMQTT(ctx)
 	go m.s.runAutomations(ctx)
 	m.s.runNestEvents(ctx)

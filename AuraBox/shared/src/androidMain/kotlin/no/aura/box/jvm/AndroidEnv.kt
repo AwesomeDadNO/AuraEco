@@ -43,7 +43,18 @@ class AndroidEnv(
     override val deviceName: String,
     override val deviceType: Platform,
     private val localNetworkAccess: () -> Boolean = { true },
+    private val qrScanner: (suspend () -> String?)? = null,
 ) : JvmEnv {
+    private val guardContext = context.applicationContext
+    override val canScanPairingQr get() = qrScanner != null && guardContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
+    override suspend fun scanPairingQr(): String? = qrScanner?.invoke()
+    override val auraGuardExecutable: String
+        get() = java.io.File(guardContext.applicationInfo.nativeLibraryDir, "libauraguard_client.so").path
+    override fun auraGuardPublicKey(pin: String): ByteArray =
+        no.aura.connect.guard.AndroidAuraGuardKey.open(guardContext, pin).publicKeySpki()
+    override fun signAuraGuardDigest(pin: String, digest: ByteArray): ByteArray =
+        no.aura.connect.guard.AndroidAuraGuardKey.open(guardContext, pin).signSha256Digest(digest)
+
     override val hasLocalNetworkAccess get() = localNetworkAccess()
     private val app = context.applicationContext
     override val tailnet: TailnetLink get() = AndroidTailnet.get(app, deviceName)

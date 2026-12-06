@@ -9,7 +9,7 @@ data class SpotifyAuthStatus(
     val connected: Boolean = false,
     val userName: String = "",
     val redirectUri: String = SPOTIFY_DESKTOP_REDIRECT_URI,
-    val statusMessage: String = "Koble til Spotify for å importere spillelister",
+    val statusMessage: String = "Connect Spotify to import playlists",
 )
 
 data class SpotifyPlaylistSummary(

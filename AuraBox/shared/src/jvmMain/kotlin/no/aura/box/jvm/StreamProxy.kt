@@ -1,6 +1,7 @@
 package no.aura.box.jvm
 
 import java.io.InputStream
+import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
@@ -17,7 +18,7 @@ import java.util.concurrent.Executors
  * accepts connections from 127.0.0.1 only, and logs nothing.
  */
 internal actual class StreamProxy actual constructor() {
-    private class Target(val url: String, val headers: Map<String, String>, val storeMovie: Boolean = false, val stremio: Boolean = false)
+    private class Target(val url: String, val headers: Map<String, String>, val storeMovie: Boolean = false, val stremio: Boolean = false, val guarded: ((String, String?, OutputStream) -> Unit)? = null)
     private val targets = ConcurrentHashMap<String, Target>()
     private val random = SecureRandom()
     private val pool = Executors.newCachedThreadPool { r -> Thread(r, "aura-stream-proxy").apply { isDaemon = true } }
@@ -39,6 +40,9 @@ internal actual class StreamProxy actual constructor() {
     actual fun serve(url: String, headers: Map<String, String>): String = register(Target(url, headers))
 
     fun serveStoreMovie(url: String, stremio: Boolean = false): String = register(Target(url, emptyMap(), storeMovie = true, stremio = stremio))
+
+    fun serveGuarded(stream: (String, String?, OutputStream) -> Unit): String =
+        register(Target("", emptyMap(), guarded = stream))
 
     private fun register(target: Target): String {
         if (targets.size > 4000) targets.keys.take(1000).forEach(targets::remove)
@@ -66,6 +70,10 @@ internal actual class StreamProxy actual constructor() {
             val out = s.getOutputStream()
             if (target == null || method !in setOf("GET", "HEAD")) {
                 out.write("HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".toByteArray()); return@runCatching
+            }
+            target.guarded?.let {
+                it(method, range, out)
+                return@runCatching
             }
             if (target.storeMovie) {
                 AuraStoreNetwork.video(target.url, method, range, out, target.stremio)

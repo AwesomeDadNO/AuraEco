@@ -7,10 +7,10 @@ import kotlinx.coroutines.flow.asStateFlow
 const val AURA_PROFILE_AVATAR_COUNT = 48
 
 enum class PreferredAudioQuality(val label: String, val detail: String, val wireValue: String) {
-    LOSSLESS("Lossless (FLAC)", "Opptil 24-bit / 192 kHz tapsfritt", "flac"),
-    HIGH("Høy (320 kbps)", "Høy bitrate MP3 / AAC", "320"),
-    NORMAL("Normal (128 kbps)", "Lavere båndbredde", "128"),
-    AUTO("Automatisk", "Beste tilgjengelige kilde", "auto"),
+    LOSSLESS("Lossless (FLAC)", "Up to 24-bit / 192 kHz lossless", "flac"),
+    HIGH("High (320 kbps)", "High bitrate MP3 / AAC", "320"),
+    NORMAL("Normal (128 kbps)", "Lower bandwidth", "128"),
+    AUTO("Auto", "Best available source", "auto"),
 }
 
 data class FollowedArtist(
@@ -27,6 +27,12 @@ data class UserProfile(
     val isKids: Boolean = false,
     val preferredQuality: PreferredAudioQuality = PreferredAudioQuality.LOSSLESS,
     val screensaverIdleMinutes: Int = 0,
+    val screensaverMode: String = "random",
+    val selectedScreensaverId: String = "sunset_train",
+    val totalPlaybackMs: Long = 0L,
+    val weekPlaybackMs: Long = 0L,
+    val weekStartEpochDay: Long = 0L,
+    val tracksPlayed: Int = 0,
 )
 
 data class AuraSyncSnapshot(
@@ -35,14 +41,18 @@ data class AuraSyncSnapshot(
     val likesCount: Int = 0,
     val playlistsCount: Int = 0,
     val followedCount: Int = 0,
-    val statusMessage: String = "Koble til AuraCore for automatisk AuraSync",
+    val statusMessage: String = "Pair AuraCore for automatic AuraSync",
 )
 
 interface UserProfileStore {
     val profiles: StateFlow<List<UserProfile>>
     val activeProfile: StateFlow<UserProfile>
     val followedArtists: StateFlow<List<FollowedArtist>>
+    val appLanguage: StateFlow<String> get() = MutableStateFlow("en")
+    val onboardingCompleted: StateFlow<Boolean> get() = MutableStateFlow(true)
 
+    fun setAppLanguage(code: String) = Unit
+    fun setOnboardingCompleted(completed: Boolean) = Unit
     fun switchProfile(profileId: String)
     fun createProfile(name: String, avatarIndex: Int = 0): UserProfile?
     fun updateActiveProfile(
@@ -52,12 +62,16 @@ interface UserProfileStore {
         clearPhoto: Boolean = false,
         preferredQuality: PreferredAudioQuality? = null,
         screensaverIdleMinutes: Int? = null,
+        screensaverMode: String? = null,
+        selectedScreensaverId: String? = null,
     ): UserProfile
     fun deleteProfile(profileId: String)
     fun toggleFollowArtist(artist: FollowedArtist): Boolean
     fun isFollowing(artistName: String): Boolean
     fun mergeFollowedArtists(remote: List<FollowedArtist>)
     fun mergeRemoteProfiles(remote: List<UserProfile>)
+    fun recordPlayback(deltaMs: Long, trackStarted: Boolean = false, currentEpochDay: Long = 0L) = Unit
+    fun mergeListeningStats(totalMs: Long, weekMs: Long, weekStartDay: Long, tracksPlayed: Int) = Unit
 }
 
 class InMemoryUserProfileStore(
@@ -98,6 +112,8 @@ class InMemoryUserProfileStore(
         clearPhoto: Boolean,
         preferredQuality: PreferredAudioQuality?,
         screensaverIdleMinutes: Int?,
+        screensaverMode: String?,
+        selectedScreensaverId: String?,
     ): UserProfile {
         val current = _activeProfile.value
         val updated = current.copy(
@@ -110,6 +126,8 @@ class InMemoryUserProfileStore(
             },
             preferredQuality = preferredQuality ?: current.preferredQuality,
             screensaverIdleMinutes = screensaverIdleMinutes ?: current.screensaverIdleMinutes,
+            screensaverMode = screensaverMode ?: current.screensaverMode,
+            selectedScreensaverId = selectedScreensaverId ?: current.selectedScreensaverId,
         )
         _profiles.value = _profiles.value.map { if (it.id == updated.id) updated else it }
         _activeProfile.value = updated
@@ -173,8 +191,8 @@ class InMemoryUserProfileStore(
 }
 
 fun defaultProfiles(): List<UserProfile> = listOf(
-    UserProfile(id = "main", name = "Hovedprofil", avatarIndex = 4, preferredQuality = PreferredAudioQuality.LOSSLESS),
-    UserProfile(id = "guest", name = "Stue / Gjest", avatarIndex = 12, preferredQuality = PreferredAudioQuality.HIGH),
+    UserProfile(id = "main", name = "Main Profile", avatarIndex = 4, preferredQuality = PreferredAudioQuality.LOSSLESS),
+    UserProfile(id = "guest", name = "Living Room / Guest", avatarIndex = 12, preferredQuality = PreferredAudioQuality.HIGH),
 )
 
 fun defaultFollowedArtists(): List<FollowedArtist> = listOf(

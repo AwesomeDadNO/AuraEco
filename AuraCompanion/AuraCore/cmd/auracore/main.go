@@ -20,6 +20,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -29,6 +30,8 @@ import (
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/database"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/guard"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/jarvis"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/liveguard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/matter"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/web"
@@ -58,6 +61,11 @@ func run() string {
 	discoveryPort := flag.Int("discovery-port", network.DiscoveryPort, "UDP port for AuraConnect discovery (default 47132, 0=off)")
 	openFlag := flag.String("open", "auto", "open admin page in browser: auto, always, or never")
 	showVersion := flag.Bool("version", false, "print version and exit")
+	guardPairAddr := flag.String("auraguard-pair-addr", "auto", "AuraGuard QR pairing on an explicit private address")
+	guardHTTPSAddr := flag.String("auraguard-https-addr", "auto", "AuraGuard device HTTPS on an explicit private address")
+	auraGuardDir := flag.String("auraguard-dir", "", "enable the loopback AuraGuard pilot with this private credential directory")
+	auraGuardAddr := flag.String("auraguard-addr", "127.0.0.1:19445", "loopback AuraGuard pilot address")
+	jarvisHome := flag.String("jarvis-home", jarvis.DefaultHome(), "directory containing the local Jarvis module")
 	flag.Parse()
 
 	if *showVersion {
@@ -111,6 +119,15 @@ func run() string {
 	defer stop()
 
 	srv := web.New(store, db, g)
+	sentinel := jarvis.New(*jarvisHome, filepath.Join(filepath.Dir(store.Path()), "jarvis"), g.Vault())
+	srv.AttachJarvis(sentinel)
+	defer sentinel.Close()
+	if err := sentinel.Start(ctx); err != nil {
+		log.Printf("Jarvis not active: %v", err)
+	} else {
+		log.Printf("Jarvis follows AuraGuard in DRY_RUN mode")
+	}
+
 	// Matter controller helper (matter.js on the bundled Node); runs only while Matter is turned on.
 	matterHelper := matter.New(log.Printf)
 	srv.SetMatter(matterHelper)
@@ -142,6 +159,38 @@ func run() string {
 		log.Printf("AuraConnect hub on (%s)", acDBPath)
 	}
 
+	if *guardHTTPSAddr == "auto" || *guardPairAddr == "auto" {
+		addrs, _ := net.InterfaceAddrs()
+		names := make([]string, 0, len(addrs))
+		for _, addr := range addrs {
+			names = append(names, addr.String())
+		}
+		host := network.GuardPrivateHost(names)
+		if *guardHTTPSAddr == "auto" {
+			*guardHTTPSAddr = net.JoinHostPort(host, "9443")
+		}
+		if *guardPairAddr == "auto" {
+			*guardPairAddr = net.JoinHostPort(host, "9444")
+		}
+	}
+	if *guardHTTPSAddr == "off" {
+		*guardHTTPSAddr = ""
+		*guardPairAddr = ""
+	}
+	if *guardPairAddr == "off" {
+		*guardPairAddr = ""
+	}
+	if *auraGuardDir != "" && *guardHTTPSAddr == "" {
+		if srv.AuraConnect == nil {
+			fatal("AuraGuard pilot requires AuraConnect.")
+		}
+		bound, err := liveguard.Start(ctx, *auraGuardAddr, *auraGuardDir, srv.GuardedAuraConnectHello)
+		if err != nil {
+			fatal("AuraGuard pilot could not start: %v", err)
+		}
+		log.Printf("AuraGuard pilot on %s", bound)
+	}
+
 	// Initialize embedded AMC module if enabled
 	if store.Get().AMC.Enabled {
 		amcSvc := amc.New(store, filepath.Dir(store.Path()), version)
@@ -158,9 +207,6 @@ func run() string {
 
 	tsNode := network.NewTailscaleNode(store.Get().Tailscale, filepath.Dir(store.Path()))
 	srv.TailscaleNode = tsNode
-	if err := tsNode.Start(ctx, srv.Handler()); err != nil {
-		log.Printf("tailscale: %v", err)
-	}
 	defer tsNode.Stop()
 
 	if *discoveryPort > 0 {
@@ -177,32 +223,97 @@ func run() string {
 	}
 
 	httpSrv := &http.Server{Handler: srv.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	if *guardPairAddr != "" && *guardHTTPSAddr == "" {
+		log.Fatal("AuraGuard pairing requires -auraguard-https-addr")
+	}
+	if *guardHTTPSAddr != "" {
+		guardDir := *auraGuardDir
+		if guardDir == "" {
+			guardDir = filepath.Join(filepath.Dir(store.Path()), "auraguard")
+		}
+		if err := liveguard.Provision(guardDir, g.Vault(), *guardHTTPSAddr, *guardPairAddr); err != nil {
+			log.Fatalf("provision AuraGuard: %v", err)
+		}
+		bound, err := liveguard.StartDeviceHTTP(ctx, *guardHTTPSAddr, guardDir, httpSrv.Handler, srv.GuardedDeviceToken, srv.GuardedAuraConnectHello, g.Vault())
+		if err != nil {
+			log.Fatalf("start AuraGuard device HTTPS: %v", err)
+		}
+		srv.GuardDeviceHTTPS = bound
+		if err := tsNode.RegisterGuardService(bound.Addr.(*net.TCPAddr).Port, bound.ServeOn); err != nil {
+			fatal("register AuraGuard tailnet service: %v", err)
+		}
+		bound.SetPairingObserver(srv.ObserveGuardPairing)
+		bound.SetSecurityObserver(srv.ObserveGuardSecurity)
+		if *guardPairAddr != "" {
+			pair, err := liveguard.StartPairingHTTPS(ctx, *guardPairAddr, guardDir, bound, srv.GuardDeviceExists)
+			if err != nil {
+				log.Fatalf("start AuraGuard pairing HTTPS: %v", err)
+			}
+			srv.GuardPairingHTTPS = pair
+			if err := tsNode.RegisterGuardService(pair.Addr.(*net.TCPAddr).Port, pair.ServeOn); err != nil {
+				fatal("register AuraGuard tailnet pairing: %v", err)
+			}
+			log.Printf("AuraGuard pairing HTTPS listening on %s", pair)
+		}
+		log.Printf("AuraGuard device HTTPS listening on %s", bound)
+	}
 
 	// HTTPS on the home network, with AuraCore's own key (see package tlscert). Aura devices learn the port and the
 	// key's fingerprint from /api/v1/link/info and from then on only talk to this key.
 	var httpsSrv *http.Server
-	if *tlsAddr != "off" {
+	var httpsMu sync.Mutex
+	srv.EnableHTTPS = func() error {
+		httpsMu.Lock()
+		defer httpsMu.Unlock()
+		if httpsSrv != nil {
+			active, _, _ := srv.TLSStatus()
+			if active != 0 {
+				return nil
+			}
+			_ = httpsSrv.Close()
+			httpsSrv = nil
+		}
 		ta := *tlsAddr
-		if ta == "" {
+		if ta == "" || ta == "off" {
 			host, _, _ := net.SplitHostPort(*addr)
 			ta = net.JoinHostPort(host, strconv.Itoa(port+1))
 		}
 		certs, err := tlscert.OpenSealed(filepath.Join(filepath.Dir(store.Path()), "tls"), store.Get().ServerName, g.Vault())
 		if err != nil {
-			log.Printf("HTTPS off: %v", err)
-		} else if tln, err := net.Listen("tcp", ta); err != nil {
-			log.Printf("HTTPS off: cannot use %s: %v", ta, err)
-		} else {
-			srv.TLSPort, srv.TLSPin = tln.Addr().(*net.TCPAddr).Port, certs.Pin()
-			httpsSrv = &http.Server{Handler: httpSrv.Handler, ReadHeaderTimeout: 10 * time.Second, TLSConfig: certs.TLSConfig()}
-			go func() {
-				if err := httpsSrv.Serve(tls.NewListener(tln, httpsSrv.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
-					log.Printf("HTTPS stopped: %v", err)
-				}
-			}()
-			log.Printf("HTTPS on port %d (key %s…)", srv.TLSPort, certs.Pin()[:12])
+			srv.SetTLSStatus(0, "", err.Error())
+			return err
 		}
+		tln, err := network.ListenHTTPS(ta, *tlsAddr == "" || *tlsAddr == "off")
+		if err != nil {
+			srv.SetTLSStatus(0, "", err.Error())
+			return err
+		}
+		httpsSrv = &http.Server{Handler: httpSrv.Handler, ReadHeaderTimeout: 10 * time.Second, TLSConfig: certs.TLSConfig()}
+		srv.SetTLSStatus(tln.Addr().(*net.TCPAddr).Port, certs.Pin(), "")
+		server := httpsSrv
+		go func() {
+			if err := server.Serve(tls.NewListener(tln, server.TLSConfig)); err != nil && !errors.Is(err, http.ErrServerClosed) {
+				log.Printf("HTTPS stopped: %v", err)
+				srv.SetTLSStatus(0, "", err.Error())
+			}
+		}()
+		log.Printf("HTTPS on port %d", tln.Addr().(*net.TCPAddr).Port)
+		return nil
 	}
+	if *tlsAddr != "off" {
+		if err := srv.EnableHTTPS(); err != nil {
+			log.Printf("HTTPS off: %v", err)
+		}
+	} else {
+		srv.SetTLSStatus(0, "", "HTTPS was disabled in the launch options.")
+	}
+
+	// Reconnect the saved tailnet at every app start, not only when settings are edited.
+	go func() {
+		if err := tsNode.Start(ctx, httpSrv.Handler); err != nil {
+			log.Printf("Tailscale could not start: %v", err)
+		}
+	}()
 	local := fmt.Sprintf("http://localhost:%d", port)
 	banner(local, store.Path(), port)
 

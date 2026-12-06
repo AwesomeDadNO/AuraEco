@@ -85,6 +85,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.TopWidgetType
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.theme.AuraColors
 
 /**
@@ -155,13 +156,13 @@ fun ContextHeaderRow(
                 ) {
                     HistoryArrowButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                        contentDescription = "Tilbake",
+                        contentDescription = t("Back"),
                         enabled = canGoBack,
                         onClick = onBack,
                     )
                     HistoryArrowButton(
                         icon = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                        contentDescription = "Frem",
+                        contentDescription = t("Forward"),
                         enabled = canGoForward,
                         onClick = onForward,
                     )
@@ -395,27 +396,27 @@ fun ContextHeaderRow(
                 ) {
                     Column {
                         Text(
-                            text = "TILPASS TOPPKORT (WIDGETS)",
+                            text = t("CUSTOMIZE TOP WIDGETS"),
                             color = AuraColors.Accent,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 1.1.sp,
                         )
                         Text(
-                            text = "Hold 4–5 kort i toppen for best pusterom. Flytt med < > eller legg til flere her:",
+                            text = t("Keep 4–5 top widgets for a clean layout. Reorder with < > or add more here:"),
                             color = AuraColors.TextSecondary,
                             fontSize = 12.sp,
                         )
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         SmallWidgetPill(
-                            label = "Tilbakestill",
+                            label = t("Reset"),
                             icon = Icons.Rounded.Refresh,
                             highlighted = false,
                             onClick = onResetWidgets,
                         )
                         SmallWidgetPill(
-                            label = "Ferdig",
+                            label = t("Done"),
                             icon = Icons.Rounded.Check,
                             highlighted = true,
                             onClick = onToggleEditWidgets,
@@ -425,7 +426,7 @@ fun ContextHeaderRow(
 
                 if (availableWidgetsToAdd.isEmpty()) {
                     Text(
-                        text = "Alle tilgjengelige widgets er lagt til i topp-raden.",
+                        text = t("All available widgets are added to the top bar."),
                         color = AuraColors.TextMuted,
                         fontSize = 12.sp,
                     )
@@ -436,7 +437,7 @@ fun ContextHeaderRow(
                     ) {
                         availableWidgetsToAdd.forEach { widget ->
                             SmallWidgetPill(
-                                label = widget.label,
+                                label = t(widget.label),
                                 icon = Icons.Rounded.Add,
                                 highlighted = false,
                                 onClick = { onAddWidget(widget) },
@@ -681,12 +682,12 @@ private fun MerOverflowButton(
     ) {
         Icon(
             imageVector = Icons.Rounded.MoreHoriz,
-            contentDescription = "Mer",
+            contentDescription = t("More"),
             tint = if (isFocused || isHovered) AuraColors.Accent else AuraColors.TextSecondary,
             modifier = Modifier.size(18.dp),
         )
         Text(
-            text = "Mer ($count)",
+            text = "${t("More")} ($count)",
             color = AuraColors.TextPrimary,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
@@ -759,13 +760,13 @@ private fun EditWidgetsToggleButton(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
-                Icon(Icons.Rounded.Check, contentDescription = "Ferdig", tint = Color.White, modifier = Modifier.size(16.dp))
-                Text("Ferdig", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Icon(Icons.Rounded.Check, contentDescription = t("Done"), tint = Color.White, modifier = Modifier.size(16.dp))
+                Text(t("Done"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
             }
         } else {
             Icon(
                 imageVector = Icons.Rounded.Tune,
-                contentDescription = "Tilpass toppkort",
+                contentDescription = t("Customize widgets"),
                 tint = if (isHovered || isFocused) AuraColors.Accent else AuraColors.TextSecondary,
                 modifier = Modifier.size(18.dp),
             )

@@ -87,15 +87,8 @@ fun AuraNavigationRail(
     modifier: Modifier = Modifier,
 ) {
     var railHasFocus by remember { mutableStateOf(false) }
-    val isExpanded = isTvMode && (railHasFocus || forceExpandedForPreview)
-    val railWidth by animateDpAsState(
-        targetValue = when {
-            isExpanded -> 192.dp
-            isTvMode -> 50.dp
-            else -> 68.dp
-        },
-        animationSpec = tween(durationMillis = 140),
-    )
+    val isExpanded = false
+    val railWidth = if (isTvMode) 50.dp else 68.dp
 
     val entries = remember(hasMusicVideos) {
         buildList {
@@ -120,7 +113,7 @@ fun AuraNavigationRail(
             .onFocusChanged { state ->
                 if (railHasFocus != state.hasFocus) {
                     railHasFocus = state.hasFocus
-                    onExpandedChanged(isTvMode && state.hasFocus)
+                    onExpandedChanged(state.hasFocus)
                 }
             }
             .then(
@@ -186,9 +179,23 @@ fun AuraNavigationRail(
 
             entries.forEachIndexed { index, (section, icon) ->
                 val isSelected = section == activeSection
+                val localizedLabel = when (section) {
+                    RailSection.HOME -> no.aura.amp.desktop.i18n.t("Home")
+                    RailSection.BROWSE -> no.aura.amp.desktop.i18n.t("Browse")
+                    RailSection.SEARCH -> no.aura.amp.desktop.i18n.t("Search")
+                    RailSection.FOLLOWING -> no.aura.amp.desktop.i18n.t("Following")
+                    RailSection.NOTIFICATIONS -> no.aura.amp.desktop.i18n.t("Notifications")
+                    RailSection.PLAYLISTS -> no.aura.amp.desktop.i18n.t("Playlists")
+                    RailSection.MUSIC_VIDEOS -> no.aura.amp.desktop.i18n.t("Music Videos")
+                    RailSection.LYRICS -> no.aura.amp.desktop.i18n.t("Lyrics")
+                    RailSection.AUDIO -> no.aura.amp.desktop.i18n.t("Settings")
+                    RailSection.PROFILE -> no.aura.amp.desktop.i18n.t("Profile")
+                    RailSection.ABOUT -> no.aura.amp.desktop.i18n.t("About AuraAmp")
+                    else -> section.label
+                }
                 RailIconItem(
                     icon = icon,
-                    label = section.label,
+                    label = localizedLabel,
                     isSelected = isSelected,
                     isTvMode = isTvMode,
                     isExpanded = isExpanded,
@@ -206,7 +213,7 @@ fun AuraNavigationRail(
 
             RailIconItem(
                 icon = Icons.Outlined.Info,
-                label = "Om AuraAmp",
+                label = no.aura.amp.desktop.i18n.t("About AuraAmp"),
                 isSelected = activeSection == RailSection.ABOUT,
                 isTvMode = isTvMode,
                 isExpanded = isExpanded,
@@ -218,7 +225,7 @@ fun AuraNavigationRail(
 
             RailIconItem(
                 icon = Icons.Outlined.Bedtime,
-                label = "Skjermsparer",
+                label = no.aura.amp.desktop.i18n.t("Screensaver"),
                 isSelected = isScreensaverActive,
                 isTvMode = isTvMode,
                 isExpanded = isExpanded,

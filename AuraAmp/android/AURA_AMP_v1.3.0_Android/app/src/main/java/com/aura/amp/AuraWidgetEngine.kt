@@ -137,7 +137,31 @@ object AuraWidgetEngine {
         castDeviceName: String? = null,
         localFilePath: String? = null,
     ) {
-        AuraAmpCompanionProvider.publish(track?.title, track?.artist, playing)
+        val remote = AuraConnectManager.remote.value.takeIf { AuraConnectManager.isCasting }
+        val upcoming = if (remote == null) {
+            AudioPlayerManager.companionUpcoming().map { Triple(it.title, it.artist, it.coverUrl) }
+        } else {
+            val index = remote.index - remote.queueOffset
+            if (remote.shuffle || index !in remote.queueItems.indices) emptyList()
+            else remote.queueItems.drop(index + 1).take(2).map { Triple(it.title, it.artist, it.cover) }
+        }
+        val qCount = if (remote == null) AudioPlayerManager.queue.value.size else remote.queueItems.size
+        val effDur = when {
+            durationMs > 0L -> durationMs
+            (track?.durationSeconds ?: 0) > 0 -> track!!.durationSeconds * 1000L
+            else -> 0L
+        }
+        AuraAmpCompanionProvider.publish(
+            title = track?.title,
+            artist = track?.artist,
+            playing = playing,
+            artwork = track?.coverUrl,
+            upcoming = upcoming,
+            playlist = AudioPlayerManager.companionPlaylist,
+            positionMs = positionMs.coerceAtLeast(0L),
+            durationMs = effDur,
+            playlistCount = qCount,
+        )
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         if (track == null) {
@@ -209,7 +233,14 @@ object AuraWidgetEngine {
         val app = context.applicationContext
         val prefs = app.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val resolvedTitle = title?.takeIf { it.isNotBlank() } ?: "AURA AMP"
-        AuraAmpCompanionProvider.publish(title, artist, playing)
+        AuraAmpCompanionProvider.publish(
+            title = title,
+            artist = artist,
+            playing = playing,
+            artwork = artworkUri,
+            positionMs = positionMs.coerceAtLeast(0L),
+            durationMs = durationMs.coerceAtLeast(0L),
+        )
         val resolvedArtist = artist.orEmpty()
         val resolvedAlbum = album.orEmpty()
 
@@ -920,10 +951,9 @@ object AuraWidgetEngine {
         AuraCoreTls.load(context)
         var conn: HttpURLConnection? = null
         return try {
-            conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            conn = AuraCoreTls.openArtwork(URL(urlStr)).apply {
                 connectTimeout = 6000
                 readTimeout = 6000
-                instanceFollowRedirects = true
             }
             if (conn.responseCode !in 200..299) return null
             if (conn.contentLengthLong > 6_000_000L) return null

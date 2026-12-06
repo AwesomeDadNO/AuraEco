@@ -47,6 +47,30 @@ data class PairingCompleteResponse(
     val error: String? = null,
 )
 
+@Serializable
+data class PairingPromptRequest(
+    val requesterId: String,
+    val requesterName: String,
+    val platform: String = "",
+    val requesterPort: Int = 0,
+)
+
+@Serializable
+data class PairingPromptResponse(
+    val ok: Boolean,
+    val hostName: String = "",
+    val expiresAtMs: Long = 0L,
+    val error: String? = null,
+)
+
+/** Live incoming pairing request shown as a modal 6-digit PIN popup on the target device. */
+data class IncomingPairPrompt(
+    val requesterId: String,
+    val requesterName: String,
+    val pin: String,
+    val expiresAtMs: Long,
+)
+
 /**
  * Authenticated 6-digit PIN + P-256 ECDH pairing engine.
  *
@@ -87,6 +111,16 @@ class PairingEngine(
         )
         activeSession = ActiveHostSession(session)
         return session
+    }
+
+    /** Reuse an unexpired pairing session if at least 60s remain, otherwise open a fresh 5-minute PIN session. */
+    fun getOrOpenPairingSession(ttlMs: Long = 5 * 60_000L): PairingSession {
+        val now = currentTimeMillis()
+        val current = activeSession?.session
+        if (current != null && current.expiresAtMs - now > 60_000L) {
+            return current
+        }
+        return openPairingSession(ttlMs)
     }
 
     /** Cancel any open pairing session. */

@@ -1,6 +1,11 @@
 package no.aura.amp.desktop.core
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
+import no.aura.connect.guard.AuraGuardEndpoint
+import no.aura.connect.guard.AuraGuardRenewal
+import no.aura.connect.guard.writeAuraGuardMediaResponse
+import java.util.concurrent.Semaphore
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -41,6 +46,8 @@ import java.net.URLEncoder
  */
 class DesktopAuraCoreRepository(
     private val vault: SecureStorage = DesktopStorage.vault("auracore"),
+    private val guardEndpoint: AuraGuardEndpoint? = null,
+    private val guardedHello: (suspend (token: String, fingerprint: String) -> String?)? = null,
 ) : AuraCoreRepository {
 
     private val _connectionInfo = MutableStateFlow(loadSavedInfo())
@@ -60,10 +67,6 @@ class DesktopAuraCoreRepository(
         return if (t.isBlank() || t == "main" || t == "default") "p_admin" else t
     }
 
-    init {
-        vault.get(AuraCoreTls.KEY_TLS_PIN)?.takeIf { it.isNotBlank() }?.let { AuraCoreTls.trust(it) }
-    }
-
     private fun loadSavedInfo(): AuraCoreConnectionInfo {
         val url = vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()
         val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
@@ -79,6 +82,8 @@ class DesktopAuraCoreRepository(
             baseUrl = url,
             plainUrl = plain,
             tlsPinned = pin.isNotBlank(),
+            guardAvailable = guardEndpoint != null && connected && pin.isNotBlank(),
+            guardActive = vault.get(guardVaultKey(id, pin)) != null,
             statusMessage = if (connected) {
                 if (pin.isNotBlank()) "Tilkoblet (TLS-pinned HTTPS)" else "Tilkoblet AuraCore"
             } else {
@@ -153,11 +158,11 @@ class DesktopAuraCoreRepository(
             val cleanCode = code.trim().replace(Regex("[^0-9]"), "")
             if (cleanCode.length != 6) return@withContext Result.failure(Exception("Paringskoden må bestå av 6 sifre."))
 
-            var twin = AuraCoreTls.encryptedTwin(normalizedInput)
-            twin?.let { AuraCoreTls.trust(it.pin) }
-            var cleanUrl = twin?.url ?: normalizedInput
+            val twin = AuraCoreTls.encryptedTwin(normalizedInput)
+            val cleanUrl = twin?.url ?: normalizedInput
 
             val body = JSONObject().apply {
+                put("application", "auraamp")
                 put("code", cleanCode)
                 put("device_id", "auraamp_" + (System.currentTimeMillis() % 1000000))
                 put("name", deviceName.ifBlank { DesktopStorage.deviceName })
@@ -165,8 +170,7 @@ class DesktopAuraCoreRepository(
             }
 
             fun postClaim(base: String, path: String): Pair<Int, String> {
-                val conn = (URI("$base$path").toURL().openConnection() as HttpURLConnection).apply {
-                    AuraCoreTls.applyTo(this)
+                val conn = AuraCoreTls.openProtected(URI("$base$path"), twin?.pin).apply {
                     requestMethod = "POST"
                     connectTimeout = 8_000
                     readTimeout = 8_000
@@ -184,38 +188,11 @@ class DesktopAuraCoreRepository(
                 return rc to text
             }
 
-            var (responseCode, responseText) = runCatching {
-                postClaim(cleanUrl, "/api/v1/link/claim")
-            }.getOrElse {
-                // If TLS twin port wasn't reachable, fall back cleanly to plain HTTP input
-                if (cleanUrl != normalizedInput) {
-                    cleanUrl = normalizedInput
-                    twin = null
-                    postClaim(cleanUrl, "/api/v1/link/claim")
-                } else {
-                    throw it
-                }
-            }
+            var (responseCode, responseText) = postClaim(cleanUrl, "/api/v1/link/claim")
             if (responseCode == 404) {
                 val fallback = postClaim(cleanUrl, "/api/link/claim")
                 responseCode = fallback.first
                 responseText = fallback.second
-            }
-            // Handle 426 tls_required by extracting the TLS twin from the response and retrying over pinned HTTPS
-            if (responseCode == 426) {
-                val tlsObj = runCatching { JSONObject(responseText).optJSONObject("tls") }.getOrNull()
-                val pin = tlsObj?.optString("pin")?.takeIf(AuraCoreTls::validPin)
-                val port = tlsObj?.optInt("port")?.takeIf { it in 1..65535 }
-                val host = runCatching { URI(normalizedInput).host }.getOrNull()
-                if (pin != null && port != null && !host.isNullOrBlank()) {
-                    val literal = if (':' in host && !host.startsWith("[")) "[$host]" else host
-                    twin = AuraCoreTls.Encrypted("https://$literal:$port", pin, "")
-                    AuraCoreTls.trust(pin)
-                    cleanUrl = twin!!.url
-                    val retry = postClaim(cleanUrl, "/api/v1/link/claim")
-                    responseCode = retry.first
-                    responseText = retry.second
-                }
             }
 
             if (responseCode !in 200..299) {
@@ -259,15 +236,101 @@ class DesktopAuraCoreRepository(
         }
     }
 
+    private val guardRenewal = AuraGuardRenewal()
+    private suspend fun currentGuardIdentity(endpoint: AuraGuardEndpoint, base: String, token: String, key: String): Map<String, Any?>? {
+        fun load(): Map<String, Any?>? {
+            if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token || activeGuardVaultKey() != key) return null
+            val value = vault.get(key) ?: return null
+            return runCatching { jsonMap(JSONObject(value)) }.getOrNull()
+        }
+        return guardRenewal.current(endpoint, base, token, key, ::load) { old, revised ->
+            if (load() != old) false
+            else runCatching {
+                val value = JSONObject(revised).toString()
+                vault.put(key, value)
+                vault.get(key) == value
+            }.getOrDefault(false)
+        }
+    }
+
+    private fun guardVaultKey(serverId: String, pin: String) = "auraguard/v1/$serverId/$pin"
+    private fun activeGuardVaultKey() = guardVaultKey(
+        vault.get(AuraCoreTls.KEY_SERVER_ID).orEmpty(), vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty(),
+    )
+
+    override suspend fun activateAuraGuard(offer: String): Boolean = withContext(Dispatchers.IO) {
+        val endpoint = guardEndpoint ?: return@withContext false
+        val (base, token) = activeCredentials() ?: return@withContext false
+        val key = activeGuardVaultKey()
+        if (vault.get(AuraCoreTls.KEY_TLS_PIN).isNullOrBlank() || offer.length > 12_000) return@withContext false
+        val decoded = runCatching { jsonMap(JSONObject(offer)) }.getOrNull() ?: return@withContext false
+        val identity = endpoint.enroll(base, token, decoded) ?: return@withContext false
+        if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token || activeGuardVaultKey() != key) return@withContext false
+        val raw = JSONObject(identity).toString()
+        vault.put(key, raw)
+        val saved = vault.get(key) == raw
+        if (saved) _connectionInfo.value = loadSavedInfo().copy(statusMessage = "AuraGuard er aktivert.")
+        saved
+    }
+
+    private fun jsonMap(source: JSONObject): Map<String, Any?> =
+        source.keys().asSequence().associateWith { jsonValue(source.get(it)) }
+
+    private fun jsonValue(value: Any?): Any? = when (value) {
+        JSONObject.NULL -> null
+        is JSONObject -> jsonMap(value)
+        is JSONArray -> List(value.length()) { index -> jsonValue(value.get(index)) }
+        else -> value
+    }
+
+    private suspend fun guardedExchange(
+        raw: String, base: String, token: String, method: String, path: String,
+        profile: String?, body: String? = null, onEvent: (suspend (Map<String, Any?>) -> Unit)? = null,
+    ): Pair<Int, String> {
+        val endpoint = guardEndpoint ?: return 503 to ""
+        if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token ||
+            !AuraCoreTls.sameOrigin(URI(vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()), URI(base))) return 403 to ""
+        val key = activeGuardVaultKey()
+        if (vault.get(key) != raw) return 409 to ""
+        val identity = currentGuardIdentity(endpoint, base, token, key) ?: return 403 to ""
+        val port = AuraGuardEndpoint.port(identity["Port"]) ?: return 403 to ""
+        val headers = buildMap {
+            put("Accept", listOf("application/json"))
+            if (body != null) put("Content-Type", listOf("application/json"))
+            if (!profile.isNullOrBlank()) put("X-Profile-ID", listOf(profile))
+        }
+        val response = endpoint.exchange(base, port, identity + mapOf(
+            "Operation" to (if (onEvent == null) "request" else "events"),
+            "Token" to token, "Method" to method, "Path" to path, "Headers" to headers, "Body" to body,
+        ), onEvent)
+        if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token) return 409 to ""
+        return ((response?.get("status") as? Number)?.toInt() ?: 0) to (response?.get("body") as? String).orEmpty()
+    }
+
     override suspend fun loadLibrary(): Result<AuraCoreLibraryData> = withContext(Dispatchers.IO) {
-        AuraCoreTls.upgrade(vault)
+        if (guardedHello != null && vault.get(activeGuardVaultKey()) == null) {
+            val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
+            val pin = vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty()
+            val reply = if (token.isNotBlank() && pin.isNotBlank()) guardedHello(token, pin) else null
+            val valid = reply != null && runCatching {
+                val hello = JSONObject(reply)
+                hello.optString("protocol") == "AuraConnect/1.0" && hello.optString("role") == "core"
+            }.getOrDefault(false)
+            if (!valid) {
+                val message = "AuraGuard kunne ikke bekrefte tilkoblingen til AuraCore."
+                _connectionInfo.value = _connectionInfo.value.copy(statusMessage = message)
+                return@withContext Result.failure(Exception(message))
+            }
+            if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token || vault.get(AuraCoreTls.KEY_TLS_PIN) != pin) {
+                return@withContext Result.failure(Exception("AuraCore-tilkoblingen ble endret."))
+            }
+        }
         val baseUrl = vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()
         val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
         val plainUrl = vault.get(AuraCoreTls.KEY_PLAIN_URL)
         if (baseUrl.isBlank() || token.isBlank()) {
             return@withContext Result.failure(Exception("Ikke tilkoblet AuraCore."))
         }
-        vault.get(AuraCoreTls.KEY_TLS_PIN)?.takeIf { it.isNotBlank() }?.let { AuraCoreTls.trust(it) }
 
         try {
             val mediaBase = AuraCoreTls.mediaBase(plainUrl, baseUrl)
@@ -506,11 +569,11 @@ class DesktopAuraCoreRepository(
                         }
                         val streamRel = obj.optString("stream_url", "").ifBlank { "/api/v1/media/stream/$vid" }
                         val rawStream = resolveUrl(mediaBase, streamRel)
-                        val proxiedStream = if (rawStream.isNotBlank()) AuraStreamProxy.proxyAuraCoreStream(rawStream, token) else ""
+                        val proxiedStream = if (rawStream.isNotBlank()) proxyCoreStream(rawStream, token) else ""
                         val posterRel = obj.optString("poster_url", "")
                         val posterUrl = if (posterRel.isNotBlank()) {
                             val rawPoster = resolveUrl(mediaBase, posterRel)
-                            if (rawPoster.isNotBlank()) AuraStreamProxy.proxyAuraCoreStream(rawPoster, token) else ""
+                            if (rawPoster.isNotBlank()) proxyCoreStream(rawPoster, token) else ""
                         } else ""
                         musicVideos.add(
                             MusicVideoItem(
@@ -549,21 +612,30 @@ class DesktopAuraCoreRepository(
         }
     }
 
-    override fun isLiveProxyUrl(url: String): Boolean = AuraStreamProxy.isActiveProxyUrl(url)
+    private val mediaSlots = Semaphore(12)
+    override fun isLiveProxyUrl(url: String): Boolean =
+        AuraStreamProxy.isActiveProxyUrl(url, vault.get(activeGuardVaultKey()) != null)
 
     override suspend fun resolveTrackStreamUrl(track: TrackItem): String = withContext(Dispatchers.IO) {
-        if (AuraStreamProxy.isActiveProxyUrl(track.streamUrl)) return@withContext track.streamUrl
+        if (isLiveProxyUrl(track.streamUrl)) return@withContext track.streamUrl
         val (baseUrl, token) = activeCredentials() ?: return@withContext ""
         val plainUrl = vault.get(AuraCoreTls.KEY_PLAIN_URL)
         val mediaBase = AuraCoreTls.mediaBase(plainUrl, baseUrl)
-        vault.get(AuraCoreTls.KEY_TLS_PIN)?.takeIf { it.isNotBlank() }?.let { AuraCoreTls.trust(it) }
 
         val isExplicitAmc = track.origin.equals("amc", ignoreCase = true) || track.id.startsWith("amc:")
         val rawId = track.sourceRef.ifBlank { track.id.removePrefix("amc:") }
         val nonStaleStream = track.streamUrl.takeUnless { it.startsWith("http://127.0.0.1:") }.orEmpty()
         val upstream = when {
             nonStaleStream.isNotBlank() -> resolveUrl(mediaBase, nonStaleStream)
-            isExplicitAmc && rawId.isNotBlank() -> "${mediaBase.trimEnd('/')}/api/library/stream/$rawId"
+            isExplicitAmc && rawId.matches(Regex("[A-Za-z0-9_-]{1,128}")) -> {
+                if (vault.get(activeGuardVaultKey()) != null) {
+                    val details = httpGet(baseUrl, "/api/library/tracks/$rawId", token)
+                        ?.let { runCatching { JSONObject(it) }.getOrNull() }
+                    val stream = details?.optString("stream_url").orEmpty()
+                    if (stream.isBlank()) return@withContext ""
+                    resolveUrl(mediaBase, stream)
+                } else "${mediaBase.trimEnd('/')}/api/library/stream/$rawId"
+            }
             else -> {
                 val q = "${track.artist.substringBefore(",").trim()} ${track.title.trim()}".trim()
                 val found = if (q.isNotBlank()) search(q).getOrDefault(emptyList()) else emptyList()
@@ -574,7 +646,7 @@ class DesktopAuraCoreRepository(
                 return@withContext exact?.streamUrl.orEmpty()
             }
         }
-        AuraStreamProxy.proxyAuraCoreStream(upstream, token)
+        proxyCoreStream(upstream, token)
     }
 
     override suspend fun search(query: String): Result<List<TrackItem>> = withContext(Dispatchers.IO) {
@@ -663,9 +735,26 @@ class DesktopAuraCoreRepository(
         runCatching { AuraJson.decodeFromString<AuraSnapshot>(raw) }.getOrNull()
     }
 
+    override suspend fun createSystemBackup(snapshot: AuraSnapshot): Result<String> = withContext(Dispatchers.IO) {
+        val (baseUrl, token) = activeCredentials()
+            ?: return@withContext Result.failure(IllegalStateException("Connect AuraCore first."))
+        val pushed = pushSnapshot(snapshot)
+        val triggeredCore = httpSendRaw(baseUrl, "/api/v1/backup/create", "POST", token, "{}")
+        if (pushed || triggeredCore) {
+            Result.success("System backup saved.")
+        } else {
+            Result.failure(IllegalStateException("Could not create system backup on AuraCore."))
+        }
+    }
+
     private fun httpSendRaw(baseUrl: String, path: String, method: String, token: String, rawJson: String): Boolean = runCatching {
-        val conn = (URI("${baseUrl.trimEnd('/')}$path").toURL().openConnection() as HttpURLConnection).apply {
-            AuraCoreTls.applyTo(this)
+        vault.get(activeGuardVaultKey())?.let { raw ->
+            val (status, _) = runBlocking {
+                guardedExchange(raw, baseUrl, token, method, path, activeSyncProfileId, rawJson)
+            }
+            return@runCatching status in 200..299
+        }
+        val conn = openAuthenticated(URI("${baseUrl.trimEnd('/')}$path"), token).apply {
             requestMethod = method
             connectTimeout = 6_000
             readTimeout = 6_000
@@ -687,13 +776,23 @@ class DesktopAuraCoreRepository(
         val (baseUrl, token) = activeCredentials() ?: return@withContext
         val deviceId = URLEncoder.encode(DesktopStorage.deviceName, "UTF-8")
         while (currentCoroutineContext().isActive) {
+            val guarded = vault.get(activeGuardVaultKey())
+            if (guarded != null) {
+                val (_, rawIdentity) = guardedExchange(guarded, baseUrl, token, "GET", "/api/v1/link/me", null)
+                val actualId = runCatching { JSONObject(rawIdentity).optJSONObject("device")?.optString("id") }.getOrNull()
+                if (!actualId.isNullOrBlank()) {
+                    val path = "/api/auraconnect/stream?deviceId=" + URLEncoder.encode(actualId, "UTF-8")
+                    guardedExchange(guarded, baseUrl, token, "GET", path, activeSyncProfileId) { onLibraryUpdated() }
+                }
+                delay(5_000L)
+                continue
+            }
             var conn: HttpURLConnection? = null
             try {
-                conn = (URI("${baseUrl.trimEnd('/')}/api/auraconnect/stream?deviceId=$deviceId").toURL().openConnection() as HttpURLConnection).apply {
-                    AuraCoreTls.applyTo(this)
+                conn = openAuthenticated(URI("${baseUrl.trimEnd('/')}/api/auraconnect/stream?deviceId=$deviceId"), token).apply {
                     requestMethod = "GET"
                     connectTimeout = 8_000
-                    readTimeout = 0
+                    readTimeout = 30_000
                     setRequestProperty("Authorization", "Bearer $token")
                     setRequestProperty("Accept", "text/event-stream")
                 }
@@ -715,12 +814,15 @@ class DesktopAuraCoreRepository(
     }
 
     override suspend fun unpair() = withContext(Dispatchers.IO) {
+        val guardKey = activeGuardVaultKey()
         val baseUrl = vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()
         val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
-        if (baseUrl.isNotBlank() && token.isNotBlank()) {
+        val guarded = vault.get(guardKey)
+        if (guarded != null) {
+            runCatching { guardedExchange(guarded, baseUrl, token, "DELETE", "/api/link/me", null) }
+        } else if (baseUrl.isNotBlank() && token.isNotBlank()) {
             runCatching {
-                val conn = (URI("${baseUrl.trimEnd('/')}/api/link/me").toURL().openConnection() as HttpURLConnection).apply {
-                    AuraCoreTls.applyTo(this)
+                val conn = openAuthenticated(URI("${baseUrl.trimEnd('/')}/api/link/me"), token).apply {
                     requestMethod = "DELETE"
                     connectTimeout = 5_000
                     readTimeout = 5_000
@@ -730,6 +832,7 @@ class DesktopAuraCoreRepository(
                 conn.disconnect()
             }
         }
+        vault.remove(guardKey)
         vault.remove(AuraCoreTls.KEY_SERVER_URL)
         vault.remove(AuraCoreTls.KEY_PLAIN_URL)
         vault.remove(AuraCoreTls.KEY_ACCESS_TOKEN)
@@ -747,8 +850,13 @@ class DesktopAuraCoreRepository(
     }
 
     private fun httpSend(baseUrl: String, path: String, method: String, token: String, body: JSONObject?): Boolean = runCatching {
-        val conn = (URI("${baseUrl.trimEnd('/')}$path").toURL().openConnection() as HttpURLConnection).apply {
-            AuraCoreTls.applyTo(this)
+        vault.get(activeGuardVaultKey())?.let { raw ->
+            val (status, _) = runBlocking {
+                guardedExchange(raw, baseUrl, token, method, path, activeSyncProfileId, body?.toString())
+            }
+            return@runCatching status in 200..299
+        }
+        val conn = openAuthenticated(URI("${baseUrl.trimEnd('/')}$path"), token).apply {
             requestMethod = method
             connectTimeout = 5_000
             readTimeout = 5_000
@@ -786,7 +894,7 @@ class DesktopAuraCoreRepository(
         val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
         // Route AuraMusicEngine audio through AuraStreamProxy so libVLC gets Range-206 HTTP with Bearer auth & pinned TLS!
         val streamUrl = if (rawStreamUrl.isNotBlank()) {
-            AuraStreamProxy.proxyAuraCoreStream(rawStreamUrl, token)
+            proxyCoreStream(rawStreamUrl, token)
         } else {
             ""
         }
@@ -825,7 +933,7 @@ class DesktopAuraCoreRepository(
         val isOwnServer = sized.startsWith(base.trimEnd('/'), ignoreCase = true) ||
             sized.contains("/api/library/", ignoreCase = true)
         return if (isOwnServer && token.isNotBlank()) {
-            AuraStreamProxy.proxyAuraCoreStream(sized, token)
+            proxyCoreStream(sized, token)
         } else {
             sized
         }
@@ -851,6 +959,66 @@ class DesktopAuraCoreRepository(
         }
     }
 
+    private fun openAuthenticated(uri: URI, token: String): HttpURLConnection {
+        val paired = URI(vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty())
+        require(vault.get(activeGuardVaultKey()) == null) { "This device requires AuraGuard." }
+        require(AuraCoreTls.sameOrigin(paired, uri) && vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) == token) {
+            "AuraCore pairing changed."
+        }
+        return AuraCoreTls.openProtected(uri, vault.get(AuraCoreTls.KEY_TLS_PIN))
+    }
+
+    private fun proxyGuardedMedia(base: String, token: String, path: String, key: String): String? {
+        val endpoint = guardEndpoint ?: return null
+        return AuraStreamProxy.proxyGuardedStream { method, range, output ->
+            if (!mediaSlots.tryAcquire()) return@proxyGuardedStream false
+            try {
+                if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token || activeGuardVaultKey() != key) return@proxyGuardedStream false
+                val identity = runBlocking { currentGuardIdentity(endpoint, base, token, key) }
+                    ?: return@proxyGuardedStream false
+                val port = AuraGuardEndpoint.port(identity["Port"]) ?: return@proxyGuardedStream false
+                val headers = range?.takeIf { it.length <= 80 && it.matches(Regex("bytes=[0-9]*-[0-9]*")) }
+                    ?.let { mapOf("Range" to listOf(it)) }.orEmpty()
+                var started = false
+                runBlocking {
+                    endpoint.exchange(base, port, identity + mapOf(
+                        "Operation" to "media", "Token" to token, "Method" to method, "Path" to path, "Headers" to headers,
+                    ), onMedia = { response, input ->
+                        started = true
+                        writeAuraGuardMediaResponse(response, method, input, output)
+                    })
+                }
+                started
+            } finally {
+                mediaSlots.release()
+            }
+        }
+    }
+
+    private fun proxyCoreStream(url: String, token: String): String = runCatching {
+        val upstream = URI(url)
+        if (upstream.userInfo != null || upstream.host == null || upstream.scheme !in setOf("http", "https")) return@runCatching ""
+        val paired = URI(vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty())
+        val plain = URI(vault.get(AuraCoreTls.KEY_PLAIN_URL).orEmpty())
+        val trusted = when {
+            AuraCoreTls.sameOrigin(paired, upstream) -> upstream
+            AuraCoreTls.sameOrigin(plain, upstream) && upstream.rawPath?.startsWith("/api/") == true ->
+                URI("${paired.scheme}://${paired.rawAuthority}${upstream.rawPath}" +
+                    (upstream.rawQuery?.let { "?$it" } ?: ""))
+            else -> return@runCatching url
+        }
+        if (trusted.scheme != "https" || vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) != token) return@runCatching ""
+        val key = activeGuardVaultKey()
+        if (vault.get(key) != null) {
+            val path = trusted.rawPath ?: return@runCatching ""
+            val query = trusted.rawQuery ?: return@runCatching ""
+            if (!path.matches(Regex("/api/(?:v1/)?library/(?:stream|cover)/[A-Za-z0-9_-]{1,128}")) ||
+                query.split('&').none { it.startsWith("ag=") }) return@runCatching ""
+            return@runCatching proxyGuardedMedia(paired.toString(), token, "$path?$query", key).orEmpty()
+        }
+        AuraStreamProxy.proxyAuraCoreStream(trusted.toString(), token, vault.get(AuraCoreTls.KEY_TLS_PIN))
+    }.getOrDefault("")
+
     private fun httpGetStatus(
         baseUrl: String,
         path: String,
@@ -858,8 +1026,10 @@ class DesktopAuraCoreRepository(
         readTimeoutMs: Int = 8_000,
         profileId: String? = null,
     ): Pair<Int, String> = runCatching {
-        val conn = (URI("${baseUrl.trimEnd('/')}$path").toURL().openConnection() as HttpURLConnection).apply {
-            AuraCoreTls.applyTo(this)
+        vault.get(activeGuardVaultKey())?.let { raw ->
+            return@runCatching runBlocking { guardedExchange(raw, baseUrl, token, "GET", path, profileId) }
+        }
+        val conn = openAuthenticated(URI("${baseUrl.trimEnd('/')}$path"), token).apply {
             requestMethod = "GET"
             connectTimeout = 8_000
             readTimeout = readTimeoutMs

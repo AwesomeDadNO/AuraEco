@@ -27,6 +27,10 @@ import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,12 +44,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.BrowseGenre
 import no.aura.amp.desktop.core.defaultBrowseGenres
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.formatDuration
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
 import no.aura.amp.desktop.ui.components.EqualizerBars
+import no.aura.amp.desktop.ui.components.auraTrackContextTrigger
 import no.aura.amp.desktop.ui.components.auraTvFocusable
 
 /**
@@ -91,7 +97,7 @@ fun BrowseScreen(
             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Icon(Icons.Rounded.Explore, contentDescription = null, tint = AuraColors.Accent, modifier = Modifier.size(16.dp))
                 Text(
-                    text = "UTFORSK · SJANGERE · NYHETER · TOPPLISTER",
+                    text = t("BROWSE · GENRES · NEW RELEASES · TOP CHARTS"),
                     color = AuraColors.Accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -99,7 +105,7 @@ fun BrowseScreen(
                 )
             }
             Text(
-                text = "Utforsk musikk",
+                text = t("Browse Music"),
                 color = AuraColors.TextPrimary,
                 fontSize = 38.sp,
                 fontWeight = FontWeight.Black,
@@ -115,7 +121,7 @@ fun BrowseScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "SJANGERE & STEMNINGER",
+                    text = t("GENRES & MOODS"),
                     color = AuraColors.TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -123,7 +129,7 @@ fun BrowseScreen(
                 )
                 if (selectedGenre != null) {
                     Text(
-                        text = "Vis alle sjangere",
+                        text = t("Show all genres"),
                         color = AuraColors.Accent,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -173,13 +179,13 @@ fun BrowseScreen(
                             verticalArrangement = Arrangement.spacedBy(2.dp),
                         ) {
                             Text(
-                                text = genre.name,
+                                text = t(genre.name),
                                 color = Color.White,
                                 fontSize = 17.sp,
                                 fontWeight = FontWeight.ExtraBold,
                             )
                             Text(
-                                text = genre.subtitle,
+                                text = t(genre.subtitle),
                                 color = Color.White.copy(alpha = 0.78f),
                                 fontSize = 11.sp,
                                 maxLines = 1,
@@ -194,14 +200,14 @@ fun BrowseScreen(
         if (selectedGenre != null) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    text = "POPULÆRT I ${selectedGenre.name.uppercase()}",
+                    text = "${t("POPULAR IN")} ${t(selectedGenre.name).uppercase()}",
                     color = AuraColors.Accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.3.sp,
                 )
                 if (isLoadingGenre) {
-                    Text("Laster topplåter for ${selectedGenre.name}…", color = AuraColors.TextSecondary, fontSize = 13.sp)
+                    Text("${t("Loading")}…", color = AuraColors.TextSecondary, fontSize = 13.sp)
                 } else {
                     genreTracks.take(10).forEachIndexed { idx, track ->
                         BrowseTrackRow(
@@ -223,7 +229,7 @@ fun BrowseScreen(
         if (releasePool.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "NYE UTGIVELSER & NYHETER",
+                    text = t("NEW RELEASES"),
                     color = AuraColors.TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -273,7 +279,7 @@ fun BrowseScreen(
         // Section 3: Popular & Trending Now
         Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
             Text(
-                text = "POPULÆRT & TRENDER NÅ",
+                text = t("POPULAR & TRENDING NOW"),
                 color = AuraColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -304,11 +310,13 @@ private fun BrowseTrackRow(
     onOpenArtist: () -> Unit,
     onToggleLike: () -> Unit,
 ) {
+    var contextMenuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(8.dp))
             .background(if (isCurrent) AuraColors.CardSurface.copy(alpha = 0.56f) else Color.Transparent)
+            .auraTrackContextTrigger { contextMenuOpen = true }
             .clickable(onClick = onPlay)
             .padding(horizontal = 10.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
@@ -356,11 +364,17 @@ private fun BrowseTrackRow(
         )
         Icon(
             imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            contentDescription = "Lik",
+            contentDescription = no.aura.amp.desktop.i18n.t("Favorite"),
             tint = if (track.isLiked) AuraColors.Accent else AuraColors.TextMuted.copy(alpha = 0.7f),
             modifier = Modifier
                 .size(18.dp)
                 .clickable(onClick = onToggleLike),
+        )
+        Spacer(Modifier.width(4.dp))
+        no.aura.amp.desktop.ui.components.TrackContextMenuButton(
+            track = track,
+            expandedExternal = contextMenuOpen,
+            onDismissExternal = { contextMenuOpen = false },
         )
     }
 }

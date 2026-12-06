@@ -20,6 +20,7 @@ import javax.swing.SwingUtilities
  * java.util.prefs for small settings, and playback handed to VLC (or the system's default player).
  */
 internal object DesktopEnv : JvmEnv {
+    override val auraGuardHello = DesktopAuraGuardHello.configured()
     val dataDir: File = run {
         val home = System.getProperty("user.home")
         val os = System.getProperty("os.name").lowercase()
@@ -29,6 +30,11 @@ internal object DesktopEnv : JvmEnv {
             else -> File(System.getenv("XDG_DATA_HOME") ?: "$home/.local/share", "aurabox")
         }.apply { mkdirs() }
     }
+    private val guardKeys by lazy { no.aura.connect.guard.DesktopAuraGuardKeys(dataDir, "box") }
+    override val auraGuardExecutable: String? get() = guardKeys.transportPath()
+    override fun auraGuardPublicKey(pin: String): ByteArray? = guardKeys.publicKey(pin)
+    override fun signAuraGuardDigest(pin: String, digest: ByteArray): ByteArray? = guardKeys.sign(pin, digest)
+
     // Built-in Tailscale: the helper ships as an app resource; jpackage drops its executable bit, so it is
     // copied to the data folder once per version and made executable there.
     override val tailnet: no.aura.box.jvm.TailnetLink by lazy {

@@ -37,7 +37,9 @@ internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
         // A new IP address for the AuraCore machine: find the same server again instead of losing the pairing.
         discover = { findAuraCore() },
         // HTTPS on the home network, checked against the key remembered when pairing.
-        trust = if (no.aura.compat.AuraTrust.supported) no.aura.compat.AuraTrust::setPin else null)
+        trust = if (no.aura.compat.AuraTrust.supported) no.aura.compat.AuraTrust::setPin else null,
+        guardedHello = env.auraGuardHello,
+        guardedTransport = createGuardTransport(env, vault))
 }
 
 internal suspend fun findAuraCore(): List<CoreDiscovery> =
@@ -45,3 +47,5 @@ internal suspend fun findAuraCore(): List<CoreDiscovery> =
         .mapNotNull { (reply, ip) -> coreDiscovery(reply, ip) }.distinctBy { it.address }
 
 internal expect suspend fun lanBroadcastProbe(payload: ByteArray, port: Int, windowMs: Long): List<Pair<String, String>>
+
+internal expect fun createGuardTransport(env: JvmEnv, vault: no.aura.connect.storage.SecureStorage): CoreGuardTransport?

@@ -44,12 +44,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.formatDuration
 import no.aura.amp.desktop.theme.AuraColors
@@ -59,28 +63,73 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 internal expect fun currentClockDisplay(): Pair<String, String>
+internal expect suspend fun fetchScreensaverWeather(): ScreensaverWeather?
+
+enum class ScreensaverSelectionMode(val id: String, val labelEn: String) {
+    RANDOM("random", "Random"),
+    SELECTED("selected", "Selected"),
+    PHOTO_SLIDESHOW("photos", "Photo Slideshow");
+
+    companion object {
+        fun fromId(raw: String?): ScreensaverSelectionMode =
+            entries.firstOrNull { it.id == raw } ?: RANDOM
+    }
+}
 
 enum class ScreensaverWallpaper(
     val id: String,
     val label: String,
     val assetPath: String?,
 ) {
-    SUNSET_TRAIN("sunset_train", "Solnedgang", "wallpapers/orange-train-at-sunset.mp4"),
-    CITYSCAPE("cityscape", "Byhorisont", "wallpapers/cityscape-silhouette.mp4"),
-    AURORA_GLOW("aurora", "Fargeglød", null);
+    SUNSET_TRAIN("sunset_train", "Sunset Train", "wallpapers/orange-train-at-sunset.3840x2160.mp4"),
+    CITYSCAPE("cityscape", "Cityscape Silhouette", "wallpapers/cityscape-silhouette.3840x2160.mp4"),
+    BISON_WILD_WEST("bison_wild_west", "Wild West Bison", "wallpapers/bison-in-the-wild-west.3840x2160.mp4"),
+    HYDRANGEAS_RAIN("hydrangeas_rain", "Hydrangeas in Rain", "wallpapers/hydrangeas-rain.3840x2160.mp4"),
+    SILHOUETTE_DUSK("silhouette_dusk", "Silhouette at Dusk", "wallpapers/silhouette-at-dusk.3840x2160.mp4"),
+    SNOWFALL_FOREST("snowfall_forest", "Forest Snowfall", "wallpapers/snowfall-in-forest.3840x2160.mp4"),
+    STORMLIGHT_FIELDS("stormlight_fields", "Stormlight Over Fields", "wallpapers/stormlight-over-fields.3840x2160.mp4"),
+    WINTER_LAKE_SUNRISE("winter_lake_sunrise", "Winter Lake Sunrise", "wallpapers/winter-lake-sunrise.3840x2160.mp4");
 
     fun next(): ScreensaverWallpaper {
         val list = entries
         return list[(list.indexOf(this) + 1) % list.size]
     }
+
+    companion object {
+        fun fromId(raw: String?): ScreensaverWallpaper =
+            entries.firstOrNull { it.id == raw } ?: SUNSET_TRAIN
+    }
 }
 
-/**
- * Full-window ambient Screensaver Mode:
- *  - Live looping MP4 wallpaper backdrop (Solnedgang / Byhorisont) or ambient aurora glow
- *  - AuraAmpIcon watermark, live digital clock, 15% more compact cover art + metadata + active lyric line,
- *    and minimal ScrobblerPlayButton transport controls.
- */
+enum class ScreensaverWeatherKind(val labelEn: String) {
+    CLEAR("Clear"),
+    PARTLY_CLOUDY("Partly cloudy"),
+    CLOUDY("Cloudy"),
+    FOG("Fog"),
+    DRIZZLE("Drizzle"),
+    RAIN("Rain"),
+    SNOW("Snow"),
+    THUNDER("Thunder"),
+}
+
+internal fun screensaverWeatherKind(code: Int): ScreensaverWeatherKind = when (code) {
+    0 -> ScreensaverWeatherKind.CLEAR
+    1, 2 -> ScreensaverWeatherKind.PARTLY_CLOUDY
+    45, 48 -> ScreensaverWeatherKind.FOG
+    in 51..57 -> ScreensaverWeatherKind.DRIZZLE
+    in 61..67, in 80..82 -> ScreensaverWeatherKind.RAIN
+    in 71..77, 85, 86 -> ScreensaverWeatherKind.SNOW
+    in 95..99 -> ScreensaverWeatherKind.THUNDER
+    else -> ScreensaverWeatherKind.CLOUDY
+}
+
+data class ScreensaverWeather(
+    val tempC: Int,
+    val kind: ScreensaverWeatherKind,
+    val isDay: Boolean,
+    val place: String = "",
+)
+
 @Composable
 fun ScreensaverOverlay(
     track: TrackItem,
@@ -101,10 +150,18 @@ fun ScreensaverOverlay(
     modifier: Modifier = Modifier,
 ) {
     var clock by remember { mutableStateOf(currentClockDisplay()) }
+    var weather by remember { mutableStateOf<ScreensaverWeather?>(null) }
+
     LaunchedEffect(Unit) {
         while (true) {
             clock = currentClockDisplay()
             delay(1_000L)
+        }
+    }
+    LaunchedEffect(Unit) {
+        while (true) {
+            fetchScreensaverWeather()?.let { weather = it }
+            delay(15 * 60_000L)
         }
     }
 
@@ -114,6 +171,12 @@ fun ScreensaverOverlay(
         targetValue = (2.0 * PI).toFloat(),
         animationSpec = infiniteRepeatable(tween(24_000, easing = LinearEasing), RepeatMode.Restart),
         label = "auroraPhase",
+    )
+    val weatherAnim by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(2_800, easing = LinearEasing), RepeatMode.Restart),
+        label = "weatherAnim",
     )
 
     val totalSec = if (durationMs > 0L) (durationMs / 1000L).toInt() else track.durationSec
@@ -133,9 +196,8 @@ fun ScreensaverOverlay(
             ),
     ) {
         if (hasLiveVideo) {
-            // Live looping MP4 wallpaper behind a clean atmospheric scrim so text & cover pop
             Box(modifier = Modifier.fillMaxSize()) {
-                wallpaperBackground?.invoke(selectedWallpaper)
+                wallpaperBackground.invoke(selectedWallpaper)
             }
             Box(
                 modifier = Modifier
@@ -152,7 +214,6 @@ fun ScreensaverOverlay(
                     )
             )
         } else {
-            // Subtle ambient full-bleed artwork wash + drifting aurora orbs
             AuraArtworkImage(
                 imageUrl = track.coverUrl,
                 palette = track.artwork,
@@ -204,7 +265,7 @@ fun ScreensaverOverlay(
             }
         }
 
-        // Top Bar: Brand emblem + live clock + dismiss button
+        // Top Bar: Brand emblem + live clock + animated local weather underneath clock + dismiss button
         Row(
             modifier = Modifier
                 .align(Alignment.TopCenter)
@@ -237,12 +298,12 @@ fun ScreensaverOverlay(
             }
 
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
-                // Live Wallpaper switcher pill
                 Row(
                     modifier = Modifier
+                        .padding(top = 6.dp)
                         .auraTvFocusable(
                             isTvMode = isTvMode,
                             shape = RoundedCornerShape(99.dp),
@@ -257,12 +318,12 @@ fun ScreensaverOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Wallpaper,
-                        contentDescription = "Bytt bakgrunn",
+                        contentDescription = t("Switch wallpaper"),
                         tint = AuraColors.Accent,
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = selectedWallpaper.label,
+                        text = t(selectedWallpaper.label),
                         color = Color.White,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -286,9 +347,45 @@ fun ScreensaverOverlay(
                         fontWeight = FontWeight.SemiBold,
                         letterSpacing = 1.1.sp,
                     )
+                    // Local Open-Meteo weather with animated icon right below the clock
+                    weather?.let { w ->
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            modifier = Modifier
+                                .background(Color.Black.copy(alpha = 0.34f), RoundedCornerShape(99.dp))
+                                .border(1.dp, Color.White.copy(alpha = 0.10f), RoundedCornerShape(99.dp))
+                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                        ) {
+                            AnimatedWeatherIcon(
+                                kind = w.kind,
+                                isDay = w.isDay,
+                                progress = weatherAnim,
+                                modifier = Modifier.size(22.dp),
+                            )
+                            Text(
+                                text = "${w.tempC}°C",
+                                color = Color.White,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = listOfNotNull(
+                                    t(w.kind.labelEn),
+                                    w.place.takeIf { it.isNotBlank() },
+                                ).joinToString(" · "),
+                                color = AuraColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                                maxLines = 1,
+                            )
+                        }
+                    }
                 }
+
                 Box(
                     modifier = Modifier
+                        .padding(top = 6.dp)
                         .size(36.dp)
                         .auraTvFocusable(
                             isTvMode = isTvMode,
@@ -302,7 +399,7 @@ fun ScreensaverOverlay(
                 ) {
                     Icon(
                         imageVector = Icons.Rounded.Close,
-                        contentDescription = "Lukk skjermsparer (Esc)",
+                        contentDescription = t("Close screensaver"),
                         tint = Color.White,
                         modifier = Modifier.size(18.dp),
                     )
@@ -310,7 +407,7 @@ fun ScreensaverOverlay(
             }
         }
 
-        // Center Showcase: 15% more compact Album Cover + "SPILLER NÅ" + Track Metadata + Active Synced Lyric
+        // Center Showcase
         Row(
             modifier = Modifier
                 .align(Alignment.Center)
@@ -336,7 +433,7 @@ fun ScreensaverOverlay(
                 ) {
                     EqualizerBars(isPlaying = isPlaying, color = AuraColors.Accent, height = 14.dp)
                     Text(
-                        text = if (isPlaying) "SPILLER NÅ" else "PAUSET",
+                        text = if (isPlaying) t("NOW PLAYING").uppercase() else t("PAUSED").uppercase(),
                         color = AuraColors.Accent,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
@@ -376,7 +473,7 @@ fun ScreensaverOverlay(
                 if (!activeLyricLine.isNullOrBlank()) {
                     Spacer(Modifier.height(22.dp))
                     Text(
-                        text = "«$activeLyricLine»",
+                        text = "“$activeLyricLine”",
                         color = AuraColors.AccentSoft,
                         fontSize = 17.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -388,7 +485,7 @@ fun ScreensaverOverlay(
             }
         }
 
-        // Bottom minimal transport + progress bar (stops clicks from dismissing overlay)
+        // Bottom minimal transport + progress bar
         Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -412,7 +509,7 @@ fun ScreensaverOverlay(
                         .clickable(onClick = onPrevious),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipPrevious, contentDescription = "Forrige", tint = AuraColors.TextPrimary, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.SkipPrevious, contentDescription = t("Previous"), tint = AuraColors.TextPrimary, modifier = Modifier.size(26.dp))
                 }
                 ScrobblerPlayButton(
                     isPlaying = isPlaying,
@@ -427,7 +524,7 @@ fun ScreensaverOverlay(
                         .clickable(onClick = onNext),
                     contentAlignment = Alignment.Center,
                 ) {
-                    Icon(Icons.Rounded.SkipNext, contentDescription = "Neste", tint = AuraColors.TextPrimary, modifier = Modifier.size(26.dp))
+                    Icon(Icons.Rounded.SkipNext, contentDescription = t("Next"), tint = AuraColors.TextPrimary, modifier = Modifier.size(26.dp))
                 }
             }
 
@@ -455,6 +552,116 @@ fun ScreensaverOverlay(
                     )
                 }
                 Text(formatDuration(totalSec), color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+            }
+        }
+    }
+}
+
+@Composable
+private fun AnimatedWeatherIcon(
+    kind: ScreensaverWeatherKind,
+    isDay: Boolean,
+    progress: Float,
+    modifier: Modifier = Modifier,
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.5f
+        val angle = (progress * 2.0 * PI).toFloat()
+        val bob = sin(angle) * (h * 0.05f)
+
+        fun drawSoftCloud(offsetX: Float, offsetY: Float, scale: Float, tint: Color) {
+            val baseR = w * 0.18f * scale
+            drawCircle(tint, baseR * 0.88f, Offset(offsetX - baseR * 0.9f, offsetY + baseR * 0.15f))
+            drawCircle(tint, baseR * 1.15f, Offset(offsetX - baseR * 0.1f, offsetY - baseR * 0.2f))
+            drawCircle(tint, baseR * 0.92f, Offset(offsetX + baseR * 0.85f, offsetY + baseR * 0.12f))
+        }
+
+        when (kind) {
+            ScreensaverWeatherKind.CLEAR -> {
+                if (isDay) {
+                    val sunColor = Color(0xFFFFCA57)
+                    drawCircle(sunColor, w * 0.22f, Offset(cx, cy))
+                    for (i in 0 until 8) {
+                        val a = angle + (i * PI / 4.0).toFloat()
+                        val r1 = w * 0.30f
+                        val r2 = w * 0.42f
+                        drawLine(
+                            color = sunColor,
+                            start = Offset(cx + cos(a) * r1, cy + sin(a) * r1),
+                            end = Offset(cx + cos(a) * r2, cy + sin(a) * r2),
+                            strokeWidth = w * 0.07f,
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                } else {
+                    val moonColor = Color(0xFFD8E6FF)
+                    val pulse = 0.82f + 0.18f * sin(angle)
+                    drawCircle(moonColor.copy(alpha = pulse), w * 0.28f, Offset(cx, cy))
+                    drawCircle(Color(0xFF0A0F12), w * 0.23f, Offset(cx + w * 0.11f, cy - h * 0.08f))
+                }
+            }
+            ScreensaverWeatherKind.PARTLY_CLOUDY -> {
+                val sunColor = if (isDay) Color(0xFFFFCA57) else Color(0xFFC9DBFF)
+                drawCircle(sunColor, w * 0.19f, Offset(cx - w * 0.14f, cy - h * 0.14f))
+                drawSoftCloud(cx + w * 0.06f + bob, cy + h * 0.08f, 1.0f, Color(0xFFE6EEF5))
+            }
+            ScreensaverWeatherKind.CLOUDY -> {
+                drawSoftCloud(cx - w * 0.08f - bob * 0.7f, cy - h * 0.08f, 0.85f, Color(0xFF9FB0BE))
+                drawSoftCloud(cx + w * 0.06f + bob, cy + h * 0.08f, 1.05f, Color(0xFFE3ECF2))
+            }
+            ScreensaverWeatherKind.FOG -> {
+                val fogColor = Color(0xFFC5D2DC)
+                for (row in 0..2) {
+                    val shift = sin(angle + row * 1.3f) * w * 0.08f
+                    val y = h * (0.30f + row * 0.20f)
+                    drawLine(
+                        color = fogColor.copy(alpha = 0.78f),
+                        start = Offset(w * 0.16f + shift, y),
+                        end = Offset(w * 0.84f + shift, y),
+                        strokeWidth = w * 0.08f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            ScreensaverWeatherKind.DRIZZLE, ScreensaverWeatherKind.RAIN -> {
+                drawSoftCloud(cx, cy - h * 0.12f, 1.0f, Color(0xFFD5E1EA))
+                val dropColor = Color(0xFF6CC4FF)
+                for (i in 0..2) {
+                    val dropP = (progress + i * 0.33f) % 1f
+                    val x = w * (0.30f + i * 0.20f) - dropP * w * 0.06f
+                    val y1 = h * 0.54f + dropP * h * 0.30f
+                    drawLine(
+                        color = dropColor.copy(alpha = 1f - dropP * 0.5f),
+                        start = Offset(x, y1),
+                        end = Offset(x - w * 0.04f, y1 + h * 0.13f),
+                        strokeWidth = w * 0.065f,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+            ScreensaverWeatherKind.SNOW -> {
+                drawSoftCloud(cx, cy - h * 0.12f, 1.0f, Color(0xFFDDE7EF))
+                for (i in 0..2) {
+                    val flakeP = (progress + i * 0.33f) % 1f
+                    val sway = sin((flakeP * 2 * PI + i).toFloat()) * w * 0.05f
+                    val x = w * (0.28f + i * 0.22f) + sway
+                    val y = h * 0.54f + flakeP * h * 0.32f
+                    drawCircle(Color.White.copy(alpha = 1f - flakeP * 0.4f), w * 0.055f, Offset(x, y))
+                }
+            }
+            ScreensaverWeatherKind.THUNDER -> {
+                drawSoftCloud(cx, cy - h * 0.14f, 1.0f, Color(0xFFB5C4D0))
+                val flashAlpha = 0.55f + 0.45f * sin(angle * 2f).coerceAtLeast(0f)
+                val bolt = Path().apply {
+                    moveTo(cx + w * 0.04f, cy + h * 0.02f)
+                    lineTo(cx - w * 0.10f, cy + h * 0.24f)
+                    lineTo(cx + w * 0.02f, cy + h * 0.24f)
+                    lineTo(cx - w * 0.06f, cy + h * 0.46f)
+                }
+                drawPath(bolt, Color(0xFFFFB02E).copy(alpha = flashAlpha), style = Stroke(width = w * 0.08f, cap = StrokeCap.Round))
             }
         }
     }

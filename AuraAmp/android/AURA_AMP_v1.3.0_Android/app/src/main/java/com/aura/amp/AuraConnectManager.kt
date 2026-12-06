@@ -197,6 +197,9 @@ object AuraConnectManager {
             displayNameOverride = "AuraAmp",
         )
         handoffProvider = handoff
+        no.aura.connect.handoff.AndroidHandoffRegistry.liveSnapshotSupplier = {
+            com.aura.amp.repository.AuraSyncManager.buildLocalHandoffSnapshot(appCtx)
+        }
 
         val connectNode = AuraConnectNode(
             device = DeviceInfo(
@@ -303,6 +306,14 @@ object AuraConnectManager {
                         )
                     }
                 main.post { _pairedTvs.value = list }
+                runCatching {
+                    handoff.publishLocalSnapshot(com.aura.amp.repository.AuraSyncManager.buildLocalHandoffSnapshot(appCtx))
+                }
+            }
+        }
+        scope.launch {
+            runCatching {
+                handoff.publishLocalSnapshot(com.aura.amp.repository.AuraSyncManager.buildLocalHandoffSnapshot(appCtx))
             }
         }
 
@@ -312,6 +323,15 @@ object AuraConnectManager {
                 val targetId = connectedDeviceId ?: return@collect
                 val remotePlay = states[targetId] ?: return@collect
                 main.post { applyPlaybackState(remotePlay) }
+            }
+        }
+
+        // Observe push-triggered incoming pairing requests
+        scope.launch {
+            connectNode.incomingPairPrompt.collect { prompt ->
+                main.post {
+                    _incoming.value = prompt?.let { IncomingRequest(name = it.requesterName, sas = it.pin) }
+                }
             }
         }
 
@@ -397,8 +417,8 @@ object AuraConnectManager {
 
     fun answerIncoming(allow: Boolean) {
         _incoming.value = null
-        if (allow) {
-            node?.startPairingSession()
+        if (!allow) {
+            node?.dismissIncomingPairPrompt()
         }
     }
 
@@ -496,7 +516,25 @@ object AuraConnectManager {
         else if (_phase.value == Phase.SCANNING) _phase.value = Phase.IDLE
     }
 
-    fun select(device: Device) { _selected.value = device }
+    fun select(device: Device) {
+        _selected.value = device
+        val connectNode = node
+        if (connectNode != null && device.host.isNotBlank()) {
+            scope.launch {
+                val ep = NodeEndpoint(
+                    host = device.host,
+                    port = device.port,
+                    isTailscale = DiscoveryProvider.isTailscaleHost(device.host),
+                )
+                val res = connectNode.requestPairingPrompt(ep)
+                if (res.isSuccess) {
+                    main.post {
+                        _message.value = tr("Enter the 6-digit code shown on %s", device.name)
+                    }
+                }
+            }
+        }
+    }
 
     fun addManual(hostPort: String): Device? {
         val ep = parseEndpoint(hostPort) ?: return null

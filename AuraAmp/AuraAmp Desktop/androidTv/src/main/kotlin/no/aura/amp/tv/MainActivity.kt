@@ -24,6 +24,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -41,6 +42,10 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.launch
+import no.aura.amp.desktop.audio.PlaybackStatus
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem
@@ -72,9 +77,7 @@ import java.io.File
  * Deezer/Eclipse HiFi, Media Servers, Spotify Import, Notifications, Browse, Equalizer, and AuraPlay v2 stack.
  */
 class MainActivity : ComponentActivity() {
-    private lateinit var audioEngine: AndroidTvAudioEngine
-    private lateinit var auraPlay: DesktopAuraPlayGateway
-    private var multicastLock: WifiManager.MulticastLock? = null
+    private lateinit var runtime: AuraAmpTvRuntime
     private var activeVideo by mutableStateOf<MusicVideoItem?>(null)
 
     private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -84,15 +87,6 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
-        // Acquire multicast lock so UDP 47132 LAN discovery for AuraCore & AuraPlay works reliably on Android TV
-        runCatching {
-            val wm = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
-            multicastLock = wm?.createMulticastLock("auraamp_tv_lan")?.apply {
-                setReferenceCounted(false)
-                acquire()
-            }
-        }
-
         // Request Android 17+ local network permission if needed
         if (Build.VERSION.SDK_INT >= 37 &&
             checkSelfPermission(Manifest.permission.ACCESS_LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED
@@ -101,30 +95,14 @@ class MainActivity : ComponentActivity() {
         }
 
         val tvModel = Build.MODEL.orEmpty().trim().ifBlank { "Android TV" }
-        DesktopStorage.configure(
-            dataDir = File(filesDir, "auraamp"),
-            deviceName = "AuraAmp $tvModel",
-            openBrowser = { url -> openExternalUrl(url) },
-        )
-
-        audioEngine = AndroidTvAudioEngine(applicationContext)
-        val auraCore = DesktopAuraCoreRepository()
-        auraPlay = DesktopAuraPlayGateway(isTvDevice = true)
-        val catalog = DesktopCatalogGateway()
-        val mediaServers = DesktopMediaServersGateway()
-        val playlistStore = DesktopPlaylistStore()
-        val userProfileStore = DesktopUserProfileStore()
-        val topWidgetStore = DesktopTopWidgetStore()
-        val equalizerStore = DesktopEqualizerStore()
-        val spotifyImport = DesktopSpotifyImportGateway()
-        val lyricsFetcher = DesktopLyricsFetcher()
+        runtime = AuraAmpTvRuntime.get(applicationContext)
 
         val initialTvState = AuraDesktopState(
             isTvMode = true,
             outputDevices = listOf(
                 OutputDevice(
                     id = "local_tv_audio",
-                    name = "Denne TV-en ($tvModel)",
+                    name = "This TV ($tvModel)",
                     transport = "HDMI / eARC • Media3",
                     spec = "PCM / FLAC • Android TV",
                     active = true,
@@ -134,6 +112,13 @@ class MainActivity : ComponentActivity() {
         )
 
         setContent {
+            var tvBackHandler by remember { mutableStateOf<(() -> Boolean)?>(null) }
+            BackHandler(enabled = true) {
+                val handled = tvBackHandler?.invoke() == true
+                if (!handled) {
+                    moveTaskToBack(true)
+                }
+            }
             // Zoom out 25% on Android TV (960x540dp -> 1280x720dp) for crisp icons & true Desktop-class real estate
             val baseDensity = LocalDensity.current
             val tvDensity = remember(baseDensity) {
@@ -146,26 +131,37 @@ class MainActivity : ComponentActivity() {
                 Box(modifier = Modifier.fillMaxSize()) {
                     AuraAmpApp(
                         initialState = initialTvState,
-                        audioEngine = audioEngine,
-                        auraCore = auraCore,
-                        auraPlay = auraPlay,
-                        catalog = catalog,
-                        mediaServers = mediaServers,
-                        playlistStore = playlistStore,
-                        userProfileStore = userProfileStore,
-                        topWidgetStore = topWidgetStore,
-                        equalizerStore = equalizerStore,
-                        spotifyImport = spotifyImport,
-                        lyricsFetcher = lyricsFetcher,
-                        onOpenExternalUrl = { url -> openExternalUrl(url) },
-                        onPlayMusicVideo = { video -> activeVideo = video },
+                        audioEngine = runtime.audioEngine,
+                        onCompanionShelf = {
+                            AuraAmpCompanionProvider.playlist = it.playlist
+                            AuraAmpCompanionProvider.playlistCount = it.playlistCount
+                        },
+                        auraCore = runtime.auraCore,
+                        auraPlay = runtime.auraPlay,
+                        catalog = runtime.catalog,
+                        mediaServers = runtime.mediaServers,
+                        playlistStore = runtime.playlistStore,
+                        userProfileStore = runtime.userProfileStore,
+                        topWidgetStore = runtime.topWidgetStore,
+                        equalizerStore = runtime.equalizerStore,
+                        spotifyImport = runtime.spotifyImport,
+                        lyricsFetcher = runtime.lyricsFetcher,
+                        onOpenExternalUrl = { url -> AuraAmpTvRuntime.openExternalUrl(this@MainActivity, url) },
+                        onPlayMusicVideo = { video ->
+                            runtime.isVideoPlaying = true
+                            activeVideo = video
+                        },
                         screensaverWallpaperContent = { wp -> TvLiveWallpaper(wp) },
+                        onRegisterBackHandler = { handler -> tvBackHandler = handler },
                     )
 
                     activeVideo?.let { video ->
                         TvMusicVideoPlayerOverlay(
                             video = video,
-                            onDismiss = { activeVideo = null },
+                            onDismiss = {
+                                runtime.isVideoPlaying = false
+                                activeVideo = null
+                            },
                         )
                     }
                 }
@@ -177,23 +173,23 @@ class MainActivity : ComponentActivity() {
         if (activeVideo == null && event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                    audioEngine.togglePlayPause()
+                    runtime.audioEngine.togglePlayPause()
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_PLAY -> {
-                    audioEngine.play()
+                    runtime.audioEngine.play()
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_PAUSE -> {
-                    audioEngine.pause()
+                    runtime.audioEngine.pause()
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_NEXT -> {
-                    audioEngine.next()
+                    runtime.audioEngine.next()
                     return true
                 }
                 KeyEvent.KEYCODE_MEDIA_PREVIOUS -> {
-                    audioEngine.previous()
+                    runtime.audioEngine.previous()
                     return true
                 }
             }
@@ -201,19 +197,9 @@ class MainActivity : ComponentActivity() {
         return super.dispatchKeyEvent(event)
     }
 
-    private fun openExternalUrl(url: String) {
-        runCatching {
-            val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-            }
-            startActivity(intent)
-        }
-    }
-
     override fun onDestroy() {
-        runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
-        runCatching { auraPlay.stop() }
-        runCatching { audioEngine.release() }
+        // Keep AuraAmpTvRuntime + AuraTvPlaybackService alive so music keeps playing system-wide
+        // even when AuraAmp TV is closed or the user switches to AuraBox / another app.
         super.onDestroy()
     }
 }

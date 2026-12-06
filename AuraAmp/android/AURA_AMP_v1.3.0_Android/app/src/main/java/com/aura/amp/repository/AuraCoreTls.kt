@@ -1,90 +1,104 @@
 package com.aura.amp.repository
 
 import android.content.Context
-import android.util.Base64
 import com.aura.amp.data.UserPreferences
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
-import java.net.Socket
 import java.net.URL
-import java.security.KeyStore
 import java.security.MessageDigest
 import java.security.cert.Certificate
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
+import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
-import javax.net.ssl.SSLEngine
-import javax.net.ssl.TrustManagerFactory
-import javax.net.ssl.X509ExtendedTrustManager
 import javax.net.ssl.X509TrustManager
 
 /**
  * HTTPS to AuraCore on the home network. AuraCore has its own certificate (not from a certificate authority), so
  * AuraAmp remembers AuraCore's key (its "pin", base64 SHA-256 of the public key) when pairing and from then on trusts
- * a certificate holding that key, on any address: only that AuraCore has the private key. Every other site is checked
- * the normal way. Calls carrying the device token go over HTTPS; music and cover links (signed, no token) stay on the
+ * that exact key for authenticated requests to the paired origin. Other HTTPS traffic uses normal platform trust.
+ * Calls carrying the device token go over HTTPS; music and cover links (signed, no token) stay on the
  * plain address, because Chromecast and other receivers cannot check AuraCore's key.
  */
 object AuraCoreTls {
-    @Volatile private var pins: Set<String> = emptySet()
-    @Volatile private var loaded = false
-    @Volatile private var upgradeTried = false
+    @Volatile private var remembered: PinnedOrigin? = null
 
-    private val system: X509TrustManager by lazy {
-        TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm()).apply { init(null as KeyStore?) }
-            .trustManagers.first { it is X509TrustManager } as X509TrustManager
+    private class PinnedOrigin(val host: String, val port: Int, val pin: String) {
+        val socketFactory by lazy {
+            val manager = object : X509TrustManager {
+                override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
+                    val leaf = chain.firstOrNull() ?: throw CertificateException("Missing AuraCore certificate.")
+                    leaf.checkValidity()
+                    if (pinOf(leaf) != pin) throw CertificateException("AuraCore certificate fingerprint mismatch.")
+                }
+
+                override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) {
+                    throw CertificateException("Client certificate validation is unavailable.")
+                }
+
+                override fun getAcceptedIssuers(): Array<X509Certificate> = emptyArray()
+            }
+            SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }.socketFactory
+        }
+
+        fun matches(url: URL) = url.protocol == "https" && host.equals(url.host, ignoreCase = true) && port == url.effectivePort()
     }
 
     fun pinOf(cert: Certificate): String =
-        Base64.encodeToString(MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded), Base64.NO_WRAP)
+        Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded))
 
-    private fun pinned(chain: Array<out Certificate>?): Boolean =
-        chain?.firstOrNull()?.let { runCatching { pinOf(it) in pins }.getOrDefault(false) } == true
+    private fun URL.effectivePort(): Int = if (port == -1) defaultPort else port
 
-    private val manager = object : X509ExtendedTrustManager() {
-        private val ext get() = system as? X509ExtendedTrustManager
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) {
-            if (pinned(chain)) return
-            ext?.checkServerTrusted(chain, authType, socket) ?: system.checkServerTrusted(chain, authType)
-        }
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) {
-            if (pinned(chain)) return
-            ext?.checkServerTrusted(chain, authType, engine) ?: system.checkServerTrusted(chain, authType)
-        }
-        override fun checkServerTrusted(chain: Array<X509Certificate>, authType: String) {
-            if (!pinned(chain)) system.checkServerTrusted(chain, authType)
-        }
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, socket: Socket?) =
-            ext?.checkClientTrusted(chain, authType, socket) ?: system.checkClientTrusted(chain, authType)
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String, engine: SSLEngine?) =
-            ext?.checkClientTrusted(chain, authType, engine) ?: system.checkClientTrusted(chain, authType)
-        override fun checkClientTrusted(chain: Array<X509Certificate>, authType: String) = system.checkClientTrusted(chain, authType)
-        override fun getAcceptedIssuers(): Array<X509Certificate> = system.acceptedIssuers
-    }
-
-    private var installed = false
-
-    @Synchronized
-    fun trust(pin: String) {
-        if (pin !in pins) pins = pins + pin
-        if (installed) return
-        installed = true
-        val context = SSLContext.getInstance("TLS").apply { init(null, arrayOf(manager), null) }
-        val usual = HttpsURLConnection.getDefaultHostnameVerifier()
-        HttpsURLConnection.setDefaultSSLSocketFactory(context.socketFactory)
-        HttpsURLConnection.setDefaultHostnameVerifier(HostnameVerifier { host, session ->
-            runCatching { pinned(session.peerCertificates) }.getOrDefault(false) || usual.verify(host, session)
-        })
-    }
-
-    /** Trusts the key saved with the pairing; called whenever the AuraCore address is read. */
     fun load(context: Context) {
-        if (loaded) return
-        loaded = true
-        UserPreferences.getAuraCorePin(context).takeIf { it.isNotBlank() }?.let(::trust)
+        UserPreferences.getAuraCoreServerUrl(context)
+    }
+
+    fun load(context: Context, address: String) {
+        val pin = UserPreferences.getAuraCorePin(context)
+        val url = runCatching { URL(address) }.getOrNull()
+        if (url == null || url.protocol != "https" || !validPin(pin)) {
+            remembered = null
+            return
+        }
+        val current = remembered
+        if (current == null || !current.matches(url) || current.pin != pin) {
+            remembered = PinnedOrigin(url.host, url.effectivePort(), pin)
+        }
+    }
+
+    /** Opens a credential-bearing request before headers or request bodies are attached. */
+    fun openProtected(url: URL): HttpsURLConnection =
+        openHttps(url, remembered?.also { require(it.matches(url)) { "AuraCore origin changed." } })
+
+    fun openPairing(url: URL, advertisedPin: String?): HttpsURLConnection {
+        require(advertisedPin == null || validPin(advertisedPin)) { "Invalid AuraCore certificate fingerprint." }
+        val pinned = advertisedPin?.let { PinnedOrigin(url.host, url.effectivePort(), it) }
+        return openHttps(url, pinned)
+    }
+
+    private fun openHttps(url: URL, pinned: PinnedOrigin?): HttpsURLConnection {
+        require(url.protocol == "https" && url.host.isNotBlank() && url.userInfo == null) {
+            "AuraCore credentials require HTTPS. Pair again with a secure AuraCore address."
+        }
+        return (url.openConnection() as HttpsURLConnection).apply {
+            instanceFollowRedirects = false
+            if (pinned != null) {
+                sslSocketFactory = pinned.socketFactory
+                hostnameVerifier = HostnameVerifier { host, session ->
+                    host.equals(pinned.host, ignoreCase = true) &&
+                        runCatching { pinOf(session.peerCertificates.first()) == pinned.pin }.getOrDefault(false)
+                }
+            }
+        }
+    }
+
+    fun openArtwork(url: URL): HttpURLConnection {
+        if (remembered?.matches(url) == true) return openProtected(url)
+        return (url.openConnection() as HttpURLConnection).apply { instanceFollowRedirects = true }
     }
 
     private fun validPin(pin: String) = pin.length == 44 && pin.endsWith("=") &&
@@ -115,32 +129,6 @@ object AuraCoreTls {
                 Encrypted("https://$literal:$port", pin, json.optString("server_id"))
             } finally { conn.disconnect() }
         }.getOrNull()
-    }
-
-    /**
-     * A pairing from before AuraCore had HTTPS: once per start, see whether the server has an encrypted port now,
-     * check that the device token works there, and move the pairing over to it with the key it holds.
-     */
-    suspend fun upgrade(context: Context) {
-        if (upgradeTried) return
-        upgradeTried = true
-        val url = UserPreferences.getAuraCoreServerUrl(context)
-        val token = UserPreferences.getAuraCoreAccessToken(context)
-        if (url.isBlank() || token.isBlank() || UserPreferences.getAuraCorePin(context).isNotBlank()) return
-        val twin = encryptedTwin(url) ?: return
-        val serverId = UserPreferences.getAuraCoreServerId(context)
-        if (serverId.isNotBlank() && twin.serverId.isNotBlank() && twin.serverId != serverId) return
-        trust(twin.pin)
-        val works = withContext(Dispatchers.IO) {
-            runCatching {
-                val conn = (URL("${twin.url}/api/v1/link/me").openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 4000; readTimeout = 4000; instanceFollowRedirects = false
-                    setRequestProperty("Authorization", "Bearer $token")
-                }
-                try { conn.responseCode in 200..299 } finally { conn.disconnect() }
-            }.getOrDefault(false)
-        }
-        if (works) UserPreferences.setAuraCoreEncrypted(context, twin.url, url, twin.pin)
     }
 
     /** The plain address for music and cover links, given the address calls go to. */

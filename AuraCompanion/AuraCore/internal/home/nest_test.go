@@ -65,8 +65,15 @@ func (f *fakeGoogle) handler(t *testing.T) http.Handler {
 				w.Write([]byte(`{"results":{"answerSdp":"v=0 answer","mediaSessionId":"sess1","expiresAt":"2026-11-29T12:05:00Z"}}`))
 				return
 			}
+			if strings.Contains(string(body), "GenerateRtspStream") {
+				w.Write([]byte(`{"results":{"streamUrls":{"rtspUrl":"rtsps://some.nest.url/live"},"streamExtensionToken":"rtsp-sess1","expiresAt":"2026-11-29T12:05:00Z"}}`))
+				return
+			}
 			w.Write([]byte(`{}`))
 		case r.URL.Path == "/pubsub/projects/gcp-home/subscriptions/nest-events:pull":
+			if !strings.Contains(string(body), `"returnImmediately":true`) {
+				t.Errorf("pull body missing returnImmediately: %s", string(body))
+			}
 			if f.pulled {
 				w.Write([]byte(`{}`))
 				return
@@ -157,6 +164,10 @@ func TestNestCommandsAndEvents(t *testing.T) {
 	if err != nil || st.Answer != "v=0 answer" || st.SessionID != "sess1" {
 		t.Fatalf("stream %+v %v", st, err)
 	}
+	rtspStream, err := s.NestStartStream(ctx, "nest:DOOR1", "")
+	if err != nil || rtspStream.RTSPURL != "rtsps://some.nest.url/live" || rtspStream.SessionID != "rtsp-sess1" {
+		t.Fatalf("rtsp stream %+v %v", rtspStream, err)
+	}
 
 	got := make(chan HomeEvent, 1)
 	runCtx, cancel := context.WithCancel(ctx)
@@ -176,7 +187,7 @@ func TestNestCommandsAndEvents(t *testing.T) {
 	if len(fake.acked) != 1 || !strings.Contains(fake.acked[0], "ack1") {
 		t.Fatalf("acks %v", fake.acked)
 	}
-	if len(fake.commands) != 2 || !strings.Contains(fake.commands[0], "SetHeat") || !strings.Contains(fake.commands[0], "21.5") {
+	if len(fake.commands) != 3 || !strings.Contains(fake.commands[0], "SetHeat") || !strings.Contains(fake.commands[0], "21.5") {
 		t.Fatalf("commands %v", fake.commands)
 	}
 	snap := s.Snapshot(ctx)

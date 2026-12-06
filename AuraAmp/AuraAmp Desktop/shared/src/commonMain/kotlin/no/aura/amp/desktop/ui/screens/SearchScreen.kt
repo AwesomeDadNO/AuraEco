@@ -61,6 +61,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.ArtistSummary
 import no.aura.amp.desktop.model.TrackItem
@@ -119,7 +120,7 @@ fun SearchScreen(
             .padding(start = 24.dp, end = 34.dp, top = 22.dp),
     ) {
         Text(
-            text = "SØK • BIBLIOTEK & AURACORE",
+            text = "${t("Search").uppercase()} • LIBRARY & AURACORE",
             color = AuraColors.TextSecondary,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -127,7 +128,7 @@ fun SearchScreen(
         )
         Spacer(Modifier.height(6.dp))
         Text(
-            text = "Søk",
+            text = t("Search"),
             color = AuraColors.TextPrimary,
             fontSize = 44.sp,
             fontWeight = FontWeight.ExtraBold,
@@ -159,13 +160,13 @@ fun SearchScreen(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
-                    contentDescription = "Søk",
+                    contentDescription = t("Search"),
                     tint = AuraColors.Accent,
                     modifier = Modifier.size(20.dp),
                 )
                 Spacer(Modifier.width(12.dp))
                 Text(
-                    text = if (query.isEmpty()) "Trykk OK for å søke etter låter, artister eller album…" else query,
+                    text = if (query.isEmpty()) t("Press OK to search songs, artists, or albums…") else query,
                     color = if (query.isEmpty()) AuraColors.TextSecondary else Color.White,
                     fontSize = 15.sp,
                     maxLines = 1,
@@ -190,7 +191,7 @@ fun SearchScreen(
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Search,
-                    contentDescription = "Søk",
+                    contentDescription = t("Search"),
                     tint = if (fieldFocused) AuraColors.Accent else AuraColors.TextSecondary,
                     modifier = Modifier.size(20.dp),
                 )
@@ -201,7 +202,7 @@ fun SearchScreen(
                 ) {
                     if (query.isEmpty()) {
                         Text(
-                            text = if (isTvMode) "Skriv søk og trykk Ferdig…" else "Søk etter låter, artister eller album… (Cmd+K)",
+                            text = if (isTvMode) t("Type query and press Done…") else t("Search songs, artists, or albums… (Cmd+K)"),
                             color = AuraColors.TextSecondary.copy(alpha = 0.72f),
                             fontSize = 15.sp,
                             maxLines = 1,
@@ -272,7 +273,7 @@ fun SearchScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
-                            contentDescription = "Tøm søk",
+                            contentDescription = t("Clear"),
                             tint = AuraColors.TextSecondary,
                             modifier = Modifier.size(17.dp),
                         )
@@ -292,7 +293,7 @@ fun SearchScreen(
                 item(key = "artists_section") {
                     Column {
                         Text(
-                            text = "ARTISTER",
+                            text = t("Artists").uppercase(),
                             color = AuraColors.TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -315,7 +316,7 @@ fun SearchScreen(
                 item(key = "albums_section") {
                     Column {
                         Text(
-                            text = "ALBUM",
+                            text = t("Albums").uppercase(),
                             color = AuraColors.TextSecondary,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -336,7 +337,7 @@ fun SearchScreen(
 
             item(key = "tracks_header") {
                 Text(
-                    text = if (query.isBlank()) "ALLE LÅTER" else "LÅTER (${matchingTracks.size})",
+                    text = if (query.isBlank()) t("All Songs").uppercase() else "${t("Songs").uppercase()} (${matchingTracks.size})",
                     color = AuraColors.TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -347,7 +348,7 @@ fun SearchScreen(
             if (matchingTracks.isEmpty()) {
                 item(key = "empty") {
                     Text(
-                        text = if (isSearchingRemote) "Søker i AuraCore…" else "Ingen treff for «$query».",
+                        text = if (isSearchingRemote) "${t("Searching")}…" else t("No results for %s", query),
                         color = AuraColors.TextSecondary,
                         fontSize = 14.sp,
                         modifier = Modifier.padding(vertical = 12.dp),
@@ -419,7 +420,7 @@ private fun SearchArtistChip(
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${artist.trackCount} låter",
+                text = "${artist.trackCount} ${t("tracks")}",
                 color = AuraColors.TextSecondary,
                 fontSize = 11.sp,
             )

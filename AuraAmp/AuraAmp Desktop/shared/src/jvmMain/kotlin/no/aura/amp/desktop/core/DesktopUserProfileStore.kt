@@ -30,11 +30,34 @@ class DesktopUserProfileStore(
     private val _followedArtists = MutableStateFlow(initial.followed)
     override val followedArtists: StateFlow<List<FollowedArtist>> = _followedArtists.asStateFlow()
 
+    private val _appLanguage = MutableStateFlow(initial.language)
+    override val appLanguage: StateFlow<String> = _appLanguage.asStateFlow()
+
+    private val _onboardingCompleted = MutableStateFlow(initial.onboardingCompleted)
+    override val onboardingCompleted: StateFlow<Boolean> = _onboardingCompleted.asStateFlow()
+
     private data class LoadedData(
         val activeId: String,
         val profiles: List<UserProfile>,
         val followed: List<FollowedArtist>,
+        val language: String = "en",
+        val onboardingCompleted: Boolean = false,
     )
+
+    @Synchronized
+    override fun setAppLanguage(code: String) {
+        val clean = code.trim().lowercase().ifBlank { "en" }
+        if (_appLanguage.value == clean) return
+        _appLanguage.value = clean
+        saveToDisk()
+    }
+
+    @Synchronized
+    override fun setOnboardingCompleted(completed: Boolean) {
+        if (_onboardingCompleted.value == completed) return
+        _onboardingCompleted.value = completed
+        saveToDisk()
+    }
 
     @Synchronized
     override fun switchProfile(profileId: String) {
@@ -66,6 +89,8 @@ class DesktopUserProfileStore(
         clearPhoto: Boolean,
         preferredQuality: PreferredAudioQuality?,
         screensaverIdleMinutes: Int?,
+        screensaverMode: String?,
+        selectedScreensaverId: String?,
     ): UserProfile {
         val current = _activeProfile.value
         val updated = current.copy(
@@ -78,12 +103,49 @@ class DesktopUserProfileStore(
             },
             preferredQuality = preferredQuality ?: current.preferredQuality,
             screensaverIdleMinutes = screensaverIdleMinutes ?: current.screensaverIdleMinutes,
+            screensaverMode = screensaverMode ?: current.screensaverMode,
+            selectedScreensaverId = selectedScreensaverId ?: current.selectedScreensaverId,
         )
         _profiles.value = _profiles.value.map { if (it.id == updated.id) updated else it }
         _activeProfile.value = updated
         syncBackToAuraBoxPrefs(updated)
         saveToDisk()
         return updated
+    }
+
+    @Synchronized
+    override fun recordPlayback(deltaMs: Long, trackStarted: Boolean, currentEpochDay: Long) {
+        if (deltaMs <= 0L && !trackStarted) return
+        val cur = _activeProfile.value
+        val today = if (currentEpochDay > 0L) currentEpochDay else System.currentTimeMillis() / 86_400_000L
+        val weekReset = cur.weekStartEpochDay <= 0L || (today - cur.weekStartEpochDay) >= 7L
+        val nextWeekStart = if (weekReset) today else cur.weekStartEpochDay
+        val nextWeekMs = (if (weekReset) 0L else cur.weekPlaybackMs) + deltaMs.coerceAtLeast(0L)
+        val updated = cur.copy(
+            totalPlaybackMs = cur.totalPlaybackMs + deltaMs.coerceAtLeast(0L),
+            weekPlaybackMs = nextWeekMs,
+            weekStartEpochDay = nextWeekStart,
+            tracksPlayed = cur.tracksPlayed + if (trackStarted) 1 else 0,
+        )
+        _profiles.value = _profiles.value.map { if (it.id == updated.id) updated else it }
+        _activeProfile.value = updated
+        saveToDisk()
+    }
+
+    @Synchronized
+    override fun mergeListeningStats(totalMs: Long, weekMs: Long, weekStartDay: Long, tracksPlayed: Int) {
+        val cur = _activeProfile.value
+        val sameOrNewerWeek = weekStartDay >= cur.weekStartEpochDay
+        val updated = cur.copy(
+            totalPlaybackMs = maxOf(cur.totalPlaybackMs, totalMs),
+            weekPlaybackMs = if (weekStartDay > cur.weekStartEpochDay) weekMs else if (sameOrNewerWeek) maxOf(cur.weekPlaybackMs, weekMs) else cur.weekPlaybackMs,
+            weekStartEpochDay = maxOf(cur.weekStartEpochDay, weekStartDay),
+            tracksPlayed = maxOf(cur.tracksPlayed, tracksPlayed),
+        )
+        if (updated == cur) return
+        _profiles.value = _profiles.value.map { if (it.id == updated.id) updated else it }
+        _activeProfile.value = updated
+        saveToDisk()
     }
 
     @Synchronized
@@ -202,12 +264,18 @@ class DesktopUserProfileStore(
                     profiles.add(
                         UserProfile(
                             id = id,
-                            name = obj.optString("name", "Hovedprofil"),
+                            name = obj.optString("name", "Main Profile"),
                             avatarIndex = obj.optInt("avatarIndex", 0).coerceIn(0, AURA_PROFILE_AVATAR_COUNT - 1),
                             customPhotoBase64 = obj.optString("customPhotoBase64", "").ifBlank { null },
                             isKids = obj.optBoolean("isKids", false),
                             preferredQuality = quality,
                             screensaverIdleMinutes = obj.optInt("screensaverIdleMinutes", 0),
+                            screensaverMode = obj.optString("screensaverMode", "random").ifBlank { "random" },
+                            selectedScreensaverId = obj.optString("selectedScreensaverId", "sunset_train").ifBlank { "sunset_train" },
+                            totalPlaybackMs = obj.optLong("totalPlaybackMs", 0L),
+                            weekPlaybackMs = obj.optLong("weekPlaybackMs", 0L),
+                            weekStartEpochDay = obj.optLong("weekStartEpochDay", 0L),
+                            tracksPlayed = obj.optInt("tracksPlayed", 0),
                         )
                     )
                 }
@@ -225,13 +293,15 @@ class DesktopUserProfileStore(
                     )
                 }
                 if (profiles.isNotEmpty()) {
-                    return LoadedData(activeId, profiles, followed.ifEmpty { defaultFollowedArtists() })
+                    val savedLang = root.optString("language", "en").ifBlank { "en" }
+                    val savedOnboarded = if (root.has("onboardingCompleted")) root.optBoolean("onboardingCompleted", true) else true
+                    return LoadedData(activeId, profiles, followed.ifEmpty { defaultFollowedArtists() }, savedLang, savedOnboarded)
                 }
             }
         }
         val boxProfiles = importFromAuraBoxIfPresent()
         val initialProfiles = if (boxProfiles.isNotEmpty()) boxProfiles else defaultProfiles()
-        return LoadedData(initialProfiles.first().id, initialProfiles, defaultFollowedArtists())
+        return LoadedData(initialProfiles.first().id, initialProfiles, defaultFollowedArtists(), language = "en", onboardingCompleted = false)
     }
 
     private fun saveToDisk() {
@@ -239,6 +309,8 @@ class DesktopUserProfileStore(
             file.parentFile?.mkdirs()
             val root = JSONObject().apply {
                 put("activeId", _activeProfile.value.id)
+                put("language", _appLanguage.value)
+                put("onboardingCompleted", _onboardingCompleted.value)
                 put(
                     "profiles",
                     JSONArray().apply {
@@ -252,6 +324,12 @@ class DesktopUserProfileStore(
                                     put("isKids", p.isKids)
                                     put("preferredQuality", p.preferredQuality.name)
                                     put("screensaverIdleMinutes", p.screensaverIdleMinutes)
+                                    put("screensaverMode", p.screensaverMode)
+                                    put("selectedScreensaverId", p.selectedScreensaverId)
+                                    put("totalPlaybackMs", p.totalPlaybackMs)
+                                    put("weekPlaybackMs", p.weekPlaybackMs)
+                                    put("weekStartEpochDay", p.weekStartEpochDay)
+                                    put("tracksPlayed", p.tracksPlayed)
                                 }
                             )
                         }

@@ -81,6 +81,7 @@
     ['sync', 'Sync', 'M21 12a9 9 0 0 1-15.5 6.2M3 12a9 9 0 0 1 15.5-6.2M18 2v4h-4M6 22v-4h4'],
     ['integrations', 'Integrations', 'M10 13a5 5 0 0 0 7 0l3-3a5 5 0 0 0-7-7l-1 1M14 11a5 5 0 0 0-7 0l-3 3a5 5 0 0 0 7 7l1-1'],
     ['security', 'AuraGuard', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
+    ['jarvis', 'Sentinel Jarvis', 'M12 3l8 3v6c0 5-3.5 8.5-8 9.5-4.5-1-8-4.5-8-9.5V6zM9 12l2 2 4-4'],
     ['dnsfilter', 'DNS filter', 'M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM3 12h18M12 3c2.5 2.5 3.8 5.5 3.8 9s-1.3 6.5-3.8 9c-2.5-2.5-3.8-5.5-3.8-9S9.5 5.5 12 3z'],
     ['system', 'System', 'M4 21v-7M4 10V3M12 21v-9M12 8V3M20 21v-5M20 12V3M1 14h6M9 8h6M17 16h6'],
   ];
@@ -90,7 +91,7 @@
     ['overview', 'Overview', 'M5.5 3.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM15.5 3.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM5.5 13.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2zM15.5 13.5h3a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-3a2 2 0 0 1-2-2v-3a2 2 0 0 1 2-2z', ['overview']],
     ['home', 'Home', 'M12 3.2 2.8 11a1 1 0 0 0 .65 1.76H5V20a1 1 0 0 0 1 1h4v-6h4v6h4a1 1 0 0 0 1-1v-7.24h1.55A1 1 0 0 0 21.2 11z', ['home', 'power']],
     ['media', 'Media', 'M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zM10 8.2v7.6l6-3.8z', ['media', 'library']],
-    ['security', 'AuraGuard', 'M12 2 4 5v6c0 5.2 3.4 9.6 8 11 4.6-1.4 8-5.8 8-11V5zM10.6 15.6l-3.3-3.3 1.4-1.4 1.9 1.9 4.7-4.7 1.4 1.4z', ['security', 'dnsfilter']],
+    ['security', 'AuraGuard', 'M12 2 4 5v6c0 5.2 3.4 9.6 8 11 4.6-1.4 8-5.8 8-11V5zM10.6 15.6l-3.3-3.3 1.4-1.4 1.9 1.9 4.7-4.7 1.4 1.4z', ['security', 'jarvis', 'dnsfilter']],
     ['devices', 'Devices', 'M3 4h18a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1zM4 6v9h16V6zM8 19h8v2H8z', ['devices', 'sync']],
     ['system', 'System', 'M19.14 12.94c.04-.3.06-.61.06-.94 0-.32-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96c-.5-.38-1.03-.7-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84c-.24 0-.43.17-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.49.49 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32c.12-.22.07-.47-.12-.61zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z', ['system', 'integrations']],
   ];
@@ -179,7 +180,7 @@
     store.needLogin = false;
     const [state, settings, lib, ts, profiles, , dashboard, mods] = await Promise.all([
       tryApi('/api/v1/state'), tryApi('/api/v1/settings'),
-      tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/sync/manage/profiles'),
+      tryApi('/api/v1/admin/library'), tryApi('/api/v1/tailscale/status'), tryApi('/api/v1/profiles'),
       null, tryApi('/api/v1/dashboard'), tryApi('/api/v1/modules'),
     ]);
     store.modules = mods ? mods.modules || [] : null;
@@ -210,7 +211,8 @@
       store.settings = await api('/api/v1/settings', { method: 'PUT', body: next });
       setSave(t('Saved'), 'ok');
       renderHero();
-    } catch (e) { handleError(e, t('Could not save')); }
+      return true;
+    } catch (e) { handleError(e, t('Could not save')); return false; }
   }
 
   /** Saves Home Assistant settings; a new address or token is checked by the server before it is kept. */
@@ -353,6 +355,8 @@
     const c = store.code;
     if (!c || !c.code || new Date(c.expires_at) < new Date()) return null;
     return h('div', { class: 'rows' },
+      c.qr_png ? h('img', { src: c.qr_png, alt: t('Scan to connect to AuraCore'), width: 256, height: 256, style: 'background:white;border-radius:12px' }) : h('p', { class: 'result err' }, t(c.qr_error || 'Enable HTTPS in Security to show the pairing QR code.')),
+      h('p', { class: 'help' }, t('Scan the QR code in AuraBox, or enter this six-digit code. No server key is needed.')),
       h('div', { class: 'code', 'aria-label': t('Pairing code') + ' ' + c.code }, [...String(c.code)].map((d) => h('span', {}, d))),
       h('span', { class: 'muted', style: 'font-size:13px' }, t('Valid until {time}', { time: new Date(c.expires_at).toLocaleTimeString(locale(), { timeStyle: 'short' }) })));
   }
@@ -379,7 +383,8 @@
   const homeReady = () => !!store.home && (store.home.connected || !!(store.home.hue && store.home.hue.connected)
     || !!(store.home.matter && store.home.matter.state === 'running' && store.home.matter.devices > 0)
     || !!(store.home.nest && store.home.nest.connected)
-    || ['dirigera', 'mqtt'].some((k) => store.home[k] && store.home[k].connected));
+    || ['dirigera', 'mqtt', 'tuya'].some((k) => store.home[k] && store.home[k].connected)
+    || (store.home.devices && store.home.devices.some((d) => d.id.startsWith('tuya:'))));
   const homeLights = () => (store.home ? store.home.devices.filter((d) => d.kind === 'light') : []);
   function homeValue(d) {
     if (d.value == null) return '';
@@ -820,6 +825,67 @@
         out));
   }
 
+  /** Tuya LAN: Ledvance Smart+ Wi-Fi plugs and other Tuya devices on the local network. */
+  function tuyaCard() {
+    const plugs = (store.home && store.home.devices ? store.home.devices.filter((d) => d.id.startsWith('tuya:')) : []);
+    const name = input('', null, { placeholder: 'Stue-plugg' });
+    const devId = input('', null, { placeholder: 'bf... / 0123456789' });
+    const locKey = input('', null, { placeholder: '16-character local key' });
+    const ip = input('', null, { placeholder: t('Optional') });
+    const out = h('span', { class: 'result' });
+
+    const rows = plugs.map((d) => h('div', { class: 'row' },
+      h('div', {},
+        h('div', { class: 'row-title' }, d.name),
+        h('div', { class: 'row-sub' }, d.id.replace('tuya:', '') + (d.available ? ' · ' + t('Connected') : ' · ' + t('Unavailable')))),
+      h('div', { class: 'inline' },
+        btn(d.on ? t('Turn off') : t('Turn on'), async () => {
+          await homeDo(d, d.on ? 'off' : 'on');
+          await refreshHome(); renderPage();
+        }, d.on ? 'small' : 'small primary'),
+        btn(t('Remove'), async () => {
+          const rawId = d.id.replace('tuya:', '');
+          await api('/api/v1/home/tuya/' + encodeURIComponent(rawId), { method: 'DELETE' });
+          await refreshHome(); renderHero(); renderPage();
+        }, 'small danger'))));
+
+    return card({ title: 'Tuya LAN', sub: 'Ledvance Smart+ Wi-Fi', head: plugs.length ? pill(tn(plugs.length, '{n} device', '{n} devices'), 'ok') : pill(t('Not set up')) },
+      empty(t('Direct local control of Ledvance Smart+ Wi-Fi plugs without cloud calls.')),
+      h('div', { class: 'fields' },
+        field(t('Name'), name),
+        field(t('Device ID'), devId),
+        field(t('Local Key'), locKey),
+        field(t('IP address'), ip, t('Optional. Found automatically via UDP discovery on port 6666/6667 if omitted.'))),
+      h('div', { class: 'actions' },
+        btn(t('Add'), async () => {
+          if (!devId.value.trim() || !locKey.value.trim()) {
+            out.className = 'result err';
+            out.textContent = t('Device ID and Local Key are required.');
+            return;
+          }
+          out.className = 'result'; out.textContent = t('Saving …');
+          try {
+            await api('/api/v1/home/tuya', {
+              method: 'PUT',
+              body: {
+                name: name.value.trim(),
+                device_id: devId.value.trim(),
+                local_key: locKey.value.trim(),
+                ip: ip.value.trim(),
+              },
+            });
+            name.value = ''; devId.value = ''; locKey.value = ''; ip.value = '';
+            out.className = 'result ok'; out.textContent = t('Saved');
+            await refreshHome(); renderHero(); renderPage();
+          } catch (e) {
+            if (e instanceof LoginNeeded) return showLogin();
+            out.className = 'result err'; out.textContent = e.message;
+          }
+        }, 'primary'),
+        out),
+      rows.length ? h('div', { class: 'rows', style: 'margin-top:12px' }, rows) : null);
+  }
+
   /** MQTT broker for zigbee2mqtt and Z-Wave JS UI. */
   function mqttCard() {
     const st = (store.home && store.home.mqtt) || {};
@@ -1053,6 +1119,7 @@
     if (tab === 'home') refreshHome().then(() => { if (store.tab === 'home') renderPage(); });
     if (tab === 'library') refreshMM(true);
     if (tab === 'security') refreshSecurity();
+    if (tab === 'jarvis') refreshJarvis();
     if (tab === 'dnsfilter') refreshDNS();
   }
 
@@ -2659,6 +2726,18 @@
 
   // ---- Security ----------------------------------------------------------------
 
+  setInterval(() => { if (store.tab === 'jarvis' && !document.hidden && !store.needLogin) refreshJarvis(); }, 5000);
+  async function refreshJarvis() {
+    try { store.jarvis = await api('/api/v1/jarvis'); }
+    catch (_) { store.jarvis = { available: false, error: 'Jarvis is unavailable.' }; }
+    if (store.tab === 'jarvis') renderPage();
+  }
+  async function controlJarvis(body) {
+    try { store.jarvis = await api('/api/v1/jarvis', { method: 'POST', body }); setSave(t('Saved'), 'ok'); }
+    catch (e) { setSave(e.message, 'error'); }
+    renderPage();
+  }
+
   async function refreshSecurity() {
     const d = await tryApi('/api/v1/security');
     if (store.needLogin) return showLogin();
@@ -3112,6 +3191,24 @@
 
   const PAGES = {
     dnsfilter() { return dnsPage(); },
+    jarvis() {
+      const state = store.jarvis;
+      if (!state) return [card({ title: 'Sentinel Jarvis' }, empty(t('Loading …')))];
+      return [card({ title: 'Sentinel Jarvis', sub: t('Local monitoring alongside AuraGuard'), cls: 'wide' },
+        h('p', {}, state.available ? (state.running ? t('Running') : t('Stopped')) : t(state.error || 'Jarvis is unavailable.')),
+        state.available ? h('div', { class: 'rows' },
+          h('div', { class: 'row' }, t('Mode'), h('strong', {}, state.mode === 'LIVE' ? t('Active defence') : t('Monitoring only'))),
+          h('div', { class: 'row' }, t('Observed devices'), h('strong', {}, num(state.protected_devices || 0))),
+          h('div', { class: 'row' }, t('Security events received'), h('strong', {}, num(state.event_count || 0))),
+          h('div', { class: 'row' }, t('Latest event'), h('span', {}, state.last_event || t('Nothing yet.')))) : null,
+        h('p', { class: 'muted' }, t('Stopping Jarvis leaves AuraGuard protection active.')),
+        h('div', { class: 'actions' },
+          state.available ? btn(state.running ? t('Stop Jarvis') : t('Start Jarvis'), () => controlJarvis({ enabled: !state.running }), state.running ? 'danger' : 'primary') : null,
+          state.available ? btn(state.mode === 'LIVE' ? t('Use monitoring only') : t('Enable active defence'), () => controlJarvis({ mode: state.mode === 'LIVE' ? 'DRY_RUN' : 'LIVE' })) : null,
+          btn(t('Refresh'), refreshJarvis, 'small'),
+          state.available ? h('a', { class: 'btn small', href: '/api/v1/jarvis/page', target: '_blank', rel: 'noopener' }, t('Open Jarvis report')) : null)),
+      ];
+    },
     security() {
       const d = store.security;
       if (!d) { refreshSecurity(); return [card({ title: t('Security') }, empty(t('Loading …')))]; }
@@ -3134,9 +3231,15 @@
           }))),
         card({ title: t('Encryption on the home network'), sub: d.tls ? t('HTTPS on port {port}', { port: d.tls.port }) : t('HTTPS is off') },
           d.tls ? h('div', { class: 'rows' },
-            row(t('AuraCore\'s key'), h('span', { class: 'mono' }, d.tls.pin)),
-            row(t('This page'), d.page_encrypted ? t('Encrypted') : t('Not encrypted'))) : null,
-          d.tls ? h('p', { class: 'help' }, t('Copy this key from the trusted AuraCore panel into AuraBox when you pair. An HTTPS address with a trusted certificate can also be used.')) : null,
+                        row(t('This page'), d.page_encrypted ? t('Encrypted') : t('Not encrypted'))) : null,
+          h('p', { class: 'help' }, t('Connect devices by scanning the QR code or entering the six-digit pairing code. Server identity is verified automatically.')),
+          !d.tls && d.can_enable_https ? h('div', { class: 'actions' }, btn(t('Enable HTTPS'), async () => {
+            try {
+              store.security = await api('/api/v1/security', { method: 'PUT', body: { enable_https: true } });
+              setSave(t('HTTPS enabled'), 'ok'); renderPage();
+            } catch (error) { setSave(error.message, 'err'); }
+          }, 'primary')) : null,
+          !d.tls && d.https_error ? h('p', { class: 'result err' }, d.https_error) : null,
           d.tls && !d.page_encrypted ? h('div', { class: 'actions' }, h('a', { class: 'btn small', href: 'https://' + location.hostname + ':' + d.tls.port + '/#security' }, t('Open the encrypted address'))) : null,
           d.tls ? sw(t('Only encrypted connections'), !!d.require_tls, async (on) => {
             if (on && !confirm(t('Aura devices with an old app lose their connection until the app is updated. Turn on?'))) { renderPage(); return; }
@@ -3271,6 +3374,7 @@
           matterCard(),
           nestCard(),
           dirigeraCard(),
+          tuyaCard(),
           mqttCard(),
           mediaCard(),
           bridgeCard(),
@@ -3448,9 +3552,9 @@
 
       return [
         card({ title: t('Connect a new device'), sub: 'AuraAmp, AuraBox, AuraRemote' },
-          empty(t('Make a code and enter it on the device. The code works once and expires after a short while.')),
+          empty(t('Scan the QR code in the app, or enter the six-digit code. Both methods expire after a short while.')),
           codeView(),
-          h('div', { class: 'actions' }, btn(store.code ? t('New code') : t('Make pairing code'), newCode, 'primary'))),
+          h('div', { class: 'actions' }, btn(store.code ? t('New QR and code') : t('Show QR and pairing code'), newCode, 'primary'))),
 
         card({ title: t('Paired devices'), sub: tn(list.length, '{n} device', '{n} devices'), cls: 'wide' },
           list.length ? h('div', { class: 'rows' }, list.map((d) => h('div', { class: 'row' },
@@ -3462,6 +3566,15 @@
               d.tailnet_blocked ? h('span', { class: 'tag' }, t('Tailscale blocked')) : null),
             h('div', { class: 'actions' },
               btn(t('Profile access'), () => editProfileAccess(d), 'small'),
+              store.state?.auraguard_pairing ? btn(t('AuraGuard pairing'), async () => {
+                try {
+                  const offer = await api('/api/v1/admin/devices/' + encodeURIComponent(d.id) + '/auraguard/offer', {
+                    method: 'POST', headers: { 'X-Aura-Profile-Management': '1' },
+                  });
+                  prompt(t('Copy this one-time offer to AuraBox on the selected device.'), JSON.stringify(offer));
+                } catch (error) { setSave(error.message, 'err'); }
+              }, 'small') : null,
+
               String(d.type).toUpperCase() === 'TV' ? btn(
                 d.can_maintain ? t('Revoke TV maintenance') : t('Allow TV maintenance'), async () => {
                   if (!d.can_maintain && !confirm(t('Allow this TV to restart AuraCore, make backups and read recent errors?'))) return;
@@ -3499,7 +3612,7 @@
         store.syncProfile = id;
         statsBox.replaceChildren(empty(t('Loading …')));
         try {
-          const st = await api('/api/v1/sync/profile/' + encodeURIComponent(id) + '/state');
+          const st = await api('/api/v1/profiles/' + encodeURIComponent(id) + '/state');
           const likes = st.likes || {};
           const nLikes = ['tracks', 'albums', 'artists', 'media'].reduce((n, k) => n + ((likes[k] || []).length), 0);
           const stat = (label, n) => h('div', { class: 'row', style: 'flex-direction:column;align-items:flex-start' }, h('span', { class: 'muted', style: 'font-size:13px' }, label), big(num(n)));
@@ -3512,14 +3625,6 @@
       }
       queueMicrotask(() => loadProfileState(pick));
 
-      async function manage(path, method, body) {
-        await api('/api/v1/sync/manage/' + path, { method, body, headers: { 'X-Aura-Profile-Management': '1' } });
-        const d = await tryApi('/api/v1/sync/manage/profiles');
-        store.profiles = d ? d.profiles || [] : store.profiles;
-        setSave(t('Saved'), 'ok');
-        renderPage();
-      }
-      const label = (p) => [p.backup_device || t('Unknown device'), p.profile_id].join(' · ');
 
       return [
         card({ title: t('Synchronisation'), sub: t('How the apps are kept in step') },
@@ -3535,28 +3640,16 @@
           !profiles ? empty(t('AuraSync is off, or the profiles could not be read.'))
             : !profiles.length ? empty(t('No saved profiles yet.'))
               : h('div', { class: 'rows' }, profiles.map((p) => {
-                const path = 'profiles/' + encodeURIComponent(p.profile_id);
-                const dupes = profiles.filter((o) => o.profile_id !== p.profile_id && o.age_group === p.age_group
-                  && o.name.trim().toLowerCase() === p.name.trim().toLowerCase());
-                const mergeSel = dupes.length ? select(dupes.map((o) => [o.profile_id, label(o)]), dupes[0].profile_id) : null;
-                if (mergeSel) mergeSel.className = 'input';
-                return h('div', { class: 'row', style: 'flex-wrap:wrap' },
-                  h('div', {},
-                    h('div', { class: 'row-title' }, p.name + (p.age_group === 'teen' ? ' · ' + t('Teen') : p.is_kids ? ' · ' + t('Kids') : '')),
-                    h('div', { class: 'row-sub' }, label(p))),
-                  h('div', { class: 'actions' },
-                    p.has_backup ? btn(t('Delete backup'), async () => { if (confirm(t('Delete the backup of {name}?', { name: p.name }))) await manage(path + '/backup', 'DELETE'); }, 'small') : null,
-                    !['p_admin', 'main', 'default'].includes(p.profile_id)
-                      ? btn(t('Delete profile'), async () => { if (confirm(t('Delete {name} and all its sync data from AuraCore?', { name: p.name }))) await manage(path, 'DELETE'); }, 'small danger') : null,
-                    mergeSel ? h('span', { style: 'display:inline-flex;gap:8px;align-items:center' }, mergeSel,
-                      btn(t('Merge into this one'), async () => { if (confirm(t('Merge the profiles and keep the data from {name}?', { name: label(p) }))) await manage('merge', 'POST', { keep: p.profile_id, remove: mergeSel.value }); }, 'small')) : null));
+                return h('div', { class: 'row' },
+                  h('div', {}, h('div', { class: 'row-title' }, p.name),
+                    h('div', { class: 'row-sub' }, p.profile_id)));
               }))),
       ];
     },
 
     integrations() {
       const cfg = store.settings || {}, tsCfg = cfg.tailscale || {}, ts = store.ts || {};
-      const setTs = (fn) => saveSettings((c) => { c.tailscale = c.tailscale || {}; fn(c.tailscale); }).then(async () => { store.ts = await tryApi('/api/v1/tailscale/status'); });
+      const setTs = (fn) => saveSettings((c) => { c.tailscale = c.tailscale || {}; fn(c.tailscale); }).then(async (saved) => { store.ts = await tryApi('/api/v1/tailscale/status'); if (saved === false) renderPage(); });
       const oauthOut = h('span', { class: 'result' });
       async function testOAuth() {
         oauthOut.className = 'result'; oauthOut.textContent = t('Testing …');
@@ -3570,18 +3663,8 @@
         }
       }
 
-      return [
-        homeSetupCard(),
-        hueSetupCard(),
-        matterCard(),
-        nestCard(),
-        dirigeraCard(),
-        mqttCard(),
-        mediaCard(),
-        bridgeCard(),
-        infoCard(),
-
-        card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
+      function tailscaleSettingsCard() {
+        return card({ title: 'Tailscale', sub: t('Remote access without opening ports'), head: pill(ts.running ? t('Connected') : tsCfg.enabled ? t('Connecting') : t('Off'), ts.running ? 'ok' : tsCfg.enabled ? 'warn' : '') },
           sw(t('{name} on', { name: 'Tailscale' }), !!tsCfg.enabled, (on) => setTs((x) => { x.enabled = on; })),
           field(t('Machine name'), input(tsCfg.hostname, (v) => setTs((x) => { x.hostname = v; }), { placeholder: 'auracore' })),
           secret(t('Auth key'), !!tsCfg.auth_key, (v) => setTs((x) => { x.auth_key = v; })),
@@ -3595,8 +3678,44 @@
             field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:aurabox' })),
             h('div', { class: 'inline' }, btn(t('Test'), testOAuth), oauthOut)),
           ts.running ? h('div', { class: 'rows' }, ts.magic_dns ? row(t('Address'), ts.magic_dns) : null, ts.ip ? row('IP', ts.ip) : null) : null,
-          ts.error ? h('span', { class: 'result err' }, ts.error) : null),
+          ts.error ? h('span', { class: 'result err' }, ts.error) : null);
+      }
+      const choices = [
+        ['homeassistant', 'Home Assistant', () => [homeSetupCard()]],
+        ['hue', 'Philips Hue', () => [hueSetupCard()]],
+        ['matter', 'Matter', () => [matterCard()]],
+        ['nest', 'Google Nest', () => [nestCard()]],
+        ['dirigera', 'IKEA DIRIGERA', () => [dirigeraCard()]],
+        ['tuya', 'Tuya', () => [tuyaCard()]],
+        ['mqtt', 'MQTT', () => [mqttCard()]],
+        ['media', 'Speakers and TVs', () => [mediaCard()]],
+        ['bridge', 'Google and Apple', () => [bridgeCard()]],
+        ['info', 'External sources', () => [infoCard()]],
+        ['tailscale', 'Tailscale', () => [tailscaleSettingsCard()]],
       ];
+      const saved = localStorage.getItem('aura.integrationTab');
+      const selected = choices.find(([id]) => id === saved) || choices[0];
+      function selectIntegration(id, focus = false) {
+        localStorage.setItem('aura.integrationTab', id);
+        renderPage();
+        if (focus) queueMicrotask(() => document.getElementById('integration-tab-' + id)?.focus());
+      }
+      const navigation = h('div', { class: 'wide-row mm-tabs' },
+        h('div', { class: 'room-pills', role: 'tablist', 'aria-label': t('Integrations') },
+          choices.map(([id, label], index) => h('button', {
+            type: 'button', id: 'integration-tab-' + id, role: 'tab', class: 'room-pill',
+            tabindex: selected[0] === id ? '0' : '-1', 'aria-selected': String(selected[0] === id),
+            'aria-controls': 'integration-panel', onClick: () => selectIntegration(id, true),
+            onKeydown: (event) => {
+              const next = event.key === 'ArrowRight' ? (index + 1) % choices.length
+                : event.key === 'ArrowLeft' ? (index + choices.length - 1) % choices.length
+                : event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : -1;
+              if (next >= 0) { event.preventDefault(); selectIntegration(choices[next][0], true); }
+            },
+          }, t(label)))));
+      return [navigation, h('div', { id: 'integration-panel', role: 'tabpanel',
+        class: 'grid wide', 'aria-labelledby': 'integration-tab-' + selected[0] },
+        ...selected[2]().filter(Boolean))];
     },
 
     system() {

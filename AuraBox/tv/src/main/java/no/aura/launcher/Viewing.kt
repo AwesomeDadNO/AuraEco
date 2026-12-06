@@ -205,10 +205,16 @@ internal suspend fun resumeTitle(item: ResumeItem): TmdbTitle? {
 internal fun ContinueShelf(
     items: List<ResumeItem>, menu: FocusRequester, onFocused: (FocusRequester) -> Unit, onOpen: (ResumeItem) -> Unit,
 ) {
+    val fullContinue = t("Continue watching")
+    val sidebarContinue = if (fullContinue.length > 15) t("Continue") else fullContinue
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 9.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(9.dp),
+        ) {
             Icon(painterResource(R.drawable.aura_resume), null, Modifier.size(16.dp), tint = Color(0xFF959CA3))
-            Text(t("Continue watching"), color = Color(0xFF959CA3), fontSize = 12.sp, fontWeight = FontWeight.Medium,
+            Text(sidebarContinue, color = Color(0xFF959CA3), fontSize = 12.sp, fontWeight = FontWeight.Medium,
                 maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
         }
         items.take(ContinueSidebarLimit).forEach { item ->

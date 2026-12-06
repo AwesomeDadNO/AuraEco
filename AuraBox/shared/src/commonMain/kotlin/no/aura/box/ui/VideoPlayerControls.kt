@@ -27,7 +27,7 @@ import androidx.compose.ui.window.PopupProperties
 import no.aura.box.t
 
 @Composable
-private fun Modifier.videoFocusRing(shape: Shape = CircleShape): Modifier {
+internal fun Modifier.videoFocusRing(shape: Shape = CircleShape): Modifier {
     var focused by remember { mutableStateOf(false) }
     return onFocusChanged { focused = it.isFocused }
         .border(2.dp, if (focused) Color(0xFFFF7A26) else Color.Transparent, shape)

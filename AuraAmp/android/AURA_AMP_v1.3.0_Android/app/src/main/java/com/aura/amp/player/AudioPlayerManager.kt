@@ -355,9 +355,13 @@ object AudioPlayerManager {
     }
 
     /** Replace the queue with [tracks] and start playing [startIndex] (from [startPositionMs] into it). */
-    fun playQueue(tracks: List<Track>, startIndex: Int = 0, context: Context? = null, startPositionMs: Long = 0L) {
+    fun playQueue(
+        tracks: List<Track>, startIndex: Int = 0, context: Context? = null,
+        startPositionMs: Long = 0L, playlistTitle: String? = null,
+    ) {
         context?.let { appContext = it.applicationContext }
         if (tracks.isEmpty()) return
+        companionPlaylist = playlistTitle
         // AuraPlay: while casting, the TV plays it (the phone stays quiet, like a speaker you moved the music to).
         if (AuraConnectManager.isCasting) {
             AuraConnectManager.castQueue(tracks, startIndex.coerceIn(0, tracks.lastIndex))
@@ -630,6 +634,16 @@ object AudioPlayerManager {
     }
 
     /** What's left to play locally, from the current song (for handing over to a cast device). */
+    var companionPlaylist: String? = null
+        private set
+
+    fun companionUpcoming(): List<Track> {
+        if (repeatMode.value == RepeatMode.ONE) return emptyList()
+        val (ordered, index) = remainingQueue()
+        val later = ordered.drop(index + 1)
+        return if (repeatMode.value == RepeatMode.ALL) (later + ordered.take(index)).take(2) else later.take(2)
+    }
+
     fun remainingQueue(): Pair<List<Track>, Int> {
         if (pos < 0 || playOrder.isEmpty()) return emptyList<Track>() to 0
         val ordered = playOrder.mapNotNull { baseQueue.getOrNull(it) }

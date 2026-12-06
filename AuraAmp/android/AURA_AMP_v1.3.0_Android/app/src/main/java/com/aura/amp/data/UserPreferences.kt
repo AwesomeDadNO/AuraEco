@@ -242,7 +242,7 @@ object UserPreferences {
 
     /** Where calls to AuraCore go: its encrypted address once paired with its key, else the plain one. */
     fun getAuraCoreServerUrl(context: Context) = prefs(context).getString(KEY_AMC_URL, "").orEmpty()
-        .also { com.aura.amp.repository.AuraCoreTls.load(context) }
+        .also { com.aura.amp.repository.AuraCoreTls.load(context, it) }
     /** AuraCore's plain home-network address (music and cover links); empty when calls also go there. */
     fun getAuraCorePlainUrl(context: Context) = prefs(context).getString(KEY_AURACORE_PLAIN_URL, "").orEmpty()
     /** AuraCore's key (base64 SHA-256 of its public key), remembered at pairing. */
@@ -291,6 +291,29 @@ object UserPreferences {
             .remove(KEY_AURACORE_PROFILE_NAME)
             .remove(KEY_AURACORE_PROFILE_MANUAL)
             .apply()
+    }
+
+    // App Language (English default) & First-Run Onboarding
+    private const val KEY_APP_LANGUAGE = "app_language"
+    private const val KEY_ONBOARDING_DONE = "onboarding_completed"
+
+    fun getAppLanguage(context: Context): String =
+        prefs(context).getString(KEY_APP_LANGUAGE, "en").orEmpty().ifBlank { "en" }
+
+    fun setAppLanguage(context: Context, code: String) {
+        val clean = code.trim().lowercase().ifBlank { "en" }
+        prefs(context).edit().putString(KEY_APP_LANGUAGE, clean).apply()
+        com.aura.amp.i18n.I18n.language = clean
+    }
+
+    fun isOnboardingCompleted(context: Context): Boolean {
+        val p = prefs(context)
+        if (p.contains(KEY_ONBOARDING_DONE)) return p.getBoolean(KEY_ONBOARDING_DONE, false)
+        return isAuraCoreConnected(context) || getDeezerArlToken(context).isNotBlank() || getUserName(context).isNotBlank()
+    }
+
+    fun setOnboardingCompleted(context: Context, done: Boolean = true) {
+        prefs(context).edit().putBoolean(KEY_ONBOARDING_DONE, done).apply()
     }
 
     // AuraMusic Companion (AMC) aliases for full backward compatibility

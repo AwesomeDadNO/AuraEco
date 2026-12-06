@@ -322,7 +322,7 @@ func (s *Service) nestPart(ctx context.Context, c config.NestConfig, snap *Snaps
 		}
 		if d.trait("CameraLiveStream", &live) {
 			for _, p := range live.Protocols {
-				if p == "WEB_RTC" {
+				if p == "WEB_RTC" || p == "RTSP" {
 					dev.Live = true
 				}
 			}
@@ -381,25 +381,48 @@ func (s *Service) nestDo(ctx context.Context, a Action) error {
 	}
 }
 
-// NestStream is a running WebRTC live view.
+// NestStream is a running WebRTC or RTSP live view.
 type NestStream struct {
-	Answer    string    `json:"answer"`
+	Answer    string    `json:"answer,omitempty"`
+	RTSPURL   string    `json:"rtsp_url,omitempty"`
 	SessionID string    `json:"session"`
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
 // NestStartStream starts a live view: offer is the viewer's WebRTC SDP offer.
+// If offer is provided, it performs a WebRTC stream exchange (GenerateWebRtcStream).
+// If offer is empty or WebRTC is not supported, it falls back to GenerateRtspStream.
 func (s *Service) NestStartStream(ctx context.Context, id, offer string) (NestStream, error) {
+	if offer != "" {
+		if len(offer) > 64<<10 {
+			return NestStream{}, ErrBadArgs
+		}
+		var r struct {
+			Answer    string    `json:"answerSdp"`
+			SessionID string    `json:"mediaSessionId"`
+			ExpiresAt time.Time `json:"expiresAt"`
+		}
+		err := s.nestExecute(ctx, id, "CameraLiveStream.GenerateWebRtcStream", map[string]any{"offerSdp": offer}, &r)
+		if err == nil {
+			return NestStream{Answer: r.Answer, SessionID: r.SessionID, ExpiresAt: r.ExpiresAt}, nil
+		}
+	}
+
+	// Fallback to RTSP
 	var r struct {
-		Answer    string    `json:"answerSdp"`
-		SessionID string    `json:"mediaSessionId"`
+		StreamURLs struct {
+			RTSPURL string `json:"rtspUrl"`
+		} `json:"streamUrls"`
+		URL       string    `json:"rtspUrl"`
+		SessionID string    `json:"streamExtensionToken"`
 		ExpiresAt time.Time `json:"expiresAt"`
 	}
-	if offer == "" || len(offer) > 64<<10 {
-		return NestStream{}, ErrBadArgs
+	err := s.nestExecute(ctx, id, "CameraLiveStream.GenerateRtspStream", nil, &r)
+	u := r.URL
+	if u == "" {
+		u = r.StreamURLs.RTSPURL
 	}
-	err := s.nestExecute(ctx, id, "CameraLiveStream.GenerateWebRtcStream", map[string]any{"offerSdp": offer}, &r)
-	return NestStream{Answer: r.Answer, SessionID: r.SessionID, ExpiresAt: r.ExpiresAt}, err
+	return NestStream{RTSPURL: u, SessionID: r.SessionID, ExpiresAt: r.ExpiresAt}, err
 }
 
 // NestExtendStream keeps a live view going for another five minutes.
@@ -408,12 +431,19 @@ func (s *Service) NestExtendStream(ctx context.Context, id, session string) (tim
 		ExpiresAt time.Time `json:"expiresAt"`
 	}
 	err := s.nestExecute(ctx, id, "CameraLiveStream.ExtendWebRtcStream", map[string]any{"mediaSessionId": session}, &r)
+	if err != nil {
+		err = s.nestExecute(ctx, id, "CameraLiveStream.ExtendRtspStream", map[string]any{"streamExtensionToken": session}, &r)
+	}
 	return r.ExpiresAt, err
 }
 
 // NestStopStream ends a live view.
 func (s *Service) NestStopStream(ctx context.Context, id, session string) error {
-	return s.nestExecute(ctx, id, "CameraLiveStream.StopWebRtcStream", map[string]any{"mediaSessionId": session}, nil)
+	err := s.nestExecute(ctx, id, "CameraLiveStream.StopWebRtcStream", map[string]any{"mediaSessionId": session}, nil)
+	if err != nil {
+		err = s.nestExecute(ctx, id, "CameraLiveStream.StopRtspStream", map[string]any{"streamExtensionToken": session}, nil)
+	}
+	return err
 }
 
 // NestEventImage fetches the snapshot Google keeps for a camera event (not all models offer one).
@@ -463,7 +493,7 @@ func (s *Service) RunNestEvents(ctx context.Context, onEvent func(HomeEvent)) {
 			sleep(ctx, 5*time.Second)
 			continue
 		}
-		pullCtx, cancel := context.WithTimeout(ctx, 60*time.Second)
+		pullCtx, cancel := context.WithTimeout(ctx, 45*time.Second)
 		var out struct {
 			Messages []struct {
 				AckID   string `json:"ackId"`
@@ -472,7 +502,10 @@ func (s *Service) RunNestEvents(ctx context.Context, onEvent func(HomeEvent)) {
 				} `json:"message"`
 			} `json:"receivedMessages"`
 		}
-		err := s.nestCall(pullCtx, http.MethodPost, PubSubAPIURL+"/"+c.Subscription+":pull", map[string]any{"maxMessages": 20}, &out)
+		err := s.nestCall(pullCtx, http.MethodPost, PubSubAPIURL+"/"+c.Subscription+":pull", map[string]any{
+			"maxMessages":       20,
+			"returnImmediately": true,
+		}, &out)
 		cancel()
 		if err != nil {
 			if ctx.Err() != nil {

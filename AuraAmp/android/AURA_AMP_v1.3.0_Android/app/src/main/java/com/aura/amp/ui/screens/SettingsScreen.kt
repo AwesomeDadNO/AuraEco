@@ -40,6 +40,7 @@ import com.aura.amp.data.PlaylistManager
 import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.data.UserPreferences
 import com.aura.amp.repository.AmcManager
+import com.aura.amp.repository.MobileAuraGuard
 import com.aura.amp.repository.AmcServerInfo
 import com.aura.amp.repository.AmcLibrarySummary
 import com.aura.amp.repository.AuraSyncManager
@@ -87,6 +88,9 @@ fun SettingsScreen(
     var isVerifyingPin by remember { mutableStateOf(false) }
 
     // AuraCore & Embedded Modules State
+    var guardActive by remember { mutableStateOf(MobileAuraGuard.active(context)) }
+    var guardOffer by remember { mutableStateOf("") }
+    var guardBusy by remember { mutableStateOf(false) }
     var auraCoreConnected by remember { mutableStateOf(UserPreferences.isAuraCoreConnected(context)) }
     var auraCoreServerUrl by remember { mutableStateOf(UserPreferences.getAuraCoreServerUrl(context)) }
     var auraCoreServerName by remember { mutableStateOf(UserPreferences.getAuraCoreServerName(context)) }
@@ -137,35 +141,42 @@ fun SettingsScreen(
 
         AppearanceCard(context)
 
-        // Section 1: AuraCore Hub & Engines
+        // Language Picker (English default + 14 languages matching AuraBox)
+        LanguagePickerCard(context)
+
+        // Section 1: Unified AuraConnect & AuraSync (One-time pairing, Manual Sync, Admin Backup)
+        val pairedPeers by AuraConnectManager.pairedTvs.collectAsState()
+        var isBackingUp by remember { mutableStateOf(false) }
+        val isAdminUser = syncStatus.canManageProfiles || syncStatus.activeProfileId == "p_admin"
         Card(
             modifier = Modifier.fillMaxWidth(),
             shape = RoundedCornerShape(20.dp),
             colors = CardDefaults.cardColors(containerColor = AuraCard)
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = tr("AuraCore Hub"),
+                            text = tr("AuraConnect & AuraSync"),
                             style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                         )
                         Text(
-                            text = tr("The core of the system for music, sync and TV"),
+                            text = if (auraCoreConnected) {
+                                "${auraCoreServerName.ifBlank { "AuraCore" }} • ${amcSummary?.tracks ?: 0} ${tr("Songs").lowercase()}"
+                            } else {
+                                tr("One-time pairing for encrypted sync, casting, and remote control.")
+                            },
                             style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary)
                         )
                     }
                     if (auraCoreConnected) {
-                        Surface(
-                            shape = RoundedCornerShape(99.dp),
-                            color = Color(0x222ECC71)
-                        ) {
+                        Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
                             Text(
-                                text = tr("🟢 Active (%s)", auraCoreVersion),
+                                text = tr("Active"),
                                 color = AuraStatusGreen,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
@@ -176,335 +187,141 @@ fun SettingsScreen(
                 }
 
                 if (auraCoreConnected) {
-                    // Server info badge
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AuraSurfaceVariant)
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column {
-                                Text(
-                                    text = auraCoreServerName.ifBlank { "AuraCore Server" },
-                                    style = TextStyle(fontSize = 14.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                                )
-                                Text(
-                                    text = auraCoreServerUrl,
-                                    style = TextStyle(fontSize = 11.sp, color = AuraTextSecondary)
-                                )
-                            }
-                            Text(
-                                text = "AuraCore $auraCoreVersion",
-                                style = TextStyle(fontSize = 10.sp, color = AuraOrangeAccent, fontWeight = FontWeight.Bold)
-                            )
-                        }
-                    }
-
-                    // Active Modules in AuraCore
+                    val linkedProfileName = activeAuraProfile?.name
+                        ?: syncStatus.activeProfileName.ifBlank { UserPreferences.getAuraCoreProfileName(context) }
+                            .ifBlank { syncStatus.activeProfileId }
                     Text(
-                        text = tr("Active AuraCore modules:"),
-                        style = TextStyle(fontSize = 13.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                        text = "$linkedProfileName • ${likedTracks.size} likes • ${userPlaylists.size} playlists • ${followedArtists.size} artists",
+                        fontSize = 12.sp,
+                        color = AuraTextSecondary
                     )
-
-                    // Module 1: AuraMusic Engine (AMC)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AuraSurfaceVariant)
-                            .padding(12.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text("🎵", fontSize = 16.sp)
-                                    Text(
-                                        "AuraMusic Engine (AMC)",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = AuraTextPrimary
-                                    )
-                                }
-                                Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
-                                    Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                }
-                            }
-
-                            amcSummary?.let { summary ->
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                                    horizontalArrangement = Arrangement.SpaceAround
-                                ) {
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("${summary.tracks}", fontWeight = FontWeight.Bold, color = AuraOrangeAccent, fontSize = 15.sp)
-                                        Text(tr("Songs"), fontSize = 10.sp, color = AuraTextSecondary)
-                                    }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("${summary.albums}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 15.sp)
-                                        Text(tr("Album"), fontSize = 10.sp, color = AuraTextSecondary)
-                                    }
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text("${summary.artists}", fontWeight = FontWeight.Bold, color = AuraTextPrimary, fontSize = 15.sp)
-                                        Text(tr("Artists"), fontSize = 10.sp, color = AuraTextSecondary)
-                                    }
-                                }
-                            } ?: run {
-                                Text(tr("Local streaming and downloads on"), fontSize = 11.sp, color = AuraTextSecondary)
-                            }
-                        }
-                    }
-
-                    // Module 2: AuraSync
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AuraSurfaceVariant)
-                            .padding(12.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Text("🔄", fontSize = 16.sp)
-                                    Text(
-                                        tr("AuraSync (profile & data)"),
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = AuraTextPrimary
-                                    )
-                                }
-                                Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
-                                    Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                }
-                            }
-                            val linkedProfileName = activeAuraProfile?.name
-                                ?: syncStatus.activeProfileName.ifBlank { UserPreferences.getAuraCoreProfileName(context) }
-                                    .ifBlank { syncStatus.activeProfileId }
-                            val phoneUserName = UserPreferences.getUserName(context).trim()
-                            Text(
-                                text = "AuraCore-profil: $linkedProfileName (${syncStatus.activeProfileId})" +
-                                    if (phoneUserName.isNotBlank()) " • Mobil: $phoneUserName" else "",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AuraTextPrimary
-                            )
-                            Text(
-                                text = "${likedTracks.size} likte sanger • ${userPlaylists.size} spillelister • ${followedArtists.size} fulgte artister",
-                                fontSize = 11.sp,
-                                color = AuraTextSecondary
-                            )
-                            if (syncStatus.profileMatchNote.isNotBlank()) {
-                                Text(
-                                    text = syncStatus.profileMatchNote,
-                                    fontSize = 11.sp,
-                                    color = AuraOrangeAccent,
-                                    lineHeight = 15.sp
-                                )
-                            }
-                            if (auraProfiles.size > 1) {
-                                LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                    items(auraProfiles) { profile ->
-                                        val selected = profile.profileId == syncStatus.activeProfileId
-                                        Surface(
-                                            shape = RoundedCornerShape(12.dp),
-                                            color = when {
-                                                selected -> AuraOrangeAccent
-                                                profile.granted -> AuraPill
-                                                else -> Color(0x22FFFFFF)
-                                            },
-                                            modifier = Modifier.clickable(enabled = profile.granted && !isSyncingAuraCore) {
-                                                scope.launch {
-                                                    isSyncingAuraCore = true
-                                                    auraCoreStatusMsg = "Bytter AuraCore-profil til ${profile.name} …"
-                                                    val res = AuraSyncManager.selectAuraCoreProfile(context, profile.profileId)
-                                                    isSyncingAuraCore = false
-                                                    auraCoreStatusMsg = if (res.isSuccess) {
-                                                        "Synkronisert med ${profile.name}!"
-                                                    } else {
-                                                        res.exceptionOrNull()?.message ?: "Kunne ikke bytte profil."
-                                                    }
-                                                }
-                                            }
-                                        ) {
-                                            Text(
-                                                text = buildString {
-                                                    if (profile.avatar.isNotBlank()) append("${profile.avatar} ")
-                                                    append(profile.name)
-                                                    if (!profile.granted) append(" 🔒")
-                                                },
-                                                fontSize = 11.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (selected) AuraOnAccent else if (profile.granted) AuraTextPrimary else AuraTextSecondary,
-                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
-                                            )
+                    if (auraProfiles.size > 1) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(auraProfiles) { profile ->
+                                val selected = profile.profileId == syncStatus.activeProfileId
+                                Surface(
+                                    shape = RoundedCornerShape(12.dp),
+                                    color = when {
+                                        selected -> AuraOrangeAccent
+                                        profile.granted -> AuraPill
+                                        else -> Color(0x22FFFFFF)
+                                    },
+                                    modifier = Modifier.clickable(enabled = profile.granted && !isSyncingAuraCore) {
+                                        scope.launch {
+                                            isSyncingAuraCore = true
+                                            val res = AuraSyncManager.selectAuraCoreProfile(context, profile.profileId)
+                                            isSyncingAuraCore = false
+                                            auraCoreStatusMsg = if (res.isSuccess) "${profile.name} synced." else res.exceptionOrNull()?.message ?: "Profile switch failed."
                                         }
                                     }
-                                }
-                            }
-                            if (syncStatus.lastSyncedAt > 0L) {
-                                val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(syncStatus.lastSyncedAt))
-                                Text(
-                                    text = tr("Last synced: %s", timeStr),
-                                    fontSize = 10.sp,
-                                    color = AuraOrangeAccent
-                                )
-                            }
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        isSyncingAuraCore = true
-                                        auraCoreStatusMsg = tr("Syncing with AuraSync …")
-                                        val res = AuraSyncManager.pullAndMerge(context, force = true)
-                                        auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
-                                        isSyncingAuraCore = false
-                                        auraCoreStatusMsg = if (res.isSuccess) tr("AuraSync done!") else tr("Sync failed: %s", res.exceptionOrNull()?.message)
-                                    }
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth(),
-                                enabled = !isSyncingAuraCore
-                            ) {
-                                Text(if (isSyncingAuraCore) "Synkroniserer..." else tr("Sync now ↻"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                            }
-                        }
-                    }
-
-                    // Module 2b: photo backup to the profile on AuraCore
-                    com.aura.amp.ui.components.PhotoBackupCard()
-
-                    // Module 3: AuraRemote (ARC / AuraConnect)
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AuraSurfaceVariant)
-                            .padding(12.dp)
-                    ) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text("📺", fontSize = 16.sp)
                                     Text(
-                                        "AuraRemote (ARC)",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = AuraTextPrimary
-                                    )
-                                }
-                                Surface(shape = RoundedCornerShape(99.dp), color = Color(0x223498DB)) {
-                                    Text(tr("Ready"), color = Color(0xFF3498DB), fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                                }
-                            }
-                            Text(
-                                text = tr("Control music playback and AuraBox on the TV through AuraCore."),
-                                fontSize = 11.sp,
-                                color = AuraTextSecondary
-                            )
-                            Button(
-                                onClick = { AuraConnectManager.openRemote() },
-                                colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
-                                shape = RoundedCornerShape(10.dp),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(tr("Open TV remote 📱"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
-                            }
-                        }
-                    }
-
-                    // Module 4: AuraStreams Engine
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(AuraSurfaceVariant)
-                            .padding(12.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text("⚡", fontSize = 16.sp)
-                                Column {
-                                    Text(
-                                        "AuraStreams Engine",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 13.sp,
-                                        color = AuraTextPrimary
-                                    )
-                                    Text(
-                                        tr("Cloud and debrid streaming built into the core"),
+                                        text = buildString {
+                                            if (profile.avatar.isNotBlank()) append("${profile.avatar} ")
+                                            append(profile.name)
+                                            if (!profile.granted) append(" 🔒")
+                                        },
                                         fontSize = 11.sp,
-                                        color = AuraTextSecondary
+                                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (selected) AuraOnAccent else if (profile.granted) AuraTextPrimary else AuraTextSecondary,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                     )
                                 }
                             }
-                            Surface(shape = RoundedCornerShape(99.dp), color = Color(0x222ECC71)) {
-                                Text(tr("Active"), color = AuraStatusGreen, fontSize = 10.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp))
-                            }
                         }
                     }
+                    if (syncStatus.lastSyncedAt > 0L) {
+                        val timeStr = SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(syncStatus.lastSyncedAt))
+                        Text(text = tr("Last synced: %s", timeStr), fontSize = 11.sp, color = AuraOrangeAccent)
+                    }
 
-                    // Main Action Buttons
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
+                    // Minimal actions: Manual Sync (users), Manual System Backup (Admin only), Unpair
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Button(
                             onClick = {
                                 scope.launch {
-                                    val res = AmcManager.fetchLibrarySummary(context)
-                                    if (res.isSuccess) {
-                                        amcSummary = res.getOrNull()
-                                    }
-                                    AuraSyncManager.pullAndMerge(context, force = true)
+                                    isSyncingAuraCore = true
+                                    val res = AuraSyncManager.pullAndMerge(context, force = true)
+                                    AmcManager.fetchLibrarySummary(context).getOrNull()?.let { amcSummary = it }
                                     auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
-                                    auraCoreStatusMsg = tr("AuraCore updated!")
+                                    isSyncingAuraCore = false
+                                    auraCoreStatusMsg = if (res.isSuccess) tr("AuraSync done!") else tr("Sync failed: %s", res.exceptionOrNull()?.message)
                                 }
                             },
+                            colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier.weight(1f),
+                            enabled = !isSyncingAuraCore
+                        ) {
+                            Text(if (isSyncingAuraCore) "…" else tr("Sync Now"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraOnAccent)
+                        }
+
+                        if (isAdminUser) {
+                            Button(
+                                onClick = {
+                                    scope.launch {
+                                        isBackingUp = true
+                                        val res = AuraSyncManager.createSystemBackup(context)
+                                        isBackingUp = false
+                                        auraCoreStatusMsg = res.getOrElse { it.message ?: "Backup failed." }
+                                    }
+                                },
+                                colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier.weight(1f),
+                                enabled = !isBackingUp
+                            ) {
+                                Text(if (isBackingUp) "…" else tr("System Backup"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                            }
+                        }
+                    }
+
+                    if (guardActive) {
+                        Text("AuraGuard", color = AuraTextPrimary)
+                    } else if (MobileAuraGuard.available(context)) {
+                        OutlinedTextField(
+                            value = guardOffer,
+                            onValueChange = { guardOffer = it.trim().take(12_000) },
+                            modifier = Modifier.fillMaxWidth(),
+                            label = { Text("Engangstilbud fra AuraCore") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            enabled = !guardBusy,
+                            singleLine = true,
+                        )
+                        Button(enabled = !guardBusy && guardOffer.isNotBlank(), onClick = {
+                            val offer = guardOffer
+                            guardOffer = ""
+                            guardBusy = true
+                            scope.launch {
+                                try {
+                                    guardActive = MobileAuraGuard.activate(context, offer)
+                                    auraCoreStatusMsg = if (guardActive) "AuraGuard er aktivert." else "AuraGuard kunne ikke aktiveres."
+                                    if (guardActive) {
+                                        AuraSyncManager.startRealtimeSync(context)
+                                        AmcManager.fetchLibrarySummary(context)
+                                    }
+                                } finally { guardBusy = false }
+                            }
+                        }) { Text("Aktiver AuraGuard") }
+                    }
+
+                    com.aura.amp.ui.components.PhotoBackupCard()
+
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Button(
+                            onClick = { AuraConnectManager.openRemote() },
                             colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(tr("Refresh ↻"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Pair Device"), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary)
                         }
-
                         Button(
                             onClick = {
                                 scope.launch {
                                     AmcManager.unpair(context)
+                                    guardActive = false
+                                    guardOffer = ""
                                     auraCoreConnected = false
                                     auraCoreServerUrl = ""
                                     auraCoreServerName = ""
@@ -516,7 +333,7 @@ fun SettingsScreen(
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text(tr("Disconnect ×"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(tr("Unpair"), fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 } else {
@@ -650,6 +467,13 @@ fun SettingsScreen(
                 }
             }
         }
+
+        // Section 1b: Transfer from… (for users who started fresh and want to import from another Aura app or device)
+        TransferFromCard(
+            context = context,
+            auraCoreConnected = auraCoreConnected,
+            pairedDevices = pairedPeers,
+        )
 
         // Section 2: Plex Media Server (AuraOS PIN Flow)
         Card(
@@ -1185,6 +1009,158 @@ private fun JellyfinSettingsCard(context: android.content.Context) {
                 users = emptyList()
                 status = "Jellyfin disconnected."
             }) { Text(tr("Disconnect Jellyfin"), color = AuraTextSecondary) }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun LanguagePickerCard(context: android.content.Context) {
+    val activeLang = com.aura.amp.i18n.I18n.language
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = AuraCard),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = tr("Language"),
+                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary),
+            )
+            Text(
+                text = tr("App language."),
+                style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary),
+            )
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                no.aura.connect.model.AuraLanguage.entries.forEach { lang ->
+                    val selected = lang.code == activeLang
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(if (selected) Color(0xFF8BE2BC) else AuraSurfaceVariant)
+                            .clickable { UserPreferences.setAppLanguage(context, lang.code) }
+                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = lang.nativeName,
+                            color = if (selected) Color(0xFF0A1F18) else AuraTextPrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransferFromCard(
+    context: android.content.Context,
+    auraCoreConnected: Boolean,
+    pairedDevices: List<AuraConnectManager.PairedTv>,
+) {
+    val scope = rememberCoroutineScope()
+    var localApps by remember { mutableStateOf<List<no.aura.connect.handoff.InstalledAuraApp>>(emptyList()) }
+    var busy by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("") }
+
+    LaunchedEffect(Unit) {
+        localApps = runCatching { AuraConnectManager.handoffProvider?.discoverLocalApps().orEmpty() }.getOrDefault(emptyList())
+    }
+
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = AuraCard),
+    ) {
+        Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Text(
+                text = tr("Transfer from…"),
+                style = TextStyle(fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AuraTextPrimary),
+            )
+            Text(
+                text = tr("Import profile, credentials, and settings from another Aura app or device."),
+                style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary),
+            )
+
+            if (auraCoreConnected) {
+                Button(
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val res = AuraSyncManager.pullAndMerge(context, force = true)
+                            status = if (res.isSuccess) tr("Transfer complete!") else res.exceptionOrNull()?.message ?: "Transfer failed."
+                            busy = false
+                        }
+                    },
+                ) {
+                    Text(tr("Transfer from %s", "AuraCore"), color = AuraOnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+
+            localApps.forEach { installed ->
+                Button(
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = AuraOrangeAccent),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val snap = AuraConnectManager.handoffProvider?.importFromApp(installed.packageId)?.getOrNull()
+                            if (snap != null) {
+                                AuraSyncManager.importSnapshot(context, snap)
+                                status = tr("Transfer complete!")
+                            } else {
+                                status = "Transfer failed."
+                            }
+                            busy = false
+                        }
+                    },
+                ) {
+                    Text(tr("Transfer from %s", installed.displayName), color = AuraOnAccent, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+
+            pairedDevices.forEach { dev ->
+                Button(
+                    enabled = !busy,
+                    colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        scope.launch {
+                            busy = true
+                            val snap = AuraConnectManager.syncModule?.pullSnapshot(dev.deviceId)
+                            if (snap != null) {
+                                AuraSyncManager.importSnapshot(context, snap)
+                                status = tr("Transfer complete!")
+                            } else {
+                                status = "No snapshot returned from ${dev.name}."
+                            }
+                            busy = false
+                        }
+                    },
+                ) {
+                    Text(tr("Transfer from %s", dev.name), color = AuraTextPrimary, fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                }
+            }
+
+            if (!auraCoreConnected && localApps.isEmpty() && pairedDevices.isEmpty()) {
+                Text(tr("No other Aura apps or devices found yet."), color = AuraTextSecondary, fontSize = 12.sp)
+            }
+
+            if (status.isNotBlank()) {
+                Text(status, color = AuraOrangeAccent, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+            }
         }
     }
 }

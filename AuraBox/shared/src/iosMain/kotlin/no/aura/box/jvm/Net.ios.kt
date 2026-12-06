@@ -125,3 +125,8 @@ internal actual class StreamProxy actual constructor() {
         }
     }
 }
+
+internal actual fun createGuardTransport(
+    env: JvmEnv,
+    vault: no.aura.connect.storage.SecureStorage,
+): no.aura.corelink.CoreGuardTransport? = null

@@ -20,6 +20,7 @@ interface PlaylistStore {
     fun deletePlaylist(playlistId: String)
     fun addTrack(playlistId: String, track: TrackItem)
     fun removeTrack(playlistId: String, trackId: String)
+    fun updateTrackMetadata(trackId: String, title: String, artist: String, album: String) = Unit
     fun mergeRemote(remote: List<UserPlaylist>)
 }
 
@@ -66,6 +67,20 @@ class InMemoryPlaylistStore(
         }
     }
 
+    override fun updateTrackMetadata(trackId: String, title: String, artist: String, album: String) {
+        _playlists.value = _playlists.value.map { pl ->
+            if (pl.tracks.any { it.id == trackId }) {
+                pl.copy(
+                    tracks = pl.tracks.map { t ->
+                        if (t.id == trackId) t.copy(title = title, artist = artist, album = album) else t
+                    }
+                )
+            } else {
+                pl
+            }
+        }
+    }
+
     override fun mergeRemote(remote: List<UserPlaylist>) {
         if (remote.isEmpty()) return
         val byId = _playlists.value.associateBy { it.id }.toMutableMap()
@@ -77,14 +92,14 @@ class InMemoryPlaylistStore(
 fun defaultSamplePlaylists(): List<UserPlaylist> = listOf(
     UserPlaylist(
         id = "pl_late_night",
-        name = "Sen Kveld • Hi-Res",
-        description = "Rolig tapsfri lytting til kvelden.",
+        name = "Late Night • Hi-Res",
+        description = "Calm lossless listening for the evening.",
         tracks = DemoCatalog.playlistTracks.take(3),
     ),
     UserPlaylist(
         id = "pl_studio_ref",
-        name = "Studio Referanse",
-        description = "Favorittspor for DAC og hodetelefoner.",
+        name = "Studio Reference",
+        description = "Reference tracks for DAC and headphones.",
         tracks = DemoCatalog.popularTracks.take(3),
     ),
 )

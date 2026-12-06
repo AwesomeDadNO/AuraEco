@@ -3,6 +3,7 @@ package no.aura.amp.desktop.core
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import no.aura.amp.desktop.model.OutputDevice
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.connect.handoff.InstalledAuraApp
@@ -95,6 +96,7 @@ interface AuraPlayGateway {
     val pairingCode: StateFlow<String?>
     val localEndpoint: StateFlow<String?>
     val availableSpeakers: StateFlow<List<SpeakerStatus>> get() = MutableStateFlow(emptyList())
+    val sonosSpeakers: StateFlow<List<OutputDevice>> get() = MutableStateFlow(emptyList())
 
     fun start()
     fun openPairingWindow() = Unit
@@ -113,6 +115,11 @@ interface AuraPlayGateway {
     fun connectPaired(deviceId: String, onConnected: () -> Unit = {})
     fun disconnectRemote(pauseRemote: Boolean = true)
     fun forgetDevice(deviceId: String)
+    fun playTrackOnSonos(speakerId: String, track: TrackItem, streamUrl: String) = Unit
+    fun pauseSonos(speakerId: String) = Unit
+    fun resumeSonos(speakerId: String) = Unit
+    fun stopSonos(speakerId: String) = Unit
+    fun setSonosVolume(speakerId: String, volume: Int) = Unit
     fun handoffQueue(tracks: List<TrackItem>, startIndex: Int = 0, positionMs: Long = 0L)
     fun sendPlaylists(playlists: List<UserPlaylist>, likedTracks: List<TrackItem>)
     fun sendDeezerArl(arl: String)
@@ -124,6 +131,7 @@ interface AuraPlayGateway {
     fun seekTo(positionMs: Long)
     fun setShuffle(enabled: Boolean)
     fun setRepeatMode(mode: RepeatMode)
+    fun addToQueue(track: TrackItem, playNext: Boolean = false) = Unit
     fun removeFromQueue(index: Int)
     fun stop()
 }

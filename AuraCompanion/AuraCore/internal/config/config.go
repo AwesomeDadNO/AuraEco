@@ -176,6 +176,7 @@ type AuraSyncConfig struct {
 
 // Device represents a paired client device (AuraAmp, AuraOS, AuraBox, AuraRemote).
 type Device struct {
+	Application       string    `json:"application,omitempty"` // validated product identity, distinct from hardware type
 	ID                string    `json:"id"`
 	Name              string    `json:"name"`
 	Type              string    `json:"type"`       // PHONE, TABLET, TV, DESKTOP, AMP, REMOTE
@@ -250,8 +251,20 @@ type SmartHome struct {
 	Sonos []string     `json:"sonos,omitempty"`
 	Cast  []CastDevice `json:"cast,omitempty"`
 
+	// Local Tuya LAN devices (e.g. Ledvance Smart+ Wi-Fi plugs).
+	Tuya []TuyaDevice `json:"tuya,omitempty"`
+
 	// Automations: "when this happens, do that" (a film starts on the TV → dim the living room).
 	Automations []Automation `json:"automations,omitempty"`
+}
+
+// TuyaDevice is a local Tuya LAN device (e.g. Ledvance Smart+ plug).
+type TuyaDevice struct {
+	Name     string `json:"name"`
+	DeviceID string `json:"device_id"`
+	LocalKey string `json:"local_key" secret:"true"`
+	IP       string `json:"ip,omitempty"`
+	Version  string `json:"version,omitempty"` // "3.3" (default), "3.4", "3.5"
 }
 
 // CastDevice is a Chromecast or Google TV found with mDNS.
@@ -426,6 +439,7 @@ func (c Config) Clone() Config {
 	// Scenes and automations are replaced whole, never changed in place.
 	c.SmartHome.Scenes = slices.Clone(c.SmartHome.Scenes)
 	c.SmartHome.Automations = slices.Clone(c.SmartHome.Automations)
+	c.SmartHome.Tuya = slices.Clone(c.SmartHome.Tuya)
 	return c
 }
 

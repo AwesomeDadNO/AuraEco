@@ -10,6 +10,7 @@ import no.aura.box.AuraStoreBuiltInPlugin
 
 internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     private var store by mutableStateOf(create(prefs))
+    private var selectedTab by mutableStateOf(0)
 
     private fun create(prefs: JvmPrefs) = AuraStore(prefs, AuraStoreNetwork::json, AuraStoreNetwork::relay,
         AuraStoreNetwork::relayStremio, AuraStoreNetwork::settings)
@@ -40,7 +41,8 @@ internal actual class AuraStoreApi actual constructor(prefs: JvmPrefs) {
     actual fun supports(titleKey: String) = store.supports(titleKey)
     actual suspend fun sources(titleKey: String, imdb: String?, season: Int?, episode: Int?) =
         store.sources(titleKey, imdb, season, episode)
+    // A store refresh must not dispose a finger press between down and up.
     @Composable
     actual fun Content(modules: List<AuraStoreModule>, ultraMax: AuraStoreBuiltInPlugin, urlField: (@Composable (String, (String) -> Unit) -> Unit)?) =
-        key(store) { AuraStoreContent(store, modules, urlField, ultraMax) }
+        AuraStoreContent(store, modules, urlField, ultraMax, selectedTab) { selectedTab = it }
 }

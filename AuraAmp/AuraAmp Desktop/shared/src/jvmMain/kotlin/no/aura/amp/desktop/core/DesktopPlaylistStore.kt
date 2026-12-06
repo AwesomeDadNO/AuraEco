@@ -71,6 +71,24 @@ class DesktopPlaylistStore(
     }
 
     @Synchronized
+    override fun updateTrackMetadata(trackId: String, title: String, artist: String, album: String) {
+        var changed = false
+        _playlists.value = _playlists.value.map { pl ->
+            if (pl.tracks.any { it.id == trackId }) {
+                changed = true
+                pl.copy(
+                    tracks = pl.tracks.map { t ->
+                        if (t.id == trackId) t.copy(title = title, artist = artist, album = album) else t
+                    }
+                )
+            } else {
+                pl
+            }
+        }
+        if (changed) saveToDisk(_playlists.value)
+    }
+
+    @Synchronized
     override fun mergeRemote(remote: List<UserPlaylist>) {
         if (remote.isEmpty()) return
         val existingTracksById = HashMap<String, TrackItem>()

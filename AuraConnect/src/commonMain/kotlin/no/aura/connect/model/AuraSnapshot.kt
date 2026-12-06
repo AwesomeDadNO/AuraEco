@@ -88,12 +88,14 @@ data class TrustedPeerDevice(
     val name: String,
     val platform: String,
     val sharedSecretBase64: String,
+    val host: String = "",
+    val port: Int = 0,
 )
 
 @Serializable
 data class GlobalPreferences(
     val themeId: String = "nordic_pine_orange",
-    val language: String = "nb",
+    val language: String = "en",
     val screensaverIdleSeconds: Int = 300,
     val updatedAt: Long = 0L,
 )

@@ -16,6 +16,8 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import kotlinx.coroutines.async
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import no.aura.os.v2.tmdb.MediaType
@@ -38,6 +40,9 @@ internal fun PopularPage(
     var page by remember { mutableStateOf<EditorialPage?>(null) }
     var genres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
     var tvGenres by remember { mutableStateOf<Map<Int, String>>(emptyMap()) }
+    var selectedGenreId by remember { mutableIntStateOf(0) }
+    var sortMode by remember { mutableIntStateOf(0) }
+    val categoryScroll = androidx.compose.foundation.lazy.rememberLazyListState()
     var retry by remember { mutableIntStateOf(0) }
     val profiles = LocalProfiles.current
     LaunchedEffect(retry, I18n.language, profiles?.active) { page = Catalog.popularEditorialPage(profiles) }
@@ -45,8 +50,47 @@ internal fun PopularPage(
         genres = Catalog.genres(MediaType.MOVIE)
         tvGenres = Catalog.genres(MediaType.TV)
     }
-    val featured = (listOfNotNull(page?.hero) + page?.shelves.orEmpty().flatMap { it.items })
-        .filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
+    val choices = genreWheel(genres.filterKeys { it < 10759 || it == 10770 }, MediaType.MOVIE, true)
+    val activeGenre = choices.firstOrNull { it.id == selectedGenreId }
+    var genreShelves by remember(activeGenre?.id, I18n.language, profiles?.active) {
+        mutableStateOf<List<EditorialShelf>?>(null)
+    }
+    LaunchedEffect(activeGenre?.id, I18n.language, profiles?.active) {
+        if (activeGenre != null) {
+            genreShelves = kotlinx.coroutines.coroutineScope {
+                listOf(MediaType.MOVIE, MediaType.TV).flatMap { type ->
+                    val id = if (type == MediaType.TV) tvGenreFor(activeGenre.id) else activeGenre.id
+                    listOf(false, true).map { latest ->
+                        val shelfId = "${type.name.lowercase()}_${if (latest) "new" else "pop"}_${activeGenre.id}"
+                        val label = if (type == MediaType.MOVIE) {
+                            if (latest) t("New movies") else t("Popular movies")
+                        } else {
+                            if (latest) t("New series") else t("Popular series")
+                        }
+                        Triple(shelfId, label, async { titles(Catalog.browse(type, id, latest, profiles)) })
+                    }
+                }.map { (shelfId, label, deferred) -> EditorialShelf(shelfId, label, deferred.await()) }
+            }
+        }
+    }
+    val rawShelves = if (activeGenre == null) page?.shelves else genreShelves
+    val visibleShelves = remember(rawShelves, sortMode) {
+        rawShelves?.filterIndexed { idx, _ ->
+            when (sortMode) {
+                1 -> if (activeGenre == null) idx == 0 || idx == 1 else idx % 2 == 0
+                2 -> if (activeGenre == null) idx == 2 || idx == 3 else idx % 2 == 1
+                else -> true
+            }
+        }
+    }
+    val heroItems = if (activeGenre == null) {
+        listOfNotNull(page?.hero) + page?.shelves.orEmpty().flatMap { it.items }
+    } else {
+        genreShelves.orEmpty().flatMap { it.items }.ifEmpty {
+            listOfNotNull(page?.hero) + page?.shelves.orEmpty().flatMap { it.items }
+        }
+    }
+    val featured = heroItems.filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
     LazyColumn(
         state = listState,
         verticalArrangement = Arrangement.spacedBy(16.dp),
@@ -55,18 +99,57 @@ internal fun PopularPage(
         item("hero") {
             if (featured.isNotEmpty()) {
                 HomeHeroCarousel(featured, tvGenres + genres, menu, entry, { onFocused(it, null) },
-                    listState, liked, onLike, categoryFocus, onOpen = onOpen)
-            } else PageHero(null, "POPULÆRT NÅ", genres, menu, entry, { onFocused(it, null) }, onOpen,
+                    listState, liked, onLike, categoryFocus, compact = activeGenre != null, onOpen = onOpen)
+            } else PageHero(null, t("New & Popular").uppercase(), genres, menu, entry, { onFocused(it, null) }, onOpen,
                 listState = listState)
         }
-        page?.shelves.orEmpty().forEach { shelf ->
-            item(shelf.id) {
-                EditorialPosterShelf(shelf, menu, null, { requester, title -> onFocused(requester, title) }, onOpen)
+        if (choices.isNotEmpty()) item("genres") {
+            androidx.compose.foundation.lazy.LazyRow(state = categoryScroll, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                val allChoices = listOf(WheelGenre(0, t("All"))) + choices
+                items(allChoices.size) { idx ->
+                    val option = allChoices[idx]
+                    val focus = if (idx == 0) categoryFocus else remember(option.id) { FocusRequester() }
+                    FilterButton(
+                        option.name,
+                        selected = (activeGenre?.id ?: 0) == option.id,
+                        modifier = Modifier
+                            .focusRequester(focus)
+                            .focusProperties { if (idx == 0) left = menu }
+                            .onFocusChanged { if (it.isFocused) onFocused(focus, null) },
+                    ) { selectedGenreId = option.id }
+                }
             }
         }
-        if (page != null && page?.shelves.isNullOrEmpty()) item("empty") {
-            Text("Kunne ikke laste populært og nytt.", color = Color.LightGray)
-            Pill(t("Try again")) { retry++ }
+        item("sort-tabs") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to t("All"), 1 to t("Trending"), 2 to t("New today")).forEachIndexed { i, (mode, label) ->
+                    val focus = remember(mode) { FocusRequester() }
+                    FilterButton(
+                        label,
+                        selected = sortMode == mode,
+                        modifier = Modifier
+                            .focusRequester(focus)
+                            .focusProperties { if (i == 0) left = menu }
+                            .onFocusChanged { if (it.isFocused) onFocused(focus, null) },
+                    ) { sortMode = mode }
+                }
+            }
+        }
+        if (visibleShelves == null) {
+            item("loading") {
+                Text(if (activeGenre != null) t("Loading %s …", activeGenre.name) else t("Loading …"), color = Color.LightGray)
+            }
+        } else if (visibleShelves.all { it.items.isEmpty() }) {
+            item("empty") {
+                Text(t("No titles found."), color = Color.LightGray)
+                if (activeGenre == null) Pill(t("Try again")) { retry++ }
+            }
+        } else {
+            visibleShelves.filter { it.items.isNotEmpty() }.forEach { shelf ->
+                item("${shelf.id}_$sortMode") {
+                    EditorialPosterShelf(shelf, menu, null, { requester, title -> onFocused(requester, title) }, onOpen)
+                }
+            }
         }
     }
 }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import no.aura.amp.desktop.model.OutputDevice
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.paletteForKey
@@ -166,6 +167,9 @@ class DesktopAuraPlayGateway(
     private val _availableSpeakers = MutableStateFlow<List<SpeakerStatus>>(emptyList())
     override val availableSpeakers: StateFlow<List<SpeakerStatus>> = _availableSpeakers.asStateFlow()
 
+    private val _sonosSpeakers = MutableStateFlow<List<OutputDevice>>(emptyList())
+    override val sonosSpeakers: StateFlow<List<OutputDevice>> = _sonosSpeakers.asStateFlow()
+
     @Volatile
     private var started = false
 
@@ -230,6 +234,42 @@ class DesktopAuraPlayGateway(
         scope.launch {
             speakerModule.speakers.collect { map ->
                 _availableSpeakers.value = map.values.toList()
+            }
+        }
+        scope.launch {
+            SonosLanBridge.speakers.collect { list ->
+                _sonosSpeakers.value = list.map { sp ->
+                    OutputDevice(
+                        id = "sonos:${sp.coordinator}",
+                        name = sp.name,
+                        transport = "Sonos UPnP • ${sp.ip}",
+                        spec = "Lokal LAN-strøm • UPnP/SOAP",
+                        active = false,
+                        isSonos = true,
+                        deviceId = sp.coordinator,
+                        host = sp.ip,
+                        port = sp.port,
+                    )
+                }
+            }
+        }
+        // Start Sonos SSDP discovery and HTTP stream server
+        scope.launch {
+            SonosLanBridge.startHttpStreamServer()
+            SonosLanBridge.discoverSpeakers()
+        }
+        scope.launch {
+            node.incomingPairPrompt.collect { prompt ->
+                if (prompt != null) {
+                    _pairingCode.value = prompt.pin
+                    _pendingSas.value = PendingSasPrompt(
+                        deviceName = prompt.requesterName,
+                        sasCode = prompt.pin,
+                        isIncoming = true,
+                    )
+                } else {
+                    _pendingSas.value = null
+                }
             }
         }
     }
@@ -299,6 +339,7 @@ class DesktopAuraPlayGateway(
         _statusMessage.value = "Søker etter AuraConnect-enheter på LAN & Tailscale…"
         scope.launch {
             speakerModule.listSpeakers()
+            SonosLanBridge.discoverSpeakers()
             _phase.value = if (_connectedDevice.value != null) AuraPlayPhase.CONNECTED else AuraPlayPhase.IDLE
         }
     }
@@ -306,7 +347,14 @@ class DesktopAuraPlayGateway(
     override fun pairDevice(device: AuraPlayDevice, code: String, onConnected: () -> Unit) {
         val pin = code.filter { it.isDigit() }
         if (pin.length != 6) {
-            _statusMessage.value = "Skriv inn den 6-sifrede PIN-koden fra ${device.name}"
+            scope.launch {
+                val ep = NodeEndpoint(host = device.host, port = device.port)
+                val res = node.requestPairingPrompt(ep)
+                _statusMessage.value = res.fold(
+                    onSuccess = { "Enter the 6-digit code shown on ${device.name}" },
+                    onFailure = { "Enter the 6-digit PIN code from ${device.name}" },
+                )
+            }
             return
         }
         scope.launch {
@@ -354,6 +402,10 @@ class DesktopAuraPlayGateway(
     }
 
     override fun confirmSas(matches: Boolean) {
+        if (!matches) {
+            node.dismissIncomingPairPrompt()
+            _pairingCode.value = null
+        }
         _pendingSas.value = null
     }
 
@@ -406,6 +458,50 @@ class DesktopAuraPlayGateway(
                 _remoteState.value = null
             }
         }
+    }
+
+    override fun playTrackOnSonos(speakerId: String, track: TrackItem, streamUrl: String) {
+        val coord = speakerId.removePrefix("sonos:")
+        val speaker = SonosLanBridge.speakers.value.firstOrNull { it.coordinator == coord || it.coordinator == speakerId }
+            ?: return
+        scope.launch {
+            val url = if (streamUrl.startsWith("http://") && !streamUrl.contains("127.0.0.1")) {
+                streamUrl
+            } else {
+                SonosLanBridge.startHttpStreamServer() ?: return@launch
+            }
+            SonosLanBridge.playStreamOnSpeaker(speaker, url, title = track.title)
+        }
+    }
+
+    override fun pauseSonos(speakerId: String) {
+        val coord = speakerId.removePrefix("sonos:")
+        val speaker = SonosLanBridge.speakers.value.firstOrNull { it.coordinator == coord || it.coordinator == speakerId }
+            ?: return
+        scope.launch { SonosLanBridge.pauseSpeaker(speaker) }
+    }
+
+    override fun resumeSonos(speakerId: String) {
+        val coord = speakerId.removePrefix("sonos:")
+        val speaker = SonosLanBridge.speakers.value.firstOrNull { it.coordinator == coord || it.coordinator == speakerId }
+            ?: return
+        scope.launch {
+            SonosLanBridge.sendSoapAction(speaker.ip, speaker.port, "AVTransport", "Play", SonosLanBridge.buildPlayArgs("1"))
+        }
+    }
+
+    override fun stopSonos(speakerId: String) {
+        val coord = speakerId.removePrefix("sonos:")
+        val speaker = SonosLanBridge.speakers.value.firstOrNull { it.coordinator == coord || it.coordinator == speakerId }
+            ?: return
+        scope.launch { SonosLanBridge.stopSpeaker(speaker) }
+    }
+
+    override fun setSonosVolume(speakerId: String, volume: Int) {
+        val coord = speakerId.removePrefix("sonos:")
+        val speaker = SonosLanBridge.speakers.value.firstOrNull { it.coordinator == coord || it.coordinator == speakerId }
+            ?: return
+        scope.launch { SonosLanBridge.setSpeakerVolume(speaker, volume) }
     }
 
     override fun handoffQueue(tracks: List<TrackItem>, startIndex: Int, positionMs: Long) {
@@ -481,6 +577,8 @@ class DesktopAuraPlayGateway(
             },
         )
     )
+    override fun addToQueue(track: TrackItem, playNext: Boolean) =
+        sendRemoteCommand(PlayCommand(PlayAction.QUEUE_ADD, item = toPlayItem(track), playNext = playNext))
     override fun removeFromQueue(index: Int) = sendRemoteCommand(PlayCommand(PlayAction.QUEUE_REMOVE, fromIndex = index))
 
     override fun stop() {

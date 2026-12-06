@@ -97,7 +97,13 @@ interface NodeTransport {
         pairingEngine: PairingEngine,
         resolvePeerKey: (peerId: String) -> String?,
         onChannelAccepted: suspend (EncryptedChannel) -> Unit,
+        onPairingRequested: (PairingPromptRequest, String?) -> PairingPromptResponse = { _, _ ->
+            PairingPromptResponse(ok = false, error = "Pairing prompt not configured")
+        },
     )
+
+    suspend fun pairPrompt(endpoint: NodeEndpoint, request: PairingPromptRequest): Result<PairingPromptResponse> =
+        Result.failure(UnsupportedOperationException("pairPrompt unsupported"))
 
     suspend fun pairInit(endpoint: NodeEndpoint, request: PairingInitRequest): Result<PairingChallengeResponse>
 
@@ -110,6 +116,8 @@ interface NodeTransport {
         scope: CoroutineScope,
         onDisconnected: suspend (peerId: String) -> Unit = {},
     ): Result<EncryptedChannel>
+
+    val actualPort: Int get() = 0
 
     suspend fun stop()
 }
@@ -283,6 +291,7 @@ class InMemoryTransportMesh {
         val pairingEngine: PairingEngine,
         val resolvePeerKey: (String) -> String?,
         val onChannelAccepted: suspend (EncryptedChannel) -> Unit,
+        val onPairingRequested: (PairingPromptRequest, String?) -> PairingPromptResponse,
     )
 
     private val hosts = LinkedHashMap<String, HostedNode>()
@@ -295,13 +304,24 @@ class InMemoryTransportMesh {
             pairingEngine: PairingEngine,
             resolvePeerKey: (String) -> String?,
             onChannelAccepted: suspend (EncryptedChannel) -> Unit,
+            onPairingRequested: (PairingPromptRequest, String?) -> PairingPromptResponse,
         ) {
             hosts["mem://$localDeviceId"] = HostedNode(
                 deviceId = localDeviceId,
                 pairingEngine = pairingEngine,
                 resolvePeerKey = resolvePeerKey,
                 onChannelAccepted = onChannelAccepted,
+                onPairingRequested = onPairingRequested,
             )
+        }
+
+        override suspend fun pairPrompt(
+            endpoint: NodeEndpoint,
+            request: PairingPromptRequest,
+        ): Result<PairingPromptResponse> {
+            val host = hosts[endpoint.host]
+                ?: return Result.failure(IllegalStateException("No in-memory node at ${endpoint.host}"))
+            return Result.success(host.onPairingRequested(request, "mem://${request.requesterId}"))
         }
 
         override suspend fun pairInit(
@@ -363,6 +383,21 @@ class InMemoryTransportMesh {
 }
 
 /** Shared Ktor HTTP pairing helper used by platform Ktor transports. */
+internal suspend fun ktorPairPrompt(
+    client: HttpClient,
+    endpoint: NodeEndpoint,
+    request: PairingPromptRequest,
+): Result<PairingPromptResponse> = runCatching {
+    val resp = client.post("${endpoint.pairUrl}/request") {
+        contentType(ContentType.Application.Json)
+        setBody(AuraJson.encodeToString(request))
+    }
+    if (!resp.status.isSuccess()) {
+        error("Pairing request failed (${resp.status.value}): ${resp.bodyAsText()}")
+    }
+    AuraJson.decodeFromString<PairingPromptResponse>(resp.bodyAsText())
+}
+
 internal suspend fun ktorPairInit(
     client: HttpClient,
     endpoint: NodeEndpoint,

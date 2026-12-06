@@ -43,6 +43,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.audio.EQ_BAND_LABELS
 import no.aura.amp.desktop.audio.EqualizerState
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.theme.AuraColors
 import kotlin.math.roundToInt
 
@@ -99,14 +100,14 @@ fun EqualizerPanel(
                 )
                 Column {
                     Text(
-                        text = "10-BÅNDS EQUALIZER (LIBVLC DSP)",
+                        text = t("10-BAND EQUALIZER (DSP)"),
                         color = AuraColors.Accent,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 1.1.sp,
                     )
                     Text(
-                        text = if (state.enabled) "Aktiv • Sanntids lydbehandling" else "Av (Pass-through / Bit-perfect)",
+                        text = if (state.enabled) t("Active • Real-time audio processing") else t("Off (Pass-through / Bit-perfect)"),
                         color = AuraColors.TextSecondary,
                         fontSize = 11.5.sp,
                     )
@@ -122,7 +123,7 @@ fun EqualizerPanel(
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                 ) {
                     Text(
-                        text = if (state.enabled) "EQ PÅ" else "EQ AV",
+                        text = if (state.enabled) t("EQ ON") else t("EQ OFF"),
                         color = if (state.enabled) Color.White else AuraColors.TextPrimary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -137,7 +138,7 @@ fun EqualizerPanel(
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Icon(Icons.Rounded.Refresh, contentDescription = "Nullstill", tint = AuraColors.TextSecondary, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Rounded.Refresh, contentDescription = t("Reset"), tint = AuraColors.TextSecondary, modifier = Modifier.size(13.dp))
                         Text("Flat", color = AuraColors.TextPrimary, fontSize = 11.5.sp, fontWeight = FontWeight.SemiBold)
                     }
                 }
@@ -151,7 +152,7 @@ fun EqualizerPanel(
                             .clickable(onClick = onClose),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Lukk", tint = AuraColors.TextSecondary, modifier = Modifier.size(15.dp))
+                        Icon(Icons.Rounded.Close, contentDescription = t("Close"), tint = AuraColors.TextSecondary, modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -276,7 +277,7 @@ fun EqualizerPanel(
                 contentAlignment = Alignment.CenterStart,
             ) {
                 if (presetNameInput.isEmpty()) {
-                    Text("Lagre som egen preset (f.eks. Hodetelefoner, Stue)…", color = AuraColors.TextMuted, fontSize = 12.sp)
+                    Text(t("Save custom preset (e.g. Headphones, Living Room)…"), color = AuraColors.TextMuted, fontSize = 12.sp)
                 }
                 BasicTextField(
                     value = presetNameInput,
@@ -303,7 +304,7 @@ fun EqualizerPanel(
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                Text("Lagre preset", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                Text(t("Save Preset"), color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
             }
         }
     }

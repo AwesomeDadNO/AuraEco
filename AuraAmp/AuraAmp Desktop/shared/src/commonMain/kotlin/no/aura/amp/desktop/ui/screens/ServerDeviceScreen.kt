@@ -2,8 +2,6 @@ package no.aura.amp.desktop.ui.screens
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.hoverable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
@@ -11,6 +9,8 @@ import androidx.compose.foundation.interaction.collectIsHoveredAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,15 +28,20 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Backup
 import androidx.compose.material.icons.rounded.CastConnected
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.DesktopWindows
+import androidx.compose.material.icons.rounded.Devices
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Language
 import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Nightlight
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Speaker
+import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.Tv
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
@@ -55,6 +60,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
 import androidx.compose.ui.input.key.key
@@ -75,18 +81,25 @@ import no.aura.amp.desktop.core.MediaServerKind
 import no.aura.amp.desktop.core.MediaServerStatus
 import no.aura.amp.desktop.core.PendingSasPrompt
 import no.aura.amp.desktop.core.PlexPinState
+import no.aura.amp.desktop.i18n.AuraAmpI18n
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.OutputDevice
 import no.aura.amp.desktop.theme.AuraColors
+import no.aura.amp.desktop.ui.components.ScreensaverSelectionMode
+import no.aura.amp.desktop.ui.components.ScreensaverWallpaper
 import no.aura.amp.desktop.ui.components.auraTvFocusable
+import no.aura.connect.handoff.InstalledAuraApp
+import no.aura.connect.model.AuraLanguage
 
 /**
- * Mode C – Sources, Servers & Audio Output hub:
- *  1. Deezer & Eclipse (ARL token for full-length Deezer/iTunes playback)
- *  2. AuraMusic Library (AuraCore TLS-pinned HTTPS)
- *  3. Media Servers (Plex PIN, Jellyfin, Emby)
- *  4. Local FLAC/MP3/WAV/M4A playback (libVLC) + TV/Desktop preview mode
- *  5. Audio Outputs & AuraPlay v2 receivers
+ * Clean, streamlined Settings screen for AuraAmp Desktop & Android TV:
+ *  1. Language (English default + 14 translations matching AuraBox)
+ *  2. AuraConnect & AuraSync (one-time pairing, manual Sync Now for users, manual System Backup for Admin)
+ *  3. Transfer from… (import from another installed Aura app, paired device, or AuraCore)
+ *  4. Audio Output (Local DAC + paired AuraPlay receivers & AuraSpeakers)
+ *  5. Deezer via Eclipse, Media Servers, and Local Audio
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServerDeviceScreen(
     devices: List<OutputDevice>,
@@ -100,9 +113,20 @@ fun ServerDeviceScreen(
     isBusyCore: Boolean = false,
     coreFeedback: String? = null,
     onDiscoverCore: () -> Unit = {},
+    onActivateAuraGuard: (String) -> Unit = {},
     onPairCore: (baseUrl: String, code: String) -> Unit = { _, _ -> },
     onSyncCore: () -> Unit = {},
     onUnpairCore: () -> Unit = {},
+    isAdmin: Boolean = true,
+    onCreateSystemBackup: () -> Unit = {},
+    localHandoffApps: List<InstalledAuraApp> = emptyList(),
+    pairedAuraPlayDevices: List<AuraPlayDevice> = emptyList(),
+    onRefreshTransferSources: () -> Unit = {},
+    onTransferFromApp: (packageId: String) -> Unit = {},
+    onTransferFromDevice: (AuraPlayDevice) -> Unit = {},
+    onTransferFromCore: () -> Unit = {},
+    onForgetPairedDevice: (String) -> Unit = {},
+    onSelectLanguage: (AuraLanguage) -> Unit = {},
     eclipseStatus: EclipseStatus = EclipseStatus(),
     eclipseFeedback: String? = null,
     isBusyEclipse: Boolean = false,
@@ -138,17 +162,30 @@ fun ServerDeviceScreen(
     isVlcAvailable: Boolean = true,
     isTvMode: Boolean = false,
     onToggleTvMode: () -> Unit = {},
+    screensaverIdleMinutes: Int = 0,
+    screensaverMode: String = "random",
+    selectedScreensaverId: String = "sunset_train",
+    onSelectScreensaverIdle: (Int) -> Unit = {},
+    onSelectScreensaverMode: (String) -> Unit = {},
+    onSelectScreensaverWallpaper: (String) -> Unit = {},
+    onLaunchScreensaver: () -> Unit = {},
     onOpenLocalFiles: () -> Unit = {},
     onTextInputFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var serverUrlInput by remember(auraCoreInfo.baseUrl) {
-        mutableStateOf(auraCoreInfo.plainUrl.ifBlank { auraCoreInfo.baseUrl.ifBlank { "http://192.168.1.10:8989" } })
+    var guardOffer by remember { mutableStateOf("") }
+    var serverUrlInput by remember(auraCoreInfo.baseUrl, discoveredCoreServers) {
+        mutableStateOf(
+            auraCoreInfo.plainUrl.ifBlank {
+                auraCoreInfo.baseUrl.ifBlank {
+                    discoveredCoreServers.firstOrNull()?.baseUrl ?: "http://192.168.10.239:8989"
+                }
+            }
+        )
     }
     var pairingCodeInput by remember { mutableStateOf("") }
+    var showPairPanel by remember { mutableStateOf(false) }
     var arlInput by remember { mutableStateOf("") }
-    var manualTvHost by remember { mutableStateOf("192.168.1.50:47131") }
-    var manualTvPin by remember { mutableStateOf("") }
 
     var selectedMediaTab by remember { mutableStateOf(MediaServerKind.PLEX) }
     var jfUrl by remember { mutableStateOf(jellyfinStatus.serverUrl.ifBlank { "http://192.168.1.10:8096" }) }
@@ -157,6 +194,8 @@ fun ServerDeviceScreen(
     var embyUrl by remember { mutableStateOf(embyStatus.serverUrl.ifBlank { "http://192.168.1.10:8096" }) }
     var embyUser by remember { mutableStateOf(embyStatus.userName) }
     var embyPass by remember { mutableStateOf("") }
+
+    val selectedLanguage = AuraAmpI18n.language
 
     LazyColumn(
         modifier = modifier
@@ -177,7 +216,7 @@ fun ServerDeviceScreen(
             ) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "INNSTILLINGER • KILDER, MEDIESERVERE & LYDUTGANG",
+                        text = t("Settings").uppercase(),
                         color = AuraColors.TextSecondary,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -186,83 +225,115 @@ fun ServerDeviceScreen(
                     Spacer(Modifier.height(4.dp))
                     Text(
                         text = if (auraCoreInfo.connected && auraCoreInfo.serverName.isNotBlank()) {
-                            "Settings • ${auraCoreInfo.serverName}"
+                            "${t("Settings")} • ${auraCoreInfo.serverName}"
                         } else {
-                            "Settings"
+                            t("Settings")
                         },
                         color = AuraColors.TextPrimary,
                         fontSize = if (isTvMode) 32.sp else 42.sp,
                         fontWeight = FontWeight.ExtraBold,
                         letterSpacing = (-1.0).sp,
                     )
-                    Spacer(Modifier.height(5.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(9.dp)
-                                .clip(CircleShape)
-                                .background(if (auraCoreInfo.connected || eclipseStatus.connected) AuraColors.StatusOnline else AuraColors.Accent)
-                        )
-                        Icon(
-                            imageVector = if (auraCoreInfo.tlsPinned) Icons.Rounded.Lock else Icons.Rounded.Dns,
-                            contentDescription = null,
-                            tint = AuraColors.Accent,
-                            modifier = Modifier.size(16.dp),
+                }
+
+                SecondaryActionChip(
+                    label = if (isTvMode) t("Desktop Mode") else t("TV Mode (Cmd+T)"),
+                    icon = Icons.Rounded.DesktopWindows,
+                    isTvMode = isTvMode,
+                    onClick = onToggleTvMode,
+                )
+            }
+        }
+
+        // ---- 1. Language (15-language pill grid matching AuraBox) ----
+        item(key = "language_card") {
+            val shape = RoundedCornerShape(12.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(AuraColors.CardSurface)
+                    .border(1.dp, AuraColors.Hairline, shape)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Icon(Icons.Rounded.Language, contentDescription = null, tint = AuraColors.Accent, modifier = Modifier.size(18.dp))
+                    Column {
+                        Text(
+                            text = t("Language"),
+                            color = Color.White,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
                         )
                         Text(
-                            text = buildString {
-                                append(
-                                    when {
-                                        isTvMode -> "Media3 ExoPlayer aktiv"
-                                        isVlcAvailable -> "libVLC aktiv"
-                                        else -> "libVLC ikke funnet"
-                                    }
-                                )
-                                append("  •  ")
-                                append(if (eclipseStatus.connected) "Deezer Eclipse tilkoblet" else "Deezer 30s forhåndsvisning")
-                                if (auraCoreInfo.connected) {
-                                    append("  •  AuraMusicEngine (${auraCoreInfo.tracksCount} spor)")
-                                }
-                                if (auraPlayReceiverReady) {
-                                    append("  •  AuraPlay mottaker klar")
-                                }
-                            },
+                            text = t("App language."),
                             color = AuraColors.TextSecondary,
-                            fontSize = 13.sp,
+                            fontSize = 12.5.sp,
                         )
                     }
                 }
-
-                // TV / Desktop preview toggle (shown on Desktop only)
-                if (!isTvMode) {
-                    SecondaryActionChip(
-                        label = "Desktop-modus (Cmd+T)",
-                        icon = Icons.Rounded.DesktopWindows,
-                        isTvMode = false,
-                        onClick = onToggleTvMode,
-                    )
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    AuraLanguage.entries.forEachIndexed { idx, lang ->
+                        val active = lang == selectedLanguage
+                        Box(
+                            modifier = Modifier
+                                .then(
+                                    if (idx == 0) {
+                                        Modifier
+                                            .focusRequester(contentFocusRequester)
+                                            .focusProperties {
+                                                up = topCardsFocusRequester
+                                                left = railFocusRequester
+                                            }
+                                    } else {
+                                        Modifier
+                                    }
+                                )
+                                .auraTvFocusable(
+                                    isTvMode = isTvMode,
+                                    shape = CircleShape,
+                                    onClick = { onSelectLanguage(lang) },
+                                )
+                                .background(
+                                    if (active) Color(0xFF8BE2BC) else Color.White.copy(alpha = 0.06f),
+                                    CircleShape,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = lang.nativeName,
+                                color = if (active) Color(0xFF0A1F18) else Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
+                    }
                 }
             }
         }
 
-        // ---- 0. AuraPlay Receiver (Koble til telefon / fjernkontroll) ----
-        item(key = "auraplay_receiver_card") {
-            val shape = RoundedCornerShape(10.dp)
+        // ---- 2. Unified AuraConnect & AuraSync (One-time pairing, Manual Sync, Admin Backup) ----
+        item(key = "auraconnect_unified_card") {
+            val shape = RoundedCornerShape(12.dp)
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(shape)
                     .background(AuraColors.CardSurface)
                     .border(
-                        width = if (auraPlayPairingCode != null) 1.5.dp else 1.dp,
-                        color = if (auraPlayPairingCode != null) AuraColors.AccentBorder else AuraColors.Hairline,
-                        shape = shape,
+                        1.dp,
+                        if (auraCoreInfo.connected || pairedAuraPlayDevices.isNotEmpty()) AuraColors.AccentBorder else AuraColors.Hairline,
+                        shape,
                     )
                     .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -275,88 +346,373 @@ fun ServerDeviceScreen(
                         modifier = Modifier.weight(1f),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.CastConnected,
+                            imageVector = if (auraCoreInfo.tlsPinned) Icons.Rounded.Lock else Icons.Rounded.CastConnected,
                             contentDescription = null,
                             tint = AuraColors.Accent,
                             modifier = Modifier.size(20.dp),
                         )
                         Column {
                             Text(
-                                text = "AURAPLAY MOTTAKER • KOBLE TIL TELEFON / FJERNKONTROLL",
-                                color = AuraColors.Accent,
-                                fontSize = 10.5.sp,
+                                text = t("AuraConnect & AuraSync"),
+                                color = Color.White,
+                                fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.9.sp,
                             )
                             Text(
-                                text = when {
-                                    !auraPlayLocalEndpoint.isNullOrBlank() -> "Klar for tilkobling på $auraPlayLocalEndpoint"
-                                    auraPlayReceiverReady -> "AuraPlay v2-mottaker aktiv på lokalnettet"
-                                    else -> "Starter AuraPlay v2-mottaker…"
+                                text = if (auraCoreInfo.connected) {
+                                    "${auraCoreInfo.serverName.ifBlank { "AuraCore" }}  •  ${t("Paired")}  •  ${pairedAuraPlayDevices.size} ${t("Paired Devices").lowercase()}"
+                                } else {
+                                    t("One-time pairing for encrypted sync, casting, and remote control.")
                                 },
-                                color = AuraColors.TextPrimary,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
+                                color = AuraColors.TextSecondary,
+                                fontSize = 12.5.sp,
                             )
                         }
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        if (!auraPlayPairingCode.isNullOrBlank()) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(Color.Black.copy(alpha = 0.38f))
-                                    .border(1.5.dp, AuraColors.Accent, RoundedCornerShape(8.dp))
-                                    .padding(horizontal = 14.dp, vertical = 6.dp),
+                    // Minimal, clean action set: Sync Now (all users), System Backup (Admin only), Pair Device (one-time)
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (auraCoreInfo.connected || pairedAuraPlayDevices.isNotEmpty()) {
+                            AccentChipButton(
+                                label = if (isBusyCore) t("Syncing…") else t("Sync Now"),
+                                isTvMode = isTvMode,
+                                onClick = onSyncCore,
+                            )
+                        }
+                        if (isAdmin && auraCoreInfo.connected) {
+                            SecondaryActionChip(
+                                label = t("System Backup"),
+                                icon = Icons.Rounded.Backup,
+                                isTvMode = isTvMode,
+                                onClick = onCreateSystemBackup,
+                            )
+                        }
+                        SecondaryActionChip(
+                            label = if (showPairPanel) t("Close") else t("Pair Device"),
+                            icon = Icons.Rounded.Devices,
+                            isTvMode = isTvMode,
+                            onClick = {
+                                showPairPanel = !showPairPanel
+                                if (showPairPanel) {
+                                    onDiscoverCore()
+                                    onScanAuraPlay()
+                                } else {
+                                    onCloseAuraPlayPairing()
+                                }
+                            },
+                        )
+                    }
+                }
+
+                // One-time pairing drawer (shown automatically if nothing is paired yet, or when user clicks Pair Device)
+                if (showPairPanel || (!auraCoreInfo.connected && pairedAuraPlayDevices.isEmpty())) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color.Black.copy(alpha = 0.22f))
+                            .border(1.dp, AuraColors.Hairline, RoundedCornerShape(10.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        if (!auraCoreInfo.connected) {
+                            if (discoveredCoreServers.isNotEmpty()) {
+                                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    discoveredCoreServers.forEach { srv ->
+                                        SecondaryActionChip(
+                                            label = "${srv.serverName} (${srv.baseUrl.removePrefix("http://")})",
+                                            icon = Icons.Rounded.Dns,
+                                            isTvMode = isTvMode,
+                                            onClick = { serverUrlInput = srv.baseUrl },
+                                        )
+                                    }
+                                }
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Text(
-                                    text = auraPlayPairingCode,
-                                    color = Color.White,
-                                    fontSize = 18.sp,
-                                    fontWeight = FontWeight.Black,
-                                    letterSpacing = 3.sp,
+                                CompactField(
+                                    value = serverUrlInput,
+                                    onValueChange = { serverUrlInput = it },
+                                    placeholder = "AuraCore or Device IP:port",
+                                    onFocusChanged = onTextInputFocusChanged,
+                                    isTvMode = isTvMode,
+                                    modifier = Modifier.weight(0.54f).focusProperties { left = railFocusRequester },
+                                )
+                                CompactField(
+                                    value = pairingCodeInput,
+                                    onValueChange = { pairingCodeInput = it.filter { ch -> ch.isDigit() }.take(6) },
+                                    placeholder = t("Pairing code (6 digits)"),
+                                    onFocusChanged = onTextInputFocusChanged,
+                                    isTvMode = isTvMode,
+                                    modifier = Modifier.weight(0.24f),
+                                )
+                                AccentChipButton(
+                                    label = if (isBusyCore) t("Syncing…") else t("Pair AuraCore"),
+                                    isTvMode = isTvMode,
+                                    onClick = {
+                                        if (serverUrlInput.contains(":47131") || serverUrlInput.contains(":47133")) {
+                                            onPairManualAuraPlay(serverUrlInput, pairingCodeInput)
+                                        } else {
+                                            onPairCore(serverUrlInput, pairingCodeInput)
+                                        }
+                                    },
                                 )
                             }
-                            SecondaryActionChip(
-                                label = "Ny kode",
-                                isTvMode = isTvMode,
-                                onClick = onOpenAuraPlayPairing,
-                                modifier = Modifier
-                                    .focusRequester(contentFocusRequester)
-                                    .focusProperties {
-                                        up = topCardsFocusRequester
-                                        left = railFocusRequester
-                                    },
+                        }
+
+                        // This device's one-time pairing code (for pairing a phone/remote/TV TO this device once)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(t("This device's pairing code"), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                auraPlayLocalEndpoint?.takeIf { it.isNotBlank() }?.let { ep ->
+                                    Text(ep, color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                                }
+                            }
+                            if (!auraPlayPairingCode.isNullOrBlank()) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(Color.Black.copy(alpha = 0.45f))
+                                        .border(1.5.dp, AuraColors.Accent, RoundedCornerShape(8.dp))
+                                        .padding(horizontal = 14.dp, vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = auraPlayPairingCode,
+                                        color = Color.White,
+                                        fontSize = 18.sp,
+                                        fontWeight = FontWeight.Black,
+                                        letterSpacing = 3.sp,
+                                    )
+                                }
+                            } else {
+                                SecondaryActionChip(
+                                    label = t("Show Code"),
+                                    icon = Icons.Rounded.Key,
+                                    isTvMode = isTvMode,
+                                    onClick = onOpenAuraPlayPairing,
+                                )
+                            }
+                        }
+
+                        val unpaired = discoveredAuraPlay.filter { !it.isPaired }
+                        if (unpaired.isNotEmpty()) {
+                            unpaired.forEach { dev ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Text("${dev.name} (${dev.host})", color = Color.White, fontSize = 13.sp)
+                                    SecondaryActionChip(
+                                        label = t("Pair Device"),
+                                        icon = Icons.Rounded.Devices,
+                                        isTvMode = isTvMode,
+                                        onClick = { onPairAuraPlay(dev, pairingCodeInput) },
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Clean paired summary (AuraCore + paired devices)
+                if (auraCoreInfo.connected) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = auraCoreInfo.serverName.ifBlank { "AuraCore" },
+                                color = Color.White,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
                             )
-                        } else {
-                            AccentChipButton(
-                                label = "Vis paringskode",
+                            Text(
+                                text = "${auraCoreInfo.baseUrl}  •  ${auraCoreInfo.tracksCount} tracks",
+                                color = AuraColors.TextSecondary,
+                                fontSize = 11.5.sp,
+                            )
+                        }
+                        SecondaryActionChip(label = t("Unpair"), isTvMode = isTvMode, onClick = onUnpairCore)
+                    }
+                }
+
+                if (auraCoreInfo.guardActive) {
+                    Text("AuraGuard", color = AuraColors.Accent, fontSize = 12.sp)
+                } else if (auraCoreInfo.guardAvailable) {
+                    CompactField(
+                        value = guardOffer,
+                        onValueChange = { guardOffer = it.trim().take(12_000) },
+                        placeholder = "Engangstilbud fra AuraCore",
+                        onFocusChanged = onTextInputFocusChanged,
+                        isSecret = true,
+                        isTvMode = isTvMode,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    SecondaryActionChip(label = "Aktiver AuraGuard", isTvMode = isTvMode, onClick = {
+                        if (!isBusyCore && guardOffer.isNotBlank()) {
+                            val offer = guardOffer
+                            guardOffer = ""
+                            onActivateAuraGuard(offer)
+                        }
+                    })
+                }
+
+                if (pairedAuraPlayDevices.isNotEmpty()) {
+                    pairedAuraPlayDevices.forEach { peer ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color.White.copy(alpha = 0.04f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(peer.name, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                Text("${peer.host}:${peer.port}  •  ${t("Paired")}", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                            }
+                            SecondaryActionChip(
+                                label = t("Unpair"),
                                 isTvMode = isTvMode,
-                                onClick = onOpenAuraPlayPairing,
-                                modifier = Modifier
-                                    .focusRequester(contentFocusRequester)
-                                    .focusProperties {
-                                        up = topCardsFocusRequester
-                                        left = railFocusRequester
-                                    },
+                                onClick = { onForgetPairedDevice(peer.deviceId) },
                             )
                         }
                     }
                 }
-                Text(
-                    text = if (!auraPlayLocalEndpoint.isNullOrBlank()) {
-                        "Åpne AuraAmp på mobilen → AuraPlay → trykk på denne enheten (eller legg inn $auraPlayLocalEndpoint manuelt med koden over). Støtter full kø-styring, legg i kø og fjernkontroll."
-                    } else {
-                        "Åpne AuraAmp på mobilen → AuraPlay på samme Wi-Fi for å koble til og styre kø og avspilling."
-                    },
-                    color = AuraColors.TextSecondary,
-                    fontSize = 12.sp,
-                )
+
+                val combinedFeedback = coreFeedback?.takeIf { it.isNotBlank() } ?: auraPlayStatus?.takeIf { it.isNotBlank() }
+                if (!combinedFeedback.isNullOrBlank()) {
+                    Text(text = combinedFeedback, color = AuraColors.AccentSoft, fontSize = 12.5.sp)
+                }
             }
         }
 
-        // ---- 1. Deezer & Eclipse (ARL) ----
+        // ---- 3. Transfer from… (for users who started fresh and want to import later) ----
+        item(key = "transfer_from_card") {
+            val shape = RoundedCornerShape(12.dp)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(AuraColors.CardSurface)
+                    .border(1.dp, AuraColors.Hairline, shape)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(t("Transfer from…"), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                        Text(
+                            t("Import profile, credentials, and settings from another Aura app or device."),
+                            color = AuraColors.TextSecondary,
+                            fontSize = 12.5.sp,
+                        )
+                    }
+                    SecondaryActionChip(
+                        label = t("Scan"),
+                        icon = Icons.Rounded.Refresh,
+                        isTvMode = isTvMode,
+                        onClick = onRefreshTransferSources,
+                    )
+                }
+
+                if (auraCoreInfo.connected) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(auraCoreInfo.serverName.ifBlank { "AuraCore" }, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                        AccentChipButton(
+                            label = t("Transfer from %s", "AuraCore"),
+                            isTvMode = isTvMode,
+                            onClick = onTransferFromCore,
+                        )
+                    }
+                }
+
+                localHandoffApps.forEach { installed ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(installed.displayName, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text("${installed.activeProfileName} • ${installed.profileCount}", color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                        }
+                        AccentChipButton(
+                            label = t("Transfer from %s", installed.displayName),
+                            isTvMode = isTvMode,
+                            onClick = { onTransferFromApp(installed.packageId) },
+                        )
+                    }
+                }
+
+                pairedAuraPlayDevices.forEach { peer ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.04f))
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(peer.name, color = Color.White, fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            Text(peer.host, color = AuraColors.TextSecondary, fontSize = 11.5.sp)
+                        }
+                        SecondaryActionChip(
+                            label = t("Transfer from %s", peer.name),
+                            icon = Icons.Rounded.Sync,
+                            isTvMode = isTvMode,
+                            onClick = { onTransferFromDevice(peer) },
+                        )
+                    }
+                }
+
+                if (!auraCoreInfo.connected && localHandoffApps.isEmpty() && pairedAuraPlayDevices.isEmpty()) {
+                    Text(
+                        text = t("No other Aura apps or devices found on this device or network yet."),
+                        color = AuraColors.TextSecondary,
+                        fontSize = 12.5.sp,
+                    )
+                }
+            }
+        }
+
+        // ---- 4. Deezer & Eclipse (ARL) ----
         item(key = "deezer_eclipse_card") {
             val shape = RoundedCornerShape(10.dp)
             Column(
@@ -377,7 +733,7 @@ fun ServerDeviceScreen(
                         Icon(Icons.Rounded.Key, contentDescription = null, tint = AuraColors.Accent, modifier = Modifier.size(18.dp))
                         Column {
                             Text(
-                                text = "DEEZER KONTO VIA ECLIPSE (ARL)",
+                                text = t("Deezer Account (Eclipse ARL)").uppercase(),
                                 color = AuraColors.TextSecondary,
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -393,7 +749,7 @@ fun ServerDeviceScreen(
                     }
                     if (eclipseStatus.connected) {
                         SecondaryActionChip(
-                            label = "Fjern ARL",
+                            label = t("Remove ARL"),
                             isTvMode = isTvMode,
                             onClick = onClearDeezerArl,
                             modifier = Modifier.focusProperties { left = railFocusRequester },
@@ -410,16 +766,14 @@ fun ServerDeviceScreen(
                         CompactField(
                             value = arlInput,
                             onValueChange = { arlInput = it },
-                            placeholder = "Lim inn Deezer ARL-token for full lengde via Eclipse…",
+                            placeholder = "Paste Deezer ARL token…",
                             onFocusChanged = onTextInputFocusChanged,
                             isSecret = true,
                             isTvMode = isTvMode,
-                            modifier = Modifier
-                                .weight(1f)
-                                .focusProperties { left = railFocusRequester },
+                            modifier = Modifier.weight(1f).focusProperties { left = railFocusRequester },
                         )
                         AccentChipButton(
-                            label = if (isBusyEclipse) "Validerer…" else "Koble til Eclipse",
+                            label = if (isBusyEclipse) "…" else t("Connect"),
                             isTvMode = isTvMode,
                             onClick = { onSaveDeezerArl(arlInput) },
                         )
@@ -432,113 +786,7 @@ fun ServerDeviceScreen(
             }
         }
 
-        // ---- 2. AuraMusic Library (AuraCore TLS-pinned HTTPS) ----
-        item(key = "auracore_card") {
-            val shape = RoundedCornerShape(10.dp)
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(AuraColors.CardSurface)
-                    .border(1.dp, if (auraCoreInfo.connected) AuraColors.AccentBorder else AuraColors.Hairline, shape)
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Column {
-                        Text(
-                            text = "AURAMUSIC LIBRARY • AURACORE (TLS-PINNED HTTPS)",
-                            color = AuraColors.TextSecondary,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            letterSpacing = 0.9.sp,
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = if (auraCoreInfo.connected) {
-                                "${auraCoreInfo.baseUrl}  •  ${auraCoreInfo.tracksCount} spor${if (auraCoreInfo.tlsPinned) " • TLS-pinned" else ""}"
-                            } else {
-                                "Par med 6-sifret kode fra AuraCore for eget FLAC-bibliotek"
-                            },
-                            color = AuraColors.TextPrimary,
-                            fontSize = 13.5.sp,
-                            fontWeight = FontWeight.Medium,
-                        )
-                    }
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        if (!auraCoreInfo.connected) {
-                            SecondaryActionChip(
-                                label = if (isBusyCore) "Søker…" else "Søk på LAN",
-                                isTvMode = isTvMode,
-                                onClick = onDiscoverCore,
-                            )
-                        } else {
-                            SecondaryActionChip(
-                                label = if (isBusyCore) "Synkroniserer…" else "Synkroniser",
-                                isTvMode = isTvMode,
-                                onClick = onSyncCore,
-                            )
-                            SecondaryActionChip(label = "Koble fra", isTvMode = isTvMode, onClick = onUnpairCore)
-                        }
-                    }
-                }
-
-                if (!auraCoreInfo.connected) {
-                    if (discoveredCoreServers.isNotEmpty()) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Text("Funnet:", color = AuraColors.TextSecondary, fontSize = 12.sp)
-                            discoveredCoreServers.forEach { srv ->
-                                SecondaryActionChip(
-                                    label = "${srv.serverName} (${srv.baseUrl.removePrefix("http://")})",
-                                    isTvMode = isTvMode,
-                                    onClick = { serverUrlInput = srv.baseUrl },
-                                )
-                            }
-                        }
-                    }
-
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        CompactField(
-                            value = serverUrlInput,
-                            onValueChange = { serverUrlInput = it },
-                            placeholder = "http://192.168.1.10:8989",
-                            onFocusChanged = onTextInputFocusChanged,
-                            isTvMode = isTvMode,
-                            modifier = Modifier
-                                .weight(0.54f)
-                                .focusProperties { left = railFocusRequester },
-                        )
-                        CompactField(
-                            value = pairingCodeInput,
-                            onValueChange = { pairingCodeInput = it.filter { ch -> ch.isDigit() }.take(6) },
-                            placeholder = "6-sifret kode",
-                            onFocusChanged = onTextInputFocusChanged,
-                            isTvMode = isTvMode,
-                            modifier = Modifier.weight(0.24f),
-                        )
-                        AccentChipButton(
-                            label = if (isBusyCore) "Kobler til…" else "Par & koble til",
-                            isTvMode = isTvMode,
-                            onClick = { onPairCore(serverUrlInput, pairingCodeInput) },
-                        )
-                    }
-                }
-
-                if (!coreFeedback.isNullOrBlank()) {
-                    Text(text = coreFeedback, color = AuraColors.AccentSoft, fontSize = 12.5.sp)
-                }
-            }
-        }
-
-        // ---- 3. Media Servers (Plex / Jellyfin / Emby) ----
+        // ---- 5. Media Servers (Plex / Jellyfin / Emby) ----
         item(key = "media_servers_card") {
             val shape = RoundedCornerShape(10.dp)
             val currentStatus = when (selectedMediaTab) {
@@ -562,7 +810,7 @@ fun ServerDeviceScreen(
                 ) {
                     Column {
                         Text(
-                            text = "MEDIESERVERE (PLEX • JELLYFIN • EMBY)",
+                            text = "${t("Media Servers").uppercase()} (PLEX • JELLYFIN • EMBY)",
                             color = AuraColors.TextSecondary,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -586,12 +834,7 @@ fun ServerDeviceScreen(
                             val tabShape = RoundedCornerShape(8.dp)
                             Row(
                                 modifier = Modifier
-                                    .auraTvFocusable(
-                                        isTvMode = isTvMode,
-                                        shape = tabShape,
-                                        focusScale = 1.04f,
-                                        onClick = { selectedMediaTab = kind },
-                                    )
+                                    .auraTvFocusable(isTvMode = isTvMode, shape = tabShape, focusScale = 1.04f, onClick = { selectedMediaTab = kind })
                                     .background(if (isSelected) AuraColors.AccentTint else AuraColors.CardSurfaceSubtle)
                                     .border(1.dp, if (isSelected) AuraColors.Accent else AuraColors.Hairline, tabShape)
                                     .padding(horizontal = 12.dp, vertical = 6.dp),
@@ -616,13 +859,13 @@ fun ServerDeviceScreen(
                     MediaServerKind.PLEX -> {
                         if (plexStatus.connected) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("Plex er tilkoblet med ${plexStatus.tracksCount} lydspor.", color = AuraColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                SecondaryActionChip(label = "Koble fra Plex", isTvMode = isTvMode, onClick = { onDisconnectMediaServer(MediaServerKind.PLEX) })
+                                Text("Plex connected (${plexStatus.tracksCount} tracks).", color = AuraColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                SecondaryActionChip(label = t("Unpair"), isTvMode = isTvMode, onClick = { onDisconnectMediaServer(MediaServerKind.PLEX) })
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = if (plexPin != null) "Gå til plex.tv/link og skriv inn koden: ${plexPin.code}" else "Logg inn med Plex PIN-kode for å hente musikkbiblioteket ditt.",
+                                    text = if (plexPin != null) "Visit plex.tv/link and enter code: ${plexPin.code}" else "Sign in with Plex PIN to load your music library.",
                                     color = if (plexPin != null) AuraColors.Accent else AuraColors.TextSecondary,
                                     fontSize = 13.sp,
                                     fontWeight = if (plexPin != null) FontWeight.Bold else FontWeight.Normal,
@@ -630,17 +873,15 @@ fun ServerDeviceScreen(
                                 )
                                 if (plexPin == null) {
                                     AccentChipButton(
-                                        label = if (isBusyMediaServer) "Henter…" else "Generer Plex PIN",
+                                        label = if (isBusyMediaServer) "…" else "Plex PIN",
                                         isTvMode = isTvMode,
                                         onClick = onStartPlexPin,
-                                        modifier = Modifier.focusProperties { left = railFocusRequester },
                                     )
                                 } else {
                                     AccentChipButton(
-                                        label = "Fullfør innlogging",
+                                        label = t("Continue"),
                                         isTvMode = isTvMode,
                                         onClick = { onPollPlexPin(plexPin.pinId) },
-                                        modifier = Modifier.focusProperties { left = railFocusRequester },
                                     )
                                 }
                             }
@@ -650,15 +891,15 @@ fun ServerDeviceScreen(
                     MediaServerKind.JELLYFIN -> {
                         if (jellyfinStatus.connected) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${jellyfinStatus.serverUrl} (${jellyfinStatus.tracksCount} spor)", color = AuraColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                SecondaryActionChip(label = "Koble fra Jellyfin", isTvMode = isTvMode, onClick = { onDisconnectMediaServer(MediaServerKind.JELLYFIN) })
+                                Text("${jellyfinStatus.serverUrl} (${jellyfinStatus.tracksCount} tracks)", color = AuraColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                SecondaryActionChip(label = t("Unpair"), isTvMode = isTvMode, onClick = { onDisconnectMediaServer(MediaServerKind.JELLYFIN) })
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CompactField(jfUrl, { jfUrl = it }, "http://192.168.1.10:8096", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.42f).focusProperties { left = railFocusRequester })
-                                CompactField(jfUser, { jfUser = it }, "Brukernavn", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.24f))
-                                CompactField(jfPass, { jfPass = it }, "Passord", onTextInputFocusChanged, isSecret = true, isTvMode = isTvMode, modifier = Modifier.weight(0.20f))
-                                AccentChipButton(label = if (isBusyMediaServer) "…" else "Koble til", isTvMode = isTvMode, onClick = { onConnectJellyfin(jfUrl, jfUser, jfPass) })
+                                CompactField(jfUrl, { jfUrl = it }, "http://192.168.1.10:8096", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.42f))
+                                CompactField(jfUser, { jfUser = it }, "Username", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.24f))
+                                CompactField(jfPass, { jfPass = it }, "Password", onTextInputFocusChanged, isSecret = true, isTvMode = isTvMode, modifier = Modifier.weight(0.20f))
+                                AccentChipButton(label = if (isBusyMediaServer) "…" else t("Connect"), isTvMode = isTvMode, onClick = { onConnectJellyfin(jfUrl, jfUser, jfPass) })
                             }
                         }
                     }
@@ -666,15 +907,15 @@ fun ServerDeviceScreen(
                     MediaServerKind.EMBY -> {
                         if (embyStatus.connected) {
                             Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text("${embyStatus.serverUrl} (${embyStatus.tracksCount} spor)", color = AuraColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
-                                SecondaryActionChip(label = "Koble fra Emby", isTvMode = isTvMode, onClick = { onDisconnectMediaServer(MediaServerKind.EMBY) })
+                                Text("${embyStatus.serverUrl} (${embyStatus.tracksCount} tracks)", color = AuraColors.TextSecondary, fontSize = 13.sp, modifier = Modifier.weight(1f))
+                                SecondaryActionChip(label = t("Unpair"), isTvMode = isTvMode, onClick = { onDisconnectMediaServer(MediaServerKind.EMBY) })
                             }
                         } else {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                CompactField(embyUrl, { embyUrl = it }, "http://192.168.1.10:8096", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.42f).focusProperties { left = railFocusRequester })
-                                CompactField(embyUser, { embyUser = it }, "Brukernavn", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.24f))
-                                CompactField(embyPass, { embyPass = it }, "Passord", onTextInputFocusChanged, isSecret = true, isTvMode = isTvMode, modifier = Modifier.weight(0.20f))
-                                AccentChipButton(label = if (isBusyMediaServer) "…" else "Koble til", isTvMode = isTvMode, onClick = { onConnectEmby(embyUrl, embyUser, embyPass) })
+                                CompactField(embyUrl, { embyUrl = it }, "http://192.168.1.10:8096", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.42f))
+                                CompactField(embyUser, { embyUser = it }, "Username", onTextInputFocusChanged, isTvMode = isTvMode, modifier = Modifier.weight(0.24f))
+                                CompactField(embyPass, { embyPass = it }, "Password", onTextInputFocusChanged, isSecret = true, isTvMode = isTvMode, modifier = Modifier.weight(0.20f))
+                                AccentChipButton(label = if (isBusyMediaServer) "…" else t("Connect"), isTvMode = isTvMode, onClick = { onConnectEmby(embyUrl, embyUser, embyPass) })
                             }
                         }
                     }
@@ -686,7 +927,173 @@ fun ServerDeviceScreen(
             }
         }
 
-        // ---- 4. Local Audio Playback (Desktop file picker only) ----
+        // ---- 5b. Screensaver Settings (Mode, Wallpaper selection, Startup, Local Weather) ----
+        item(key = "screensaver_settings_card") {
+            val shape = RoundedCornerShape(12.dp)
+            val currentMode = ScreensaverSelectionMode.fromId(screensaverMode)
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(shape)
+                    .background(AuraColors.CardSurface)
+                    .border(1.dp, AuraColors.Hairline, shape)
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Icon(Icons.Rounded.Nightlight, contentDescription = null, tint = AuraColors.Accent, modifier = Modifier.size(20.dp))
+                        Column {
+                            Text(
+                                text = t("Screensaver"),
+                                color = Color.White,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                            )
+                            Text(
+                                text = t("4K ambient scenes with local weather and animated weather icons under the clock."),
+                                color = AuraColors.TextSecondary,
+                                fontSize = 12.5.sp,
+                            )
+                        }
+                    }
+                    AccentChipButton(
+                        label = t("Start Now"),
+                        isTvMode = isTvMode,
+                        onClick = onLaunchScreensaver,
+                    )
+                }
+
+                Text(
+                    text = t("Screensaver Mode"),
+                    color = AuraColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        ScreensaverSelectionMode.RANDOM to t("Random"),
+                        ScreensaverSelectionMode.SELECTED to t("Selected"),
+                        ScreensaverSelectionMode.PHOTO_SLIDESHOW to "${t("Photo Slideshow")} (${t("Coming soon")})",
+                    ).forEach { (mode, label) ->
+                        val isPhoto = mode == ScreensaverSelectionMode.PHOTO_SLIDESHOW
+                        val selected = currentMode == mode
+                        Box(
+                            modifier = Modifier
+                                .then(
+                                    if (!isPhoto) {
+                                        Modifier.auraTvFocusable(
+                                            isTvMode = isTvMode,
+                                            shape = CircleShape,
+                                            onClick = { onSelectScreensaverMode(mode.id) },
+                                        )
+                                    } else Modifier
+                                )
+                                .background(
+                                    when {
+                                        selected -> AuraColors.Accent
+                                        isPhoto -> Color.White.copy(alpha = 0.03f)
+                                        else -> Color.White.copy(alpha = 0.06f)
+                                    },
+                                    CircleShape,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                color = when {
+                                    selected -> Color.White
+                                    isPhoto -> AuraColors.TextMuted
+                                    else -> Color.White
+                                },
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+
+                if (currentMode == ScreensaverSelectionMode.SELECTED) {
+                    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ScreensaverWallpaper.entries.forEach { wp ->
+                            val wpSelected = selectedScreensaverId == wp.id
+                            Box(
+                                modifier = Modifier
+                                    .auraTvFocusable(
+                                        isTvMode = isTvMode,
+                                        shape = RoundedCornerShape(10.dp),
+                                        onClick = { onSelectScreensaverWallpaper(wp.id) },
+                                    )
+                                    .background(
+                                        if (wpSelected) AuraColors.Accent.copy(alpha = 0.22f) else Color.White.copy(alpha = 0.05f),
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .border(
+                                        1.dp,
+                                        if (wpSelected) AuraColors.Accent else AuraColors.Hairline,
+                                        RoundedCornerShape(10.dp),
+                                    )
+                                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                            ) {
+                                Text(
+                                    text = t(wp.label),
+                                    color = if (wpSelected) AuraColors.Accent else Color.White,
+                                    fontSize = 12.sp,
+                                    fontWeight = if (wpSelected) FontWeight.Bold else FontWeight.Medium,
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Text(
+                    text = t("Screensaver Startup"),
+                    color = AuraColors.TextSecondary,
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    listOf(
+                        0 to t("Manual"),
+                        1 to t("After 1 min"),
+                        3 to t("After 3 min"),
+                        5 to t("After 5 min"),
+                    ).forEach { (mins, label) ->
+                        val selected = screensaverIdleMinutes == mins
+                        Box(
+                            modifier = Modifier
+                                .auraTvFocusable(
+                                    isTvMode = isTvMode,
+                                    shape = CircleShape,
+                                    onClick = { onSelectScreensaverIdle(mins) },
+                                )
+                                .background(
+                                    if (selected) AuraColors.Accent else Color.White.copy(alpha = 0.06f),
+                                    CircleShape,
+                                )
+                                .padding(horizontal = 14.dp, vertical = 7.dp),
+                        ) {
+                            Text(
+                                text = label,
+                                color = Color.White,
+                                fontSize = 12.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // ---- 6. Local Audio Playback (Desktop only) ----
         if (!isTvMode) {
             item(key = "local_audio_card") {
                 val shape = RoundedCornerShape(10.dp)
@@ -703,131 +1110,35 @@ fun ServerDeviceScreen(
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Lokal musikkavspilling (FLAC / MP3 / WAV / M4A)",
+                            text = t("Local Music Playback"),
                             color = AuraColors.TextPrimary,
                             fontSize = 14.5.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
                             text = buildString {
-                                append(if (isVlcAvailable) "libVLC lydmotor aktiv og klar" else "libVLC ikke funnet")
-                                if (localTracksCount > 0) append("  •  $localTracksCount lokale spor lastet")
+                                append(if (isVlcAvailable) "libVLC ready" else "libVLC not found")
+                                if (localTracksCount > 0) append("  •  $localTracksCount local tracks")
                             },
                             color = AuraColors.TextSecondary,
                             fontSize = 12.5.sp,
                         )
                     }
-                    AccentChipButton(label = "Åpne lydfiler (Cmd+O)", isTvMode = false, onClick = onOpenLocalFiles)
+                    AccentChipButton(label = t("Open Audio Files"), isTvMode = false, onClick = onOpenLocalFiles)
                 }
             }
         }
 
-        // ---- 5. SAS Verification Banner (AuraPlay v2) ----
-        if (pendingSas != null) {
-            item(key = "sas_prompt") {
-                val shape = RoundedCornerShape(10.dp)
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(shape)
-                        .background(AuraColors.AccentTint)
-                        .border(1.5.dp, AuraColors.Accent, shape)
-                        .padding(16.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = if (pendingSas.isIncoming) "INNKOMMENDE AURAPLAY-PARING" else "BEKREFT KONTROLLTALL",
-                            color = AuraColors.Accent,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.9.sp,
-                        )
-                        Spacer(Modifier.height(4.dp))
-                        Text(
-                            text = "Viser ${pendingSas.deviceName} tallet ${pendingSas.sasCode}?",
-                            color = AuraColors.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                    SecondaryActionChip(label = "Avvis", isTvMode = isTvMode, onClick = { onConfirmSas(false) })
-                    AccentChipButton(label = "Bekreft", isTvMode = isTvMode, onClick = { onConfirmSas(true) })
-                }
-            }
-        }
-
-        // ---- 6. Output Devices & AuraPlay v2 Receivers ----
+        // ---- 7. Audio Outputs & Paired Receivers ----
         item(key = "outputs_header") {
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(top = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Column {
-                    Text(
-                        text = "VELG LYDUTGANG (LOKAL DAC / AURAPLAY v2)",
-                        color = AuraColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.0.sp,
-                    )
-                    if (!auraPlayStatus.isNullOrBlank()) {
-                        Spacer(Modifier.height(3.dp))
-                        Text(text = auraPlayStatus, color = AuraColors.TextSecondary.copy(alpha = 0.85f), fontSize = 12.sp)
-                    }
-                }
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    if (isAuraPlayConnected) {
-                        SecondaryActionChip(label = "Send spillelister til TV", isTvMode = isTvMode, onClick = onSendPlaylistsToTv)
-                        if (eclipseStatus.connected) {
-                            SecondaryActionChip(label = "Send Deezer ARL til TV", isTvMode = isTvMode, onClick = onSendArlToTv)
-                        }
-                    }
-                    SecondaryActionChip(label = "Søk etter AuraBox TV", isTvMode = isTvMode, onClick = onScanAuraPlay)
-                }
-            }
-        }
-
-        item(key = "manual_auraplay_pair") {
-            val shape = RoundedCornerShape(10.dp)
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(shape)
-                    .background(AuraColors.CardSurface)
-                    .border(1.dp, AuraColors.Hairline, shape)
-                    .padding(horizontal = 14.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                CompactField(
-                    value = manualTvHost,
-                    onValueChange = { manualTvHost = it },
-                    placeholder = "AuraBox TV IP:port (f.eks. 192.168.1.50:47131)",
-                    onFocusChanged = onTextInputFocusChanged,
-                    isTvMode = isTvMode,
-                    modifier = Modifier
-                        .weight(0.52f)
-                        .focusProperties { left = railFocusRequester },
-                )
-                CompactField(
-                    value = manualTvPin,
-                    onValueChange = { manualTvPin = it.filter { ch -> ch.isDigit() }.take(6) },
-                    placeholder = "6-sifret PIN (valgfri)",
-                    onFocusChanged = onTextInputFocusChanged,
-                    isTvMode = isTvMode,
-                    modifier = Modifier.weight(0.26f),
-                )
-                AccentChipButton(
-                    label = "Par TV manuelt",
-                    isTvMode = isTvMode,
-                    onClick = { onPairManualAuraPlay(manualTvHost, manualTvPin) },
-                )
-            }
+            Text(
+                text = t("Audio Output").uppercase(),
+                color = AuraColors.TextSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+                letterSpacing = 1.0.sp,
+                modifier = Modifier.padding(top = 6.dp),
+            )
         }
 
         itemsIndexed(devices, key = { _, d -> d.id }) { index, device ->
@@ -840,23 +1151,6 @@ fun ServerDeviceScreen(
                     left = railFocusRequester
                 },
             )
-        }
-
-        val unpaired = discoveredAuraPlay.filter { !it.isPaired }
-        if (unpaired.isNotEmpty()) {
-            item(key = "unpaired_header") {
-                Text(
-                    text = "OPPDAGEDE AURAPLAY-MOTTAKERE PÅ LOKALNETTET",
-                    color = AuraColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    letterSpacing = 1.0.sp,
-                    modifier = Modifier.padding(top = 8.dp),
-                )
-            }
-            itemsIndexed(unpaired, key = { _, d -> "disc:${d.deviceId}:${d.host}" }) { _, dev ->
-                DiscoveredAuraPlayRow(device = dev, isTvMode = isTvMode, onPair = { onPairAuraPlay(dev, "") })
-            }
         }
     }
 }
@@ -878,7 +1172,6 @@ private fun CompactField(
     val boxFocus = remember { FocusRequester() }
 
     if (isTvMode && !isEditing) {
-        // TV navigation mode: D-pad glides cleanly past text fields until user explicitly presses OK to edit!
         Box(
             modifier = modifier
                 .height(40.dp)
@@ -895,7 +1188,7 @@ private fun CompactField(
             contentAlignment = Alignment.CenterStart,
         ) {
             val displayText = when {
-                value.isEmpty() -> "$placeholder  (OK for å skrive)"
+                value.isEmpty() -> "$placeholder (OK)"
                 isSecret -> "•".repeat(value.length.coerceAtMost(24))
                 else -> value
             }
@@ -999,7 +1292,7 @@ private fun AccentChipButton(
 @Composable
 private fun SecondaryActionChip(
     label: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector = Icons.Rounded.Refresh,
+    icon: ImageVector = Icons.Rounded.Refresh,
     isTvMode: Boolean = false,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -1022,33 +1315,6 @@ private fun SecondaryActionChip(
     ) {
         Icon(imageVector = icon, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
         Text(text = label, color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, maxLines = 1, softWrap = false)
-    }
-}
-
-@Composable
-private fun DiscoveredAuraPlayRow(
-    device: AuraPlayDevice,
-    isTvMode: Boolean = false,
-    onPair: () -> Unit,
-) {
-    val shape = RoundedCornerShape(10.dp)
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(62.dp)
-            .clip(shape)
-            .background(AuraColors.CardSurface)
-            .border(1.dp, AuraColors.Hairline, shape)
-            .padding(horizontal = 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Icon(Icons.Rounded.Tv, contentDescription = null, tint = AuraColors.Accent, modifier = Modifier.size(22.dp))
-        Spacer(Modifier.width(14.dp))
-        Column(modifier = Modifier.weight(1f)) {
-            Text(text = device.name, color = AuraColors.TextPrimary, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold)
-            Text(text = "${device.host}:${device.port}  •  AuraPlay v2 (${device.type})", color = AuraColors.TextSecondary, fontSize = 12.sp)
-        }
-        AccentChipButton(label = "Par enhet", isTvMode = isTvMode, onClick = onPair)
     }
 }
 
@@ -1113,7 +1379,7 @@ private fun OutputDeviceCard(
                 )
             }
             if (device.active) {
-                Icon(Icons.Rounded.CheckCircle, contentDescription = "Aktiv", tint = AuraColors.Accent, modifier = Modifier.size(20.dp))
+                Icon(Icons.Rounded.CheckCircle, contentDescription = "Active", tint = AuraColors.Accent, modifier = Modifier.size(20.dp))
             }
         }
 

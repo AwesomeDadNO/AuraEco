@@ -62,8 +62,8 @@ internal fun VideoLibrary(
     var continueTitles by remember(type, mediaContinue) { mutableStateOf<List<TmdbTitle>>(emptyList()) }
     var page by remember(type, mediaContinue, serverItems) { mutableStateOf<EditorialPage?>(null) }
     var genres by remember(type) { mutableStateOf<Map<Int, String>>(emptyMap()) }
-    var openGenre by remember(type) { mutableStateOf<WheelGenre?>(null) }
-    var returnGenre by remember(type) { mutableStateOf<Int?>(null) }
+    var selectedGenreId by remember(type) { mutableIntStateOf(0) }
+    var sortMode by remember(type) { mutableIntStateOf(0) }
     val wheelState = androidx.compose.foundation.lazy.rememberLazyListState()
     var retry by remember { mutableIntStateOf(0) }
     LaunchedEffect(type, mediaContinue, serverItems, retry) {
@@ -73,53 +73,98 @@ internal fun VideoLibrary(
         page = Catalog.mediaEditorialPage(type, continueTitles, serverItems, profiles)
     }
     LaunchedEffect(type) { genres = Catalog.genres(type) }
-    openGenre?.let { genre ->
-        GenreBrowse(genre, listOf(type), menu, entry, { onFocused(it, null) }, onBack = { returnGenre = genre.id; openGenre = null }, onOpen = onOpen)
-        return
+    val choices = genreWheel(genres, type, animeEnabled)
+    val activeGenre = choices.firstOrNull { it.id == selectedGenreId }
+    var genreShelves by remember(type, activeGenre?.id, profiles?.active) {
+        mutableStateOf<List<EditorialShelf>?>(null)
+    }
+    LaunchedEffect(type, activeGenre?.id, profiles?.active) {
+        if (activeGenre != null) {
+            genreShelves = kotlinx.coroutines.coroutineScope {
+                val pop = async { titles(Catalog.browse(type, activeGenre.id, latest = false, profiles = profiles)) }
+                val latest = async { titles(Catalog.browse(type, activeGenre.id, latest = true, profiles = profiles)) }
+                listOf(
+                    EditorialShelf("genre_pop_${activeGenre.id}", if (type == MediaType.MOVIE) t("Popular movies") else t("Popular series"), pop.await()),
+                    EditorialShelf("genre_new_${activeGenre.id}", if (type == MediaType.MOVIE) t("New movies") else t("New series"), latest.await()),
+                )
+            }
+        }
+    }
+    val defaultShelves = page?.shelves.orEmpty().filter { it.layout != EditorialShelfLayout.GENRE }
+    val baseShelves = if (activeGenre == null) page?.let { defaultShelves } else genreShelves
+    val visibleShelves = remember(baseShelves, sortMode, activeGenre?.id) {
+        baseShelves?.filterIndexed { idx, _ ->
+            when (sortMode) {
+                1 -> if (activeGenre == null) idx != 1 else idx == 0
+                2 -> idx == 1
+                else -> true
+            }
+        }
     }
     // One fixed hero: Aura Recommended number one for this page's kind.
     val hero = page?.hero
     LazyColumn(state = listState, verticalArrangement = Arrangement.spacedBy(16.dp), contentPadding = PaddingValues(bottom = 28.dp)) {
-        val featured = (listOfNotNull(hero) + page?.shelves.orEmpty()
-            .filter { it.layout == EditorialShelfLayout.POSTER }.flatMap { it.items })
-            .filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
+        val heroSource = if (activeGenre == null) {
+            listOfNotNull(hero) + defaultShelves.filter { it.layout == EditorialShelfLayout.POSTER }.flatMap { it.items }
+        } else {
+            genreShelves.orEmpty().flatMap { it.items }.ifEmpty {
+                listOfNotNull(hero) + defaultShelves.filter { it.layout == EditorialShelfLayout.POSTER }.flatMap { it.items }
+            }
+        }
+        val featured = heroSource.filter { it.backdropPath != null }.distinctBy { it.ref.key }.take(4)
         item("hero") {
             if (fixedType != null && categoryFocus != null && featured.isNotEmpty()) {
-                HomeHeroCarousel(featured, genres, menu, entry, { onFocused(it, null) }, listState, liked, onLike, categoryFocus, onOpen = onOpen)
+                HomeHeroCarousel(featured, genres, menu, entry, { onFocused(it, null) }, listState, liked, onLike, categoryFocus, compact = activeGenre != null, onOpen = onOpen)
             } else PageHero(hero, "AURA RECOMMENDED", genres, menu, entry, { onFocused(it, hero) }, onOpen, listState = listState)
         }
         item("genres") {
             if (fixedType != null) {
-                val choices = genreWheel(genres, type, animeEnabled)
+                val allChoices = listOf(WheelGenre(0, t("Trending"))) + choices
                 androidx.compose.foundation.lazy.LazyRow(state = wheelState, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    items(choices.size) { index ->
-                        val genre = choices[index]
-                        val focus = remember(genre.id) { FocusRequester() }
-                        if (returnGenre == genre.id) LaunchedEffect(genre.id) {
-                            withFrameNanos { }
-                            runCatching { focus.requestFocus() }
-                            returnGenre = null
-                        }
-                        FilterButton(genre.name, selected = false, modifier = Modifier.focusRequester(focus)
+                    items(allChoices.size) { index ->
+                        val genre = allChoices[index]
+                        val focus = if (index == 0 && categoryFocus != null) categoryFocus else remember(genre.id) { FocusRequester() }
+                        FilterButton(genre.name, selected = (activeGenre?.id ?: 0) == genre.id, modifier = Modifier.focusRequester(focus)
                             .focusProperties { if (index == 0) left = menu }
-                            .onFocusChanged { if (it.isFocused) onFocused(focus, null) }) { openGenre = genre }
+                            .onFocusChanged { if (it.isFocused) onFocused(focus, null) }) { selectedGenreId = genre.id }
                     }
                 }
-            } else GenreWheel(genreWheel(genres, type, animeEnabled), menu, { onFocused(it, null) }, wheelState, returnGenre, { returnGenre = null }) { openGenre = it }
-        }
-        // The genre wheel replaces the old row of genre cards.
-        page?.shelves.orEmpty().filter { it.layout != EditorialShelfLayout.GENRE }.forEach { shelf ->
-            item(shelf.id) {
-                val focused: (FocusRequester, TmdbTitle) -> Unit = { requester, title -> onFocused(requester, title) }
-                when (shelf.layout) {
-                    EditorialShelfLayout.LANDSCAPE -> EditorialLandscapeShelf(shelf, menu, null, focused, onOpen)
-                    else -> EditorialPosterShelf(shelf, menu, null, focused, onOpen)
+            } else {
+                GenreWheel(choices, menu, { onFocused(it, null) }, wheelState, selectedGenre = activeGenre?.id) { chosen ->
+                    selectedGenreId = if (selectedGenreId == chosen.id) 0 else chosen.id
                 }
             }
         }
-        if (page != null && page?.shelves.isNullOrEmpty()) item("empty") {
-            Text("Kunne ikke laste ${if (type == MediaType.MOVIE) "filmer" else "TV-serier"}.", color = Color.LightGray)
-            Pill(t("Try again")) { retry++ }
+        item("sort-tabs") {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                listOf(0 to t("All"), 1 to t("Trending"), 2 to t("New today")).forEachIndexed { idx, (mode, label) ->
+                    val focus = remember(mode) { FocusRequester() }
+                    FilterButton(label, selected = sortMode == mode, modifier = Modifier
+                        .focusRequester(focus)
+                        .focusProperties { if (idx == 0) left = menu }
+                        .onFocusChanged { if (it.isFocused) onFocused(focus, null) }) { sortMode = mode }
+                }
+            }
+        }
+        if (visibleShelves == null) {
+            if (activeGenre != null) item("loading") {
+                Text(t("Loading %s …", activeGenre.name), color = Color.LightGray)
+            }
+        } else if (visibleShelves.all { it.items.isEmpty() }) {
+            item("empty") {
+                Text(t("No titles found."), color = Color.LightGray)
+                if (activeGenre == null) Pill(t("Try again")) { retry++ }
+            }
+        } else {
+            visibleShelves.filter { it.items.isNotEmpty() }.forEach { shelf ->
+                item("${shelf.id}_$sortMode") {
+                    val focused: (FocusRequester, TmdbTitle) -> Unit = { requester, title -> onFocused(requester, title) }
+                    when (shelf.layout) {
+                        EditorialShelfLayout.LANDSCAPE -> EditorialLandscapeShelf(shelf, menu, null, focused, onOpen)
+                        else -> EditorialPosterShelf(shelf, menu, null, focused, onOpen)
+                    }
+                }
+            }
         }
     }
 }

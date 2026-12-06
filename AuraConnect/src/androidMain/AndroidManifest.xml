@@ -1,26 +1,35 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- Only apps signed with the same Aura developer certificate may access local handoff data -->
-    <permission
-        android:name="no.aura.permission.HANDOFF_DATA"
-        android:protectionLevel="signature" />
-
-    <uses-permission android:name="no.aura.permission.HANDOFF_DATA" />
-
     <!-- Android 11+ / Google TV package visibility for sister Aura apps -->
     <queries>
+        <package android:name="com.aura.amp" />
+        <package android:name="com.aura.amp.tv" />
         <package android:name="no.aura.amp" />
         <package android:name="no.aura.amp.tv" />
         <package android:name="no.aura.box" />
+        <package android:name="no.aura.box.preview" />
+        <package android:name="no.aura.box.tablet" />
+        <package android:name="no.aura.box.tablet.preview" />
+        <package android:name="no.aura.box.tv" />
+        <package android:name="no.aura.entertainment.preview" />
+        <package android:name="no.aura.os.tv" />
+        <package android:name="no.aura.os.tv.v2demo" />
+        <package android:name="no.aura.connect.remote" />
         <package android:name="no.aura.home" />
         <package android:name="no.aura.studio" />
     </queries>
 
+    <!--
+        Do NOT declare a shared custom <permission android:protectionLevel="signature"/> here:
+        installing two Aura apps signed with different keys (e.g. Preview vs Release) on the same
+        Android device fails with INSTALL_FAILED_DUPLICATE_PERMISSION. Instead,
+        AuraHandoffContentProvider enforces signature verification at runtime via
+        PackageManager.checkSignatures(Process.myUid(), Binder.getCallingUid()).
+    -->
     <application>
         <provider
             android:name="no.aura.connect.handoff.AuraHandoffContentProvider"
             android:authorities="${applicationId}.aurahandoff"
-            android:exported="true"
-            android:permission="no.aura.permission.HANDOFF_DATA" />
+            android:exported="true" />
     </application>
 </manifest>

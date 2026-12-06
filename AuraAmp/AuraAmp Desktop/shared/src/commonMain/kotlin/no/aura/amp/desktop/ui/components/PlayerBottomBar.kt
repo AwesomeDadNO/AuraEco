@@ -62,6 +62,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.OutputDevice
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
@@ -194,7 +195,7 @@ fun PlayerBottomBar(
                 // Like heart right beside track title & artist on the left side (non-D-pad focusable on TV)
                 TransportIconButton(
                     icon = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                    contentDescription = if (track.isLiked) "Fjern lik" else "Lik låt",
+                    contentDescription = if (track.isLiked) t("Remove from Favorites") else t("Add to Favorites"),
                     isActive = track.isLiked,
                     iconSize = if (isTvMode) 16.dp else 18.dp,
                     allowFocus = !isTvMode,
@@ -217,7 +218,7 @@ fun PlayerBottomBar(
                     if (!isTvMode) {
                         TransportIconButton(
                             icon = Icons.Rounded.Shuffle,
-                            contentDescription = "Tilfeldig",
+                            contentDescription = t("Shuffle"),
                             isActive = isShuffle,
                             onClick = onToggleShuffle,
                             modifier = Modifier.focusProperties { up = contentFocusRequester },
@@ -225,7 +226,7 @@ fun PlayerBottomBar(
                     }
                     TransportIconButton(
                         icon = Icons.Rounded.SkipPrevious,
-                        contentDescription = "Forrige spor",
+                        contentDescription = t("Previous"),
                         isActive = false,
                         iconSize = if (isTvMode) 20.dp else 22.dp,
                         onClick = onPrevious,
@@ -245,7 +246,7 @@ fun PlayerBottomBar(
                     )
                     TransportIconButton(
                         icon = Icons.Rounded.SkipNext,
-                        contentDescription = "Neste spor",
+                        contentDescription = t("Next"),
                         isActive = false,
                         iconSize = if (isTvMode) 20.dp else 22.dp,
                         onClick = onNext,
@@ -257,7 +258,7 @@ fun PlayerBottomBar(
                     if (!isTvMode) {
                         TransportIconButton(
                             icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
-                            contentDescription = "Gjenta",
+                            contentDescription = t("Repeat"),
                             isActive = repeatMode != RepeatMode.OFF,
                             onClick = onCycleRepeat,
                             modifier = Modifier.focusProperties { up = contentFocusRequester },
@@ -345,7 +346,7 @@ fun PlayerBottomBar(
                 )
                 TransportIconButton(
                     icon = Icons.AutoMirrored.Rounded.PlaylistAdd,
-                    contentDescription = "Legg til i spilleliste",
+                    contentDescription = t("Add to Playlist"),
                     isActive = isPlaylistPickerOpen,
                     iconSize = if (isTvMode) 18.dp else 21.dp,
                     allowFocus = !isTvMode,
@@ -354,7 +355,7 @@ fun PlayerBottomBar(
                 )
                 TransportIconButton(
                     icon = Icons.AutoMirrored.Rounded.QueueMusic,
-                    contentDescription = "Vis kø",
+                    contentDescription = t("Queue"),
                     isActive = isQueueOpen,
                     iconSize = if (isTvMode) 18.dp else 21.dp,
                     allowFocus = !isTvMode,
@@ -373,7 +374,7 @@ fun PlayerBottomBar(
                 } else {
                     TransportIconButton(
                         icon = Icons.Rounded.CastConnected,
-                        contentDescription = "Spiller på (${activeOutput.name})",
+                        contentDescription = "${t("Audio Output")} (${activeOutput.name})",
                         isActive = false,
                         iconSize = if (isTvMode) 18.dp else 20.dp,
                         allowFocus = !isTvMode,
@@ -538,7 +539,7 @@ private fun DesktopVolumeRocker(
     ) {
         TransportIconButton(
             icon = volIcon,
-            contentDescription = if (isMuted) "Skru på lyd" else "Demp lyd",
+            contentDescription = if (isMuted) t("Unmute") else t("Mute"),
             isActive = isMuted,
             iconSize = 19.dp,
             onClick = onToggleMute,

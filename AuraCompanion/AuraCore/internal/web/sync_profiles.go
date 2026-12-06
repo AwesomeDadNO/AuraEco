@@ -1,13 +1,17 @@
 package web
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"regexp"
 	"strings"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auraconnect"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/liveguard"
 )
 
 var syncProfileID = regexp.MustCompile("^[a-zA-Z0-9_-]{1,128}$")
@@ -48,6 +52,28 @@ func (s *Server) requireProfileManager(h http.HandlerFunc) http.Handler {
 func canReadProfile(r *http.Request, id string) bool {
 	dev, paired := r.Context().Value(deviceKey).(config.Device)
 	return !paired || dev.CanManageProfiles || auraconnect.AllowsProfile(dev.GrantedSyncProfiles(), id)
+}
+
+func (s *Server) guardedSyncRoute(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if liveguard.DeviceOnly(r.Context()) {
+			token := auth.BearerToken(r)
+			selectedProfile := r.Header.Get("X-Profile-ID")
+			r = auraconnect.WithDeviceScope(r, func() (auraconnect.DeviceScope, bool) {
+				device, ok := s.devices.AuthenticateToken(token)
+				return auraconnect.DeviceScope{ID: device.ID, Profiles: device.GrantedSyncProfiles(), ManageProfiles: device.CanManageProfiles, SelectedProfile: selectedProfile}, ok
+			})
+		}
+
+		if !liveguard.DeviceOnly(r.Context()) && r.URL.Path == "/api/auraconnect/dispatch" && auth.BearerToken(r) != "" {
+			token := auth.BearerToken(r)
+			r = auraconnect.WithProfileEventScope(r, func() (auraconnect.DeviceScope, bool) {
+				device, ok := s.devices.AuthenticateToken(token)
+				return auraconnect.DeviceScope{ID: device.ID, Profiles: device.GrantedSyncProfiles()}, ok
+			})
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // authorizeAuraConnect enforces TLS (when RequireTLS is enabled) and paired device or admin session authentication.
@@ -158,4 +184,29 @@ func (s *Server) adminDeviceProfiles(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"profiles": grants, "manage_profiles": *in.Manage})
+}
+
+// profileContent exposes only the selected profile's media state, never the full snapshot.
+func (s *Server) profileContent(w http.ResponseWriter, r *http.Request) {
+	id := auraconnect.CanonicalProfile(r.PathValue("id"))
+	if !syncProfileID.MatchString(id) {
+		writeErr(w, http.StatusBadRequest, "Invalid profile")
+		return
+	}
+	if !canReadProfile(r, id) {
+		writeErr(w, http.StatusForbidden, "Profile access denied")
+		return
+	}
+	if s.AuraConnect == nil || s.AuraConnect.Store() == nil {
+		writeErr(w, http.StatusServiceUnavailable, "Sync is unavailable")
+		return
+	}
+	state, err := s.AuraConnect.Store().ProfileState(id)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, "Could not read profile content")
+		return
+	}
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	_ = json.NewEncoder(w).Encode(state)
 }

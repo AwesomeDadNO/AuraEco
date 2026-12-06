@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
@@ -94,4 +95,22 @@ func Verify(store *config.Store, r *http.Request) (config.Device, bool) {
 	}
 	dev, ok := cfg.Devices[d]
 	return dev, ok
+}
+
+// GuardedLibraryURL creates a link that is valid only on AuraGuard transport.
+func (g *Signer) GuardedLibraryURL(path string) string {
+	return path + "?e=" + strconv.FormatInt(g.exp, 10) + "&ag=" + g.Sum("AuraGuard library v1 "+path)
+}
+
+// VerifyGuardedLibrary checks a link against the device already authenticated by AuraGuard.
+func VerifyGuardedLibrary(store *config.Store, r *http.Request, deviceID string) bool {
+	query := r.URL.Query()
+	exp, err := strconv.ParseInt(query.Get("e"), 10, 64)
+	secret := store.Get().URLSecret
+	if err != nil || time.Now().Unix() > exp || secret == "" || deviceID == "" {
+		return false
+	}
+	path := strings.Replace(r.URL.Path, "/api/v1/library/", "/api/library/", 1)
+	expected := New(secret, deviceID, exp).Sum("AuraGuard library v1 " + path)
+	return hmac.Equal([]byte(query.Get("ag")), []byte(expected))
 }

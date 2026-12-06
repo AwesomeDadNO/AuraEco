@@ -13,10 +13,16 @@ import no.aura.compat.Executor
  * hands playback to an external player.
  */
 interface JvmEnv {
+    val canScanPairingQr: Boolean get() = false
+    suspend fun scanPairingQr(): String? = null
     val hasLocalNetworkAccess: Boolean get() = true
     /** Built-in Tailscale (desktop, Android); null where the platform has none. */
     val tailnet: TailnetLink? get() = null
     fun auraCoreRoute(base: String): String? = tailnet?.route(base)
+    val auraGuardHello: (suspend (token: String, fingerprint: String) -> String?)? get() = null
+    val auraGuardExecutable: String? get() = null
+    fun auraGuardPublicKey(pin: String): ByteArray? = null
+    fun signAuraGuardDigest(pin: String, digest: ByteArray): ByteArray? = null
     suspend fun startAuraTailnet() { tailnet?.start() }
     fun tailnetInvite(): String? = tailnet?.invite()
     suspend fun applyTailnetInvite(data: String): Boolean = tailnet?.acceptInvite(data) ?: false

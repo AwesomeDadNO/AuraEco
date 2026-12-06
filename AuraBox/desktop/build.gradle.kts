@@ -36,13 +36,60 @@ val packagingJdk = providers.gradleProperty("aura.packagingJdk").orNull
 // -Paura.tailscaleBinary=<file> uses a prebuilt helper instead.
 apply(from = rootProject.file("gradle/tailscale-helper.gradle.kts"))
 val localTailnetBinary = providers.gradleProperty("aura.tailscaleBinary")
+val guardMacBinaries = layout.buildDirectory.dir("auraguard-macos")
+val guardModuleDir = rootProject.file("../AuraGuard")
+val buildGuardMacTransport = tasks.register<Exec>("buildAuraGuardMacTransport") {
+    val binary = guardMacBinaries.map { it.file("auraguard-client") }
+    inputs.files(fileTree(guardModuleDir) { include("**/*.go", "go.mod", "go.sum"); exclude("**/*_test.go") })
+    outputs.file(binary)
+    workingDir = guardModuleDir
+    environment(mapOf("CGO_ENABLED" to "0", "GOOS" to "darwin", "GOARCH" to "arm64"))
+    val go = listOf("/opt/homebrew/bin/go", "/usr/local/go/bin/go").firstOrNull { file(it).canExecute() } ?: "go"
+    commandLine(go, "build", "-mod=readonly", "-trimpath", "-o", binary.get().asFile.path, "./cmd/auraguard-client")
+}
+val buildGuardMacKeys = tasks.register<Exec>("buildAuraGuardMacKeys") {
+    val source = File(guardModuleDir, "platform/desktop/keychain.swift")
+    val binary = guardMacBinaries.map { it.file("auraguard-keychain") }
+    inputs.file(source)
+    outputs.file(binary)
+    doFirst { binary.get().asFile.parentFile.mkdirs() }
+    commandLine("xcrun", "swiftc", "-target", "arm64-apple-macos13.0", source.path, "-o", binary.get().asFile.path)
+}
+val guardWindowsBinaries = layout.buildDirectory.dir("auraguard-windows")
+val buildGuardWindows = listOf(
+    Triple("WindowsTransport", "auraguard-client.exe", guardModuleDir),
+    Triple("WindowsKeys", "auraguard-keychain.exe", projectDir),
+).map { (taskSuffix, name, directory) ->
+    tasks.register<Exec>("buildAuraGuard$taskSuffix") {
+        val output = guardWindowsBinaries.map { it.file(name) }
+        val source = File(guardModuleDir, "platform/desktop/keychain_windows.go")
+        val transport = directory == guardModuleDir
+        if (transport) inputs.files(fileTree(guardModuleDir) { include("**/*.go", "go.mod", "go.sum"); exclude("**/*_test.go") })
+        else inputs.file(source)
+        outputs.file(output)
+        workingDir = directory
+        environment(mapOf("CGO_ENABLED" to "0", "GOOS" to "windows", "GOARCH" to "amd64"))
+        doFirst { output.get().asFile.parentFile.mkdirs() }
+        val go = listOf("/opt/homebrew/bin/go", "/usr/local/go/bin/go").firstOrNull { file(it).canExecute() } ?: "go"
+        commandLine(go, "build", "-trimpath", "-ldflags=-H=windowsgui", "-o", output.get().asFile.path,
+            if (transport) "./cmd/auraguard-client" else source.path)
+    }
+}
 val stagedAppResources = tasks.register<Sync>("stageAppResources") {
     from(layout.projectDirectory.dir("resources"))
+    if (System.getProperty("os.name").startsWith("Mac", ignoreCase = true)) {
+        dependsOn(buildGuardMacTransport, buildGuardMacKeys)
+        from(guardMacBinaries) { into("macos-arm64") }
+    }
     if (localTailnetBinary.isPresent) {
         from(localTailnetBinary.map { file(it) }) { into("macos-arm64"); rename { "aurabox-tailscale" } }
     } else {
         dependsOn("buildTailscaleHelperMac")
         from(layout.buildDirectory.file("tailscale/aurabox-tailscale")) { into("macos-arm64") }
+    }
+    if (System.getProperty("os.name").startsWith("Windows", ignoreCase = true)) {
+        dependsOn(buildGuardWindows)
+        from(guardWindowsBinaries) { into("windows-x64") }
     }
     into(layout.buildDirectory.dir("aura-app-resources"))
 }
@@ -94,6 +141,10 @@ skikoTargets.forEach { (os, artifact) ->
         duplicatesStrategy = DuplicatesStrategy.EXCLUDE
         manifest { attributes("Main-Class" to "no.aura.box.desktop.MainKt") }
         from(sourceSets.main.get().output)
+        if (os == "windows-x64") {
+            dependsOn(buildGuardWindows)
+            from(guardWindowsBinaries) { into("auraguard/windows-x64") }
+        }
         dependsOn(runtime)
         from({ runtime.filter { it.name.endsWith(".jar") }.map { zipTree(it) } }) {
             exclude("META-INF/*.SF", "META-INF/*.DSA", "META-INF/*.RSA", "META-INF/versions/9/module-info.class", "module-info.class")

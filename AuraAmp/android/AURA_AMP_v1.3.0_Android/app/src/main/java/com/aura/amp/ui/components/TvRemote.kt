@@ -56,7 +56,7 @@ internal suspend fun tailnetAddresses(context: android.content.Context, name: St
             val base = com.aura.amp.data.UserPreferences.getAuraCoreServerUrl(context).trim().trimEnd('/')
             val token = com.aura.amp.data.UserPreferences.getAuraCoreAccessToken(context)
             if (base.isBlank() || token.isBlank()) return@runCatching emptyList()
-            val conn = (java.net.URL("$base/api/v1/link/devices").openConnection() as java.net.HttpURLConnection).apply {
+            val conn = com.aura.amp.repository.AuraCoreTls.openProtected(java.net.URL("$base/api/v1/link/devices")).apply {
                 connectTimeout = 4_000; readTimeout = 8_000
                 setRequestProperty("Authorization", "Bearer $token")
             }

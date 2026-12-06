@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.ArtistReleaseAlert
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
@@ -88,7 +89,7 @@ fun NotificationsScreen(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "VARSLINGSSENTER · NYE UTGIVELSER",
+                        text = "${t("Notifications").uppercase()} · ${t("NEW RELEASES")}",
                         color = AuraColors.Accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -96,14 +97,14 @@ fun NotificationsScreen(
                     )
                 }
                 Text(
-                    text = if (unreadCount > 0) "Ny musikk ($unreadCount uleste)" else "Ny musikk fra fulgte artister",
+                    text = if (unreadCount > 0) "${t("New Releases")} ($unreadCount)" else t("New Music from Followed Artists"),
                     color = AuraColors.TextPrimary,
                     fontSize = 36.sp,
                     fontWeight = FontWeight.Black,
                     letterSpacing = (-1.1).sp,
                 )
                 Text(
-                    text = "Overvåker $followedCount artister du følger for nye album, EP-er og singler.",
+                    text = t("Monitoring %s followed artists for new albums, EPs, and singles.", followedCount),
                     color = AuraColors.TextSecondary,
                     fontSize = 13.sp,
                 )
@@ -111,7 +112,7 @@ fun NotificationsScreen(
 
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 AlertActionButton(
-                    label = if (isRefreshing) "Sjekker…" else "Sjekk nå",
+                    label = if (isRefreshing) "${t("Loading")}…" else t("Refresh"),
                     icon = Icons.Rounded.Refresh,
                     highlighted = false,
                     onClick = onRefresh,
@@ -129,7 +130,7 @@ fun NotificationsScreen(
                 )
                 if (unreadCount > 0) {
                     AlertActionButton(
-                        label = "Marker alle lest",
+                        label = t("Mark All Read"),
                         icon = Icons.Rounded.DoneAll,
                         highlighted = true,
                         onClick = onMarkAllRead,
@@ -156,9 +157,9 @@ fun NotificationsScreen(
             ) {
                 Text(
                     text = if (isRefreshing) {
-                        "Henter ferske utgivelser fra artister du følger…"
+                        "${t("Loading")}…"
                     } else {
-                        "Ingen nye utgivelser funnet ennå. Følg artister for å få varsler her når de slipper ny musikk."
+                        t("No new releases yet. Follow artists to receive alerts here when they drop new music.")
                     },
                     color = AuraColors.TextSecondary,
                     fontSize = 14.sp,
@@ -222,7 +223,7 @@ fun NotificationsScreen(
                                         .padding(horizontal = 6.dp, vertical = 2.dp),
                                 ) {
                                     Text(
-                                        text = alert.recordType.ifBlank { "UTGIVELSE" },
+                                        text = alert.recordType.ifBlank { t("RELEASE") },
                                         color = if (alert.isUnread) AuraColors.Accent else AuraColors.TextSecondary,
                                         fontSize = 9.5.sp,
                                         fontWeight = FontWeight.Bold,
@@ -260,7 +261,7 @@ fun NotificationsScreen(
                             horizontalArrangement = Arrangement.spacedBy(5.dp),
                         ) {
                             Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                            Text("Åpne", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(t("Open"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

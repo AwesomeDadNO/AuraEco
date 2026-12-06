@@ -8,9 +8,13 @@ def localPropsFile = rootProject.file('local.properties')
 if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it) }
 def apiKey = { String name -> (localProps.getProperty(name) ?: System.getenv(name) ?: '').trim() }
 
+apply from: rootProject.file("../../../AuraBox/gradle/auraguard-helper.gradle.kts")
+
 android {
+    packaging { jniLibs { useLegacyPackaging = true } }
+    sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("auraguard-jni").get().asFile)
     namespace 'com.aura.amp'
-    compileSdk 36
+    compileSdk 37
     defaultConfig {
         buildConfigField 'String', 'YOUTUBE_API_KEY', groovy.json.JsonOutput.toJson(apiKey('YOUTUBE_API_KEY'))
         buildConfigField 'String', 'TICKETMASTER_API_KEY', groovy.json.JsonOutput.toJson(apiKey('TICKETMASTER_API_KEY'))
@@ -21,7 +25,7 @@ android {
         buildConfigField 'String', 'SPOTIFY_CLIENT_ID', groovy.json.JsonOutput.toJson(apiKey('SPOTIFY_CLIENT_ID') ?: 'a9afa6f845ee4b99b0e903186d7e03e3')
         // Apple Music developer token: a signed ES256 JWT (max 6 months) — never the .p8 private key itself.
         buildConfigField 'String', 'APPLE_MUSIC_DEVELOPER_TOKEN', groovy.json.JsonOutput.toJson(apiKey('APPLE_MUSIC_DEVELOPER_TOKEN'))
-        versionCode (System.getenv('AURA_RELEASE_VERSION_CODE')?.toInteger() ?: 10308)
+        versionCode (System.getenv('AURA_RELEASE_VERSION_CODE')?.toInteger() ?: 10312)
         versionName '1.3.7-alpha'
         buildConfigField 'String', 'AURA_UPDATE_URL', groovy.json.JsonOutput.toJson(System.getenv('AURA_UPDATE_URL') ?: '')
     }

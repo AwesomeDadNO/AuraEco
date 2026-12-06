@@ -32,7 +32,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -54,6 +56,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.ArtworkPalette
 import no.aura.amp.desktop.model.DemoCatalog
@@ -62,6 +65,7 @@ import no.aura.amp.desktop.model.formatDuration
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
 import no.aura.amp.desktop.ui.components.EqualizerBars
+import no.aura.amp.desktop.ui.components.auraTrackContextTrigger
 
 /**
  * Mode A – Artist / Overview Showcase (faithful to reference image 1).
@@ -151,9 +155,9 @@ fun ArtistShowcaseScreen(
                 .fillMaxHeight()
                 .padding(start = 18.dp, top = 28.dp),
         ) {
-            // 1. NY UTGIVELSE
+            // 1. NEW RELEASE
             Text(
-                text = "NY UTGIVELSE",
+                text = t("NEW RELEASE"),
                 color = AuraColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -173,9 +177,9 @@ fun ArtistShowcaseScreen(
 
             Spacer(Modifier.height(28.dp))
 
-            // 2. POPULÆRE LÅTER (frameless table — no outer card box)
+            // 2. POPULAR SONGS (frameless table — no outer card box)
             Text(
-                text = "POPULÆRE LÅTER",
+                text = t("POPULAR SONGS"),
                 color = AuraColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -205,9 +209,9 @@ fun ArtistShowcaseScreen(
 
             Spacer(Modifier.height(24.dp))
 
-            // 3. ALBUM (horizontal cover strip)
+            // 3. ALBUMS (horizontal cover strip)
             Text(
-                text = "ALBUM",
+                text = t("Albums").uppercase(),
                 color = AuraColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -255,7 +259,7 @@ private fun FollowBadge(
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = if (isFollowing) "FØLGER" else "FØLG",
+            text = if (isFollowing) t("Following").uppercase() else t("Follow").uppercase(),
             color = if (isFollowing) AuraColors.TextPrimary.copy(alpha = 0.85f) else AuraColors.Accent,
             fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -356,6 +360,7 @@ private fun PopularTrackRow(
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
+    var contextMenuOpen by remember { mutableStateOf(false) }
     val shape = RoundedCornerShape(6.dp)
 
     val rowBg = when {
@@ -372,6 +377,7 @@ private fun PopularTrackRow(
             .clip(shape)
             .background(rowBg)
             .then(if (isFocused) Modifier.border(1.5.dp, AuraColors.Accent, shape) else Modifier)
+            .auraTrackContextTrigger { contextMenuOpen = true }
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onKeyEvent { event ->
@@ -435,11 +441,17 @@ private fun PopularTrackRow(
         ) {
             Icon(
                 imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                contentDescription = "Lik låt",
+                contentDescription = no.aura.amp.desktop.i18n.t("Favorite"),
                 tint = if (track.isLiked) AuraColors.Accent else AuraColors.TextSecondary.copy(alpha = 0.55f),
                 modifier = Modifier.size(16.dp),
             )
         }
+        Spacer(Modifier.width(2.dp))
+        no.aura.amp.desktop.ui.components.TrackContextMenuButton(
+            track = track,
+            expandedExternal = contextMenuOpen,
+            onDismissExternal = { contextMenuOpen = false },
+        )
     }
 }
 

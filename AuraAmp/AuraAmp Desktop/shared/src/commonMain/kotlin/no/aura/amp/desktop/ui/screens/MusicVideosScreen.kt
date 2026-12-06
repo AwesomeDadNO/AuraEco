@@ -37,6 +37,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.MusicVideoItem
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.formatDuration
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
@@ -85,7 +86,7 @@ fun MusicVideosScreen(
                         modifier = Modifier.size(14.dp),
                     )
                     Text(
-                        text = "AURAMEDIAENGINE • MUSIKKVIDEOER",
+                        text = "AURAMEDIAENGINE • ${t("Music Videos").uppercase()}",
                         color = AuraColors.Accent,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -96,7 +97,7 @@ fun MusicVideosScreen(
                     )
                 }
                 Text(
-                    text = "Musikkvideoer (${videos.size})",
+                    text = "${t("Music Videos")} (${videos.size})",
                     color = AuraColors.TextPrimary,
                     fontSize = if (isTvMode) 24.sp else 32.sp,
                     fontWeight = FontWeight.Black,
@@ -113,7 +114,7 @@ fun MusicVideosScreen(
         if (videos.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                 Text(
-                    text = "Ingen musikkvideoer funnet på AuraMediaEngine ennå.",
+                    text = t("No music videos found on AuraMediaEngine yet."),
                     color = AuraColors.TextSecondary,
                     fontSize = 14.sp,
                 )

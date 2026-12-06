@@ -1,0 +1,848 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AuraSystems — One Encrypted Home Ecosystem</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700;800&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet" />
+  <style>
+    * { box-sizing: border-box; }
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, sans-serif;
+      margin: 0;
+      color: #F7FAF9;
+      background: #061A15;
+      overflow-x: hidden;
+      user-select: none;
+    }
+    .mono { font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace; }
+
+    .stage-backdrop {
+      min-height: 100vh;
+      transition: background 700ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .theme-box {
+      background:
+        radial-gradient(circle at 74% 36%, rgba(255, 122, 38, 0.26) 0%, transparent 48%),
+        radial-gradient(circle at 26% 18%, rgba(24, 150, 114, 0.42) 0%, transparent 55%),
+        linear-gradient(135deg, #072720 0%, #0B382E 48%, #1C1917 100%);
+    }
+    .theme-amp {
+      background:
+        radial-gradient(circle at 72% 40%, rgba(254, 104, 0, 0.36) 0%, transparent 52%),
+        radial-gradient(circle at 20% 80%, rgba(16, 118, 92, 0.38) 0%, transparent 55%),
+        linear-gradient(135deg, #1E130D 0%, #2C1910 46%, #08231D 100%);
+    }
+    .theme-mobile {
+      background:
+        radial-gradient(circle at 70% 42%, rgba(142, 228, 184, 0.24) 0%, transparent 50%),
+        radial-gradient(circle at 82% 72%, rgba(255, 122, 38, 0.24) 0%, transparent 46%),
+        linear-gradient(135deg, #06211B 0%, #0E3F33 52%, #17201E 100%);
+    }
+    .theme-core {
+      background:
+        radial-gradient(circle at 72% 38%, rgba(16, 185, 129, 0.30) 0%, transparent 50%),
+        radial-gradient(circle at 22% 75%, rgba(6, 95, 70, 0.45) 0%, transparent 55%),
+        linear-gradient(135deg, #041511 0%, #092C23 52%, #0B1917 100%);
+    }
+    .theme-connect {
+      background:
+        radial-gradient(circle at 68% 36%, rgba(255, 122, 38, 0.25) 0%, transparent 48%),
+        radial-gradient(circle at 78% 68%, rgba(56, 189, 248, 0.18) 0%, transparent 48%),
+        linear-gradient(135deg, #081C18 0%, #0E2E28 50%, #191615 100%);
+    }
+
+    /* Realistic angled MacBook hardware */
+    .laptop-scene { perspective: 1800px; }
+    .laptop-rig {
+      transform: rotateY(-13deg) rotateX(4deg);
+      transform-style: preserve-3d;
+      transition: transform 700ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .laptop-rig:hover {
+      transform: rotateY(-9deg) rotateX(2.5deg) translateY(-4px);
+    }
+    .laptop-lid {
+      background: #0A0D0C;
+      border-radius: 22px 22px 6px 6px;
+      padding: 11px 11px 14px 11px;
+      border: 1.5px solid rgba(255, 255, 255, 0.22);
+      box-shadow:
+        28px 36px 80px rgba(0, 0, 0, 0.72),
+        0 0 0 1px rgba(0, 0, 0, 0.9) inset;
+      position: relative;
+    }
+    .laptop-notch {
+      width: 78px;
+      height: 11px;
+      background: #0A0D0C;
+      border-radius: 0 0 8px 8px;
+      position: absolute;
+      top: 10px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 20;
+    }
+    .laptop-screen {
+      aspect-ratio: 16 / 10;
+      border-radius: 12px;
+      overflow: hidden;
+      background: #06120F;
+      position: relative;
+    }
+    .laptop-base {
+      height: 18px;
+      margin-left: -6%;
+      margin-right: -2%;
+      background: linear-gradient(90deg, #6E7674 0%, #C8D0CE 24%, #9BA4A2 72%, #59615F 100%);
+      border-radius: 3px 3px 18px 22px;
+      position: relative;
+      box-shadow:
+        0 24px 48px rgba(0, 0, 0, 0.78),
+        0 1px 0 rgba(255, 255, 255, 0.45) inset;
+    }
+    .laptop-lip {
+      width: 86px;
+      height: 5px;
+      background: #4E5553;
+      border-radius: 0 0 8px 8px;
+      margin: 0 auto;
+    }
+
+    /* Realistic Smartphone Bezel for Real Portrait Screenshots */
+    .phone-chassis {
+      border-radius: 38px;
+      padding: 9px;
+      background: linear-gradient(160deg, #2D3634 0%, #0B100F 100%);
+      border: 1.5px solid rgba(255, 255, 255, 0.24);
+      box-shadow:
+        22px 36px 75px rgba(0, 0, 0, 0.82),
+        0 0 0 1px rgba(0, 0, 0, 0.9) inset;
+      transition: transform 500ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    .phone-chassis:hover {
+      transform: translateY(-6px) rotate(0deg) !important;
+    }
+    .phone-screen {
+      border-radius: 30px;
+      overflow: hidden;
+      background: #06120F;
+      aspect-ratio: 9 / 19.5;
+      position: relative;
+    }
+
+    .frosted-badge {
+      background: rgba(12, 22, 19, 0.68);
+      backdrop-filter: blur(24px);
+      -webkit-backdrop-filter: blur(24px);
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      box-shadow: 0 24px 60px rgba(0, 0, 0, 0.55);
+    }
+
+    .modal-glass {
+      background: rgba(9, 17, 15, 0.92);
+      backdrop-filter: blur(28px);
+      -webkit-backdrop-filter: blur(28px);
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      box-shadow: 0 35px 90px rgba(0, 0, 0, 0.85);
+    }
+
+    .fade-swap {
+      animation: fadeSlide 420ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+    @keyframes fadeSlide {
+      from { opacity: 0; transform: translateY(10px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    @keyframes pulseRing {
+      0%, 100% { opacity: 0.35; transform: scale(0.96); }
+      50% { opacity: 0.9; transform: scale(1.04); }
+    }
+    .pulse-slow { animation: pulseRing 3s ease-in-out infinite; }
+  </style>
+</head>
+<body>
+
+  <div id="stage" class="stage-backdrop theme-box flex flex-col justify-between px-5 sm:px-10 lg:px-16 py-6 sm:py-7 relative">
+
+    <!-- ================= TOP BAR ================= -->
+    <header class="max-w-[1420px] w-full mx-auto flex flex-wrap items-center justify-between gap-3 z-30">
+      <!-- Light Pill Brand Badge -->
+      <button onclick="setPage('box')" class="flex items-center gap-2.5 bg-[#F4F7F6] text-[#071512] px-4 py-2 rounded-full shadow-lg hover:scale-[1.02] transition">
+        <span class="w-5 h-5 rounded-md bg-[#FF7A26] flex items-center justify-center">
+          <svg class="w-3.5 h-3.5 text-black" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8">
+            <path d="M12 3L3 20h18L12 3z" stroke-linejoin="round"/>
+          </svg>
+        </span>
+        <span class="font-bold tracking-tight text-sm">AuraSystems</span>
+      </button>
+
+      <!-- Center Navigation (5 Identical-Style Product Pages) -->
+      <nav class="flex items-center gap-1 sm:gap-1.5 overflow-x-auto max-w-full py-1 px-2 rounded-full bg-black/25 backdrop-blur-md border border-white/10">
+        <button onclick="setPage('box')" data-nav="box" class="nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold bg-white text-[#071512] whitespace-nowrap transition">
+          AuraBox
+        </button>
+        <button onclick="setPage('amp')" data-nav="amp" class="nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-white/80 hover:text-white whitespace-nowrap transition">
+          AuraAmp
+        </button>
+        <button onclick="setPage('mobile')" data-nav="mobile" class="nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-white/80 hover:text-white whitespace-nowrap transition" id="navMobileLabel">
+          Mobile &amp; Remote
+        </button>
+        <button onclick="setPage('core')" data-nav="core" class="nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-white/80 hover:text-white whitespace-nowrap transition">
+          AuraCore &amp; Jarvis
+        </button>
+        <button onclick="setPage('connect')" data-nav="connect" class="nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-white/80 hover:text-white whitespace-nowrap transition">
+          AuraConnect
+        </button>
+      </nav>
+
+      <!-- Right Controls: Language EN/ES + GitHub + All Downloads Modal -->
+      <div class="flex items-center gap-2">
+        <!-- Segmented EN | ES Switch -->
+        <div class="flex items-center rounded-full p-0.5 bg-black/30 border border-white/15 text-xs font-semibold">
+          <button onclick="setLang('en')" id="btnLangEn" class="px-2.5 py-1 rounded-full bg-white text-[#071512] transition">EN</button>
+          <button onclick="setLang('es')" id="btnLangEs" class="px-2.5 py-1 rounded-full text-white/75 hover:text-white transition">ES</button>
+        </div>
+
+        <!-- GitHub Quick Icon -->
+        <a href="https://github.com/AwesomeDadNO/AuraSystems-" target="_blank" rel="noopener noreferrer" title="GitHub Repository"
+           class="w-9 h-9 rounded-full border border-white/20 bg-white/5 hover:bg-white/15 flex items-center justify-center transition">
+          <svg class="w-4 h-4 text-white" viewBox="0 0 24 24" fill="currentColor">
+            <path fill-rule="evenodd" clip-rule="evenodd" d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/>
+          </svg>
+        </a>
+
+        <!-- All Downloads Hub Button -->
+        <button onclick="toggleDownloadsModal(true)" class="flex items-center gap-2 px-4 py-2 rounded-full bg-[#FF7A26] hover:bg-[#ff8a3f] text-black text-xs sm:text-sm font-bold shadow-lg shadow-[#FF7A26]/25 transition">
+          <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2.4">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M4 16v2a2 2 0 002 2h12a2 2 0 002-2v-2M7 10l5 5m0 0l5-5m-5 5V3"/>
+          </svg>
+          <span id="topDownloadBtn">Downloads</span>
+        </button>
+      </div>
+    </header>
+
+    <!-- ================= MAIN SPLIT STAGE ================= -->
+    <main class="max-w-[1420px] w-full mx-auto my-auto py-7 lg:py-5 grid grid-cols-1 lg:grid-cols-12 gap-10 lg:gap-6 items-center relative z-20">
+
+      <!-- LEFT COLUMN: Kicker + Headline + Summary + Screenshot Switcher + Platform Download Chips -->
+      <div id="leftColumn" class="lg:col-span-5 space-y-5 fade-swap">
+        <div class="flex items-center gap-3 text-xs sm:text-sm font-medium text-[#8EE4B8] tracking-wide">
+          <span class="w-6 h-[1.5px] bg-[#8EE4B8]"></span>
+          <span id="pageKicker">AuraBox • Universal Media Platform</span>
+        </div>
+
+        <h1 id="pageHeadline" class="text-4xl sm:text-6xl xl:text-[62px] font-light tracking-tight leading-[1.04] text-white">
+          Cinema &amp; TV.<br /><span class="font-semibold">Ready everywhere.</span>
+        </h1>
+
+        <p id="pageSummary" class="text-sm sm:text-base text-white/75 leading-relaxed max-w-md">
+          AuraBox unites movies, series, live IPTV, local media servers, AuraStore plugins, and a live AuraAmp shelf right at the top of your home screen.
+        </p>
+
+        <!-- Sub-view pills (switch screenshots inside the laptop!) -->
+        <div id="subTabs" class="flex flex-wrap gap-2"></div>
+
+        <!-- Direct Variant Download Buttons for Active Product -->
+        <div class="pt-1 space-y-2">
+          <div id="dlSectionLabel" class="text-xs uppercase tracking-wider font-semibold text-white/50">
+            Download variants
+          </div>
+          <div id="downloadButtons" class="flex flex-wrap gap-2"></div>
+        </div>
+
+        <!-- Bottom-Left Next Product Trigger (Remoasset Arrow Style) -->
+        <div class="pt-2 flex items-center gap-5">
+          <button onclick="nextPage()" class="group flex items-center gap-3.5 text-left">
+            <span class="w-10 h-10 rounded-full bg-white text-[#071512] flex items-center justify-center font-bold group-hover:bg-[#8EE4B8] transition shadow-lg">
+              ↗
+            </span>
+            <span>
+              <span id="nextLabel" class="block text-sm font-semibold text-white group-hover:text-[#8EE4B8] transition">Next: Explore AuraAmp</span>
+              <span id="pageCounter" class="block text-xs text-white/55 mono">01 / 05</span>
+            </span>
+          </button>
+        </div>
+      </div>
+
+      <!-- RIGHT COLUMN: Angled 3D Laptop OR Real Dual Smartphones + Frosted Badge -->
+      <div class="lg:col-span-7 relative">
+
+        <!-- MODE A: ANGLED LAPTOP -->
+        <div id="laptopStage" class="laptop-scene w-full max-w-[780px] ml-auto">
+          <div class="laptop-rig">
+            <div class="laptop-lid">
+              <div class="laptop-notch"></div>
+              <div class="laptop-screen">
+                <img id="laptopImg" src="assets/aurabox-home.jpg" alt="Aura App Screen" class="w-full h-full object-cover object-left-top transition-opacity duration-300" />
+                <div id="laptopCustomScreen" class="hidden absolute inset-0 bg-[#071310] p-5 sm:p-7 flex flex-col justify-between overflow-y-auto"></div>
+              </div>
+            </div>
+            <div class="laptop-base">
+              <div class="laptop-lip"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- MODE B: REAL DUAL SMARTPHONES (Actual AuraBox Mobile + AuraAmp Mobile Screenshots + AuraRemote/AuraHome Pill!) -->
+        <div id="mobileStage" class="hidden w-full max-w-[680px] ml-auto py-1">
+          <div class="grid grid-cols-2 gap-4 sm:gap-7 items-center max-w-[540px] mx-auto">
+
+            <!-- Left Phone: Actual AuraBox Mobile Screenshot -->
+            <div class="flex flex-col items-center">
+              <div class="phone-chassis w-full max-w-[245px] transform -rotate-2">
+                <div class="phone-screen">
+                  <img src="assets/aurabox-mobile.jpg" alt="AuraBox Mobile" class="w-full h-full object-cover object-top" />
+                </div>
+              </div>
+              <span class="mt-2.5 text-xs font-semibold text-white/80">AuraBox Mobile</span>
+            </div>
+
+            <!-- Right Phone: Actual AuraAmp Mobile Screenshot -->
+            <div class="flex flex-col items-center">
+              <div class="phone-chassis w-full max-w-[245px] transform translate-y-4 rotate-2">
+                <div class="phone-screen">
+                  <img src="assets/auraamp-mobile.jpg" alt="AuraAmp Mobile" class="w-full h-full object-cover object-top" />
+                </div>
+              </div>
+              <span class="mt-6 text-xs font-semibold text-[#8EE4B8]">AuraAmp Mobile • AuraPlay</span>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- FLOATING BOTTOM-RIGHT GLASS CALLOUT CARD -->
+        <div class="mt-6 lg:mt-0 lg:absolute lg:-bottom-5 lg:right-0 w-full lg:w-[310px] rounded-2xl p-5 frosted-badge z-30">
+          <div class="w-7 h-7 rounded-full bg-white text-[#071512] flex items-center justify-center font-bold text-xs mb-3 shadow">
+            ✓
+          </div>
+          <h3 id="badgeTitle" class="text-base font-bold text-white">Ready on every OS</h3>
+          <p id="badgeBody" class="text-xs text-white/75 mt-1 leading-relaxed">
+            macOS, Windows, Google TV, Android, and iOS — pre-synced with your family profiles from second one.
+          </p>
+        </div>
+
+      </div>
+    </main>
+
+    <!-- ================= FOOTER WITH GITHUB & SOCIAL MEDIA LINKS ================= -->
+    <footer class="max-w-[1420px] w-full mx-auto pt-4 flex flex-wrap items-center justify-between gap-4 text-xs text-white/60 border-t border-white/10 z-20">
+      <div class="flex items-center gap-2.5">
+        <span class="w-2 h-2 rounded-full bg-[#8EE4B8]"></span>
+        <span id="footerNote">AuraSystems • Protected by AuraGuard &amp; Sentinel Jarvis</span>
+      </div>
+
+      <!-- Social & Developer Links -->
+      <div class="flex items-center gap-3">
+        <!-- GitHub -->
+        <a href="https://github.com/AwesomeDadNO/AuraSystems-" target="_blank" rel="noopener noreferrer"
+           class="flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-white transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M12 2C6.477 2 2 6.484 2 12.017c0 4.425 2.865 8.18 6.839 9.504.5.092.682-.217.682-.483 0-.237-.008-.868-.013-1.703-2.782.605-3.369-1.343-3.369-1.343-.454-1.158-1.11-1.466-1.11-1.466-.908-.62.069-.608.069-.608 1.003.07 1.53 1.032 1.53 1.032.892 1.53 2.341 1.088 2.91.832.092-.647.35-1.088.636-1.338-2.22-.253-4.555-1.113-4.555-4.951 0-1.093.39-1.988 1.029-2.688-.103-.253-.446-1.272.098-2.65 0 0 .84-.27 2.75 1.026A9.564 9.564 0 0112 6.844c.85.004 1.705.115 2.504.337 1.909-1.296 2.747-1.027 2.747-1.027.546 1.379.202 2.398.1 2.651.64.7 1.028 1.595 1.028 2.688 0 3.848-2.339 4.695-4.566 4.943.359.309.678.92.678 1.855 0 1.338-.012 2.419-.012 2.747 0 .268.18.58.688.482A10.019 10.019 0 0022 12.017C22 6.484 17.522 2 12 2z"/></svg>
+          <span>GitHub</span>
+        </a>
+        <!-- X / Twitter -->
+        <a href="https://x.com" target="_blank" rel="noopener noreferrer" aria-label="X"
+           class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="currentColor"><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z"/></svg>
+        </a>
+        <!-- Discord -->
+        <a href="https://discord.com" target="_blank" rel="noopener noreferrer" aria-label="Discord"
+           class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M20.317 4.37a19.791 19.791 0 00-4.885-1.515.074.074 0 00-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 00-5.487 0 12.64 12.64 0 00-.617-1.25.077.077 0 00-.079-.037A19.736 19.736 0 003.677 4.37a.07.07 0 00-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 00.031.057 19.9 19.9 0 005.993 3.03.078.078 0 00.084-.028c.462-.63.874-1.295 1.226-1.994a.076.076 0 00-.041-.106 13.107 13.107 0 01-1.872-.892.077.077 0 01-.008-.128 10.2 10.2 0 00.372-.292.074.074 0 01.077-.01c3.928 1.793 8.18 1.793 12.061 0a.074.074 0 01.078.01c.12.098.246.198.373.292a.077.077 0 01-.006.127 12.299 12.299 0 01-1.873.892.077.077 0 00-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 00.084.028 19.839 19.839 0 006.002-3.03.077.077 0 00.032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 00-.031-.028z"/></svg>
+        </a>
+        <!-- YouTube -->
+        <a href="https://youtube.com" target="_blank" rel="noopener noreferrer" aria-label="YouTube"
+           class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center transition">
+          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="currentColor"><path d="M23.498 6.186a3.016 3.016 0 00-2.122-2.136C19.505 3.545 12 3.545 12 3.545s-7.505 0-9.377.505A3.017 3.017 0 00.502 6.186C0 8.07 0 12 0 12s0 3.93.502 5.814a3.016 3.016 0 002.122 2.136c1.871.505 9.376.505 9.376.505s7.505 0 9.377-.505a3.015 3.015 0 002.122-2.136C24 15.93 24 12 24 12s0-3.93-.502-5.814zM9.545 15.568V8.432L15.818 12l-6.273 3.568z"/></svg>
+        </a>
+        <!-- Instagram -->
+        <a href="https://instagram.com" target="_blank" rel="noopener noreferrer" aria-label="Instagram"
+           class="w-8 h-8 rounded-full bg-white/5 hover:bg-white/15 border border-white/10 text-white flex items-center justify-center transition">
+          <svg class="w-3.5 h-3.5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="2" width="20" height="20" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1" fill="currentColor" stroke="none"/></svg>
+        </a>
+      </div>
+
+      <!-- Prev / Next Page Arrows -->
+      <div class="flex items-center gap-4">
+        <button onclick="prevPage()" class="hover:text-white transition">← <span id="prevBtnLabel">Previous</span></button>
+        <button onclick="nextPage()" class="hover:text-white transition"><span id="nextBtnLabel">Next</span> →</button>
+      </div>
+    </footer>
+
+  </div>
+
+  <!-- ================= ALL RELEASES / DOWNLOADS MODAL ================= -->
+  <div id="downloadsModal" class="hidden fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="modal-glass rounded-3xl max-w-4xl w-full p-6 sm:p-8 max-h-[88vh] overflow-y-auto space-y-6">
+      <div class="flex items-center justify-between border-b border-white/10 pb-4">
+        <div>
+          <span class="text-xs font-bold uppercase tracking-widest text-[#FF7A26]" id="modalKicker">Official Installers</span>
+          <h2 class="text-2xl font-extrabold text-white mt-0.5" id="modalTitle">Download Aura Ecosystem</h2>
+        </div>
+        <button onclick="toggleDownloadsModal(false)" class="w-9 h-9 rounded-full bg-white/10 hover:bg-white/20 text-white flex items-center justify-center font-bold">✕</button>
+      </div>
+
+      <div class="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+        <!-- AuraBox Downloads -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold text-white">AuraBox</span>
+            <span class="mono text-[#8EE4B8]">v1.1.0 • Build 85</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a href="../AuraReleases/AuraBox/AuraBox-1.1.0-build85-mac-arm64.dmg" download class="px-3 py-1.5 rounded-xl bg-[#8EE4B8] text-black font-bold hover:opacity-90 transition">macOS (Apple Silicon .dmg)</a>
+            <a href="../AuraReleases/AuraBox/AuraBox-Setup-1.1.0-build71.exe" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Windows (.exe)</a>
+            <a href="../AuraReleases/AuraBox/AuraOS-TV-preview-build85.apk" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Google TV / Android TV (.apk)</a>
+            <a href="../AuraReleases/AuraBox/AuraBox-Android-Preview-build85.apk" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Android Phone &amp; Tablet (.apk)</a>
+            <a href="../AuraReleases/AuraBox/aurabox-1.1.0-69-x86_64.pkg.tar.xz" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Linux x64 (.pkg.tar.xz)</a>
+          </div>
+        </div>
+
+        <!-- AuraAmp Downloads -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold text-white">AuraAmp</span>
+            <span class="mono text-[#FF7A26]">v1.0.1 / Android 1.3.7</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a href="../AuraReleases/AuraAmp/AuraAmp-Desktop-1.0.1-mac-arm64-security-preview.dmg" download class="px-3 py-1.5 rounded-xl bg-[#FF7A26] text-black font-bold hover:opacity-90 transition">macOS (Apple Silicon .dmg)</a>
+            <a href="../AuraReleases/AuraAmp/AuraAmp-windows-x64-release-v1.0.0.zip" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Windows x64 (.zip)</a>
+            <a href="../AuraReleases/AuraAmp/AuraAmp-androidTv-release-v1.0.0.apk" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Google TV / Android TV (.apk)</a>
+            <a href="../AuraReleases/AuraAmp/AuraAmp-Android-build10311-security-preview.apk" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Android Mobile (.apk)</a>
+          </div>
+        </div>
+
+        <!-- AuraCore + Sentinel Jarvis Downloads -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold text-white">AuraCore + Sentinel Jarvis</span>
+            <span class="mono text-[#8EE4B8]">v1.0.42-alpha</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a href="../AuraReleases/AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-macOS-AppleSilicon.dmg" download class="px-3 py-1.5 rounded-xl bg-[#8EE4B8] text-black font-bold hover:opacity-90 transition">macOS Server (.dmg)</a>
+            <a href="../AuraReleases/AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-x64.zip" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Windows x64 (.zip)</a>
+            <a href="../AuraReleases/AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-ARM64.zip" download class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">Windows ARM64 (.zip)</a>
+          </div>
+        </div>
+
+        <!-- AuraRemote & Source -->
+        <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-4 space-y-2.5">
+          <div class="flex items-center justify-between">
+            <span class="text-base font-bold text-white">AuraRemote &amp; AuraHome</span>
+            <span class="mono text-[#FF7A26]">v1.0.3</span>
+          </div>
+          <div class="flex flex-wrap gap-2">
+            <a href="../AuraReleases/AuraRemote/AuraRemote-android-release-v1.0.3.apk" download class="px-3 py-1.5 rounded-xl bg-[#FF7A26] text-black font-bold hover:opacity-90 transition">AuraRemote Android (.apk)</a>
+            <a href="https://github.com/AwesomeDadNO/AuraSystems-/releases" target="_blank" rel="noopener noreferrer" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-semibold transition">GitHub Releases ↗</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ================= MULTI-PAGE STATE & EN / ES TRANSLATIONS ================= -->
+  <script>
+    const order = ['box', 'amp', 'mobile', 'core', 'connect'];
+    let activeKey = 'box';
+    let activeSubIndex = 0;
+    let lang = 'en'; // English default, Spanish #2
+
+    const pages = {
+      box: {
+        theme: 'theme-box',
+        mode: 'laptop',
+        downloads: [
+          { label: 'macOS (.dmg)', href: '../AuraReleases/AuraBox/AuraBox-1.1.0-build85-mac-arm64.dmg', primary: true },
+          { label: 'Windows (.exe)', href: '../AuraReleases/AuraBox/AuraBox-Setup-1.1.0-build71.exe' },
+          { label: 'Google TV (.apk)', href: '../AuraReleases/AuraBox/AuraOS-TV-preview-build85.apk' },
+          { label: 'Android (.apk)', href: '../AuraReleases/AuraBox/AuraBox-Android-Preview-build85.apk' },
+          { label: 'Linux (.tar.xz)', href: '../AuraReleases/AuraBox/aurabox-1.1.0-69-x86_64.pkg.tar.xz' }
+        ],
+        en: {
+          kicker: 'AuraBox • Universal Media Platform',
+          headline: 'Cinema &amp; TV.<br/><span class="font-semibold">Ready on every screen.</span>',
+          summary: 'AuraBox unites movies, series, live IPTV, local media servers (Plex, Jellyfin, Emby), official AuraStore plugins, and a live 4-card AuraAmp music widget right at the top.',
+          badgeTitle: 'Ready on every OS',
+          badgeBody: 'macOS, Windows, Linux, Google TV, tablet, and phone — with seamless genre tabs and synced Continue Watching.',
+          nextLabel: 'Next: Explore AuraAmp',
+          subs: [
+            { label: 'Home Screen', img: 'assets/aurabox-home.jpg' },
+            { label: 'Seasons & Episodes', img: 'assets/aurabox-episodes.jpg' },
+            { label: 'Title Details', img: 'assets/aurabox-detail.jpg' },
+            { label: 'AuraStore & Plugins', img: 'assets/aurabox-store.jpg' }
+          ]
+        },
+        es: {
+          kicker: 'AuraBox • Plataforma Multimedia Universal',
+          headline: 'Cine y TV.<br/><span class="font-semibold">Listo en cada pantalla.</span>',
+          summary: 'AuraBox reúne películas, series, IPTV en vivo, servidores locales (Plex, Jellyfin, Emby), complementos oficiales en AuraStore y el widget musical de AuraAmp en la parte superior.',
+          badgeTitle: 'Listo en cualquier sistema',
+          badgeBody: 'macOS, Windows, Linux, Google TV, tablet y móvil — con pestañas fluidas por género y progreso sincronizado.',
+          nextLabel: 'Siguiente: Explorar AuraAmp',
+          subs: [
+            { label: 'Inicio', img: 'assets/aurabox-home.jpg' },
+            { label: 'Temporadas y Episodios', img: 'assets/aurabox-episodes.jpg' },
+            { label: 'Detalles', img: 'assets/aurabox-detail.jpg' },
+            { label: 'AuraStore y Módulos', img: 'assets/aurabox-store.jpg' }
+          ]
+        }
+      },
+
+      amp: {
+        theme: 'theme-amp',
+        mode: 'laptop',
+        downloads: [
+          { label: 'macOS (.dmg)', href: '../AuraReleases/AuraAmp/AuraAmp-Desktop-1.0.1-mac-arm64-security-preview.dmg', primary: true },
+          { label: 'Windows x64 (.zip)', href: '../AuraReleases/AuraAmp/AuraAmp-windows-x64-release-v1.0.0.zip' },
+          { label: 'Google TV (.apk)', href: '../AuraReleases/AuraAmp/AuraAmp-androidTv-release-v1.0.0.apk' },
+          { label: 'Android (.apk)', href: '../AuraReleases/AuraAmp/AuraAmp-Android-build10311-security-preview.apk' }
+        ],
+        en: {
+          kicker: 'AuraAmp • Dedicated Hi-Fi Music Player',
+          headline: 'Lossless sound.<br/><span class="font-semibold">Anywhere you listen.</span>',
+          summary: 'Connects seamlessly to Deezer FLAC, local audio files with ID3 metadata editing, AuraCore, and Plex/Jellyfin — complete with 10-band EQ, 4K weather screensavers, and synced listening stats.',
+          badgeTitle: '15 languages & pure Hi-Fi',
+          badgeBody: 'Build queues from track context menus and cast losslessly to TVs or multi-room AuraSpeakers in one click.',
+          nextLabel: 'Next: Mobile, AuraHome & Remote',
+          subs: [
+            { label: 'Artist Spotlight', img: 'assets/auraamp-trending.jpg' },
+            { label: 'Live Session Queue', img: 'assets/auraamp-queue.jpg' },
+            { label: 'Browse Genres', img: 'assets/auraamp-browse.jpg' },
+            { label: 'Home & Widgets', img: 'assets/auraamp-hero.jpg' }
+          ]
+        },
+        es: {
+          kicker: 'AuraAmp • Reproductor Musical Hi-Fi Dedicado',
+          headline: 'Sonido sin pérdidas.<br/><span class="font-semibold">Donde quieras escuchar.</span>',
+          summary: 'Conecta con Deezer FLAC, archivos locales con editor de metadatos ID3, AuraCore y Plex/Jellyfin — con ecualizador de 10 bandas, salvapantallas 4K con clima y estadísticas sincronizadas.',
+          badgeTitle: '15 idiomas y sonido Hi-Fi',
+          badgeBody: 'Gestiona tu cola desde el menú contextual y transmite sin pérdidas a tu TV o altavoces multi-habitación AuraSpeakers.',
+          nextLabel: 'Siguiente: Móvil, AuraHome y Remote',
+          subs: [
+            { label: 'Artista Destacado', img: 'assets/auraamp-trending.jpg' },
+            { label: 'Cola en Vivo', img: 'assets/auraamp-queue.jpg' },
+            { label: 'Explorar Géneros', img: 'assets/auraamp-browse.jpg' },
+            { label: 'Inicio y Widgets', img: 'assets/auraamp-hero.jpg' }
+          ]
+        }
+      },
+
+      mobile: {
+        theme: 'theme-mobile',
+        mode: 'mobile',
+        downloads: [
+          { label: 'AuraBox Android (.apk)', href: '../AuraReleases/AuraBox/AuraBox-Android-Preview-build85.apk', primary: true },
+          { label: 'AuraAmp Android (.apk)', href: '../AuraReleases/AuraAmp/AuraAmp-Android-build10311-security-preview.apk' },
+          { label: 'AuraRemote (.apk)', href: '../AuraReleases/AuraRemote/AuraRemote-android-release-v1.0.3.apk' }
+        ],
+        en: {
+          kicker: 'AuraBox Mobile • AuraAmp Mobile • AuraRemote & AuraHome',
+          headline: 'Your entire home.<br/><span class="font-semibold">Right in your pocket.</span>',
+          summary: 'Enjoy native AuraBox and AuraAmp on your phone with waveform scrubbing, lyrics, and AuraPlay casting — plus tactile TV control with AuraRemote and smart lights, climate, and doorbell alerts via AuraHome.',
+          badgeTitle: 'Instant Handoff & Smart Control',
+          badgeBody: 'Start a track or movie on your phone, hand it off to your living room TV, and dim the lights with AuraHome.',
+          nextLabel: 'Next: AuraCore & Sentinel Jarvis',
+          subs: []
+        },
+        es: {
+          kicker: 'AuraBox Móvil • AuraAmp Móvil • AuraRemote y AuraHome',
+          headline: 'Todo tu hogar.<br/><span class="font-semibold">En la palma de tu mano.</span>',
+          summary: 'Disfruta AuraBox y AuraAmp en tu teléfono con forma de onda interactiva, letras y envío AuraPlay — además del mando táctil AuraRemote y luces, clima y timbre inteligente con AuraHome.',
+          badgeTitle: 'Handoff instantáneo y Hogar Inteligente',
+          badgeBody: 'Empieza una canción o película en el móvil, pásala al televisor del salón y atenúa las luces con AuraHome.',
+          nextLabel: 'Siguiente: AuraCore y Sentinel Jarvis',
+          subs: []
+        }
+      },
+
+      core: {
+        theme: 'theme-core',
+        mode: 'custom-core',
+        downloads: [
+          { label: 'AuraCore macOS (.dmg)', href: '../AuraReleases/AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-macOS-AppleSilicon.dmg', primary: true },
+          { label: 'AuraCore Windows x64 (.zip)', href: '../AuraReleases/AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-x64.zip' },
+          { label: 'AuraCore Win ARM64 (.zip)', href: '../AuraReleases/AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-ARM64.zip' }
+        ],
+        en: {
+          kicker: 'AuraCore • AuraGuard • Sentinel Jarvis',
+          headline: 'Private hub.<br/><span class="font-semibold">Guarded by AI.</span>',
+          summary: 'AuraCore is your self-hosted vault for automated backups, profile sync, Matter smart home, and media libraries — hardened by AuraGuard post-quantum mTLS and defended 24/7 by Sentinel Jarvis.',
+          badgeTitle: 'Sentinel Jarvis AI Watchdog',
+          badgeBody: 'Monitors local network traffic, verifies hardware device certificates, and isolates unknown probes with zero cloud dependency.',
+          nextLabel: 'Next: How AuraConnect works',
+          subs: []
+        },
+        es: {
+          kicker: 'AuraCore • AuraGuard • Sentinel Jarvis',
+          headline: 'Servidor privado.<br/><span class="font-semibold">Protegido por IA.</span>',
+          summary: 'AuraCore es el núcleo privado de tu hogar para copias de seguridad, sincronización de perfiles, domótica Matter y biblioteca multimedia — blindado con AuraGuard mTLS post-cuántico y vigilado 24/7 por Sentinel Jarvis.',
+          badgeTitle: 'Guardián IA Sentinel Jarvis',
+          badgeBody: 'Supervisa tu red local en tiempo real, verifica certificados de hardware y bloquea intrusos sin depender de la nube.',
+          nextLabel: 'Siguiente: Cómo funciona AuraConnect',
+          subs: []
+        }
+      },
+
+      connect: {
+        theme: 'theme-connect',
+        mode: 'custom-connect',
+        downloads: [
+          { label: 'AuraRemote (.apk)', href: '../AuraReleases/AuraRemote/AuraRemote-android-release-v1.0.3.apk', primary: true },
+          { label: 'View Source on GitHub ↗', href: 'https://github.com/AwesomeDadNO/AuraSystems-', external: true }
+        ],
+        en: {
+          kicker: 'AuraConnect • One Unified Encrypted Protocol',
+          headline: 'Press Connect.<br/><span class="font-semibold">Enter 6 digits. Done.</span>',
+          summary: 'Every Aura app communicates over a single AES-256-GCM encrypted protocol across LAN and Tailscale. Tap Connect on one device to pop up a 6-digit PIN on the target screen — linked forever.',
+          badgeTitle: 'With or without AuraCore',
+          badgeBody: 'With AuraCore, every linked device syncs automatically through your hub. Without it, devices sync directly peer-to-peer.',
+          nextLabel: 'Back to AuraBox',
+          subs: []
+        },
+        es: {
+          kicker: 'AuraConnect • Un Solo Protocolo Cifrado',
+          headline: 'Pulsa Conectar.<br/><span class="font-semibold">Escribe 6 dígitos. Listo.</span>',
+          summary: 'Todas las aplicaciones Aura hablan un único protocolo cifrado AES-256-GCM por LAN y Tailscale. Pulsa Conectar en un equipo para mostrar un código de 6 dígitos en el otro dispositivo — vinculados para siempre.',
+          badgeTitle: 'Con o sin AuraCore',
+          badgeBody: 'Con AuraCore, todos tus dispositivos sincronizan a través del servidor. Sin él, se enlazan directamente punto a punto.',
+          nextLabel: 'Volver a AuraBox',
+          subs: []
+        }
+      }
+    };
+
+    function renderCoreScreen() {
+      const es = lang === 'es';
+      return `
+        <div class="flex items-center justify-between border-b border-white/10 pb-3">
+          <div class="flex items-center gap-2.5">
+            <span class="w-2.5 h-2.5 rounded-full bg-[#8EE4B8] pulse-slow"></span>
+            <span class="font-bold text-xs sm:text-sm tracking-wide text-white">AURACORE + SENTINEL JARVIS</span>
+          </div>
+          <span class="mono text-[11px] px-2.5 py-1 rounded-full bg-emerald-500/15 text-[#8EE4B8] border border-emerald-400/30">
+            AuraGuard • X25519MLKEM768
+          </span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 my-3">
+          <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3">
+            <div class="text-[11px] text-white/55">${es ? 'Bóveda AuraBackup' : 'AuraBackup Vault'}</div>
+            <div class="text-lg sm:text-xl font-bold text-white mt-0.5">${es ? 'Cifrada' : 'Encrypted'}</div>
+            <div class="text-[11px] text-[#8EE4B8] mt-0.5">${es ? 'Perfiles, fotos y ajustes' : 'Profiles, photos & config'}</div>
+          </div>
+          <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3">
+            <div class="text-[11px] text-white/55">AuraGuard mTLS</div>
+            <div class="text-lg sm:text-xl font-bold text-[#8EE4B8] mt-0.5">15 min</div>
+            <div class="text-[11px] text-white/60 mt-0.5">${es ? 'Rotación de claves' : 'Auto key-epoch rotation'}</div>
+          </div>
+          <div class="rounded-xl bg-white/[0.04] border border-white/10 p-3">
+            <div class="text-[11px] text-white/55">Sentinel Jarvis</div>
+            <div class="text-lg sm:text-xl font-bold text-[#FF7A26] mt-0.5">${es ? '0 amenazas' : '0 threats'}</div>
+            <div class="text-[11px] text-white/60 mt-0.5">${es ? 'Centinela LAN activo' : 'Active LAN sentry'}</div>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-black/55 border border-white/10 p-3.5 mono text-[11px] space-y-2">
+          <div class="flex justify-between text-white/40 pb-1 border-b border-white/5">
+            <span>SENTINEL JARVIS • LIVE GUARD TELEMETRY</span>
+            <span>100% LOCAL</span>
+          </div>
+          <div class="text-white/85"><span class="text-emerald-400">[GUARD]</span> ${es ? 'mTLS + certificado de dispositivo verificado para TV-Salón y MacBook' : 'Mutual TLS + device cert verified for Living-Room-TV & MacBook'}</div>
+          <div class="text-white/85"><span class="text-[#FF7A26]">[JARVIS]</span> ${es ? 'Escaneo desconocido desde 192.168.10.198 aislado automáticamente' : 'Unauthenticated probe from 192.168.10.198 isolated automatically'}</div>
+          <div class="text-white/85"><span class="text-emerald-400">[CORE]</span> ${es ? 'AuraLibrary y estadísticas sincronizadas en 5 dispositivos' : 'AuraLibrary & listening stats synced across 5 devices'}</div>
+        </div>
+      `;
+    }
+
+    function renderConnectScreen() {
+      const es = lang === 'es';
+      return `
+        <div class="flex items-center justify-between border-b border-white/10 pb-3">
+          <span class="font-bold text-xs sm:text-sm text-white">AURACONNECT • ${es ? 'CÓMO FUNCIONA' : 'HOW IT WORKS'}</span>
+          <span class="mono text-[11px] text-[#FF7A26]">_auraconnect._tcp • P-256 + AES-256-GCM</span>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 my-auto py-3">
+          <div class="rounded-2xl bg-white/[0.04] border border-white/10 p-3.5 flex flex-col justify-between">
+            <span class="mono text-xs text-[#8EE4B8]">01</span>
+            <div class="my-2">
+              <div class="text-xs sm:text-sm font-bold text-white">${es ? 'Pulsa «Conectar»' : 'Tap "Connect"'}</div>
+              <p class="text-[11px] text-white/65 mt-1 leading-relaxed">
+                ${es ? 'Elige AuraBox Móvil desde tu PC. Una solicitud despierta la pantalla del teléfono al instante.' : 'Select AuraBox Phone on Desktop. A push prompt wakes the target screen automatically.'}
+              </p>
+            </div>
+            <span class="inline-block text-[10px] mono px-2 py-1 rounded bg-white/5 text-white/70">POST /pair/request</span>
+          </div>
+
+          <div class="rounded-2xl bg-[#FF7A26]/15 border border-[#FF7A26]/40 p-3.5 flex flex-col justify-between">
+            <span class="mono text-xs text-[#FF7A26]">02</span>
+            <div class="my-2">
+              <div class="text-xs sm:text-sm font-bold text-white">${es ? 'Aparece el PIN de 6 dígitos' : '6-digit PIN pops up'}</div>
+              <div class="mono text-lg sm:text-xl font-extrabold text-[#FF7A26] tracking-widest my-1">482 910</div>
+              <p class="text-[11px] text-white/75 leading-relaxed">
+                ${es ? 'Introduce el código en tu PC. P-256 ECDH vincula ambos equipos sin enviar jamás el PIN.' : 'Enter the code on Desktop. P-256 ECDH links both devices without ever transmitting the PIN.'}
+              </p>
+            </div>
+            <span class="inline-block text-[10px] mono px-2 py-1 rounded bg-black/30 text-[#FF7A26]">Zero-leak ECDH</span>
+          </div>
+
+          <div class="rounded-2xl bg-emerald-500/10 border border-emerald-400/30 p-3.5 flex flex-col justify-between">
+            <span class="mono text-xs text-[#8EE4B8]">03</span>
+            <div class="my-2">
+              <div class="text-xs sm:text-sm font-bold text-white">${es ? 'Sincronización total' : 'Synced forever'}</div>
+              <p class="text-[11px] text-white/70 mt-1 leading-relaxed">
+                ${es ? 'Un único canal WebSocket cifrado transporta Sync, Play, Remote y Backup.' : 'One encrypted WebSocket carries AuraSync, AuraPlay, AuraRemote, and AuraBackup.'}
+              </p>
+            </div>
+            <span class="inline-block text-[10px] mono px-2 py-1 rounded bg-black/30 text-[#8EE4B8]">LAN + Tailscale</span>
+          </div>
+        </div>
+
+        <div class="rounded-xl bg-black/45 border border-white/10 px-4 py-2.5 flex items-center justify-between text-[11px] text-white/75">
+          <span>${es ? 'Un único protocolo — sin puertos separados ni emparejamientos repetidos.' : 'One protocol — no separate ports or repeated pairing across apps.'}</span>
+          <span class="mono text-[#8EE4B8] shrink-0 ml-2">100% E2EE</span>
+        </div>
+      `;
+    }
+
+    function setPage(key, subIdx = 0) {
+      activeKey = key;
+      activeSubIndex = subIdx;
+      const p = pages[key];
+      const copy = p[lang];
+      const idx = order.indexOf(key);
+
+      document.getElementById('stage').className = `stage-backdrop ${p.theme} flex flex-col justify-between px-5 sm:px-10 lg:px-16 py-6 sm:py-7 relative`;
+
+      document.querySelectorAll('.nav-pill').forEach(btn => {
+        btn.className = btn.getAttribute('data-nav') === key
+          ? 'nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-semibold bg-white text-[#071512] whitespace-nowrap transition shadow'
+          : 'nav-pill px-3.5 py-1.5 rounded-full text-xs sm:text-sm font-medium text-white/80 hover:text-white whitespace-nowrap transition';
+      });
+
+      const left = document.getElementById('leftColumn');
+      left.classList.remove('fade-swap');
+      void left.offsetWidth;
+      left.classList.add('fade-swap');
+
+      document.getElementById('pageKicker').textContent = copy.kicker;
+      document.getElementById('pageHeadline').innerHTML = copy.headline;
+      document.getElementById('pageSummary').textContent = copy.summary;
+      document.getElementById('badgeTitle').textContent = copy.badgeTitle;
+      document.getElementById('badgeBody').textContent = copy.badgeBody;
+      document.getElementById('nextLabel').textContent = copy.nextLabel;
+      document.getElementById('pageCounter').textContent = `0${idx + 1} / 0${order.length}`;
+
+      // Screenshot Sub-tabs
+      const subContainer = document.getElementById('subTabs');
+      subContainer.innerHTML = '';
+      if (copy.subs && copy.subs.length > 0) {
+        copy.subs.forEach((s, i) => {
+          const b = document.createElement('button');
+          b.textContent = s.label;
+          b.onclick = () => setPage(key, i);
+          b.className = i === subIdx
+            ? 'px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#8EE4B8] text-black transition shadow'
+            : 'px-3.5 py-1.5 rounded-full text-xs font-medium bg-white/10 text-white/85 hover:bg-white/20 transition';
+          subContainer.appendChild(b);
+        });
+      }
+
+      // Variant Download Buttons
+      const dlContainer = document.getElementById('downloadButtons');
+      dlContainer.innerHTML = '';
+      p.downloads.forEach(d => {
+        const a = document.createElement('a');
+        a.href = d.href;
+        if (d.external) {
+          a.target = '_blank';
+          a.rel = 'noopener noreferrer';
+        } else {
+          a.setAttribute('download', '');
+        }
+        a.className = d.primary
+          ? 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-bold bg-[#FF7A26] hover:bg-[#ff8c42] text-black shadow-md transition'
+          : 'inline-flex items-center gap-1.5 px-3.5 py-2 rounded-full text-xs font-semibold bg-white/[0.08] hover:bg-white/[0.16] border border-white/15 text-white transition';
+        a.innerHTML = `${d.external ? '' : '↓ '}<span>${d.label}</span>`;
+        dlContainer.appendChild(a);
+      });
+
+      // Right Hardware Stage
+      const laptopStage = document.getElementById('laptopStage');
+      const mobileStage = document.getElementById('mobileStage');
+      const laptopImg = document.getElementById('laptopImg');
+      const customScreen = document.getElementById('laptopCustomScreen');
+
+      if (p.mode === 'mobile') {
+        laptopStage.classList.add('hidden');
+        mobileStage.classList.remove('hidden');
+      } else {
+        mobileStage.classList.add('hidden');
+        laptopStage.classList.remove('hidden');
+        if (p.mode === 'laptop') {
+          customScreen.classList.add('hidden');
+          laptopImg.classList.remove('hidden');
+          laptopImg.src = copy.subs[subIdx].img;
+        } else if (p.mode === 'custom-core') {
+          laptopImg.classList.add('hidden');
+          customScreen.classList.remove('hidden');
+          customScreen.innerHTML = renderCoreScreen();
+        } else if (p.mode === 'custom-connect') {
+          laptopImg.classList.add('hidden');
+          customScreen.classList.remove('hidden');
+          customScreen.innerHTML = renderConnectScreen();
+        }
+      }
+
+      // Global chrome labels (EN / ES)
+      const es = lang === 'es';
+      document.getElementById('navMobileLabel').textContent = es ? 'Móvil y Remote' : 'Mobile & Remote';
+      document.getElementById('topDownloadBtn').textContent = es ? 'Descargas' : 'Downloads';
+      document.getElementById('dlSectionLabel').textContent = es ? 'Descargar versiones' : 'Download variants';
+      document.getElementById('footerNote').textContent = es
+        ? 'AuraSystems • Protegido por AuraGuard y Sentinel Jarvis'
+        : 'AuraSystems • Protected by AuraGuard & Sentinel Jarvis';
+      document.getElementById('prevBtnLabel').textContent = es ? 'Anterior' : 'Previous';
+      document.getElementById('nextBtnLabel').textContent = es ? 'Siguiente' : 'Next';
+      document.getElementById('modalKicker').textContent = es ? 'Instaladores Oficiales' : 'Official Installers';
+      document.getElementById('modalTitle').textContent = es ? 'Descargar Ecosistema Aura' : 'Download Aura Ecosystem';
+
+      document.getElementById('btnLangEn').className = !es
+        ? 'px-2.5 py-1 rounded-full bg-white text-[#071512] transition'
+        : 'px-2.5 py-1 rounded-full text-white/75 hover:text-white transition';
+      document.getElementById('btnLangEs').className = es
+        ? 'px-2.5 py-1 rounded-full bg-white text-[#071512] transition'
+        : 'px-2.5 py-1 rounded-full text-white/75 hover:text-white transition';
+    }
+
+    function setLang(target) {
+      lang = target;
+      document.documentElement.lang = target;
+      setPage(activeKey, activeSubIndex);
+    }
+
+    function nextPage() {
+      setPage(order[(order.indexOf(activeKey) + 1) % order.length], 0);
+    }
+    function prevPage() {
+      setPage(order[(order.indexOf(activeKey) - 1 + order.length) % order.length], 0);
+    }
+
+    function toggleDownloadsModal(show) {
+      document.getElementById('downloadsModal').classList.toggle('hidden', !show);
+    }
+
+    window.addEventListener('keydown', e => {
+      if (e.key === 'Escape') toggleDownloadsModal(false);
+      if (e.key === 'ArrowRight') nextPage();
+      if (e.key === 'ArrowLeft') prevPage();
+    });
+
+    setPage('box', 0);
+  </script>
+</body>
+</html>

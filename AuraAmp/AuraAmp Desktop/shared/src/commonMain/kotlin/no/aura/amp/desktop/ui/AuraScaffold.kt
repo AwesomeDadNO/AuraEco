@@ -75,6 +75,7 @@ import no.aura.amp.desktop.core.TopWidgetType
 import no.aura.amp.desktop.core.TrendingArtistItem
 import no.aura.amp.desktop.core.UserPlaylist
 import no.aura.amp.desktop.core.UserProfile
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.ArtistSummary
 import no.aura.amp.desktop.model.AuraDesktopState
@@ -91,6 +92,7 @@ import no.aura.amp.desktop.ui.components.ContextHeaderRow
 import no.aura.amp.desktop.ui.components.EqualizerPanel
 import no.aura.amp.desktop.ui.components.PlayerBottomBar
 import no.aura.amp.desktop.ui.components.ScreensaverOverlay
+import no.aura.amp.desktop.ui.components.ScreensaverSelectionMode
 import no.aura.amp.desktop.ui.components.ScreensaverWallpaper
 import no.aura.amp.desktop.ui.components.TopWidgetCardData
 import no.aura.amp.desktop.ui.components.auraTvFocusable
@@ -204,6 +206,8 @@ fun AuraScaffold(
     onDeleteProfile: (String) -> Unit,
     onSelectQuality: (PreferredAudioQuality) -> Unit,
     onSelectScreensaverIdle: (Int) -> Unit,
+    onSelectScreensaverMode: (String) -> Unit = {},
+    onSelectScreensaverWallpaper: (String) -> Unit = {},
     onSelectAlbum: (AlbumItem) -> Unit,
     onSelectRail: (RailSection) -> Unit,
     onSelectContext: (String) -> Unit,
@@ -241,9 +245,20 @@ fun AuraScaffold(
     onSelectOutput: (String) -> Unit,
     onToggleTvMode: () -> Unit,
     onDiscoverCore: () -> Unit,
+    onActivateAuraGuard: (String) -> Unit,
     onPairCore: (String, String) -> Unit,
     onSyncCore: () -> Unit,
     onUnpairCore: () -> Unit,
+    isAdmin: Boolean = true,
+    onCreateSystemBackup: () -> Unit = {},
+    localHandoffApps: List<no.aura.connect.handoff.InstalledAuraApp> = emptyList(),
+    pairedAuraPlayDevices: List<AuraPlayDevice> = emptyList(),
+    onRefreshTransferSources: () -> Unit = {},
+    onTransferFromApp: (String) -> Unit = {},
+    onTransferFromDevice: (AuraPlayDevice) -> Unit = {},
+    onTransferFromCore: () -> Unit = {},
+    onForgetPairedDevice: (String) -> Unit = {},
+    onSelectLanguage: (no.aura.connect.model.AuraLanguage) -> Unit = {},
     onSaveDeezerArl: (String) -> Unit,
     onClearDeezerArl: () -> Unit,
     onStartPlexPin: () -> Unit,
@@ -271,12 +286,38 @@ fun AuraScaffold(
     onPlayMusicVideo: (MusicVideoItem) -> Unit = {},
     screensaverWallpaperContent: (@Composable (ScreensaverWallpaper) -> Unit)? = null,
     forceTvRailExpanded: Boolean = false,
+    onRegisterBackHandler: ((() -> Boolean) -> Unit) = {},
     modifier: Modifier = Modifier,
 ) {
     val topCardsFocus = remember { FocusRequester() }
     val contentFocus = remember { FocusRequester() }
     val dockPlayFocus = remember { FocusRequester() }
     val railFocus = remember { FocusRequester() }
+    var railHasFocus by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.SideEffect {
+        onRegisterBackHandler {
+            when {
+                state.isScreensaverActive -> {
+                    onDismissScreensaver()
+                    true
+                }
+                state.historyBack.isNotEmpty() -> {
+                    onHistoryBack()
+                    true
+                }
+                state.activeRail != RailSection.HOME || state.activeContext.kind != ContextKind.HOME -> {
+                    onSelectRail(RailSection.HOME)
+                    true
+                }
+                !railHasFocus -> {
+                    runCatching { railFocus.requestFocus() }
+                    true
+                }
+                else -> false
+            }
+        }
+    }
     val searchFieldFocus = remember { FocusRequester() }
 
     var isTextInputFocused by remember { mutableStateOf(false) }
@@ -613,6 +654,8 @@ fun AuraScaffold(
                                 onDeleteProfile = onDeleteProfile,
                                 onSelectQuality = onSelectQuality,
                                 onSelectScreensaverIdle = onSelectScreensaverIdle,
+                                onSelectScreensaverMode = onSelectScreensaverMode,
+                                onSelectScreensaverWallpaper = onSelectScreensaverWallpaper,
                                 equalizerState = equalizerState,
                                 onToggleEqEnabled = onToggleEqEnabled,
                                 onSelectEqPreset = onSelectEqPreset,
@@ -664,9 +707,20 @@ fun AuraScaffold(
                                 isBusyCore = isBusyCore,
                                 coreFeedback = coreFeedback,
                                 onDiscoverCore = onDiscoverCore,
+                                onActivateAuraGuard = onActivateAuraGuard,
                                 onPairCore = onPairCore,
                                 onSyncCore = onSyncCore,
                                 onUnpairCore = onUnpairCore,
+                                isAdmin = isAdmin,
+                                onCreateSystemBackup = onCreateSystemBackup,
+                                localHandoffApps = localHandoffApps,
+                                pairedAuraPlayDevices = pairedAuraPlayDevices,
+                                onRefreshTransferSources = onRefreshTransferSources,
+                                onTransferFromApp = onTransferFromApp,
+                                onTransferFromDevice = onTransferFromDevice,
+                                onTransferFromCore = onTransferFromCore,
+                                onForgetPairedDevice = onForgetPairedDevice,
+                                onSelectLanguage = onSelectLanguage,
                                 eclipseStatus = eclipseStatus,
                                 eclipseFeedback = eclipseFeedback,
                                 isBusyEclipse = isBusyEclipse,
@@ -702,6 +756,13 @@ fun AuraScaffold(
                                 isVlcAvailable = isVlcAvailable,
                                 isTvMode = state.isTvMode,
                                 onToggleTvMode = onToggleTvMode,
+                                screensaverIdleMinutes = activeProfile.screensaverIdleMinutes,
+                                screensaverMode = activeProfile.screensaverMode,
+                                selectedScreensaverId = activeProfile.selectedScreensaverId,
+                                onSelectScreensaverIdle = onSelectScreensaverIdle,
+                                onSelectScreensaverMode = onSelectScreensaverMode,
+                                onSelectScreensaverWallpaper = onSelectScreensaverWallpaper,
+                                onLaunchScreensaver = onToggleScreensaver,
                                 onOpenLocalFiles = onOpenLocalFiles,
                                 onTextInputFocusChanged = { isTextInputFocused = it },
                             )
@@ -755,12 +816,12 @@ fun AuraScaffold(
                             )
 
                             state.activeContext.kind == ContextKind.QUEUE -> SessionQueueScreen(
-                                eyebrow = "AVSPILLINGSKØ • ${state.activeSourceTitle.uppercase()}",
-                                title = "Neste i køen",
-                                description = "Hopp direkte til en låt i køen eller aktiver tilfeldig rekkefølge.",
+                                eyebrow = "${t("Playback Queue").uppercase()} • ${state.activeSourceTitle.uppercase()}",
+                                title = t("Up Next"),
+                                description = t("Jump directly to any track in your queue or toggle shuffle."),
                                 isLiveSession = false,
-                                statusLabel = "${state.activeQueueTracks.size} LÅTER I KØ",
-                                actionLabel = if (state.isShuffle) "Tilfeldig PÅ" else "Stokk køen",
+                                statusLabel = "${state.activeQueueTracks.size} ${t("tracks").uppercase()}",
+                                actionLabel = if (state.isShuffle) t("Shuffle ON") else t("Shuffle"),
                                 listeners = emptyList(),
                                 tracks = state.activeQueueTracks,
                                 currentTrackId = state.currentTrackId,
@@ -782,7 +843,7 @@ fun AuraScaffold(
                                 description = state.sessionDescription,
                                 isLiveSession = true,
                                 statusLabel = state.sessionStatus,
-                                actionLabel = if (state.sessionJoined) "Koble fra TV" else "Send kø til TV",
+                                actionLabel = if (state.sessionJoined) t("Disconnect TV") else t("Cast Queue to TV"),
                                 listeners = state.sessionListeners,
                                 tracks = state.sessionTracks,
                                 currentTrackId = state.currentTrackId,
@@ -800,16 +861,16 @@ fun AuraScaffold(
                             )
 
                             state.activeContext.kind == ContextKind.CHARTS -> SessionQueueScreen(
-                                eyebrow = "ITUNES TOPPLISTE • NORGE",
-                                title = "Topp Låter Norge",
+                                eyebrow = t("Top Charts").uppercase(),
+                                title = t("Top Songs"),
                                 description = if (eclipseStatus.connected) {
-                                    "iTunes-topplisten avspilt i full lengde via Deezer & Eclipse."
+                                    t("Full-length playback via Deezer & Eclipse.")
                                 } else {
-                                    "Aktuelle topplåter fra iTunes Norge – koble til Deezer ARL (Eclipse) for full lengde."
+                                    t("Top songs — connect Deezer ARL (Eclipse) for full-length playback.")
                                 },
                                 isLiveSession = false,
-                                statusLabel = "${state.chartsTracks.size} LÅTER • ITUNES / DEEZER",
-                                actionLabel = "Spill topplisten",
+                                statusLabel = "${state.chartsTracks.size} ${t("tracks").uppercase()} • ITUNES / DEEZER",
+                                actionLabel = t("Play All"),
                                 listeners = emptyList(),
                                 tracks = state.chartsTracks,
                                 currentTrackId = state.currentTrackId,
@@ -826,12 +887,12 @@ fun AuraScaffold(
                             )
 
                             state.activeContext.kind == ContextKind.ALBUM -> SessionQueueScreen(
-                                eyebrow = "ALBUM • ${state.openAlbumArtist.uppercase()}",
-                                title = state.openAlbumTitle.ifBlank { "Album" },
-                                description = "Sporliste fra ${state.openAlbumArtist}.",
+                                eyebrow = "${t("Album").uppercase()} • ${state.openAlbumArtist.uppercase()}",
+                                title = state.openAlbumTitle.ifBlank { t("Album") },
+                                description = "${t("Tracks")} — ${state.openAlbumArtist}.",
                                 isLiveSession = false,
-                                statusLabel = "${state.openAlbumTracks.size} SPOR",
-                                actionLabel = "Spill album",
+                                statusLabel = "${state.openAlbumTracks.size} ${t("tracks").uppercase()}",
+                                actionLabel = t("Play All"),
                                 listeners = emptyList(),
                                 tracks = state.openAlbumTracks,
                                 currentTrackId = state.currentTrackId,
@@ -899,6 +960,7 @@ fun AuraScaffold(
                     unreadNotificationsCount = releaseAlerts.count { it.isUnread },
                     isScreensaverActive = state.isScreensaverActive,
                     onToggleScreensaver = onToggleScreensaver,
+                    onExpandedChanged = { railHasFocus = it },
                     forceExpandedForPreview = forceTvRailExpanded,
                     modifier = Modifier
                         .align(Alignment.CenterStart)
@@ -1069,7 +1131,7 @@ fun AuraScaffold(
                     verticalArrangement = Arrangement.spacedBy(14.dp),
                 ) {
                     Text(
-                        text = if (pendingSas.isIncoming) "AURAPLAY • INNKOMMENDE PARING" else "AURAPLAY • BEKREFT KONTROLLTALL",
+                        text = if (pendingSas.isIncoming) t("AURAPLAY • INCOMING PAIRING") else t("AURAPLAY • CONFIRM CODE"),
                         color = AuraColors.Accent,
                         fontSize = 11.5.sp,
                         fontWeight = FontWeight.Bold,
@@ -1077,9 +1139,9 @@ fun AuraScaffold(
                     )
                     Text(
                         text = if (pendingSas.isIncoming) {
-                            "${pendingSas.deviceName} ønsker å koble til AuraAmp"
+                            "${pendingSas.deviceName} — ${t("wants to connect to AuraAmp")}"
                         } else {
-                            "Viser ${pendingSas.deviceName} samme kontrolltall?"
+                            "${pendingSas.deviceName} — ${t("Confirm pairing code")}"
                         },
                         color = AuraColors.TextPrimary,
                         fontSize = 17.sp,
@@ -1101,7 +1163,7 @@ fun AuraScaffold(
                         )
                     }
                     Text(
-                        text = "Sjekk at tallet stemmer med skjermen på telefonen, og trykk Godkjenn.",
+                        text = t("Verify that this code matches the other device, then press Approve."),
                         color = AuraColors.TextSecondary,
                         fontSize = 12.5.sp,
                     )
@@ -1122,7 +1184,7 @@ fun AuraScaffold(
                                 .border(1.dp, AuraColors.Hairline, btnShape)
                                 .padding(horizontal = 22.dp, vertical = 11.dp),
                         ) {
-                            Text("Avvis", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(t("Reject"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                         Box(
                             modifier = Modifier
@@ -1138,7 +1200,7 @@ fun AuraScaffold(
                                 .background(AuraColors.Accent, btnShape)
                                 .padding(horizontal = 26.dp, vertical = 11.dp),
                         ) {
-                            Text("Godkjenn", color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
+                            Text(t("Approve"), color = Color.White, fontSize = 14.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -1146,7 +1208,18 @@ fun AuraScaffold(
         }
 
         // Full-window Ambient Screensaver Mode overlay (with live MP4 wallpaper support)
-        var selectedWallpaper by remember { mutableStateOf(ScreensaverWallpaper.SUNSET_TRAIN) }
+        var selectedWallpaper by remember {
+            mutableStateOf(ScreensaverWallpaper.fromId(activeProfile.selectedScreensaverId))
+        }
+        LaunchedEffect(state.isScreensaverActive, activeProfile.screensaverMode, activeProfile.selectedScreensaverId) {
+            if (state.isScreensaverActive) {
+                selectedWallpaper = when (ScreensaverSelectionMode.fromId(activeProfile.screensaverMode)) {
+                    ScreensaverSelectionMode.RANDOM -> ScreensaverWallpaper.entries.random()
+                    ScreensaverSelectionMode.SELECTED,
+                    ScreensaverSelectionMode.PHOTO_SLIDESHOW -> ScreensaverWallpaper.fromId(activeProfile.selectedScreensaverId)
+                }
+            }
+        }
         AnimatedVisibility(
             visible = state.isScreensaverActive,
             enter = fadeIn(),
@@ -1166,7 +1239,13 @@ fun AuraScaffold(
                 onNext = onNext,
                 onDismiss = onDismissScreensaver,
                 selectedWallpaper = selectedWallpaper,
-                onCycleWallpaper = { selectedWallpaper = selectedWallpaper.next() },
+                onCycleWallpaper = {
+                    val nextWp = selectedWallpaper.next()
+                    selectedWallpaper = nextWp
+                    if (ScreensaverSelectionMode.fromId(activeProfile.screensaverMode) == ScreensaverSelectionMode.SELECTED) {
+                        onSelectScreensaverWallpaper(nextWp.id)
+                    }
+                },
                 wallpaperBackground = screensaverWallpaperContent,
                 isTvMode = state.isTvMode,
             )
@@ -1192,7 +1271,7 @@ private fun QuickPlaylistPopover(
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Text(
-            text = "LEGG TIL I SPILLELISTE",
+            text = t("Add to Playlist").uppercase(),
             color = AuraColors.Accent,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.Bold,
@@ -1208,7 +1287,7 @@ private fun QuickPlaylistPopover(
         )
         if (playlists.isEmpty()) {
             Text(
-                text = "Ingen egne spillelister ennå.",
+                text = t("No custom playlists yet."),
                 color = AuraColors.TextMuted,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 4.dp),
@@ -1232,7 +1311,7 @@ private fun QuickPlaylistPopover(
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "${pl.tracks.size} spor",
+                        text = "${pl.tracks.size} ${t("tracks")}",
                         color = AuraColors.TextSecondary,
                         fontSize = 11.sp,
                     )
@@ -1249,7 +1328,7 @@ private fun QuickPlaylistPopover(
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "Åpne alle spillelister →",
+                text = t("Open All Playlists"),
                 color = AuraColors.Accent,
                 fontSize = 12.sp,
                 fontWeight = FontWeight.Bold,
@@ -1288,14 +1367,14 @@ private fun OutputDevicePopover(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "SPILLER PÅ • AURAPLAY v2",
+                text = "${t("Playing On").uppercase()} • AURAPLAY v2",
                 color = AuraColors.TextSecondary,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 0.9.sp,
             )
             Text(
-                text = "Søk på Wi-Fi",
+                text = t("Scan"),
                 color = AuraColors.Accent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -1348,7 +1427,7 @@ private fun OutputDevicePopover(
 
         if (unpaired.isNotEmpty()) {
             Text(
-                text = "FUNNET PÅ LOKALNETTET (1-TRYKKS PARING)",
+                text = t("DISCOVERED ON LOCAL NETWORK"),
                 color = AuraColors.TextSecondary,
                 fontSize = 10.sp,
                 fontWeight = FontWeight.Bold,
@@ -1391,7 +1470,7 @@ private fun OutputDevicePopover(
                             .background(AuraColors.Accent)
                             .padding(horizontal = 10.dp, vertical = 4.dp),
                     ) {
-                        Text("Koble til", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                        Text(t("Connect"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                     }
                 }
             }

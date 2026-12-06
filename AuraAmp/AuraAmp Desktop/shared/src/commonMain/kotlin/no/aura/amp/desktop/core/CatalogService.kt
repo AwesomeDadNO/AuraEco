@@ -12,14 +12,14 @@ import no.aura.amp.desktop.model.TrackItem
 data class EclipseStatus(
     val connected: Boolean = false,
     val maskedToken: String = "",
-    val statusMessage: String = "Ingen Deezer ARL tilkoblet (30s forhåndsvisning aktiv)",
+    val statusMessage: String = "No Deezer ARL connected (30s preview active)",
 )
 
 data class TrendingArtistItem(
     val id: String,
     val name: String,
     val imageUrl: String = "",
-    val subtitle: String = "Trending på Deezer",
+    val subtitle: String = "Trending on Deezer",
     val fansCount: Long = 0L,
     val artwork: ArtworkPalette = DemoCatalog.artWeekndPortrait,
     val featuredTrack: TrackItem? = null,
@@ -119,12 +119,12 @@ object NoOpCatalogGateway : CatalogGateway {
 }
 
 fun defaultBrowseGenres(): List<BrowseGenre> = listOf(
-    BrowseGenre("132", "Pop", "Hits & radiofavoritter", 0xFFD94F2A, 0xFF5A1A14),
+    BrowseGenre("132", "Pop", "Hits & radio favorites", 0xFFD94F2A, 0xFF5A1A14),
     BrowseGenre("116", "Hip-Hop / Rap", "Beats & flow", 0xFF7B3FA0, 0xFF28123D),
-    BrowseGenre("106", "Elektronisk", "House, techno & synth", 0xFF1A8C8A, 0xFF0A2E33),
-    BrowseGenre("152", "Rock", "Gitarer & klassikere", 0xFFC0392B, 0xFF3E1210),
-    BrowseGenre("165", "R&B / Soul", "Myke rytmer", 0xFFB9770E, 0xFF3D2408),
-    BrowseGenre("85", "Alternativ", "Indie & nytt", 0xFF2E6DA4, 0xFF10253E),
-    BrowseGenre("113", "Dance / Trening", "Høy puls", 0xFFD45A18, 0xFF471C07),
-    BrowseGenre("129", "Jazz & Chill", "Senkveld & fokus", 0xFF2C785C, 0xFF0D2920),
+    BrowseGenre("106", "Electronic", "House, techno & synth", 0xFF1A8C8A, 0xFF0A2E33),
+    BrowseGenre("152", "Rock", "Guitars & classics", 0xFFC0392B, 0xFF3E1210),
+    BrowseGenre("165", "R&B / Soul", "Smooth grooves", 0xFFB9770E, 0xFF3D2408),
+    BrowseGenre("85", "Alternative", "Indie & fresh sounds", 0xFF2E6DA4, 0xFF10253E),
+    BrowseGenre("113", "Dance / Workout", "High energy", 0xFFD45A18, 0xFF471C07),
+    BrowseGenre("129", "Jazz & Chill", "Late night & focus", 0xFF2C785C, 0xFF0D2920),
 )

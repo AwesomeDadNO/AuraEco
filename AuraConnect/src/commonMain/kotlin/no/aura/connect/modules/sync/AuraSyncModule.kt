@@ -133,12 +133,17 @@ class AuraSyncModule(
         ctx = null
     }
 
-    /** Smart-merge an incoming [AuraSnapshot] into local state without losing other apps' module pockets. */
-    suspend fun applySnapshotLocally(incoming: AuraSnapshot, publishToHandoff: Boolean = true): AuraSnapshot {
+    /** Smart-merge without losing other apps' module pockets.
+     * Self-publication can suppress the import callback to avoid pairing/refresh feedback loops.
+     * Actual imports retain notification by default.
+     */
+    suspend fun applySnapshotLocally(
+        incoming: AuraSnapshot, publishToHandoff: Boolean = true, notifyApplied: Boolean = true,
+    ): AuraSnapshot {
         val current = _snapshot.value
         val merged = if (current == null) incoming else HandoffSnapshotMerger.smartMerge(current, incoming)
         _snapshot.value = merged
-        onSnapshotApplied(merged)
+        if (notifyApplied) onSnapshotApplied(merged)
         if (publishToHandoff) {
             handoffProvider?.publishLocalSnapshot(merged)
         }
@@ -280,8 +285,15 @@ class AuraSyncModule(
 
     override suspend fun onPeerConnected(peer: ConnectedPeer) {
         val context = ctx ?: return
-        if (context.localDevice.role == NodeRole.CLIENT && peer.device.role == NodeRole.CORE) {
-            pullBundles(targetId = peer.device.id)
+        if (context.localDevice.role == NodeRole.CLIENT) {
+            if (peer.device.role == NodeRole.CORE) {
+                pullBundles(targetId = peer.device.id)
+                pullSnapshot(targetId = peer.device.id)
+            } else {
+                // Direct P2P peer connected: exchange latest snapshot & bundles so linked devices sync seamlessly!
+                pullSnapshot(targetId = peer.device.id)
+                pullBundles(targetId = peer.device.id)
+            }
         }
     }
 

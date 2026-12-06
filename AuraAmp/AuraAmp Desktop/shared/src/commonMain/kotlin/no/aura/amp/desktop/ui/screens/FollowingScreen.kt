@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.FollowedArtist
 import no.aura.amp.desktop.core.TrendingArtistItem
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.paletteForKey
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
 import no.aura.amp.desktop.ui.components.auraTvFocusable
@@ -79,7 +80,7 @@ fun FollowingScreen(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "ARTISTER DU FØLGER • AURASYNC",
+                    text = "${t("FOLLOWED ARTISTS")} • AURASYNC",
                     color = AuraColors.Accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -87,14 +88,14 @@ fun FollowingScreen(
                 )
             }
             Text(
-                text = "Følger (${followedArtists.size})",
+                text = "${t("Following")} (${followedArtists.size})",
                 color = AuraColors.TextPrimary,
                 fontSize = 40.sp,
                 fontWeight = FontWeight.Black,
                 letterSpacing = (-1.2).sp,
             )
             Text(
-                text = "Klikk på en artist for å åpne artistvisning med nye utgivelser, populære spor og album.",
+                text = t("Select an artist to open their page with new releases, popular tracks, and albums."),
                 color = AuraColors.TextSecondary,
                 fontSize = 13.sp,
             )
@@ -109,7 +110,7 @@ fun FollowingScreen(
                     .padding(24.dp),
             ) {
                 Text(
-                    text = "Du følger ingen artister ennå. Følg artister fra Trending nedenfor eller fra Artist-visningen.",
+                    text = t("You are not following any artists yet. Follow artists from Trending below or from any Artist page."),
                     color = AuraColors.TextSecondary,
                     fontSize = 14.sp,
                 )
@@ -173,7 +174,7 @@ fun FollowingScreen(
                                 modifier = Modifier.size(13.dp),
                             )
                             Text(
-                                text = "Følger",
+                                text = t("Following"),
                                 color = AuraColors.Accent,
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -185,13 +186,13 @@ fun FollowingScreen(
         }
 
         // Suggestions from Deezer Trending 5
-        val suggestions = trendingArtists.filter { t ->
-            followedArtists.none { it.name.equals(t.name, ignoreCase = true) }
+        val suggestions = trendingArtists.filter { tr ->
+            followedArtists.none { it.name.equals(tr.name, ignoreCase = true) }
         }
         if (suggestions.isNotEmpty()) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 Text(
-                    text = "OPPDAG • TRENDING PÅ DEEZER",
+                    text = "${t("DISCOVER")} • TRENDING",
                     color = AuraColors.TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
@@ -226,7 +227,7 @@ fun FollowingScreen(
                                     fontWeight = FontWeight.SemiBold,
                                 )
                                 Text(
-                                    text = artist.subtitle,
+                                    text = t(artist.subtitle),
                                     color = AuraColors.TextSecondary,
                                     fontSize = 11.sp,
                                     maxLines = 1,
@@ -246,12 +247,12 @@ fun FollowingScreen(
                             ) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
-                                    contentDescription = "Følg",
+                                    contentDescription = t("Follow"),
                                     tint = Color.White,
                                     modifier = Modifier.size(14.dp),
                                 )
                                 Text(
-                                    text = "Følg",
+                                    text = t("Follow"),
                                     color = Color.White,
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,

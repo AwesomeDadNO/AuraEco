@@ -8,8 +8,15 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.serialization.Serializable
-import kotlinx.serialization.json.encodeToJsonElement
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.longOrNull
+import kotlinx.serialization.json.put
 import no.aura.box.IncomingProfileBackup
 import no.aura.box.ProfileSyncDevice
 import no.aura.box.RemoteVideo
@@ -64,7 +71,6 @@ internal data class BoxPairingInfo(
     val qrData: String,
 )
 
-@Serializable
 private data class BoxVideoPayload(
     val titleKey: String,
     val title: String,
@@ -72,13 +78,51 @@ private data class BoxVideoPayload(
     val episode: Int? = null,
     val positionMs: Long = 0L,
     val queueOnly: Boolean = false,
-)
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        put("titleKey", titleKey)
+        put("title", title)
+        season?.let { put("season", it) }
+        episode?.let { put("episode", it) }
+        put("positionMs", positionMs)
+        put("queueOnly", queueOnly)
+    }
 
-@Serializable
+    companion object {
+        fun fromJson(obj: JsonObject?): BoxVideoPayload? {
+            obj ?: return null
+            val titleKey = obj["titleKey"]?.jsonPrimitive?.contentOrNull ?: return null
+            val title = obj["title"]?.jsonPrimitive?.contentOrNull ?: titleKey
+            return BoxVideoPayload(
+                titleKey = titleKey,
+                title = title,
+                season = obj["season"]?.jsonPrimitive?.intOrNull,
+                episode = obj["episode"]?.jsonPrimitive?.intOrNull,
+                positionMs = obj["positionMs"]?.jsonPrimitive?.longOrNull ?: 0L,
+                queueOnly = obj["queueOnly"]?.jsonPrimitive?.booleanOrNull ?: false,
+            )
+        }
+    }
+}
+
 private data class BoxBackupOfferPayload(
     val serverId: String,
     val profileId: String,
-)
+) {
+    fun toJson(): JsonObject = buildJsonObject {
+        put("serverId", serverId)
+        put("profileId", profileId)
+    }
+
+    companion object {
+        fun fromJson(obj: JsonObject?): BoxBackupOfferPayload? {
+            obj ?: return null
+            val serverId = obj["serverId"]?.jsonPrimitive?.contentOrNull ?: return null
+            val profileId = obj["profileId"]?.jsonPrimitive?.contentOrNull ?: return null
+            return BoxBackupOfferPayload(serverId = serverId, profileId = profileId)
+        }
+    }
+}
 
 /**
  * Clean AuraConnect-backed connections hub for AuraBox (TV, Desktop, Tablet, iPad, Remote).
@@ -109,7 +153,7 @@ internal class BoxConnections(private val env: JvmEnv) {
 
     val localProfileSync = LocalProfileSync(env)
 
-    private val node: AuraConnectNode = AuraConnectNode(
+    val node: AuraConnectNode = AuraConnectNode(
         device = DeviceInfo(
             id = localDeviceId,
             name = env.deviceName,
@@ -127,6 +171,37 @@ internal class BoxConnections(private val env: JvmEnv) {
     val syncModule: AuraSyncModule = node.register(
         AuraSyncModule(
             handoffProvider = node.handoff,
+            onSnapshotApplied = { incoming ->
+                watchScope.launch {
+                    val portable = (incoming.modules["aurabox.connections"] as? kotlinx.serialization.json.JsonPrimitive)
+                        ?.takeIf { it.isString }?.content
+                    if (!portable.isNullOrBlank()) {
+                        runCatching { localProfileSync.profiles?.applyConnections?.invoke(portable) }
+                    }
+                }
+                env.callbackExecutor.execute {
+                    node.applyImportedPairing(incoming)
+                    val profBridge = localProfileSync.profiles
+                    if (profBridge != null && incoming.core.profiles.isNotEmpty()) {
+                        val existingNames = profBridge.rows().map { it.name.trim().lowercase() }.toSet()
+                        var changed = false
+                        for (p in incoming.core.profiles) {
+                            val cleanName = p.name.trim()
+                            if (cleanName.isNotEmpty() && cleanName.lowercase() !in existingNames) {
+                                val archiveJson = no.aura.compat.JSONObject().apply {
+                                    put("name", cleanName)
+                                    p.avatarKey?.takeIf { it.isNotBlank() }?.let { put("avatar", it) }
+                                }.toString()
+                                if (profBridge.apply(p.id.ifBlank { "main" }, archiveJson)) {
+                                    changed = true
+                                }
+                            }
+                        }
+                        if (changed) profBridge.changed()
+                    }
+                    refreshDevices()
+                }
+            },
         )
     )
 
@@ -163,7 +238,7 @@ internal class BoxConnections(private val env: JvmEnv) {
             val context = ctx ?: return null
             return when (envelope.action) {
                 "videoPlay" -> {
-                    val req = runCatching { envelope.decodePayload<BoxVideoPayload>() }.getOrNull() ?: return null
+                    val req = runCatching { BoxVideoPayload.fromJson(envelope.payload?.jsonObject) }.getOrNull() ?: return null
                     val handler = onVideoPlay
                     val ok = if (handler != null) {
                         env.callbackExecutor.execute {
@@ -171,10 +246,10 @@ internal class BoxConnections(private val env: JvmEnv) {
                         }
                         true
                     } else false
-                    envelope.reply(context.localDevice.id, "videoPlay.reply", AuraJson.encodeToJsonElement(mapOf("ok" to ok)))
+                    envelope.reply(context.localDevice.id, "videoPlay.reply", buildJsonObject { put("ok", ok) })
                 }
                 "videoQueue" -> {
-                    val req = runCatching { envelope.decodePayload<BoxVideoPayload>() }.getOrNull() ?: return null
+                    val req = runCatching { BoxVideoPayload.fromJson(envelope.payload?.jsonObject) }.getOrNull() ?: return null
                     val handler = onVideoQueue
                     val ok = if (handler != null) {
                         val done = kotlinx.coroutines.CompletableDeferred<Boolean>()
@@ -183,16 +258,16 @@ internal class BoxConnections(private val env: JvmEnv) {
                         }
                         kotlinx.coroutines.withTimeoutOrNull(5_000L) { done.await() } == true
                     } else false
-                    envelope.reply(context.localDevice.id, "videoQueue.reply", AuraJson.encodeToJsonElement(mapOf("ok" to ok)))
+                    envelope.reply(context.localDevice.id, "videoQueue.reply", buildJsonObject { put("ok", ok) })
                 }
                 "backupOffer" -> {
-                    val req = runCatching { envelope.decodePayload<BoxBackupOfferPayload>() }.getOrNull() ?: return null
+                    val req = runCatching { BoxBackupOfferPayload.fromJson(envelope.payload?.jsonObject) }.getOrNull() ?: return null
                     val senderName = node.connectedPeers.value.firstOrNull { it.device.id == envelope.senderId }?.device?.name
                         ?: envelope.senderId
                     env.callbackExecutor.execute {
                         incomingProfileBackup = IncomingProfileBackup(req.serverId, req.profileId, senderName)
                     }
-                    envelope.reply(context.localDevice.id, "backupOffer.reply", AuraJson.encodeToJsonElement(mapOf("ok" to true)))
+                    envelope.reply(context.localDevice.id, "backupOffer.reply", buildJsonObject { put("ok", true) })
                 }
                 else -> null
             }
@@ -220,6 +295,10 @@ internal class BoxConnections(private val env: JvmEnv) {
     var outgoingSas by mutableStateOf<String?>(null)
         private set
     var pairingWith by mutableStateOf<String?>(null)
+        private set
+    var incomingPairPrompt by mutableStateOf<no.aura.connect.transport.IncomingPairPrompt?>(null)
+        private set
+    var requestedPairTarget by mutableStateOf<DiscoveredNode?>(null)
         private set
     var incomingProfileBackup by mutableStateOf<IncomingProfileBackup?>(null)
 
@@ -259,6 +338,22 @@ internal class BoxConnections(private val env: JvmEnv) {
                     val pairedIds = node.pairedPeers.value.map { it.device.id }.toSet()
                     env.callbackExecutor.execute {
                         nearby = found.filter { it.deviceId !in pairedIds }
+                        if (requestedPairTarget?.deviceId in pairedIds) {
+                            requestedPairTarget = null
+                        }
+                    }
+                }
+            }
+            watchScope.launch {
+                node.incomingPairPrompt.collect { prompt ->
+                    env.callbackExecutor.execute {
+                        incomingPairPrompt = prompt
+                        if (prompt != null) {
+                            pairing = BoxPairingInfo(
+                                code = prompt.pin,
+                                qrData = "auraconnect://pair?port=${node.let { listenPort }}&pin=${prompt.pin}",
+                            )
+                        }
                     }
                 }
             }
@@ -282,18 +377,95 @@ internal class BoxConnections(private val env: JvmEnv) {
         watchScope.launch { speakerModule.listSpeakers() }
     }
 
+    fun requestPairingOn(device: DiscoveredNode) {
+        requestedPairTarget = device
+        message = null
+        watchScope.launch {
+            if (!started) start(showCode = false)
+            val res = node.requestPairingPrompt(device.endpoint)
+            env.callbackExecutor.execute {
+                message = res.fold(
+                    onSuccess = { t("Enter the 6-digit code shown on %s.", device.name) },
+                    onFailure = { t("Open AuraSync on the other device and select Show pairing code.") },
+                )
+            }
+        }
+    }
+
+    fun requestPairingOnAddress(address: String) {
+        val clean = address.trim().removePrefix("http://").removePrefix("https://").removePrefix("ws://").substringBefore("/")
+        val hasExplicitPort = clean.contains(':') && clean.substringAfterLast(':').toIntOrNull() != null
+        val host = if (hasExplicitPort) clean.substringBeforeLast(':').trim() else clean.trim()
+        val explicitPort = if (hasExplicitPort) clean.substringAfterLast(':').toIntOrNull() else null
+        if (host.isBlank()) return
+        val candidatePorts = if (explicitPort != null) {
+            listOf(explicitPort)
+        } else {
+            listOf(
+                NodeEndpoint.DEFAULT_PORT,
+                NodeEndpoint.DEFAULT_PORT + 4,
+                NodeEndpoint.DEFAULT_PORT + 2,
+                NodeEndpoint.DEFAULT_PORT + 1,
+            )
+        }
+        watchScope.launch {
+            if (!started) start(showCode = false)
+            for (port in candidatePorts) {
+                val ep = NodeEndpoint(host = host, port = port)
+                val res = node.requestPairingPrompt(ep)
+                if (res.isSuccess) {
+                    val remoteName = res.getOrNull()?.hostName?.takeIf { it.isNotBlank() } ?: host
+                    env.callbackExecutor.execute {
+                        message = t("Enter the 6-digit code shown on %s.", remoteName)
+                    }
+                    return@launch
+                }
+            }
+        }
+    }
+
+    fun cancelRequestedPairing() {
+        requestedPairTarget = null
+    }
+
+    fun dismissIncomingPairPrompt() {
+        node.dismissIncomingPairPrompt()
+        incomingPairPrompt = null
+        pairing = null
+    }
+
     fun pairWith(device: DiscoveredNode, code: String = "") {
         val pin = code.filter(Char::isDigit)
-        if (!started) return
         if (pin.length != 6) {
-            message = t("Show a fresh pairing code on the other device and try again.")
+            requestPairingOn(device)
             return
         }
         pairingWith = device.name
+        message = null
         watchScope.launch {
+            if (!started) start(showCode = false)
+            if (!started) {
+                env.callbackExecutor.execute {
+                    pairingWith = null
+                    message = t("AuraConnect needs a local network connection.")
+                }
+                return@launch
+            }
             val res = node.pairWithPin(device.endpoint, pin)
+            if (res.isSuccess) {
+                val paired = res.getOrThrow()
+                runCatching {
+                    publishCurrentHandoffSnapshot()
+                    syncModule.snapshot.value?.let { snap -> syncModule.pushSnapshot(snap) }
+                    syncModule.pullSnapshot(paired.device.id)
+                    if (localProfileSync.enabled) {
+                        localProfileSync.offerConnections(syncModule, paired.device.id)
+                    }
+                }
+            }
             env.callbackExecutor.execute {
                 pairingWith = null
+                if (res.isSuccess) requestedPairTarget = null
                 message = res.fold(
                     onSuccess = { t("Paired with %s.", it.device.name) },
                     onFailure = { it.message ?: t("Pairing with %s didn't complete.", device.name) },
@@ -304,16 +476,71 @@ internal class BoxConnections(private val env: JvmEnv) {
     }
 
     fun pairLocalAddress(address: String, code: String) {
-        val clean = address.trim().removePrefix("http://").removePrefix("https://").removePrefix("ws://")
-        val host = clean.substringBeforeLast(':').trim()
-        val port = clean.substringAfterLast(':', "").toIntOrNull() ?: NodeEndpoint.DEFAULT_PORT
-        if (host.isBlank() || port !in 1..65535) {
+        val pin = code.filter(Char::isDigit)
+        if (pin.length != 6) {
+            message = t("Show a fresh pairing code on the other device and try again.")
+            return
+        }
+        val clean = address.trim().removePrefix("http://").removePrefix("https://").removePrefix("ws://").substringBefore("/")
+        val hasExplicitPort = clean.contains(':') && clean.substringAfterLast(':').toIntOrNull() != null
+        val host = if (hasExplicitPort) clean.substringBeforeLast(':').trim() else clean.trim()
+        val explicitPort = if (hasExplicitPort) clean.substringAfterLast(':').toIntOrNull() else null
+        if (host.isBlank() || (explicitPort != null && explicitPort !in 1..65535)) {
             message = t("Enter the local address and port from the other device.")
             return
         }
-        val ep = NodeEndpoint(host = host, port = port)
-        node.addManualEndpoint(host, port)
-        pairWith(DiscoveredNode(host, host, Platform.ANDROID_TV, NodeRole.CLIENT, ep), code)
+        val candidatePorts = if (explicitPort != null) {
+            listOf(explicitPort)
+        } else {
+            listOf(
+                NodeEndpoint.DEFAULT_PORT,
+                NodeEndpoint.DEFAULT_PORT + 1,
+                NodeEndpoint.DEFAULT_PORT + 2,
+                NodeEndpoint.DEFAULT_PORT + 4,
+            )
+        }
+        pairingWith = host
+        message = null
+        watchScope.launch {
+            if (!started) start(showCode = false)
+            if (!started) {
+                env.callbackExecutor.execute {
+                    pairingWith = null
+                    message = t("AuraConnect needs a local network connection.")
+                }
+                return@launch
+            }
+            var lastError: Throwable? = null
+            for (port in candidatePorts) {
+                val ep = NodeEndpoint(host = host, port = port)
+                node.addManualEndpoint(host, port)
+                val res = node.pairWithPin(ep, pin)
+                if (res.isSuccess) {
+                    val paired = res.getOrThrow()
+                    runCatching {
+                        publishCurrentHandoffSnapshot()
+                        syncModule.snapshot.value?.let { snap -> syncModule.pushSnapshot(snap) }
+                        syncModule.pullSnapshot(paired.device.id)
+                        if (localProfileSync.enabled) {
+                            localProfileSync.offerConnections(syncModule, paired.device.id)
+                        }
+                    }
+                    env.callbackExecutor.execute {
+                        pairingWith = null
+                        requestedPairTarget = null
+                        message = t("Paired with %s.", paired.device.name)
+                        refreshDevices()
+                    }
+                    return@launch
+                }
+                lastError = res.exceptionOrNull()
+            }
+            env.callbackExecutor.execute {
+                pairingWith = null
+                message = lastError?.message ?: t("Pairing with %s didn't complete.", host)
+                refreshDevices()
+            }
+        }
     }
 
     suspend fun reach(deviceId: String): Boolean {
@@ -335,12 +562,13 @@ internal class BoxConnections(private val env: JvmEnv) {
     suspend fun sendVideo(deviceId: String, video: RemoteVideo, queueOnly: Boolean): Boolean {
         if (!reach(deviceId)) return false
         val reply = node.request(
-            Envelope.create(
+            Envelope(
+                id = "box-vid-${no.aura.connect.util.currentTimeMillis()}",
                 senderId = localDeviceId,
                 targetId = deviceId,
                 module = "box",
                 action = if (queueOnly) "videoQueue" else "videoPlay",
-                payload = BoxVideoPayload(video.titleKey, video.title, video.season, video.episode, video.positionMs, queueOnly),
+                payload = BoxVideoPayload(video.titleKey, video.title, video.season, video.episode, video.positionMs, queueOnly).toJson(),
             ),
             timeoutMs = 8_000L,
         )
@@ -376,12 +604,13 @@ internal class BoxConnections(private val env: JvmEnv) {
     suspend fun sendProfileBackupOffer(deviceId: String, serverId: String, profileId: String): Boolean {
         if (!reach(deviceId)) return false
         val reply = node.request(
-            Envelope.create(
+            Envelope(
+                id = "box-bak-${no.aura.connect.util.currentTimeMillis()}",
                 senderId = localDeviceId,
                 targetId = deviceId,
                 module = "box",
                 action = "backupOffer",
-                payload = BoxBackupOfferPayload(serverId, profileId),
+                payload = BoxBackupOfferPayload(serverId, profileId).toJson(),
             ),
             timeoutMs = 8_000L,
         )
@@ -444,6 +673,104 @@ internal class BoxConnections(private val env: JvmEnv) {
         }
         devices = list
         localSyncDevices = list.filter { it.isAuraBoxDevice }
+        publishCurrentHandoffSnapshot()
+    }
+
+    fun publishCurrentHandoffSnapshot() {
+        watchScope.launch {
+            runCatching {
+                val now = no.aura.connect.util.currentTimeMillis()
+                val localRows = localProfileSync.profiles?.rows?.invoke().orEmpty()
+                val auraProfiles = if (localRows.isNotEmpty()) {
+                    localRows.map { row ->
+                        no.aura.connect.model.AuraProfile(
+                            id = row.id,
+                            name = row.name,
+                            avatarKey = row.avatar.toString(),
+                            updatedAt = now,
+                        )
+                    }
+                } else {
+                    listOf(
+                        no.aura.connect.model.AuraProfile(
+                            id = "main",
+                            name = env.deviceName,
+                            updatedAt = now,
+                        )
+                    )
+                }
+                val trusted = node.pairedPeers.value.map { p ->
+                    no.aura.connect.model.TrustedPeerDevice(
+                        deviceId = p.device.id,
+                        name = p.device.name,
+                        platform = p.device.platform.name,
+                        sharedSecretBase64 = p.sharedKeyBase64,
+                        host = p.lastEndpoint?.host.orEmpty(),
+                        port = p.lastEndpoint?.port ?: 0,
+                    )
+                }
+                val corePeer = node.pairedPeers.value.firstOrNull { it.device.role == no.aura.connect.model.NodeRole.CORE }
+                val pairedCoreCreds = corePeer?.lastEndpoint?.let { ep ->
+                    no.aura.connect.model.PairedCoreCredentials(
+                        coreDeviceId = corePeer.device.id,
+                        coreName = corePeer.device.name,
+                        lanUrl = "http://${ep.host}:${ep.port}",
+                        corePublicKeyBase64 = corePeer.publicKeyBase64,
+                        clientPrivateKeyBase64 = corePeer.sharedKeyBase64,
+                    )
+                }
+                val existingCore = syncModule.snapshot.value?.core?.pairedCore
+                val portableConnections = runCatching { localProfileSync.profiles?.readConnections?.invoke() }.getOrNull().orEmpty()
+                val snap = AuraSnapshot(
+                    snapshotId = "box-$localDeviceId-$now",
+                    createdAt = now,
+                    sourceApp = env.deviceName.substringBefore(" ·").ifBlank { "AuraBox" },
+                    sourceDeviceId = localDeviceId,
+                    core = no.aura.connect.model.CoreBundle(
+                        activeProfileId = auraProfiles.first().id,
+                        profiles = auraProfiles,
+                        pairedCore = pairedCoreCreds ?: existingCore,
+                        trustedPeers = trusted,
+                        globalPreferences = no.aura.connect.model.GlobalPreferences(
+                            language = no.aura.box.I18n.language.code,
+                            updatedAt = now,
+                        ),
+                    ),
+                    modules = if (portableConnections.isNotBlank()) {
+                        mapOf("aurabox.connections" to kotlinx.serialization.json.JsonPrimitive(portableConnections))
+                    } else emptyMap(),
+                )
+                syncModule.applySnapshotLocally(snap, publishToHandoff = true, notifyApplied = false)
+            }
+        }
+    }
+
+    suspend fun applyImportedHandoffSnapshot(snap: AuraSnapshot) {
+        node.applyImportedPairing(snap)
+        syncModule.applySnapshotLocally(snap, publishToHandoff = true)
+        val lang = snap.core.globalPreferences.language
+        if (lang.isNotBlank()) {
+            no.aura.box.I18n.language = no.aura.box.Language.fromCode(lang)
+        }
+        val profBridge = localProfileSync.profiles
+        if (profBridge != null && snap.core.profiles.isNotEmpty()) {
+            val existingNames = profBridge.rows().map { it.name.trim().lowercase() }.toSet()
+            var changed = false
+            for (p in snap.core.profiles) {
+                val cleanName = p.name.trim()
+                if (cleanName.isNotEmpty() && cleanName.lowercase() !in existingNames) {
+                    val archiveJson = no.aura.compat.JSONObject().apply {
+                        put("name", cleanName)
+                        p.avatarKey?.takeIf { it.isNotBlank() }?.let { put("avatar", it) }
+                    }.toString()
+                    if (profBridge.apply(p.id.ifBlank { "main" }, archiveJson)) {
+                        changed = true
+                    }
+                }
+            }
+            if (changed) profBridge.changed()
+        }
+        refreshDevices()
     }
 
     fun forget(id: String) {

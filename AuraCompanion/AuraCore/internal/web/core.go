@@ -48,6 +48,9 @@ func (s *Server) startCore() {
 		}
 	}
 	s.guard.OnEvent(func(kind, from, detail string) {
+		if worker := s.jarvis.Load(); worker != nil {
+			worker.Observe(kind, from, detail)
+		}
 		s.emit(core.Event{Source: "guard", Kind: "guard." + kind, Data: map[string]any{"from": from, "detail": detail}})
 	})
 	go s.watchHome(context.Background())

@@ -19,6 +19,7 @@ const (
 
 // SessionState is published continuously by playback devices (TV/AuraBox).
 type SessionState struct {
+	ProfileID     string      `json:"profile_id,omitempty"`
 	DeviceID      string      `json:"device_id"`
 	DeviceName    string      `json:"device_name"`
 	MediaID       string      `json:"media_id,omitempty"`
@@ -62,6 +63,7 @@ type Hub struct {
 	clients  map[string]Client        // deviceID -> Client
 	states   map[string]*SessionState // deviceID -> latest SessionState
 	channels map[string]chan []byte   // deviceID -> channel for SSE/WS
+	guarded  map[string]chan []byte
 	listener func(SessionState)
 }
 
@@ -70,6 +72,7 @@ func NewHub() *Hub {
 		clients:  map[string]Client{},
 		states:   map[string]*SessionState{},
 		channels: map[string]chan []byte{},
+		guarded:  map[string]chan []byte{},
 	}
 }
 
@@ -93,7 +96,9 @@ func (h *Hub) Unregister(deviceID string) {
 }
 
 // PublishState updates the active session state for a device and broadcasts to remotes.
-func (h *Hub) PublishState(state SessionState) error {
+func (h *Hub) PublishState(state SessionState) error        { return h.publishState(state, false) }
+func (h *Hub) PublishGuardedState(state SessionState) error { return h.publishState(state, true) }
+func (h *Hub) publishState(state SessionState, guarded bool) error {
 	if state.DeviceID == "" {
 		return errors.New("remote: missing device_id in session state")
 	}
@@ -114,7 +119,18 @@ func (h *Hub) PublishState(state SessionState) error {
 		return err
 	}
 
-	h.Broadcast(payload)
+	if guarded {
+		h.mu.RLock()
+		for _, ch := range h.guarded {
+			select {
+			case ch <- payload:
+			default:
+			}
+		}
+		h.mu.RUnlock()
+	} else {
+		h.Broadcast(payload)
+	}
 	if listener != nil {
 		listener(state)
 	}
@@ -195,4 +211,49 @@ func (h *Hub) Subscribe(deviceID string) chan []byte {
 		h.channels[deviceID] = ch
 	}
 	return ch
+}
+
+// SubscribeGuarded gives authenticated subscribers a queue separate from
+// connections that use the legacy transport.
+func (h *Hub) SubscribeGuarded(id string) (<-chan []byte, func()) {
+	h.mu.Lock()
+	if previous := h.guarded[id]; previous != nil {
+		close(previous)
+	}
+	ch := make(chan []byte, 64)
+	h.guarded[id] = ch
+	h.mu.Unlock()
+	return ch, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if h.guarded[id] == ch {
+			delete(h.guarded, id)
+			close(ch)
+		}
+	}
+}
+
+func (h *Hub) SendGuardedCommand(cmd RemoteCommand) error {
+	payload, err := json.Marshal(cmd)
+	if err != nil {
+		return err
+	}
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	ch := h.guarded[cmd.TargetDeviceID]
+	if ch == nil {
+		return errors.New("remote: target device has no AuraGuard session")
+	}
+	select {
+	case ch <- payload:
+		return nil
+	default:
+		return errors.New("remote: AuraGuard command queue is full")
+	}
+}
+
+func (h *Hub) GuardedOnline(id string) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+	return h.guarded[id] != nil
 }

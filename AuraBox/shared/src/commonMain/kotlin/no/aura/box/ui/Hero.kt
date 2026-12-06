@@ -422,7 +422,7 @@ internal fun HomeHeroCarousel(
 
 /** The row of black 16:9 genre cards under a hero. */
 @Composable
-internal fun GenreWheel(genres: List<WheelGenre>, title: String = t("Genres"), onOpen: (WheelGenre) -> Unit) {
+internal fun GenreWheel(genres: List<WheelGenre>, title: String = t("Genres"), selectedGenre: Int? = null, onOpen: (WheelGenre) -> Unit) {
     if (genres.isEmpty()) return
     val platform = LocalPlatform.current
     val width = LocalMetrics.current.genreWidth
@@ -432,19 +432,26 @@ internal fun GenreWheel(genres: List<WheelGenre>, title: String = t("Genres"), o
     Shelf(title) {
         itemsIndexed(genres, key = { _, g -> g.id }) { _, genre ->
             val (source, lit) = rememberHighlight()
+            val selected = selectedGenre == genre.id
             val shape = RoundedCornerShape(20.dp)
             val (lettering, family) = fonts.getValue(genre.id)
-            Box(Modifier.width(width).aspectRatio(16f / 9f).clip(shape).background(Color.Black)
-                .border(if (lit) 2.dp else 1.dp, if (lit) Color.White else Color(0x1FFFFFFF), shape)
+            Box(Modifier.width(width).aspectRatio(16f / 9f).clip(shape)
+                .background(if (selected) Color(0xFF142B27) else Color.Black)
+                .border(if (selected || lit) 2.dp else 1.dp, when {
+                    selected -> Mint
+                    lit -> Color.White
+                    else -> Color(0x1FFFFFFF)
+                }, shape)
                 .hoverable(source)
                 .clickable(interactionSource = source, indication = androidx.compose.foundation.LocalIndication.current,
                     onClickLabel = t("Open %s", genre.name)) { onOpen(genre) },
                 contentAlignment = Alignment.Center) {
                 Text(if (lettering.upper) genre.name.uppercase() else genre.name, fontFamily = family,
-                    fontWeight = if (lettering.bold) FontWeight.Bold else FontWeight.Normal,
+                    fontWeight = if (lettering.bold || selected) FontWeight.Bold else FontWeight.Normal,
                     fontStyle = if (lettering.italic) FontStyle.Italic else FontStyle.Normal,
                     fontSize = lettering.size.sp, letterSpacing = lettering.spacing.sp, maxLines = 2,
                     lineHeight = (lettering.size + 3).sp, textAlign = TextAlign.Center,
+                    color = if (selected) Mint else Color.White,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))
             }
         }

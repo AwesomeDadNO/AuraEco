@@ -55,6 +55,62 @@ class AuraConnectIntegrationTest {
         }
     }
 
+    @Test
+    fun pushTriggeredPairingPromptLinksDesktopAndPhoneDirectly() = runTest {
+        withContext(Dispatchers.Default) {
+            val mesh = InMemoryTransportMesh()
+            val desktop = AuraConnectNode(
+                device = DeviceInfo(
+                    id = "aurabox-desktop-1",
+                    name = "AuraBox Desktop",
+                    platform = Platform.DESKTOP_MACOS,
+                    role = NodeRole.CLIENT,
+                ),
+                storage = InMemorySecureStorage(),
+                discovery = InMemoryDiscoveryProvider(mesh.discoveryBus),
+                transport = mesh.createTransport("aurabox-desktop-1"),
+            )
+            val phone = AuraConnectNode(
+                device = DeviceInfo(
+                    id = "aurabox-phone-1",
+                    name = "AuraBox Phone",
+                    platform = Platform.ANDROID,
+                    role = NodeRole.CLIENT,
+                ),
+                storage = InMemorySecureStorage(),
+                discovery = InMemoryDiscoveryProvider(mesh.discoveryBus),
+                transport = mesh.createTransport("aurabox-phone-1"),
+            )
+            val desktopSync = desktop.register(AuraSyncModule())
+            val phoneSync = phone.register(AuraSyncModule())
+
+            desktop.startAndAwaitReady()
+            phone.startAndAwaitReady()
+
+            val phoneEndpoint = NodeEndpoint(host = "mem://aurabox-phone-1", port = 47135)
+            // 1. Desktop clicks "Connect" on AuraBox Phone -> Phone pops up 6-digit code
+            val promptResp = desktop.requestPairingPrompt(phoneEndpoint).getOrThrow()
+            assertTrue(promptResp.ok)
+            val phonePrompt = assertNotNull(phone.incomingPairPrompt.value)
+            assertEquals("AuraBox Desktop", phonePrompt.requesterName)
+            assertEquals(6, phonePrompt.pin.length)
+
+            // 2. User types the 6-digit code shown on Phone into Desktop -> linked & prompt auto-dismissed!
+            val paired = desktop.pairWithPin(phoneEndpoint, phonePrompt.pin).getOrThrow()
+            assertEquals("aurabox-phone-1", paired.device.id)
+            assertEquals(null, phone.incomingPairPrompt.value)
+
+            // 3. Verify bidirectional P2P sync works without AuraCore
+            phoneSync.pushBundle(ProfileBundle(profileId = "p_admin", name = "Dad", updatedAt = 9_999L))
+            withTimeout(3_000L) {
+                desktopSync.bundles.first { it["p_admin"]?.name == "Dad" }
+            }
+
+            desktop.stop()
+            phone.stop()
+        }
+    }
+
     private suspend fun runFullMeshScenario() {
         val mesh = InMemoryTransportMesh()
         val coreStorage = InMemorySecureStorage()

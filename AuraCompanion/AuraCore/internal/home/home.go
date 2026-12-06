@@ -73,6 +73,7 @@ type Snapshot struct {
 	MQTT       MQTTStatus         `json:"mqtt"`
 	Sonos      SonosStatus        `json:"sonos"`
 	Cast       CastStatus         `json:"cast"`
+	Tuya       TuyaStatus         `json:"tuya"`
 	Events     []HomeEvent        `json:"events"`
 	UpdatedAt  time.Time          `json:"updated_at"`
 }
@@ -211,6 +212,7 @@ func (s *Service) Snapshot(ctx context.Context) Snapshot {
 	s.mqttPart(sh.MQTT, &snap)
 	s.sonosPart(ctx, sh.Sonos, &snap)
 	s.castPart(ctx, sh.Cast, &snap)
+	s.tuyaPart(ctx, sh.Tuya, &snap)
 	scenePart(sh.Scenes, &snap)
 
 	rooms := map[string]bool{}
@@ -426,6 +428,8 @@ func (s *Service) Do(ctx context.Context, a Action) error {
 		return s.sonosDo(ctx, a)
 	case strings.HasPrefix(a.EntityID, castPrefix):
 		return s.castDo(ctx, a)
+	case strings.HasPrefix(a.EntityID, tuyaPrefix):
+		return s.tuyaDo(ctx, a)
 	}
 	if !entityID.MatchString(a.EntityID) {
 		return ErrBadArgs

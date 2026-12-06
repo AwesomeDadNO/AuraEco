@@ -397,6 +397,7 @@ internal fun GenreWheel(
     state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     returnTo: Int? = null, // the genre just closed: focus goes back to its tile
     onReturned: () -> Unit = {},
+    selectedGenre: Int? = null,
     onOpen: (WheelGenre) -> Unit,
 ) {
     if (genres.isEmpty()) return
@@ -407,6 +408,7 @@ internal fun GenreWheel(
         itemsIndexed(genres, key = { _, g -> g.id }) { index, genre ->
             val target = remember { FocusRequester() }
             var focused by remember { mutableStateOf(false) }
+            val selected = selectedGenre == genre.id
             if (genre.id == returnTo) LaunchedEffect(Unit) {
                 withFrameNanos { }
                 runCatching { target.requestFocus() }
@@ -415,14 +417,19 @@ internal fun GenreWheel(
             val (lettering, family) = fonts.getValue(genre.id)
             // Netflix-style: black 16:9 card, the name set in a typeface that fits the genre.
             Box(Modifier.width(184.dp).aspectRatio(16f / 9f).clip(shape)
-                .background(Color.Black)
-                .border(if (focused) 3.dp else 1.dp, if (focused) Orange else Color(0x30FFFFFF), shape)
+                .background(if (selected) Color(0xFF142B27) else Color.Black)
+                .border(if (focused || selected) 3.dp else 1.dp, when {
+                    focused -> Orange
+                    selected -> Color(0xFF8EE4B8)
+                    else -> Color(0x30FFFFFF)
+                }, shape)
                 .focusRequester(target).focusProperties { if (index == 0) left = menu }
                 .onFocusChanged { focused = it.isFocused; if (it.isFocused) onFocused(target) }
                 .clickable(onClickLabel = "Åpne ${genre.name}") { onOpen(genre) },
                 contentAlignment = Alignment.Center) {
                 Text(if (lettering.upper) genre.name.uppercase() else genre.name, fontFamily = family,
                     fontSize = lettering.size.sp, letterSpacing = lettering.spacing.sp, maxLines = 2, lineHeight = (lettering.size + 3).sp,
+                    color = if (selected) Color(0xFF8EE4B8) else Color.White,
                     textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                     overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(horizontal = 12.dp))
             }

@@ -1,12 +1,14 @@
 package no.aura.amp.desktop.ui
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -17,6 +19,9 @@ import no.aura.amp.desktop.audio.EqualizerStore
 import no.aura.amp.desktop.audio.InMemoryEqualizerStore
 import no.aura.amp.desktop.audio.PlaybackStatus
 import no.aura.amp.desktop.audio.StaticAudioEngine
+import no.aura.amp.desktop.core.CompanionShelf
+import no.aura.amp.desktop.core.CompanionTrack
+import no.aura.amp.desktop.core.nextCompanionTracks
 import no.aura.amp.desktop.core.ArtistReleaseAlert
 import no.aura.amp.desktop.core.AuraCoreLibraryData
 import no.aura.amp.desktop.core.AuraCoreRepository
@@ -25,11 +30,13 @@ import no.aura.amp.desktop.core.BrowseGenre
 import no.aura.amp.desktop.core.CatalogGateway
 import no.aura.amp.desktop.core.CatalogSearchResults
 import no.aura.amp.desktop.core.DiscoveredCoreServer
+import no.aura.amp.desktop.core.EditableTrackMetadata
 import no.aura.amp.desktop.core.FollowedArtist
 import no.aura.amp.desktop.core.InMemoryPlaylistStore
 import no.aura.amp.desktop.core.InMemoryTopWidgetStore
 import no.aura.amp.desktop.core.InMemoryUserProfileStore
 import no.aura.amp.desktop.core.LocalAuraPlaybackBridge
+import no.aura.amp.desktop.core.LocalMetadataStore
 import no.aura.amp.desktop.core.LyricsFetcher
 import no.aura.amp.desktop.core.LyricsResult
 import no.aura.amp.desktop.core.MediaServerKind
@@ -48,6 +55,10 @@ import no.aura.amp.desktop.core.TopWidgetStore
 import no.aura.amp.desktop.core.TopWidgetType
 import no.aura.amp.desktop.core.UserPlaylist
 import no.aura.amp.desktop.core.UserProfileStore
+import no.aura.amp.desktop.i18n.t
+import no.aura.amp.desktop.ui.components.AuraTrackContextActions
+import no.aura.amp.desktop.ui.components.LocalAuraTrackContextActions
+import no.aura.amp.desktop.ui.components.LocalMetadataEditorDialog
 import no.aura.amp.desktop.ui.components.ScreensaverWallpaper
 import no.aura.amp.desktop.ui.components.TopWidgetCardData
 import no.aura.amp.desktop.ui.screens.PLAYLIST_LIBRARY
@@ -110,7 +121,9 @@ fun AuraAmpApp(
     onPlayMusicVideo: ((MusicVideoItem) -> Unit)? = null,
     screensaverWallpaperContent: (@Composable (ScreensaverWallpaper) -> Unit)? = null,
     forceTvRailExpanded: Boolean = false,
+    onRegisterBackHandler: ((() -> Boolean) -> Unit) = {},
     modifier: Modifier = Modifier,
+    onCompanionShelf: ((CompanionShelf) -> Unit)? = null,
 ) {
     ConfigureAuraImageLoader()
 
@@ -154,6 +167,7 @@ fun AuraAmpApp(
     var browseNewReleases by remember { mutableStateOf(initialBrowseNewReleases) }
     var spotifyFeedback by remember { mutableStateOf<String?>(null) }
     var isBusySpotify by remember { mutableStateOf(false) }
+    var editingMetadataTrack by remember { mutableStateOf<TrackItem?>(null) }
 
     // Observe real AudioEngine state flows
     val engineTrack by engine.currentTrack.collectAsState()
@@ -171,6 +185,17 @@ fun AuraAmpApp(
     val profiles by userProfileStore.profiles.collectAsState()
     val activeProfile by userProfileStore.activeProfile.collectAsState()
     val followedArtists by userProfileStore.followedArtists.collectAsState()
+    val savedLanguageCode by userProfileStore.appLanguage.collectAsState()
+    val onboardingCompleted by userProfileStore.onboardingCompleted.collectAsState()
+    var localHandoffApps by remember { mutableStateOf<List<no.aura.connect.handoff.InstalledAuraApp>>(emptyList()) }
+
+    LaunchedEffect(savedLanguageCode) {
+        no.aura.amp.desktop.i18n.AuraAmpI18n.language = no.aura.connect.model.AuraLanguage.fromCode(savedLanguageCode)
+    }
+
+    LaunchedEffect(Unit) {
+        localHandoffApps = runCatching { auraPlay.discoverLocalHandoffApps() }.getOrDefault(emptyList())
+    }
     val equalizerState by equalizerStore.state.collectAsState()
     val spotifyStatus by spotifyImport.authStatus.collectAsState()
     val spotifyPlaylists by spotifyImport.playlists.collectAsState()
@@ -179,6 +204,9 @@ fun AuraAmpApp(
     val jellyfinStatus by mediaServers.jellyfinStatus.collectAsState()
     val embyStatus by mediaServers.embyStatus.collectAsState()
     val mediaServerTracks by mediaServers.allTracks.collectAsState()
+    val sonosOutputs by auraPlay.sonosSpeakers.collectAsState()
+    var selectedSonosId by remember { mutableStateOf<String?>(null) }
+    val isSonosActive = selectedSonosId != null
     val pairedAuraPlay by auraPlay.pairedDevices.collectAsState()
     val discoveredAuraPlay by auraPlay.discoveredDevices.collectAsState()
     val connectedAuraPlay by auraPlay.connectedDevice.collectAsState()
@@ -227,6 +255,7 @@ fun AuraAmpApp(
                 activeProfileId = activeId,
                 profiles = coreProfiles,
                 globalPreferences = GlobalPreferences(
+                    language = no.aura.amp.desktop.i18n.AuraAmpI18n.language.code,
                     screensaverIdleSeconds = prof.screensaverIdleMinutes * 60,
                     updatedAt = updatedAt,
                 ),
@@ -237,6 +266,10 @@ fun AuraAmpApp(
                 preferredAudioQuality = prof.preferredQuality.name,
                 likedTrackIds = likes.take(500).map { it.id },
                 followedArtistIds = follows.take(300).map { it.artistId.ifBlank { "name:${it.name}" } },
+                totalPlaybackMs = prof.totalPlaybackMs,
+                weekPlaybackMs = prof.weekPlaybackMs,
+                weekStartEpochDay = prof.weekStartEpochDay,
+                tracksPlayed = prof.tracksPlayed,
                 updatedAt = updatedAt,
             ),
         )
@@ -255,6 +288,12 @@ fun AuraAmpApp(
         }
         val avatarIdx = activeProf?.avatarKey?.filter { it.isDigit() }?.toIntOrNull()
         val idleMins = (snapshot.core.globalPreferences.screensaverIdleSeconds / 60).takeIf { it > 0 }
+        val remoteLang = snapshot.core.globalPreferences.language.trim()
+        if (remoteLang.isNotBlank()) {
+            val resolved = no.aura.connect.model.AuraLanguage.fromCode(remoteLang)
+            no.aura.amp.desktop.i18n.AuraAmpI18n.language = resolved
+            userProfileStore.setAppLanguage(resolved.code)
+        }
         userProfileStore.updateActiveProfile(
             name = activeProf?.name?.takeIf { it.isNotBlank() },
             avatarIndex = avatarIdx,
@@ -262,14 +301,22 @@ fun AuraAmpApp(
             preferredQuality = quality,
             screensaverIdleMinutes = idleMins,
         )
+        if (ampMod != null) {
+            userProfileStore.mergeListeningStats(
+                totalMs = ampMod.totalPlaybackMs,
+                weekMs = ampMod.weekPlaybackMs,
+                weekStartDay = ampMod.weekStartEpochDay,
+                tracksPlayed = ampMod.tracksPlayed,
+            )
+        }
         val remoteArl = activeProf?.credentials?.deezerArl?.trim().orEmpty()
         if (remoteArl.length >= 32 && remoteArl != catalog.currentArl().trim()) {
             scope.launch {
                 catalog.validateAndSaveArl(remoteArl)
             }
         }
-        val profLabel = activeProf?.name?.ifBlank { "Hovedprofil" } ?: "Hovedprofil"
-        transientNotice = "AuraConnect oppdaterte «$profLabel»${if (remoteArl.length >= 32) " (+ Deezer ARL)" else ""}"
+        val profLabel = activeProf?.name?.ifBlank { no.aura.amp.desktop.i18n.t("Main Profile") } ?: no.aura.amp.desktop.i18n.t("Main Profile")
+        transientNotice = "AuraConnect updated $profLabel${if (remoteArl.length >= 32) " (+ Deezer ARL)" else ""}"
         return true
     }
 
@@ -291,7 +338,7 @@ fun AuraAmpApp(
             val remote = auraCore.pullSnapshot()
             if (remote != null && remote.createdAt > lastBundleUpdatedAt) {
                 applyIncomingSnapshot(remote)
-                auraPlay.pushSnapshotToPeers(remote)
+                if (!auraCoreInfo.guardActive) auraPlay.pushSnapshotToPeers(remote)
             } else if (lastBundleUpdatedAt > 0L || catalog.currentArl().length >= 32) {
                 val now = lastBundleUpdatedAt.takeIf { it > 0L } ?: currentTimeMillis()
                 lastBundleUpdatedAt = now
@@ -696,7 +743,7 @@ fun AuraAmpApp(
     }
 
     // Observe live AuraCore / AuraSync SSE events when connected
-    LaunchedEffect(auraCoreInfo.connected) {
+    LaunchedEffect(auraCoreInfo.connected, auraCoreInfo.guardActive) {
         if (!auraCoreInfo.connected) return@LaunchedEffect
         auraCore.observeEvents {
             scope.launch {
@@ -737,14 +784,14 @@ fun AuraAmpApp(
         }
     }
 
-    // Merge local outputs + real paired AuraPlay v2 devices
-    val mergedOutputs = remember(state.outputDevices, pairedAuraPlay, connectedAuraPlay) {
-        val baseLocals = state.outputDevices.filter { !it.isRemoteAuraPlay }
+    // Merge local outputs + real paired AuraPlay v2 devices + discovered Sonos speakers
+    val mergedOutputs = remember(state.outputDevices, pairedAuraPlay, connectedAuraPlay, sonosOutputs, selectedSonosId) {
+        val baseLocals = state.outputDevices.filter { !it.isRemoteAuraPlay && !it.isSonos }
         val remoteActiveId = connectedAuraPlay?.deviceId
         val updatedLocals = baseLocals.map { dev ->
-            dev.copy(active = remoteActiveId == null && dev.active)
+            dev.copy(active = remoteActiveId == null && selectedSonosId == null && dev.active)
         }.let { list ->
-            if (remoteActiveId == null && list.none { it.active } && list.isNotEmpty()) {
+            if (remoteActiveId == null && selectedSonosId == null && list.none { it.active } && list.isNotEmpty()) {
                 list.mapIndexed { idx, d -> d.copy(active = idx == 0) }
             } else {
                 list
@@ -764,7 +811,10 @@ fun AuraAmpApp(
                 port = tv.port,
             )
         }
-        updatedLocals + auraPlayOutputs
+        val updatedSonos = sonosOutputs.map { sp ->
+            sp.copy(active = sp.id == selectedSonosId)
+        }
+        updatedLocals + updatedSonos + auraPlayOutputs
     }
 
     val remoteQueueTracks = remember(remotePlayState) {
@@ -822,6 +872,26 @@ fun AuraAmpApp(
     }
     val effectiveRepeat = if (isRemoteCasting) (remotePlayState?.repeatMode ?: state.repeatMode) else engineRepeat
     val effectiveShuffle = if (isRemoteCasting) (remotePlayState?.shuffle ?: state.isShuffle) else engineShuffle
+    if (onCompanionShelf != null) {
+        val observer by rememberUpdatedState(onCompanionShelf)
+        val queue = if (isRemoteCasting) remoteQueueTracks.orEmpty() else engineQueue.ifEmpty { state.activeQueueTracks }
+        val index = if (isRemoteCasting) remotePlayState?.index ?: -1 else queue.indexOfFirst { it.id == (engineTrack?.id ?: state.currentTrackId) }
+        val upcoming = if (effectiveShuffle || effectiveRepeat == RepeatMode.ONE) emptyList()
+            else nextCompanionTracks(queue, index, effectiveRepeat == RepeatMode.ALL)
+        val activePlName = state.activeSourceTitle.takeIf(String::isNotBlank)
+            ?: state.pinnedFavoritesTitle.takeIf(String::isNotBlank)
+        val activePlCount = when {
+            queue.isNotEmpty() -> queue.size
+            state.pinnedFavoritesId == PLAYLIST_LIKED -> state.syncedLikedTracks.size.coerceAtLeast(state.allTracks.count { it.isLiked })
+            else -> userPlaylists.firstOrNull { it.id == state.pinnedFavoritesId }?.tracks?.size ?: state.playlistTracks.size
+        }
+        val shelf = CompanionShelf(
+            upcoming = upcoming.map { CompanionTrack(it.title, it.artist, it.coverUrl, it.durationSec * 1000L) },
+            playlist = activePlName,
+            playlistCount = activePlCount,
+        )
+        LaunchedEffect(shelf) { observer(shelf) }
+    }
     val effectiveTrackId = when {
         isRemoteCasting && remoteQueueTracks != null && remotePlayState != null -> {
             remoteQueueTracks.getOrNull(remotePlayState!!.index.coerceAtLeast(0))?.id
@@ -937,6 +1007,27 @@ fun AuraAmpApp(
             catalogSearchResults = catalog.searchCatalog(searchQuery)
         }
         isSearchingRemote = false
+    }
+
+    // Track listening stats per profile (synced via AuraSnapshot / AuraAmpBundle)
+    var lastTrackedId by remember { mutableStateOf("") }
+    LaunchedEffect(effectiveState.currentTrackId, effectivePlaying) {
+        if (effectivePlaying && effectiveState.currentTrackId.isNotBlank() && effectiveState.currentTrackId != lastTrackedId) {
+            lastTrackedId = effectiveState.currentTrackId
+            userProfileStore.recordPlayback(deltaMs = 0L, trackStarted = true)
+        }
+    }
+    LaunchedEffect(effectivePlaying) {
+        if (!effectivePlaying) return@LaunchedEffect
+        var ticks = 0
+        while (true) {
+            delay(10_000L)
+            userProfileStore.recordPlayback(deltaMs = 10_000L, trackStarted = false)
+            ticks++
+            if (ticks % 6 == 0) {
+                broadcastProfileBundle()
+            }
+        }
     }
 
     // Sync playback progress to AuraCore every 15s while playing
@@ -1056,14 +1147,14 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "KØ · ${queue.size} SPOR",
-                            title = if (nextTrack != null) "Neste: ${nextTrack.title}" else "Køen er tom",
+                            eyebrow = "${t("Queue").uppercase()} · ${queue.size}",
+                            title = if (nextTrack != null) "${t("Up Next")}: ${nextTrack.title}" else t("Queue is empty"),
                             isActive = (isOnHome && effectiveState.homeRightPane == HomeRightPane.QUEUE) ||
                                 (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.QUEUE),
                         )
                     )
                     TopWidgetType.AUDIO_OUTPUT -> {
-                        val deviceEyebrow = if (isRemoteCasting) "REMOTEPLAY · LIVE" else "SPILLER PÅ"
+                        val deviceEyebrow = if (isRemoteCasting) "REMOTEPLAY · LIVE" else t("Playing On").uppercase()
                         add(
                             TopWidgetCardData(
                                 id = type.id,
@@ -1082,8 +1173,8 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = if (effectiveState.pinnedFavoritesId == PLAYLIST_LIKED) "FAVORITTER" else "FESTET LISTE",
-                            title = effectiveState.pinnedFavoritesTitle,
+                            eyebrow = if (effectiveState.pinnedFavoritesId == PLAYLIST_LIKED) t("Favorites").uppercase() else t("Pinned Playlist").uppercase(),
+                            title = t(effectiveState.pinnedFavoritesTitle),
                             isActive = isOnHome && effectiveState.homeRightPane == HomeRightPane.FAVORITES,
                         )
                     )
@@ -1091,8 +1182,8 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "TOPPLISTE · NORGE",
-                            title = "Låter & Album",
+                            eyebrow = t("Top Charts").uppercase(),
+                            title = t("Songs & Albums"),
                             isActive = (isOnHome && effectiveState.homeRightPane == HomeRightPane.CHARTS) ||
                                 (!isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.CHARTS),
                         )
@@ -1101,7 +1192,7 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = if (effectivePlaying) "SPILLER NÅ" else "PAUSET",
+                            eyebrow = if (effectivePlaying) t("Now Playing").uppercase() else t("Paused").uppercase(),
                             title = "${curTrack.title} • ${curTrack.artist}",
                             isActive = false,
                             isHighlighted = effectivePlaying,
@@ -1112,13 +1203,13 @@ fun AuraAmpApp(
                         val remoteCount = remotePlayState?.queueItems?.size ?: effectiveState.sessionTracks.size
                         val remoteTitle = when {
                             isRemoteCasting && remotePlayState?.playing == true ->
-                                "Live nå • ${connectedAuraPlay?.name ?: "TV"}"
+                                "Live • ${connectedAuraPlay?.name ?: "TV"}"
                             isRemoteCasting ->
-                                "${connectedAuraPlay?.name ?: "TV"} • $remoteCount i kø"
+                                "${connectedAuraPlay?.name ?: "TV"} • $remoteCount ${t("in queue")}"
                             remoteCount > 0 ->
-                                "$remoteCount i kø • Klar"
+                                "$remoteCount ${t("in queue")}"
                             else ->
-                                "Tom kø"
+                                t("Queue is empty")
                         }
                         add(
                             TopWidgetCardData(
@@ -1136,8 +1227,8 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "SANGTEKST",
-                            title = activeLyricLine?.take(34) ?: "Sangtekst klar",
+                            eyebrow = t("Lyrics").uppercase(),
+                            title = activeLyricLine?.take(34) ?: t("Lyrics"),
                             isActive = effectiveState.activeRail == RailSection.LYRICS,
                         )
                     )
@@ -1145,24 +1236,24 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "OPPDAG · MIKS",
-                            title = "Tilfeldig miks",
+                            eyebrow = t("Discover / Mix").uppercase(),
+                            title = t("Shuffle Mix"),
                         )
                     )
                     TopWidgetType.RECENT_SOURCE -> add(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "SIST SPILT",
-                            title = effectiveState.previousContextTitle.ifBlank { "Trending · Hjem" },
+                            eyebrow = t("Recently Played").uppercase(),
+                            title = effectiveState.previousContextTitle.ifBlank { "Trending · ${t("Home")}" },
                         )
                     )
                     TopWidgetType.SERVER_STATUS -> add(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "SERVER · KILDER",
-                            title = if (auraCoreInfo.connected) "${auraCoreInfo.serverName} • ${auraCoreInfo.tracksCount} spor" else "AuraCore · Kilder",
+                            eyebrow = t("Server & Sources").uppercase(),
+                            title = if (auraCoreInfo.connected) "${auraCoreInfo.serverName} • ${auraCoreInfo.tracksCount} ${t("tracks")}" else "AuraCore",
                             isActive = !isOverlayRailNow && effectiveState.activeContext.kind == ContextKind.SERVER,
                             showStatusDot = true,
                         )
@@ -1171,8 +1262,8 @@ fun AuraAmpApp(
                         TopWidgetCardData(
                             id = type.id,
                             widgetType = type,
-                            eyebrow = "HJEM",
-                            title = "Utforsk",
+                            eyebrow = t("Home").uppercase(),
+                            title = t("Browse"),
                             isActive = isOnHome && effectiveState.homeRightPane == HomeRightPane.OVERVIEW,
                         )
                     )
@@ -1235,15 +1326,15 @@ fun AuraAmpApp(
         ContextKind.HOME -> "Trending • Deezer"
         ContextKind.ARTIST -> s.artistName
         ContextKind.PLAYLIST -> when (s.selectedPlaylistId) {
-            PLAYLIST_LIKED -> "Likte låter"
+            PLAYLIST_LIKED -> t("Liked Songs")
             PLAYLIST_LIBRARY -> s.playlistTitle
             else -> userPlaylists.firstOrNull { it.id == s.selectedPlaylistId }?.name ?: s.playlistTitle
         }
-        ContextKind.CHARTS -> "iTunes Toppliste"
-        ContextKind.ALBUM -> s.openAlbumTitle.ifBlank { "Album" }
+        ContextKind.CHARTS -> t("Top Charts")
+        ContextKind.ALBUM -> s.openAlbumTitle.ifBlank { t("Album") }
         ContextKind.SESSION -> s.sessionTitle
         ContextKind.QUEUE -> s.activeSourceTitle
-        ContextKind.SERVER -> "AuraCore • Bibliotek"
+        ContextKind.SERVER -> "AuraCore • Library"
     }
 
     fun hydrateFromLocalAndLibrary(candidate: TrackItem): TrackItem {
@@ -1530,7 +1621,7 @@ fun AuraAmpApp(
             val combined = (loaded + state.localTracks).distinctBy { it.id }
             state = state.copy(
                 localTracks = combined,
-                playlistTitle = "Lokale filer (libVLC)",
+                playlistTitle = t("Local Files (libVLC)"),
                 playlistTracks = combined,
                 activeContextId = "playlist_gold",
                 activeRail = RailSection.PLAYLISTS,
@@ -1539,7 +1630,158 @@ fun AuraAmpApp(
         }
     }
 
+    fun toggleLikeById(trackId: String) {
+        var toggledTrack: TrackItem? = null
+        fun toggleList(list: List<TrackItem>): List<TrackItem> = list.map { tr ->
+            if (tr.id == trackId) {
+                val liked = !tr.isLiked
+                tr.copy(isLiked = liked, likesCount = (tr.likesCount + if (liked) 1 else -1).coerceAtLeast(0))
+                    .also { toggledTrack = it }
+            } else {
+                tr
+            }
+        }
+        val updatedActiveOverride = state.activeTrackOverride?.let { cur ->
+            if (cur.id == trackId) {
+                val liked = !cur.isLiked
+                cur.copy(isLiked = liked, likesCount = (cur.likesCount + if (liked) 1 else -1).coerceAtLeast(0))
+                    .also { toggledTrack = it }
+            } else cur
+        }
+        val updatedQueue = toggleList(state.activeQueueTracks)
+        val updatedSyncedLikes = toggledTrack?.let { toggled ->
+            if (toggled.isLiked) {
+                (listOf(toggled) + state.syncedLikedTracks).distinctBy { it.id }
+            } else {
+                state.syncedLikedTracks.filterNot { it.id == trackId }
+            }
+        } ?: state.syncedLikedTracks
+        state = state.copy(
+            activeTrackOverride = updatedActiveOverride,
+            activeQueueTracks = updatedQueue,
+            syncedLikedTracks = updatedSyncedLikes,
+            trendingTracks = toggleList(state.trendingTracks),
+            popularTracks = toggleList(state.popularTracks),
+            sessionTracks = toggleList(state.sessionTracks),
+            playlistTracks = toggleList(state.playlistTracks),
+            chartsTracks = toggleList(state.chartsTracks),
+            openAlbumTracks = toggleList(state.openAlbumTracks),
+            libraryTracks = toggleList(state.libraryTracks),
+            localTracks = toggleList(state.localTracks),
+            newRelease = if (state.newRelease.id == trackId) {
+                state.newRelease.copy(isLiked = !state.newRelease.isLiked).also { toggledTrack = it }
+            } else {
+                state.newRelease
+            },
+        )
+        toggledTrack?.let { tr ->
+            scope.launch { auraCore.syncLike(tr, tr.isLiked) }
+        }
+    }
+
+    fun appendTrackToQueue(rawTrack: TrackItem) {
+        val hydrated = hydrateFromLocalAndLibrary(rawTrack)
+        if (isRemoteCasting) {
+            auraPlay.addToQueue(hydrated, playNext = false)
+            transientNotice = "${t("Added to queue")}: ${hydrated.title}"
+            return
+        }
+        scope.launch {
+            val quality = userProfileStore.activeProfile.value.preferredQuality
+            val ready = if (hydrated.streamUrl.isBlank() && hydrated.localPath.isBlank()) {
+                val resolved = runCatching { catalog.resolveStreamUrl(hydrated, quality) }.getOrDefault("")
+                if (resolved.isNotBlank()) hydrated.copy(streamUrl = resolved) else hydrated
+            } else {
+                hydrated
+            }
+            val currentQueue = effectiveState.activeQueueTracks.toMutableList()
+            if (currentQueue.isEmpty()) {
+                engine.setQueue(listOf(ready), startIndex = 0, autoPlay = true)
+                state = state.copy(
+                    currentTrackId = ready.id,
+                    activeTrackOverride = ready,
+                    activeQueueTracks = listOf(ready),
+                )
+            } else {
+                currentQueue.add(ready.copy(number = currentQueue.size + 1))
+                engine.updateQueueKeepingCurrent(currentQueue)
+                state = state.copy(activeQueueTracks = currentQueue)
+            }
+            auraPlay.notifyLocalPlaybackChanged()
+            transientNotice = "${t("Added to queue")}: ${ready.title}"
+        }
+    }
+
+    fun applyEditedLocalMetadata(track: TrackItem, newTitle: String, newArtist: String, newAlbum: String) {
+        val cleanTitle = newTitle.trim().ifBlank { track.title }
+        val cleanArtist = newArtist.trim().ifBlank { track.artist }
+        val cleanAlbum = newAlbum.trim()
+        if (track.localPath.isNotBlank()) {
+            LocalMetadataStore.save(track.localPath, EditableTrackMetadata(cleanTitle, cleanArtist, cleanAlbum))
+        }
+        fun patch(list: List<TrackItem>): List<TrackItem> = list.map { t ->
+            if (t.id == track.id || (track.localPath.isNotBlank() && t.localPath == track.localPath)) {
+                t.copy(title = cleanTitle, artist = cleanArtist, album = cleanAlbum)
+            } else {
+                t
+            }
+        }
+        val patchedQueue = patch(state.activeQueueTracks)
+        val patchedEngineQueue = patch(engineQueue)
+        if (patchedEngineQueue.isNotEmpty()) {
+            engine.updateQueueKeepingCurrent(patchedEngineQueue)
+        }
+        playlistStore.updateTrackMetadata(track.id, cleanTitle, cleanArtist, cleanAlbum)
+        state = state.copy(
+            localTracks = patch(state.localTracks),
+            playlistTracks = patch(state.playlistTracks),
+            activeQueueTracks = patchedQueue,
+            syncedLikedTracks = patch(state.syncedLikedTracks),
+            activeTrackOverride = state.activeTrackOverride?.let { cur ->
+                if (cur.id == track.id) cur.copy(title = cleanTitle, artist = cleanArtist, album = cleanAlbum) else cur
+            },
+        )
+        editingMetadataTrack = null
+        transientNotice = t("Saved metadata for %s", cleanTitle)
+    }
+
+    val contextMenuActions = AuraTrackContextActions(
+        onAddToQueue = ::appendTrackToQueue,
+        onToggleFavorite = { tr -> toggleLikeById(tr.id) },
+        playlists = userPlaylists,
+        onAddToPlaylist = { plId, tr ->
+            playlistStore.addTrack(plId, tr)
+            scope.launch { auraCore.syncPlaylistItem(plId, tr, isDelete = false) }
+            val plName = userPlaylists.firstOrNull { it.id == plId }?.name ?: t("Playlists")
+            transientNotice = t("Added %s to %s", tr.title, plName)
+        },
+        onCreatePlaylistAndAdd = { name, tr ->
+            playlistStore.createPlaylist(name)?.let { created ->
+                playlistStore.addTrack(created.id, tr)
+                scope.launch {
+                    auraCore.syncPlaylist(created, isDelete = false)
+                    auraCore.syncPlaylistItem(created.id, tr, isDelete = false)
+                }
+                transientNotice = t("Added %s to %s", tr.title, created.name)
+            }
+        },
+        onViewArtist = { artistName -> openArtistShowcase(artistName) },
+        isArtistFollowed = { artistName ->
+            val primary = artistName.substringBefore(",").trim()
+            followedArtists.any { it.name.equals(primary, ignoreCase = true) || it.name.equals(artistName.trim(), ignoreCase = true) }
+        },
+        onToggleFollowArtist = { artistName, coverUrl ->
+            val primary = artistName.substringBefore(",").trim().ifBlank { artistName.trim() }
+            val artist = FollowedArtist(primary, coverUrl)
+            val nowFollowing = userProfileStore.toggleFollowArtist(artist)
+            scope.launch { auraCore.syncFollow(artist, nowFollowing) }
+            transientNotice = if (nowFollowing) "${t("Following")} $primary" else "${t("Unfollowed")} $primary"
+        },
+        onEditLocalMetadata = { tr -> editingMetadataTrack = tr },
+    )
+
     AuraAmpDesktopTheme {
+        CompositionLocalProvider(LocalAuraTrackContextActions provides contextMenuActions) {
         AuraScaffold(
             state = effectiveState,
             searchQuery = searchQuery,
@@ -1823,7 +2065,13 @@ fun AuraAmpApp(
             onSelectScreensaverIdle = { minutes ->
                 userProfileStore.updateActiveProfile(screensaverIdleMinutes = minutes)
                 broadcastProfileBundle()
-                transientNotice = if (minutes == 0) "Automatisk skjermsparer: Av" else "Skjermsparer etter $minutes min inaktivitet"
+                transientNotice = if (minutes == 0) t("Screensaver: Manual") else t("Screensaver after %s min", minutes)
+            },
+            onSelectScreensaverMode = { modeId ->
+                userProfileStore.updateActiveProfile(screensaverMode = modeId)
+            },
+            onSelectScreensaverWallpaper = { wallpaperId ->
+                userProfileStore.updateActiveProfile(selectedScreensaverId = wallpaperId)
             },
             onSelectAlbum = ::openAlbumContext,
             onSelectRail = { section ->
@@ -1990,57 +2238,18 @@ fun AuraAmpApp(
             onDismissScreensaver = {
                 state = state.copy(isScreensaverActive = false)
             },
-            onToggleLike = { trackId ->
-                var toggledTrack: TrackItem? = null
-                fun toggleList(list: List<TrackItem>): List<TrackItem> = list.map { t ->
-                    if (t.id == trackId) {
-                        val liked = !t.isLiked
-                        t.copy(isLiked = liked, likesCount = (t.likesCount + if (liked) 1 else -1).coerceAtLeast(0))
-                            .also { toggledTrack = it }
-                    } else {
-                        t
-                    }
-                }
-                val updatedActiveOverride = state.activeTrackOverride?.let { cur ->
-                    if (cur.id == trackId) {
-                        val liked = !cur.isLiked
-                        cur.copy(isLiked = liked, likesCount = (cur.likesCount + if (liked) 1 else -1).coerceAtLeast(0))
-                            .also { toggledTrack = it }
-                    } else cur
-                }
-                val updatedQueue = toggleList(state.activeQueueTracks)
-                val updatedSyncedLikes = toggledTrack?.let { toggled ->
-                    if (toggled.isLiked) {
-                        (listOf(toggled) + state.syncedLikedTracks).distinctBy { it.id }
-                    } else {
-                        state.syncedLikedTracks.filterNot { it.id == trackId }
-                    }
-                } ?: state.syncedLikedTracks
-                state = state.copy(
-                    activeTrackOverride = updatedActiveOverride,
-                    activeQueueTracks = updatedQueue,
-                    syncedLikedTracks = updatedSyncedLikes,
-                    trendingTracks = toggleList(state.trendingTracks),
-                    popularTracks = toggleList(state.popularTracks),
-                    sessionTracks = toggleList(state.sessionTracks),
-                    playlistTracks = toggleList(state.playlistTracks),
-                    chartsTracks = toggleList(state.chartsTracks),
-                    openAlbumTracks = toggleList(state.openAlbumTracks),
-                    libraryTracks = toggleList(state.libraryTracks),
-                    localTracks = toggleList(state.localTracks),
-                    newRelease = if (state.newRelease.id == trackId) {
-                        state.newRelease.copy(isLiked = !state.newRelease.isLiked).also { toggledTrack = it }
-                    } else {
-                        state.newRelease
-                    },
-                )
-                toggledTrack?.let { tr ->
-                    scope.launch { auraCore.syncLike(tr, tr.isLiked) }
-                }
-            },
+            onToggleLike = { trackId -> toggleLikeById(trackId) },
             onTogglePlay = {
                 if (isRemoteCasting) {
                     auraPlay.togglePlay()
+                } else if (isSonosActive && selectedSonosId != null) {
+                    if (engine.status.value == PlaybackStatus.PLAYING) {
+                        auraPlay.pauseSonos(selectedSonosId!!)
+                        engine.pause()
+                    } else {
+                        auraPlay.resumeSonos(selectedSonosId!!)
+                        engine.play()
+                    }
                 } else if (engine.currentTrack.value == null || engine.status.value == PlaybackStatus.IDLE) {
                     playTrackInContext(effectiveState.currentTrack)
                 } else {
@@ -2097,6 +2306,10 @@ fun AuraAmpApp(
             onSelectOutput = { deviceId ->
                 val chosen = mergedOutputs.firstOrNull { it.id == deviceId }
                 if (chosen != null && chosen.isRemoteAuraPlay) {
+                    if (selectedSonosId != null) {
+                        auraPlay.stopSonos(selectedSonosId!!)
+                        selectedSonosId = null
+                    }
                     val queue = activeTrackList(effectiveState)
                     val idx = queue.indexOfFirst { it.id == effectiveState.currentTrackId }.coerceAtLeast(0)
                     val posMs = effectivePosMs
@@ -2104,7 +2317,25 @@ fun AuraAmpApp(
                     auraPlay.connectPaired(chosen.deviceId) {
                         auraPlay.handoffQueue(queue, startIndex = idx, positionMs = posMs)
                     }
+                } else if (chosen != null && chosen.isSonos) {
+                    if (isRemoteCasting) auraPlay.disconnectRemote(pauseRemote = true)
+                    selectedSonosId = chosen.id
+                    engine.setMute(true)
+                    val tr = effectiveState.currentTrack
+                    val curTrack = activeTrackList(effectiveState).firstOrNull { it.id == effectiveState.currentTrackId } ?: tr
+                    val streamToPlay = if (curTrack.streamUrl.startsWith("http") && !curTrack.streamUrl.startsWith("http://127.0.0.1:")) {
+                        curTrack.streamUrl
+                    } else {
+                        "stream.mp3"
+                    }
+                    auraPlay.playTrackOnSonos(chosen.id, curTrack, streamToPlay)
+                    state = state.copy(outputDevices = state.outputDevices.map { it.copy(active = false) })
                 } else {
+                    if (selectedSonosId != null) {
+                        auraPlay.stopSonos(selectedSonosId!!)
+                        selectedSonosId = null
+                        engine.setMute(false)
+                    }
                     if (isRemoteCasting) auraPlay.disconnectRemote(pauseRemote = true)
                     state = state.copy(outputDevices = state.outputDevices.map { it.copy(active = it.id == deviceId) })
                 }
@@ -2123,6 +2354,17 @@ fun AuraAmpApp(
                         "Fant ${found.size} AuraCore-server(e)."
                     }
                     isBusyCore = false
+                }
+            },
+            onActivateAuraGuard = { offer ->
+                scope.launch {
+                    isBusyCore = true
+                    try {
+                        coreFeedback = if (auraCore.activateAuraGuard(offer)) {
+                            auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary)
+                            "AuraGuard er aktivert."
+                        } else "AuraGuard kunne ikke aktiveres."
+                    } finally { isBusyCore = false }
                 }
             },
             onPairCore = { baseUrl, code ->
@@ -2148,23 +2390,88 @@ fun AuraAmpApp(
             onSyncCore = {
                 scope.launch {
                     isBusyCore = true
-                    coreFeedback = "Synkroniserer profil, ARL & bibliotek…"
-                    auraCore.loadLibrary().onSuccess { lib ->
-                        applyAuraCoreLibrary(lib)
+                    coreFeedback = no.aura.amp.desktop.i18n.t("Syncing…")
+                    if (auraCoreInfo.connected) {
+                        auraCore.loadLibrary().onSuccess { lib ->
+                            applyAuraCoreLibrary(lib)
+                        }
                         syncBundleWithAuraCore()
-                        auraPlay.syncSnapshotsWithAllPeers()
-                        coreFeedback = "Oppdatert: ${lib.tracks.size} spor, ${lib.albums.size} album."
-                    }.onFailure { err ->
-                        coreFeedback = "Synkronisering feilet: ${err.message}"
                     }
+                    auraPlay.syncSnapshotsWithAllPeers()
+                    coreFeedback = no.aura.amp.desktop.i18n.t("Synced with AuraCore and paired devices.")
                     isBusyCore = false
                 }
             },
             onUnpairCore = {
                 scope.launch {
                     auraCore.unpair()
-                    coreFeedback = "Koblet fra AuraCore."
+                    coreFeedback = no.aura.amp.desktop.i18n.t("Not paired")
                 }
+            },
+            isAdmin = activeProfile.id == "main" || activeProfile.id == "p_admin",
+            onCreateSystemBackup = {
+                scope.launch {
+                    isBusyCore = true
+                    coreFeedback = no.aura.amp.desktop.i18n.t("Creating backup…")
+                    val snap = buildCurrentSnapshot(updatedAt = currentTimeMillis())
+                    auraCore.createSystemBackup(snap).onSuccess {
+                        coreFeedback = no.aura.amp.desktop.i18n.t("System backup saved.")
+                    }.onFailure { err ->
+                        coreFeedback = err.message ?: "Backup failed."
+                    }
+                    isBusyCore = false
+                }
+            },
+            localHandoffApps = localHandoffApps,
+            pairedAuraPlayDevices = pairedAuraPlay,
+            onRefreshTransferSources = {
+                scope.launch {
+                    localHandoffApps = runCatching { auraPlay.discoverLocalHandoffApps() }.getOrDefault(emptyList())
+                    auraPlay.scan()
+                    discoveredCoreServers = auraCore.discoverServers()
+                }
+            },
+            onTransferFromApp = { packageId ->
+                scope.launch {
+                    isBusyCore = true
+                    auraPlay.importFromLocalApp(packageId).onSuccess { snap ->
+                        lastBundleUpdatedAt = 0L
+                        applyIncomingSnapshot(snap)
+                        coreFeedback = no.aura.amp.desktop.i18n.t("Transfer complete!")
+                        transientNotice = no.aura.amp.desktop.i18n.t("Transfer complete!")
+                    }.onFailure { err ->
+                        coreFeedback = err.message ?: "Transfer failed."
+                    }
+                    isBusyCore = false
+                }
+            },
+            onTransferFromDevice = { peer ->
+                scope.launch {
+                    isBusyCore = true
+                    auraPlay.connectPaired(peer.deviceId) {
+                        auraPlay.syncSnapshotsWithAllPeers()
+                    }
+                    coreFeedback = no.aura.amp.desktop.i18n.t("Transfer complete!")
+                    isBusyCore = false
+                }
+            },
+            onTransferFromCore = {
+                scope.launch {
+                    isBusyCore = true
+                    lastBundleUpdatedAt = 0L
+                    auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary)
+                    syncBundleWithAuraCore()
+                    coreFeedback = no.aura.amp.desktop.i18n.t("Transfer complete!")
+                    isBusyCore = false
+                }
+            },
+            onForgetPairedDevice = { deviceId ->
+                auraPlay.forgetDevice(deviceId)
+            },
+            onSelectLanguage = { lang ->
+                no.aura.amp.desktop.i18n.AuraAmpI18n.language = lang
+                userProfileStore.setAppLanguage(lang.code)
+                broadcastProfileBundle()
             },
             onSaveDeezerArl = { arl ->
                 scope.launch {
@@ -2294,7 +2601,75 @@ fun AuraAmpApp(
             },
             screensaverWallpaperContent = screensaverWallpaperContent,
             forceTvRailExpanded = forceTvRailExpanded,
+            onRegisterBackHandler = onRegisterBackHandler,
             modifier = modifier,
         )
+
+        if (!onboardingCompleted && !auraCoreInfo.connected) {
+            no.aura.amp.desktop.ui.components.AuraAmpOnboardingOverlay(
+                isTvMode = state.isTvMode,
+                discoveredCoreServers = discoveredCoreServers,
+                localHandoffApps = localHandoffApps,
+                nearbyDevices = discoveredAuraPlay + pairedAuraPlay,
+                isBusy = isBusyCore,
+                feedback = coreFeedback,
+                onSelectLanguage = { lang ->
+                    no.aura.amp.desktop.i18n.AuraAmpI18n.language = lang
+                    userProfileStore.setAppLanguage(lang.code)
+                },
+                onScanSources = {
+                    scope.launch {
+                        localHandoffApps = runCatching { auraPlay.discoverLocalHandoffApps() }.getOrDefault(emptyList())
+                        auraPlay.scan()
+                        discoveredCoreServers = auraCore.discoverServers()
+                    }
+                },
+                onPairAuraCore = { baseUrl, code ->
+                    scope.launch {
+                        isBusyCore = true
+                        auraCore.claimCode(baseUrl, code).onSuccess {
+                            auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary)
+                            syncBundleWithAuraCore()
+                            userProfileStore.setOnboardingCompleted(true)
+                        }.onFailure { err ->
+                            coreFeedback = err.message ?: "Pairing failed."
+                        }
+                        isBusyCore = false
+                    }
+                },
+                onTransferFromApp = { packageId ->
+                    scope.launch {
+                        isBusyCore = true
+                        auraPlay.importFromLocalApp(packageId).onSuccess { snap ->
+                            lastBundleUpdatedAt = 0L
+                            applyIncomingSnapshot(snap)
+                            userProfileStore.setOnboardingCompleted(true)
+                        }.onFailure { err ->
+                            coreFeedback = err.message ?: "Transfer failed."
+                        }
+                        isBusyCore = false
+                    }
+                },
+                onTransferFromDevice = { dev, pin ->
+                    auraPlay.pairDevice(dev, pin) {
+                        auraPlay.syncSnapshotsWithAllPeers()
+                        userProfileStore.setOnboardingCompleted(true)
+                    }
+                },
+                onStartFresh = { name ->
+                    userProfileStore.updateActiveProfile(name = name)
+                    userProfileStore.setOnboardingCompleted(true)
+                },
+            )
+        }
+
+        editingMetadataTrack?.let { targetTrack ->
+            LocalMetadataEditorDialog(
+                track = targetTrack,
+                onSave = { title, artist, album -> applyEditedLocalMetadata(targetTrack, title, artist, album) },
+                onDismiss = { editingMetadataTrack = null },
+            )
+        }
+        }
     }
 }

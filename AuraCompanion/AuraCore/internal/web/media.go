@@ -5,8 +5,10 @@ package web
 
 import (
 	"context"
+	"crypto/hmac"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -14,8 +16,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auraconnect"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/config"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/liveguard"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/media"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/signurl"
 )
@@ -32,6 +36,7 @@ type mediaWhoKey struct{}
 func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var who mediaWho
+		var mediaLease string
 		if dev, ok := s.devices.AuthenticateToken(auth.BearerToken(r)); ok && auth.BearerToken(r) != "" {
 			if !s.deviceTransportOK(w, r, dev) {
 				return
@@ -49,6 +54,36 @@ func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "unpaired", "detail": "Pair this device with AuraCore first."})
 			return
 		}
+		if liveguard.DeviceOnly(r.Context()) {
+			profiles := who.dev.GrantedSyncProfiles()
+			query := r.URL.Query()
+			profile := query.Get("profile")
+			if profile == "" && len(profiles) > 0 {
+				profile = auraconnect.CanonicalProfile(profiles[0])
+			}
+			if profile == "" || !auraconnect.AllowsProfile(profiles, profile) {
+				writeErr(w, http.StatusForbidden, "This device does not have access to that profile.")
+				return
+			}
+			// Force the same authorized profile into the catalog's age filter.
+			profile = auraconnect.CanonicalProfile(profile)
+			continuation := r.Header.Get("X-Aura-Media-Lease")
+			validContinuation := files && s.verifyMediaContinuation(continuation, r.URL.Path, who.dev.ID, profile)
+			if files && !s.verifyGuardedMedia(r.URL.Path, query, who.dev.ID, profile) && !validContinuation {
+				writeErr(w, http.StatusForbidden, "A signed AuraGuard library link is required.")
+				return
+			}
+			if files {
+				if !validContinuation {
+					continuation = s.mediaContinuation(r.URL.Path, who.dev.ID, profile, time.Now().Add(4*time.Hour).Unix())
+				}
+				mediaLease = continuation
+			}
+			query.Set("profile", profile)
+			r = r.Clone(r.Context())
+			r.URL.RawQuery = query.Encode()
+		}
+
 		if !s.store.Get().MediaManager.Enabled {
 			writeErr(w, http.StatusServiceUnavailable, "AuraMediaEngine is turned off.")
 			return
@@ -56,6 +91,9 @@ func (s *Server) mediaReader(h http.HandlerFunc, files bool) http.Handler {
 		if r.PathValue("kind") == "" && strings.Contains(r.URL.Path, "/stream/") && !who.admin && !who.dev.CanStream {
 			writeErr(w, http.StatusForbidden, "This device may not stream.")
 			return
+		}
+		if mediaLease != "" {
+			w.Header().Set("X-Aura-Media-Lease", mediaLease)
 		}
 		h(w, r.WithContext(context.WithValue(r.Context(), mediaWhoKey{}, who)))
 	})
@@ -66,11 +104,14 @@ func whoFrom(r *http.Request) mediaWho { w, _ := r.Context().Value(mediaWhoKey{}
 // ---- Views -------------------------------------------------------------------
 
 type mediaView struct {
-	s    *Server
-	ix   *media.Index
-	sign *signurl.Signer
-	who  mediaWho
-	cfg  config.MediaManager
+	s              *Server
+	ix             *media.Index
+	sign           *signurl.Signer
+	guardedProfile string
+	guardedSecret  string
+	guardedExpiry  int64
+	who            mediaWho
+	cfg            config.MediaManager
 	// The viewer: an app asks with ?profile=<id>; kids and teens get the age limits.
 	maxAge      int // -1: no limit
 	hideUnrated bool
@@ -87,6 +128,11 @@ func (s *Server) mediaView(r *http.Request) mediaView {
 	}
 	cfg := s.store.Get().MediaManager
 	v := mediaView{s: s, ix: s.media.Index(), sign: signurl.For(s.store, id), who: who, cfg: cfg, maxAge: -1}
+	if liveguard.DeviceOnly(r.Context()) {
+		v.guardedProfile = r.URL.Query().Get("profile")
+		v.guardedSecret = signurl.Secret(s.store)
+		v.guardedExpiry = time.Now().Add(time.Hour).Unix()
+	}
 	v.country = strings.ToUpper(strings.TrimSpace(cfg.Access.Country))
 	if v.country == "" {
 		v.country = media.CountryFromLocale(cfg.Language)
@@ -153,7 +199,25 @@ func (v mediaView) homeVideos() []*media.File {
 	return v.ix.Home
 }
 
+func (s *Server) verifyGuardedMedia(path string, query url.Values, device, profile string) bool {
+	expiry, err := strconv.ParseInt(query.Get("e"), 10, 64)
+	secret := s.store.Get().URLSecret
+	if err != nil || expiry < time.Now().Unix() || secret == "" {
+		return false
+	}
+	expected := signurl.New(secret, device+"\x00"+profile, expiry).Sum("AuraGuard media v1 " + path)
+	return hmac.Equal([]byte(expected), []byte(query.Get("ag")))
+}
+
 func (v mediaView) url(p string) string {
+	if v.guardedProfile != "" {
+		if v.guardedSecret == "" {
+			return ""
+		}
+		signer := signurl.New(v.guardedSecret, v.who.dev.ID+"\x00"+v.guardedProfile, v.guardedExpiry)
+		query := url.Values{"profile": {v.guardedProfile}, "e": {strconv.FormatInt(v.guardedExpiry, 10)}, "ag": {signer.Sum("AuraGuard media v1 " + p)}}
+		return p + "?" + query.Encode()
+	}
 	if v.who.admin && v.who.dev.ID == "" {
 		return p // the admin page has its cookie
 	}
@@ -901,4 +965,25 @@ func (s *Server) mediaUndo(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, b)
+}
+
+// A continuation is private to a mutually authenticated device and one stream.
+// It permits fresh TLS connections without extending or exposing the catalog link.
+func (s *Server) mediaContinuation(path, device, profile string, expiry int64) string {
+	secret := s.store.Get().URLSecret
+	if secret == "" {
+		return ""
+	}
+	return strconv.FormatInt(expiry, 10) + "." + signurl.New(secret, device+"\x00"+profile, expiry).Sum("AuraGuard media continuation v1 "+path)
+}
+func (s *Server) verifyMediaContinuation(value, path, device, profile string) bool {
+	expires, _, ok := strings.Cut(value, ".")
+	if !ok || len(value) > 256 {
+		return false
+	}
+	expiry, err := strconv.ParseInt(expires, 10, 64)
+	if err != nil || expiry < time.Now().Unix() || s.store.Get().URLSecret == "" {
+		return false
+	}
+	return hmac.Equal([]byte(value), []byte(s.mediaContinuation(path, device, profile, expiry)))
 }

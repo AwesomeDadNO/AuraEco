@@ -279,7 +279,7 @@ fun PlaylistDetailScreen(
             Button(
                 onClick = {
                     if (playlistTracks.isNotEmpty()) {
-                        AudioPlayerManager.playQueue(playlistTracks, 0, context)
+                        AudioPlayerManager.playQueue(playlistTracks, 0, context, playlistTitle = displayPlaylist.name)
                         onTrackSelect(playlistTracks[0])
                     }
                 },
@@ -295,7 +295,7 @@ fun PlaylistDetailScreen(
             IconButton(onClick = {
                 if (playlistTracks.isNotEmpty()) {
                     val randIdx = playlistTracks.indices.random()
-                    AudioPlayerManager.playQueue(playlistTracks, randIdx, context)
+                    AudioPlayerManager.playQueue(playlistTracks, randIdx, context, playlistTitle = displayPlaylist.name)
                     onTrackSelect(playlistTracks[randIdx])
                 }
             }) {
@@ -330,7 +330,7 @@ fun PlaylistDetailScreen(
                     track = track,
                     playlistId = playlist.id,
                     onClick = {
-                        AudioPlayerManager.playQueue(playlistTracks, index, context)
+                        AudioPlayerManager.playQueue(playlistTracks, index, context, playlistTitle = displayPlaylist.name)
                         onTrackSelect(track)
                     }
                 )

@@ -30,13 +30,4 @@ class VideoControlsTest {
         assertEquals(false, defaultTrueBlackBars("sabrina"))
     }
 
-    @Test
-    fun videoControlsCanHideDuringBufferingButStayVisibleOnPauseOrEnd() {
-        kotlin.test.assertTrue(shouldAutoHideVideoControls(true, androidx.media3.common.Player.STATE_READY, false))
-        kotlin.test.assertTrue(shouldAutoHideVideoControls(true, androidx.media3.common.Player.STATE_BUFFERING, false))
-        kotlin.test.assertFalse(shouldAutoHideVideoControls(false, androidx.media3.common.Player.STATE_READY, false))
-        kotlin.test.assertFalse(shouldAutoHideVideoControls(true, androidx.media3.common.Player.STATE_ENDED, false))
-        kotlin.test.assertFalse(shouldAutoHideVideoControls(true, androidx.media3.common.Player.STATE_READY, true))
-        kotlin.test.assertFalse(shouldAutoHideVideoControls(true, androidx.media3.common.Player.STATE_READY, false, hasFrame = false))
-    }
 }

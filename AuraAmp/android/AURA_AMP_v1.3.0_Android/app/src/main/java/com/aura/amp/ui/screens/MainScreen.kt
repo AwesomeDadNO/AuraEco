@@ -114,6 +114,7 @@ fun MainScreen() {
     }
 
     var showFullPlayer by remember { mutableStateOf(false) }
+    var showOnboarding by remember { mutableStateOf(!UserPreferences.isOnboardingCompleted(context)) }
     var showWelcome by remember { mutableStateOf(UserPreferences.shouldShowWelcome(context)) }
     var dailyQuote by remember { mutableStateOf(UserPreferences.getDailyQuote(context)) }
     var showNotificationsSheet by remember { mutableStateOf(false) }
@@ -136,6 +137,7 @@ fun MainScreen() {
 
     // Initialize AudioPlayerManager with Application Context
     LaunchedEffect(Unit) {
+        com.aura.amp.i18n.I18n.language = UserPreferences.getAppLanguage(context)
         AudioPlayerManager.init(context)
         AuraConnectManager.init(context)
         PlaylistManager.init(context)
@@ -402,6 +404,12 @@ fun MainScreen() {
         }
         // One-tap pairing request from another device on this Wi-Fi (shown anywhere in the app).
         com.aura.amp.ui.components.AuraConnectIncomingPrompt()
+
+        if (showOnboarding) {
+            com.aura.amp.ui.components.MobileOnboardingOverlay(
+                onFinished = { showOnboarding = false }
+            )
+        }
 
         // Global Track Context Menu Bottom Sheet (animated draggable ModalBottomSheet)
         if (contextTrack != null) {

@@ -27,14 +27,26 @@ object AudioMetadataReader {
     }
 
     fun read(file: File, cacheDir: File = artworkCacheDir): AudioFileMetadata {
-        if (!file.isFile || file.length() < 16) return AudioFileMetadata()
-        return runCatching {
+        val override = LocalMetadataStore.get(file.absolutePath)
+        if (!file.isFile || file.length() < 16) {
+            return if (override != null) {
+                AudioFileMetadata(title = override.title, artist = override.artist, album = override.album)
+            } else AudioFileMetadata()
+        }
+        val parsed = runCatching {
             when (file.extension.lowercase()) {
                 "mp3" -> readMp3Id3(file, cacheDir)
                 "flac" -> readFlac(file, cacheDir)
                 else -> AudioFileMetadata()
             }
         }.getOrDefault(AudioFileMetadata())
+        return if (override != null) {
+            parsed.copy(
+                title = override.title.ifBlank { parsed.title },
+                artist = override.artist.ifBlank { parsed.artist },
+                album = override.album.ifBlank { parsed.album },
+            )
+        } else parsed
     }
 
     // ---- MP3 ID3v2.3 / ID3v2.4 + ID3v1 -------------------------------------------------------
@@ -327,4 +339,110 @@ object AudioMetadataReader {
             ((buf[offset + 1].toInt() and 0xFF) shl 8) or
             ((buf[offset + 2].toInt() and 0xFF) shl 16) or
             ((buf[offset + 3].toInt() and 0xFF) shl 24)
+}
+
+actual object LocalMetadataStore {
+    private val storeFile: File by lazy {
+        File(DesktopStorage.dataDir, "local-metadata-overrides.json")
+    }
+    private val cache = LinkedHashMap<String, EditableTrackMetadata>()
+    private var loaded = false
+
+    @Synchronized
+    private fun ensureLoaded() {
+        if (loaded) return
+        loaded = true
+        runCatching {
+            if (!storeFile.isFile) return
+            val root = org.json.JSONObject(storeFile.readText(StandardCharsets.UTF_8))
+            for (key in root.keys()) {
+                val obj = root.optJSONObject(key) ?: continue
+                cache[key] = EditableTrackMetadata(
+                    title = obj.optString("title"),
+                    artist = obj.optString("artist"),
+                    album = obj.optString("album"),
+                )
+            }
+        }
+    }
+
+    @Synchronized
+    actual fun get(localPath: String): EditableTrackMetadata? {
+        if (localPath.isBlank()) return null
+        ensureLoaded()
+        val norm = runCatching { File(localPath).canonicalPath }.getOrDefault(localPath)
+        return cache[norm] ?: cache[localPath]
+    }
+
+    @Synchronized
+    actual fun save(localPath: String, metadata: EditableTrackMetadata): Boolean {
+        if (localPath.isBlank()) return false
+        ensureLoaded()
+        val file = File(localPath)
+        val norm = runCatching { file.canonicalPath }.getOrDefault(localPath)
+        cache[norm] = metadata
+
+        // Persist JSON override index atomically
+        val savedJson = runCatching {
+            storeFile.parentFile?.mkdirs()
+            val root = org.json.JSONObject()
+            for ((k, v) in cache) {
+                root.put(
+                    k,
+                    org.json.JSONObject()
+                        .put("title", v.title)
+                        .put("artist", v.artist)
+                        .put("album", v.album),
+                )
+            }
+            val tmp = File(storeFile.parentFile, "${storeFile.name}.tmp")
+            tmp.writeText(root.toString(2), StandardCharsets.UTF_8)
+            tmp.renameTo(storeFile)
+            true
+        }.getOrDefault(false)
+
+        // Best-effort write-through to MP3 ID3v2.3 tags when file is writable
+        if (file.isFile && file.canWrite() && file.extension.equals("mp3", ignoreCase = true)) {
+            runCatching { writeMp3Id3v23(file, metadata) }
+        }
+        return savedJson
+    }
+
+    private fun writeMp3Id3v23(file: File, meta: EditableTrackMetadata) {
+        val raw = file.readBytes()
+        var audioOffset = 0
+        if (raw.size >= 10 && raw[0] == 'I'.code.toByte() && raw[1] == 'D'.code.toByte() && raw[2] == '3'.code.toByte()) {
+            val tagSize = ((raw[6].toInt() and 0x7F) shl 21) or
+                ((raw[7].toInt() and 0x7F) shl 14) or
+                ((raw[8].toInt() and 0x7F) shl 7) or
+                (raw[9].toInt() and 0x7F)
+            audioOffset = (10 + tagSize).coerceAtMost(raw.size)
+        }
+        fun textFrame(id: String, value: String): ByteArray {
+            if (value.isBlank()) return ByteArray(0)
+            val utf16 = byteArrayOf(0x01, 0xFF.toByte(), 0xFE.toByte()) + value.toByteArray(Charsets.UTF_16LE)
+            val s = utf16.size
+            val hdr = byteArrayOf(
+                id[0].code.toByte(), id[1].code.toByte(), id[2].code.toByte(), id[3].code.toByte(),
+                ((s ushr 24) and 0xFF).toByte(), ((s ushr 16) and 0xFF).toByte(),
+                ((s ushr 8) and 0xFF).toByte(), (s and 0xFF).toByte(),
+                0, 0,
+            )
+            return hdr + utf16
+        }
+        val frames = textFrame("TIT2", meta.title) + textFrame("TPE1", meta.artist) + textFrame("TALB", meta.album)
+        val ts = frames.size
+        val id3Header = byteArrayOf(
+            'I'.code.toByte(), 'D'.code.toByte(), '3'.code.toByte(), 3, 0, 0,
+            ((ts ushr 21) and 0x7F).toByte(), ((ts ushr 14) and 0x7F).toByte(),
+            ((ts ushr 7) and 0x7F).toByte(), (ts and 0x7F).toByte(),
+        )
+        val tmp = File(file.parentFile, ".${file.name}.id3tmp")
+        tmp.outputStream().use { out ->
+            out.write(id3Header)
+            out.write(frames)
+            out.write(raw, audioOffset, raw.size - audioOffset)
+        }
+        tmp.renameTo(file)
+    }
 }

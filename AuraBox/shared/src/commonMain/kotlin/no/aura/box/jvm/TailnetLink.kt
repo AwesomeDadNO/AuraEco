@@ -14,8 +14,17 @@ interface TailnetLink {
     val connectedAddress: String?
     /** An address (and with it a device key) is saved, connected or not. */
     val configured: Boolean
+    val requiresEnrollment: Boolean get() = !configured
+    val savedAddress: String? get() = connectedAddress
+    val connectionStatus: String get() = ""
     /** Where to send AuraCore calls for [base] while connected (AuraCore's tailnet or home address), else null. */
     fun route(base: String): String?
+    fun guardRoute(base: String, port: Int): String? = null
+    suspend fun setGuardPorts(ports: Set<Int>): Boolean = ports.isEmpty()
+    suspend fun pause() {}
+    suspend fun updateAddress(address: String): Boolean = false
+    /** Refresh transport after an underlying network change, retaining device identity. */
+    suspend fun networkChanged() {}
     suspend fun start()
     /**
      * Joins with AuraCore's tailnet [address] and a one-time device [authKey]; [homeBase] is AuraCore's home address.

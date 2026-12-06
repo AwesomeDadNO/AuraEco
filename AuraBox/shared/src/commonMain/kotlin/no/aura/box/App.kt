@@ -127,8 +127,10 @@ fun AuraBoxApp(
                 )
             }) {
             CompositionLocalProvider(LocalContentColor provides Color.White) {
-                SharedProfileGate(platform, onAppearanceChanged) { scoped, profile, switchProfile ->
-                    Shell(scoped, startPage, profile.name, switchProfile, homeRequest)
+                AuraBoxOnboardingGate(platform) {
+                    SharedProfileGate(platform, onAppearanceChanged) { scoped, profile, switchProfile ->
+                        Shell(scoped, startPage, profile.name, switchProfile, homeRequest)
+                    }
                 }
             }
         }
@@ -298,10 +300,10 @@ private fun Shell(platform: AuraPlatform, startPage: String?, profileName: Strin
                                     selectedGenre = homeGenre, categoryScroll = homeCategoryScroll,
                                     selectGenre = { homeGenre = it }, myServices = myServices,
                                     auraAmp = amp?.takeIf { showAmpWidget && ampAvailability.installed }, ampPlayback = ampAvailability.playback)
-                                Destination.Popular -> PopularPage(genres, library, ::open) { w, t -> genre = w to t }
+                                Destination.Popular -> PopularPage(genres, library, ::open)
                                 Destination.ComingSoon -> ComingSoonPage(genres, library, ::open)
-                                Destination.Movies -> MediaPage(MediaType.MOVIE, genres, library, ::open) { w, t -> genre = w to t }
-                                Destination.Shows -> MediaPage(MediaType.TV, genres, library, ::open) { w, t -> genre = w to t }
+                                Destination.Movies -> MediaPage(MediaType.MOVIE, genres, library, ::open)
+                                Destination.Shows -> MediaPage(MediaType.TV, genres, library, ::open)
                                 Destination.Music -> Unit
                                 Destination.Anime -> GenreBrowse(WheelGenre(AnimeGenre, t("Anime")), listOf(MediaType.MOVIE, MediaType.TV), { navigate(Destination.Home) }, ::open)
                                 Destination.CoreMedia -> extensions?.CoreMediaPage()
@@ -445,64 +447,78 @@ internal fun TopBar(
     var categories by remember { mutableStateOf(false) }
     var profile by remember { mutableStateOf(false) }
     val rightGutter = if (compact) 7.dp else 12.dp
-    Row(Modifier.fillMaxWidth().height(if (compact) 56.dp else 64.dp), verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
-        Row(Modifier.weight(1f), verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
-            if (compact) Icon(painterResource(Res.drawable.aurabox_film_mark), "AuraBox", Modifier.size(34.dp), tint = Color.Unspecified)
-            Box {
-                Surface(onClick = { if (restrictedLabel != null) navigate(Destination.Home) else categories = true }, color = PanelColor, shape = RoundedCornerShape(14.dp)) {
-                    Row(Modifier.height(if (compact) 44.dp else 50.dp).padding(horizontal = if (compact) 10.dp else 16.dp),
-                        verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                        Text(restrictedLabel ?: if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label)
-                        if (restrictedLabel == null) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+    val controlHeight = if (compact) 40.dp else 44.dp
+    val controlShape = RoundedCornerShape(12.dp)
+    BoxWithConstraints(Modifier.fillMaxWidth().height(if (compact) 56.dp else 64.dp)) {
+        val heroFirstCardWidth = if (compact) maxWidth else (maxWidth * .83f).coerceAtMost((maxWidth - 156.dp).coerceAtLeast(240.dp))
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(if (compact) Modifier.weight(1f) else Modifier.width(heroFirstCardWidth),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
+                if (compact) Icon(painterResource(Res.drawable.aurabox_film_mark), "AuraBox", Modifier.size(34.dp), tint = Color.Unspecified)
+                Box {
+                    Surface(
+                        onClick = { if (restrictedLabel != null) navigate(Destination.Home) else categories = true },
+                        modifier = Modifier.height(controlHeight),
+                        color = PanelColor,
+                        shape = controlShape,
+                    ) {
+                        Row(Modifier.fillMaxHeight().padding(horizontal = if (compact) 10.dp else 16.dp),
+                            verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Text(restrictedLabel ?: if (page == Destination.Shows) Destination.Shows.label else Destination.Movies.label,
+                                fontSize = 14.sp, maxLines = 1, softWrap = false)
+                            if (restrictedLabel == null) Icon(Icons.Outlined.KeyboardArrowDown, null, Modifier.size(17.dp))
+                        }
+                    }
+                    DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
+                        listOf(Destination.Movies, Destination.Shows).forEach { destination ->
+                            DropdownMenuItem(text = { Text(destination.label) }, onClick = { categories = false; navigate(destination) })
+                        }
                     }
                 }
-                DropdownMenu(expanded = categories, onDismissRequest = { categories = false }) {
-                    listOf(Destination.Movies, Destination.Shows).forEach { destination ->
-                        DropdownMenuItem(text = { Text(destination.label) }, onClick = { categories = false; navigate(destination) })
+                Row(Modifier.weight(1f).height(controlHeight)
+                    .clip(controlShape).background(PanelColor)
+                    .padding(horizontal = if (compact) 9.dp else 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = Muted)
+                    Box(Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+                        if (query.isEmpty()) Text(placeholder, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        androidx.compose.foundation.text.BasicTextField(query, { onQuery(it.take(100)) }, Modifier.fillMaxWidth().then(if (searchFocus != null) Modifier.focusRequester(searchFocus) else Modifier), singleLine = true,
+                            textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
+                            cursorBrush = androidx.compose.ui.graphics.SolidColor(Orange))
                     }
+                    if (query.isNotEmpty()) Icon(Icons.Outlined.Close, t("Clear"), Modifier.size(18.dp).clip(CircleShape).clickable { onQuery("") }, tint = Muted)
                 }
             }
-            Row(Modifier.weight(1f, fill = false).widthIn(max = 580.dp).height(if (compact) 36.dp else 40.dp)
-                .clip(RoundedCornerShape(12.dp)).background(PanelColor)
-                .padding(horizontal = if (compact) 9.dp else 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Icon(Icons.Outlined.Search, null, Modifier.size(20.dp), tint = Muted)
-                Box(Modifier.weight(1f)) {
-                    if (query.isEmpty()) Text(placeholder, color = Muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    androidx.compose.foundation.text.BasicTextField(query, { onQuery(it.take(100)) }, Modifier.fillMaxWidth().then(if (searchFocus != null) Modifier.focusRequester(searchFocus) else Modifier), singleLine = true,
-                        textStyle = androidx.compose.ui.text.TextStyle(color = Color.White, fontSize = 14.sp),
-                        cursorBrush = androidx.compose.ui.graphics.SolidColor(Orange))
+            Row(Modifier.padding(start = rightGutter), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
+                if (onPersonalSettings != null) HeaderIcon(Icons.Outlined.Settings, t("Settings"), compact) { onPersonalSettings() }
+                if (onMore != null) HeaderIcon(Icons.Rounded.Menu, t("More"), compact) { onMore() }
+                if (restrictedLabel == null && !compact) {
+                    HeaderIcon(Icons.Outlined.Settings, t("Settings"), compact) { navigate(Destination.Settings) }
+                    ReleaseNotificationBell(platform, savedForAlerts, compact, onAlert = onAlert)
                 }
-                if (query.isNotEmpty()) Icon(Icons.Outlined.Close, t("Clear"), Modifier.size(18.dp).clip(CircleShape).clickable { onQuery("") }, tint = Muted)
-            }
-        }
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(rightGutter)) {
-            if (onPersonalSettings != null) HeaderIcon(Icons.Outlined.Settings, t("Settings"), compact) { onPersonalSettings() }
-            if (onMore != null) HeaderIcon(Icons.Rounded.Menu, t("More"), compact) { onMore() }
-            if (restrictedLabel == null && !compact) {
-                HeaderIcon(Icons.Outlined.Settings, t("Settings"), compact) { navigate(Destination.Settings) }
-                ReleaseNotificationBell(platform, savedForAlerts, compact, onAlert = onAlert)
-            }
-            Box {
-                val portrait = LocalProfilePortrait.current
-                ProfileAvatarButton(portrait.avatar, portrait.photo, t("Profile") + " · " + profileName,
-                    if (compact) 42.dp else 46.dp) { profile = true }
-                AuraHeaderMenu(profile, { profile = false }, 244) {
-                    Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        ProfilePhoto(portrait.avatar, portrait.photo, Modifier.size(38.dp))
-                        Text(profileName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Box {
+                    val portrait = LocalProfilePortrait.current
+                    ProfileAvatarButton(portrait.avatar, portrait.photo, t("Profile") + " · " + profileName,
+                        if (compact) 42.dp else 44.dp) { profile = true }
+                    AuraHeaderMenu(profile, { profile = false }, 244) {
+                        Row(Modifier.padding(horizontal = 12.dp, vertical = 10.dp), verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                            ProfilePhoto(portrait.avatar, portrait.photo, Modifier.size(38.dp))
+                            Text(profileName, color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        }
+                        HorizontalDivider(color = Color.White.copy(alpha = .10f), modifier = Modifier.padding(horizontal = 10.dp))
+                        LocalOpenProfileManager.current?.let { open ->
+                            AuraHeaderMenuItem({ profile = false; open() }, leading = {
+                                Icon(Icons.Outlined.Person, null, Modifier.size(20.dp), tint = Brand)
+                            }) { Text(t("My profile"), color = Color.White) }
+                        }
+                        AuraHeaderMenuItem({ profile = false; switchProfile() }, leading = {
+                            Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(20.dp), tint = Brand)
+                        }) { Text(t("Switch profile"), color = Color.White) }
                     }
-                    HorizontalDivider(color = Color.White.copy(alpha = .10f), modifier = Modifier.padding(horizontal = 10.dp))
-                    LocalOpenProfileManager.current?.let { open ->
-                        AuraHeaderMenuItem({ profile = false; open() }, leading = {
-                            Icon(Icons.Outlined.Person, null, Modifier.size(20.dp), tint = Brand)
-                        }) { Text(t("My profile"), color = Color.White) }
-                    }
-                    AuraHeaderMenuItem({ profile = false; switchProfile() }, leading = {
-                        Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(20.dp), tint = Brand)
-                    }) { Text(t("Switch profile"), color = Color.White) }
                 }
             }
         }

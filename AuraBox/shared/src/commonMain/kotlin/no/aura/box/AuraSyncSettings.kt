@@ -25,6 +25,7 @@ fun AuraSyncSettings(
     restore: (String, String) -> Boolean,
     removeLocal: (String) -> Unit = {},
     onRestored: () -> Unit = {},
+    syncNow: (suspend () -> Boolean)? = null,
     settings: () -> String,
     applySettings: (String) -> Boolean,
 ) {
@@ -72,46 +73,87 @@ fun AuraSyncSettings(
         (listOf(t("%s of %s profiles backed up to AuraCore.", count, rows.size)) + failures).joinToString("\n")
     }
 
-    var chooseBackup by remember { mutableStateOf(false) }
-    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(t("Resume videos, and share your watchlist and likes through AuraCore."))
-        TextButton(onClick = { extension.updateAuraAutoSync(!extension.auraAutoSync) }) {
-            Text(t(if (extension.auraAutoSync) "Automatic sync · On" else "Automatic sync · Off"))
+    val isAdmin = LocalProfileSettingsAccess.current
+    val jvmExt = extension as? no.aura.box.jvm.JvmExtensions
+    var localApps by remember { mutableStateOf<List<no.aura.connect.handoff.InstalledAuraApp>>(emptyList()) }
+    LaunchedEffect(jvmExt) {
+        if (jvmExt != null) {
+            localApps = runCatching { jvmExt.amp.node.handoff.discoverLocalApps() }.getOrDefault(emptyList())
         }
-        TextButton(enabled = server != null && !busy, onClick = { upload(localProfiles) }) {
-            Text(t("Back up all profiles"))
-        }
-        TextButton(enabled = server != null && !busy, onClick = { chooseBackup = true }) {
-            Text(t("Back up one profile"))
-        }
-        TextButton(enabled = server != null && !busy, onClick = {
+    }
+
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(t("One-time pairing for encrypted sync, casting, and remote control."))
+
+        // Manual Sync (all users): syncs profile state with AuraCore & paired devices
+        no.aura.box.ui.Pill(t(if (busy) "Syncing …" else "Sync now"), primary = true) {
+            if (busy) return@Pill
             run {
-                when (val result = extension.fetchAuraProfileBackup()) {
+                if (syncNow != null) {
+                    if (syncNow()) {
+                        onRestored()
+                        t("Profile synced.")
+                    } else t("AuraSync could not complete the operation.")
+                } else when (val result = extension.fetchAuraProfileBackup()) {
                     is AuraProfileBackupResult.Failed -> result.message
-                    is AuraProfileBackupResult.Loaded -> {
-                        options = result.profiles.takeIf { it.isNotEmpty() }
-                        if (options == null) t("No profiles found on AuraCore.") else ""
-                    }
+                    is AuraProfileBackupResult.Loaded -> result.status
                 }
             }
-        }) { Text(t("Restore profiles on this device")) }
-        TextButton(enabled = server != null && !busy, onClick = {
-            run { if (extension.writeAuraSettings(settings())) t("Settings backed up.") else t("Could not back up settings.") }
-        }) { Text(t("Back up settings")) }
-        TextButton(enabled = server != null && !busy, onClick = {
-            run {
-                val data = extension.readAuraSettings()
-                if (data != null && extension.auraSyncServer == server && applySettings(data)) t("Settings restored.")
-                else t("No compatible settings backup found.")
+        }
+
+        // Manual System Backup (Admin only): backs up all profiles + system settings to AuraCore
+        if (isAdmin) {
+            no.aura.box.ui.Pill(t("System Backup")) {
+                if (busy || server == null) return@Pill
+                run {
+                    var count = 0
+                    for (row in localProfiles) {
+                        val data = archive(row.id) ?: continue
+                        if (extension.backupAuraProfile(row, data) == null) count++
+                    }
+                    extension.writeAuraSettings(settings())
+                    t("System backup saved.") + " ($count/${localProfiles.size})"
+                }
             }
-        }) { Text(t("Restore settings on this device")) }
-        TextButton(enabled = server != null && !busy, onClick = {
-            run {
-                management = extension.managedAuraProfiles()
-                if (management == null) t("Profile management requires an updated AuraCore server.") else ""
-            }
-        }) { Text(t("Manage backups and profiles")) }
-        if (server == null) Text(t("Connect AuraCore in Settings first."))
+        }
+
+        // Transfer from… (for users who started fresh and want to import from AuraCore or another Aura app)
+        Text(t("Transfer from…"))
+        if (server != null) {
+            TextButton(enabled = !busy, onClick = {
+                run {
+                    val data = extension.readAuraSettings()
+                    if (data != null && extension.auraSyncServer == server) applySettings(data)
+                    when (val result = extension.fetchAuraProfileBackup()) {
+                        is AuraProfileBackupResult.Failed -> result.message
+                        is AuraProfileBackupResult.Loaded -> {
+                            options = result.profiles.takeIf { it.isNotEmpty() }
+                            if (options == null) t("Transfer complete!") else ""
+                        }
+                    }
+                }
+            }) { Text(t("Transfer from %s", "AuraCore")) }
+        }
+        localApps.forEach { app ->
+            TextButton(enabled = !busy, onClick = {
+                scope.launch {
+                    busy = true
+                    try {
+                        val snap = jvmExt?.amp?.node?.handoff?.importFromApp(app.packageId)?.getOrNull()
+                        if (snap != null) {
+                            jvmExt.amp.applyImportedHandoffSnapshot(snap)
+                            onRestored()
+                            message = t("Transfer complete!")
+                        } else {
+                            message = t("AuraSync could not complete the operation.")
+                        }
+                    } finally {
+                        busy = false
+                    }
+                }
+            }) { Text(t("Transfer from %s", app.displayName)) }
+        }
+        if (server == null && localApps.isEmpty()) Text(t("Connect AuraCore in Settings first."))
         if (busy) Text(t("Syncing …"))
         message?.takeIf { it.isNotBlank() }?.let { Text(it) }
     }
@@ -166,8 +208,6 @@ fun AuraSyncSettings(
                 }
             })
     }
-    if (chooseBackup) ProfileSyncChoice(t("Back up one profile"), localProfiles, null,
-        { chooseBackup = false }) { row -> chooseBackup = false; upload(listOf(row)) }
     options?.let { rows ->
         ProfileSyncChoice(t("Restore profiles"), rows, { options = null; confirm = rows }, { options = null }) {
             options = null

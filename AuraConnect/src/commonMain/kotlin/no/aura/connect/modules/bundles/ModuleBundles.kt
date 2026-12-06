@@ -10,6 +10,10 @@ data class AuraAmpBundle(
     val pinnedPlaylistId: String? = null,
     val likedTrackIds: List<String> = emptyList(),
     val followedArtistIds: List<String> = emptyList(),
+    val totalPlaybackMs: Long = 0L,
+    val weekPlaybackMs: Long = 0L,
+    val weekStartEpochDay: Long = 0L,
+    val tracksPlayed: Int = 0,
     val updatedAt: Long = 0L,
 ) {
     companion object {

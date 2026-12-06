@@ -9,17 +9,20 @@ val goBinary: String? = listOf("/opt/homebrew/bin/go", "/usr/local/go/bin/go", "
     ?: System.getenv("PATH").orEmpty().split(File.pathSeparator).map { File(it, "go") }.firstOrNull { it.canExecute() }?.path
 val goModule = rootProject.file("../AuraCompanion/AuraCore")
 val helperSource = rootProject.file("desktop/packaging/tailscale/main.go")
+val androidSupport = rootProject.file("desktop/packaging/tailscale/android_support.go")
 
 fun Project.goBuild(name: String, output: File, env: Map<String, String>) = tasks.register<Exec>(name) {
     group = "build"
     description = "Builds the built-in Tailscale helper for ${env["GOOS"]}/${env["GOARCH"]}"
     onlyIf { goBinary != null && goModule.isDirectory }
     inputs.file(helperSource)
+    if(env["GOOS"] in setOf("android","linux")) inputs.file(androidSupport)
     inputs.file(File(goModule, "go.sum"))
     outputs.file(output)
     workingDir = goModule
     environment(env + mapOf("CGO_ENABLED" to "0"))
-    commandLine(goBinary ?: "go", "build", "-mod=readonly", "-trimpath", "-ldflags=-s -w", "-o", output.absolutePath, helperSource.absolutePath)
+    val sources=listOf(helperSource.absolutePath)+if(env["GOOS"] in setOf("android","linux")) listOf(androidSupport.absolutePath) else emptyList()
+    commandLine(listOf(goBinary ?: "go", "build", "-mod=readonly", "-trimpath", "-ldflags=-s -w", "-o", output.absolutePath)+sources)
 }
 
 val jni = layout.buildDirectory.dir("tailscale-jni").get().asFile

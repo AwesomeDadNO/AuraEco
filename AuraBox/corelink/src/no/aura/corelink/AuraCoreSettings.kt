@@ -8,9 +8,11 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.Switch
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 
@@ -26,27 +28,39 @@ internal fun coreDiscovery(packet: String, host: String): CoreDiscovery? {
 }
 
 @Composable
-internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> List<CoreDiscovery>) {
+internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> List<CoreDiscovery>, scanQr: (suspend () -> String?)? = null, tailnetAddress: String? = null) {
     val scope = rememberCoroutineScope()
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
     var found by remember { mutableStateOf<List<CoreDiscovery>>(emptyList()) }
     var message by remember { mutableStateOf("") }
-    var fingerprint by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var replacing by remember { mutableStateOf(false) }
+    LaunchedEffect(client.musicSession,client.auraGuardEnabled) {
+        if (client.server!=null) {
+            if(client.canEnrollAuraGuard && client.auraGuardEnabled) client.ensureAuraGuard()
+            val status=client.connectionSecurity()
+            if(status is CoreResult.Error) message="Connection details: ${status.description}"
+        }
+    }
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         val server = client.server
+        if (message.isNotBlank()) Text(message)
         if (server != null && !replacing) {
             Text("Tilkoblet · ${server.name}")
-            Text(server.address)
+            Text("Connection: ${client.activeConnection ?: "Checking…"}")
+            Text("Local URL: ${client.localAddress ?: server.address}")
+            Text("Tailscale URL: ${tailnetAddress ?: client.tailnetAddress ?: "Not configured"}")
             Row {
                 TextButton(enabled = !busy, onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            message = when (val result = client.identity()) {
-                                is CoreResult.Ok -> {
+                            val guarded = client.usesGuardedHello
+                            message = when (val result = if (guarded) client.connectHello() else client.identity()) {
+                                is CoreResult.Ok -> if (guarded) {
+                                    "AuraGuard bekreftet tilkoblingen."
+                                } else {
                                     val profiles = client.profiles() as? CoreResult.Ok
                                     val count = (profiles?.data?.get("profiles") as? List<*>)?.size
                                     if (count == null) "AuraCore bekreftet tilkoblingen."
@@ -59,11 +73,71 @@ internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> Li
                 }) { Text("Sjekk tilkobling") }
                 TextButton(enabled = !busy, onClick = { replacing = true; address = server.address; message = "" }) { Text("Par på nytt") }
                 TextButton(enabled = !busy, onClick = {
-                    message = if (client.forget()) "Tilkoblingen er fjernet fra denne enheten." else "Kunne ikke fjerne tilkoblingen."
+                    busy = true
+                    scope.launch {
+                        try {
+                            val (localRemoved, serverRemoved) = client.disconnect()
+                            message = when {
+                                !localRemoved -> "Kunne ikke fjerne tilkoblingen."
+                                !serverRemoved -> "Tilkoblingen er fjernet her. AuraCore kunne ikke bekrefte tilbakekalling."
+                                else -> "Tilkoblingen er fjernet fra enheten og AuraCore."
+                            }
+                        } finally { busy = false }
+                    }
                 }) { Text("Glem tilkobling") }
             }
+            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text("AuraGuard")
+                Switch(checked=client.auraGuardEnabled,enabled=client.canEnrollAuraGuard && !busy && !client.auraGuardBusy,
+                    onCheckedChange={ enabled ->
+                        busy=true
+                        scope.launch {
+                            try {
+                                message=when(val result=client.setAuraGuardEnabled(enabled)) {
+                                    is CoreResult.Error -> result.description
+                                    is CoreResult.Ok -> if (enabled) "AuraGuard er aktiv." else "AuraGuard er slått av for denne tilkoblingen."
+                                }
+                            } finally {busy=false}
+                        }
+                    })
+            }
+            Text(when {
+                client.auraGuardBusy -> "Aktiverer AuraGuard automatisk …"
+                client.auraGuardError != null -> client.auraGuardError!!
+                client.auraGuardActive -> "Beskyttet med AuraGuard."
+                !client.auraGuardEnabled -> "AuraGuard er av. Tilkoblingen bruker fortsatt HTTPS eller Tailscale."
+                !client.canEnrollAuraGuard -> "AuraGuard er ikke tilgjengelig på denne enheten."
+                else -> "AuraGuard venter på aktivering."
+            })
         } else {
             Text("Opprett en sekssifret paringskode i AuraCore-panelet.")
+            if (scanQr != null) TextButton(enabled = !busy, onClick = {
+                busy = true
+                scope.launch {
+                    try {
+                        message = "Åpner QR-skanneren …"
+                        val raw = scanQr()
+                        if (raw == null) message = "Skanning avbrutt."
+                        if (raw != null) {
+                            val offer = parsePairingQr(raw, kotlin.time.Clock.System.now().toEpochMilliseconds())
+                            message = if (offer == null) "QR-koden er ugyldig eller utløpt. Lag en ny i AuraCore."
+                            else when (val result = client.pair(offer.address, offer.code, expectedFingerprint = offer.pin, replaceExisting = replacing)) {
+                                is CoreResult.Error -> result.description
+                                is CoreResult.Ok -> if (client.server?.id == offer.serverId) {
+                                    code = ""; replacing = false
+                                    "AuraCore er tilkoblet."
+                                } else {
+                                    client.disconnect()
+                                    "Serveridentiteten stemmer ikke med QR-koden."
+                                }
+                            }
+                        }
+                    } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+                    catch (_: QrCameraPermissionRequired) { message = "Tillat AuraBox å bruke kameraet for å skanne QR-koden." }
+                    catch (_: Exception) { message = "Kunne ikke åpne QR-skanneren. Prøv igjen." }
+                    finally { busy = false }
+                }
+            }) { Text("Skann AuraCore QR-kode") }
             TextButton(enabled = !busy, onClick = {
                 busy = true
                 scope.launch {
@@ -81,27 +155,20 @@ internal fun AuraCoreSettings(client: AuraCoreClient, discover: suspend () -> Li
             OutlinedTextField(code, { code = it.filter { c -> c in '0'..'9' }.take(6) }, enabled = !busy, singleLine = true,
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                 label = { Text("Sekssifret kode") })
-            if (client.supportsServerFingerprint) {
-                OutlinedTextField(fingerprint, { fingerprint = it.trim().take(44) }, Modifier.fillMaxWidth(),
-                    enabled = !busy, singleLine = true,
-                    label = { Text("AuraCores nøkkel") },
-                    supportingText = { Text("Kopier nøkkelen fra AuraCore-panelet for en lokal server med eget sertifikat.") })
-            }
             Row {
                 TextButton(enabled = !busy && address.isNotBlank() && code.length == 6, onClick = {
                     busy = true
                     scope.launch {
                         try {
-                            message = when (val result = client.pair(address, code, expectedFingerprint = fingerprint.takeIf { it.isNotEmpty() })) {
-                                is CoreResult.Ok -> { code = ""; fingerprint = ""; replacing = false; "AuraCore er tilkoblet." }
+                            message = when (val result = client.pair(address, code, expectedFingerprint = null, replaceExisting = replacing)) {
+                                is CoreResult.Ok -> { code = ""; replacing = false; "AuraCore er tilkoblet." }
                                 is CoreResult.Error -> result.description
                             }
                         } finally { busy = false }
                     }
                 }) { Text(if (busy) "Venter …" else "Par med AuraCore") }
-                if (replacing) TextButton(enabled = !busy, onClick = { replacing = false; code = ""; fingerprint = ""; message = "" }) { Text("Avbryt") }
+                if (replacing) TextButton(enabled = !busy, onClick = { replacing = false; code = ""; message = "" }) { Text("Avbryt") }
             }
         }
-        if (message.isNotBlank()) Text(message)
     }
 }

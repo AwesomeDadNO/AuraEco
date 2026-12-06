@@ -2,6 +2,9 @@ package no.aura.box.desktop
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import no.aura.box.AuraAmpAction
+import no.aura.box.AuraAmpUpcomingTrack
+import no.aura.box.auraAmpArtwork
 import no.aura.box.AuraAmpCompanion
 import no.aura.box.AuraAmpWidgetState
 import java.nio.file.Files
@@ -40,6 +43,21 @@ internal object DesktopAuraAmpCompanion : AuraAmpCompanion {
 
     override suspend fun widget(): AuraAmpWidgetState? = withContext(Dispatchers.IO) {
         readAuraAmpWidget(ampDataDir.resolve("companion"), System.currentTimeMillis())
+    }
+
+    override suspend fun control(action: AuraAmpAction): Boolean = withContext(Dispatchers.IO) {
+        runCatching {
+            val folder = ampDataDir.resolve("companion")
+            if (readAuraAmpWidget(folder, System.currentTimeMillis())?.canControl != true) return@withContext false
+            val requests = folder.resolve("transport")
+            if (!Files.isDirectory(requests, LinkOption.NOFOLLOW_LINKS)) return@withContext false
+            val pending = Files.createTempFile(requests, "pending-", ".tmp")
+            try {
+                Files.writeString(pending, action.command)
+                Files.move(pending, pending.resolveSibling(pending.fileName.toString().removeSuffix(".tmp") + ".request"))
+                true
+            } finally { Files.deleteIfExists(pending) }
+        }.getOrDefault(false)
     }
 
     override fun open(): Boolean {
@@ -109,15 +127,35 @@ internal fun readAuraAmpWidget(folder: Path, nowMillis: Long): AuraAmpWidgetStat
     val snapshot = folder.resolve("now-playing.properties")
     if (!Files.isDirectory(folder, LinkOption.NOFOLLOW_LINKS) ||
         !Files.isRegularFile(snapshot, LinkOption.NOFOLLOW_LINKS)) return null
-    val content = Files.newInputStream(snapshot, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(8193) }
-    if (content.size > 8192) return null
+    val content = Files.newInputStream(snapshot, LinkOption.NOFOLLOW_LINKS).use { it.readNBytes(24_577) }
+    if (content.size > 24_576) return null
     val fields = Properties().apply { content.inputStream().use(::load) }
-    if (fields.getProperty("version") != "1") return null
+    if (fields.getProperty("version") !in setOf("1", "2")) return null
     val publishedAt = fields.getProperty("publishedAtMs")?.toLongOrNull() ?: return null
     if (publishedAt <= 0 || publishedAt > nowMillis || nowMillis - publishedAt > 12_000) return null
     val title = fields.getProperty("title", "").take(240).filterNot(Char::isISOControl).trim()
     if (title.isBlank()) return null
     val artist = fields.getProperty("artist", "").take(240).filterNot(Char::isISOControl).trim()
     val playing = fields.getProperty("playing")?.toBooleanStrictOrNull() ?: return null
-    AuraAmpWidgetState(title, artist, playing)
+    val positionMs = fields.getProperty("positionMs")?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    val durationMs = fields.getProperty("durationMs")?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+    val playlistCount = fields.getProperty("playlistCount")?.toIntOrNull()?.coerceAtLeast(0) ?: 0
+    fun text(key: String) = fields.getProperty(key, "").take(240).filterNot(Char::isISOControl).trim()
+    val upcoming = (1..2).mapNotNull { index ->
+        val track = text("next$index.title").takeIf(String::isNotBlank) ?: return@mapNotNull null
+        val trackDur = fields.getProperty("next$index.durationMs")?.toLongOrNull()?.coerceAtLeast(0L) ?: 0L
+        AuraAmpUpcomingTrack(track, text("next$index.artist"), auraAmpArtwork(fields.getProperty("next$index.artwork")), trackDur)
+    }
+    AuraAmpWidgetState(
+        title = title,
+        artist = artist,
+        playing = playing,
+        artwork = auraAmpArtwork(fields.getProperty("artwork")),
+        canControl = fields.getProperty("transport") == "1",
+        upcoming = upcoming,
+        playlist = text("playlist").ifBlank { null },
+        positionMs = positionMs,
+        durationMs = durationMs,
+        playlistTrackCount = playlistCount,
+    )
 }.getOrNull()

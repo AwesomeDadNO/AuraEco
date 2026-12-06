@@ -33,6 +33,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.LyricsResult
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
@@ -85,7 +86,7 @@ fun LyricsScreen(
             verticalArrangement = Arrangement.Center,
         ) {
             Text(
-                text = "SANGTEKST",
+                text = t("Lyrics").uppercase(),
                 color = AuraColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -187,7 +188,7 @@ fun LyricsScreen(
                             modifier = Modifier.size(20.dp),
                         )
                         Text(
-                            text = "Henter sangtekst for «${track.title}»…",
+                            text = "${t("Fetching lyrics for")} «${track.title}»…",
                             color = AuraColors.TextSecondary,
                             fontSize = 16.sp,
                         )
@@ -197,13 +198,13 @@ fun LyricsScreen(
                 is LyricsResult.Unavailable -> {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(
-                            text = lyricsResult.reason,
+                            text = t(lyricsResult.reason),
                             color = AuraColors.TextPrimary.copy(alpha = 0.85f),
                             fontSize = 20.sp,
                             fontWeight = FontWeight.SemiBold,
                         )
                         Text(
-                            text = "Synkronisert tekst hentes automatisk fra LRCLIB når låten spilles av.",
+                            text = t("Synced lyrics are fetched automatically from LRCLIB when a song plays."),
                             color = AuraColors.TextSecondary,
                             fontSize = 13.5.sp,
                         )
@@ -213,7 +214,7 @@ fun LyricsScreen(
                 is LyricsResult.Found -> {
                     if (lyricsResult.instrumental) {
                         Text(
-                            text = "Instrumental låt",
+                            text = t("Instrumental track"),
                             color = AuraColors.Accent,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.Bold,

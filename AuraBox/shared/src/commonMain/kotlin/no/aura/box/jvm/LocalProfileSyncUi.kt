@@ -91,18 +91,13 @@ internal fun LocalProfileSyncSettings(amp: BoxConnections) {
         if (sync.enabled || devices.isNotEmpty()) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                 Text(t("Devices"), fontSize = 18.sp, fontWeight = FontWeight.SemiBold)
-                if (sync.enabled) Pill(t(if (showPairingTools) "Close pairing tools" else "Add device")) {
+                if (sync.enabled) Pill(t(if (showPairingTools) "Close" else "Pair Device")) {
                     showPairingTools = !showPairingTools
-                    if (showPairingTools) scope.launch { amp.start(showCode = false); amp.scanNearby() }
+                    if (showPairingTools) scope.launch { amp.start(showCode = true); amp.scanNearby() }
                     else amp.closePairing()
                 }
             }
             if (sync.enabled && showPairingTools) SyncPanel {
-                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Pill(t("Scan again")) { scope.launch { amp.start(showCode = false); amp.scanNearby() } }
-                    Pill(t("Show pairing code")) { scope.launch { amp.start(showCode = true) } }
-                    Pill(t("Enter address and code")) { manual = true }
-                }
                 amp.pairing?.let { session ->
                     val uri = runCatching { no.aura.compat.URI(session.qrData) }.getOrNull()
                     val values = uri?.rawQuery.orEmpty().split('&').associate { it.substringBefore('=') to it.substringAfter('=', "") }
@@ -110,15 +105,46 @@ internal fun LocalProfileSyncSettings(amp: BoxConnections) {
                     if (values["host"] != null && values["port"] != null) {
                         Text(t("Local address: %s", "${values["host"]}:${values["port"]}"), color = SyncMuted)
                     }
-                    amp.sas?.let { Text(t("Check code: %s", it)) }
-                    TextButton(onClick = amp::closePairing) { Text(t("Close pairing code")) }
+                }
+                if (amp.nearby.isNotEmpty()) {
+                    Text(t("Nearby devices"), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
                 }
                 amp.nearby.forEach { device ->
-                    TextButton(onClick = { amp.pairWith(device) }) { Text(t("Pair with %s", device.name)) }
+                    val isTarget = amp.requestedPairTarget?.deviceId == device.deviceId
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(device.name, fontWeight = FontWeight.SemiBold)
+                            Text("${device.endpoint.host}:${device.endpoint.port}", color = SyncMuted, fontSize = 12.sp)
+                        }
+                        Pill(t(if (isTarget) "Send code again" else "Connect"), primary = !isTarget) {
+                            code = ""
+                            amp.requestPairingOn(device)
+                        }
+                    }
+                    if (isTarget) {
+                        Column(Modifier.fillMaxWidth().padding(top = 6.dp, bottom = 6.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(t("Enter the 6-digit code shown on %s.", device.name), color = Color(0xFFFF7A26), fontSize = 13.sp)
+                            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                OutlinedTextField(
+                                    value = code,
+                                    onValueChange = { code = it.filter { digit -> digit in '0'..'9' }.take(6) },
+                                    label = { Text(t("Pairing code")) },
+                                    singleLine = true,
+                                    modifier = Modifier.weight(1f),
+                                )
+                                Pill(t(if (amp.pairingWith != null) "Pairing …" else "Link"), primary = true) {
+                                    if (code.length == 6 && amp.pairingWith == null) {
+                                        amp.pairWith(device, code)
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+                Pill(t("Enter address and code")) { manual = true }
                 amp.message?.let { Text(it, color = SyncMuted) }
             }
-            if (devices.isEmpty()) Text(t("No connected devices yet. Open AuraBox on the other device to add it."), color = SyncMuted)
+            if (devices.isEmpty()) Text(t("No paired devices yet."), color = SyncMuted)
             devices.forEach { device ->
                 val linked = sync.linkedProfiles(device.deviceId, rows)
                 val expanded = expandedDevice == device.deviceId
@@ -126,30 +152,21 @@ internal fun LocalProfileSyncSettings(amp: BoxConnections) {
                     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text(device.name, fontSize = 16.sp, fontWeight = FontWeight.SemiBold)
-                            Text(linked.joinToString(", ") { it.name }.ifBlank { t("No shared profiles") }, color = SyncMuted, fontSize = 13.sp)
+                            Text(linked.joinToString(", ") { it.name }.ifBlank { t("Paired") }, color = SyncMuted, fontSize = 13.sp)
                         }
-                        Pill(t(if (expanded) "Close" else "Manage")) { expandedDevice = if (expanded) null else device.deviceId }
-                    }
-                    if (expanded) {
-                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                            if (sync.enabled && !busy) Pill(t("Share a profile")) { selection = device.deviceId }
-                            if (sync.enabled && linked.any { it.id == "p_admin" }) {
-                                Pill(t("Share account connections")) { sharingConnections = true; shareSimkl = device.deviceId }
-                                if (sync.hasSimklConnection) {
-                                    TextButton(onClick = { sharingConnections = false; shareSimkl = device.deviceId }) { Text(t("Share SIMKL only")) }
-                                }
-                            }
-                        }
-                        linked.forEach { row ->
-                            if (sync.enabled && !busy) TextButton(onClick = {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Pill(t("Transfer")) {
                                 scope.launch {
                                     busy = true
-                                    try { amp.shareLocalProfile(device.deviceId, row.id) } finally { busy = false }
+                                    try {
+                                        val snap = amp.syncModule.pullSnapshot(device.deviceId)
+                                        if (snap != null) amp.syncModule.applySnapshotLocally(snap)
+                                        amp.pollLocalProfiles(manual = true)
+                                    } finally { busy = false }
                                 }
-                            }) { Text(t("Resend %s", row.name)) }
-                            TextButton(onClick = { disconnect = device.deviceId to row }) { Text(t("Stop syncing %s", row.name)) }
+                            }
+                            TextButton(onClick = { removeDevice = device.deviceId to device.name }) { Text(t("Remove")) }
                         }
-                        TextButton(onClick = { removeDevice = device.deviceId to device.name }) { Text(t("Remove device")) }
                     }
                 }
             }
@@ -187,13 +204,19 @@ internal fun LocalProfileSyncSettings(amp: BoxConnections) {
             dismissButton = { TextButton(onClick = { shareSimkl = null }) { Text(t("Cancel")) } })
     }
     if (manual) AlertDialog(onDismissRequest = { manual = false }, title = { Text(t("Pair over local network")) },
-        text = { Column {
-            Text(t("Open AuraSync on the other device and select Show pairing code."))
-            OutlinedTextField(address, { address = it.take(21) }, label = { Text(t("Local address and port")) }, singleLine = true)
+        text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(t("Enter the device IP (and optional :port), press Request code to show a code on that device, then enter the 6-digit code."))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                OutlinedTextField(address, { address = it.take(64) }, label = { Text(t("Local address and port")) }, singleLine = true, modifier = Modifier.weight(1f))
+                Pill(t("Request code")) {
+                    if (address.isNotBlank()) amp.requestPairingOnAddress(address.trim())
+                }
+            }
             OutlinedTextField(code, { code = it.filter { digit -> digit in '0'..'9' }.take(6) },
-                label = { Text(t("Pairing code")) }, singleLine = true)
+                label = { Text(t("Pairing code")) }, singleLine = true, modifier = Modifier.fillMaxWidth())
+            amp.message?.let { Text(it, color = SyncMuted, fontSize = 12.5.sp) }
         } },
-        confirmButton = { TextButton(enabled = code.length == 6 && ':' in address, onClick = {
+        confirmButton = { TextButton(enabled = code.length == 6 && address.isNotBlank(), onClick = {
             manual = false
             scope.launch { amp.start(showCode = false); amp.pairLocalAddress(address.trim(), code) }
         }) { Text(t("Pair")) } },

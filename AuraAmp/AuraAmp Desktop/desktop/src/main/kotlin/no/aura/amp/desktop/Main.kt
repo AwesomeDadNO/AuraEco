@@ -25,6 +25,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import no.aura.amp.desktop.core.AuraBoxNowPlayingPublisher
+import no.aura.amp.desktop.core.CompanionShelf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import no.aura.amp.desktop.core.DesktopAuraCoreRepository
 import no.aura.amp.desktop.core.DesktopAuraPlayGateway
 import no.aura.amp.desktop.core.DesktopCatalogGateway
@@ -45,7 +48,13 @@ fun main() = application {
 
     val audioEngine = remember { VlcAudioEngine() }
     val nowPlayingPublisher = remember { AuraBoxNowPlayingPublisher() }
-    val auraCore = remember { DesktopAuraCoreRepository() }
+    var companionShelf by remember { mutableStateOf(CompanionShelf()) }
+    val auraCore = remember {
+        val guard = no.aura.connect.guard.DesktopAuraGuardKeys(
+            no.aura.amp.desktop.core.DesktopStorage.dataDir, "amp",
+        ).endpoint()
+        DesktopAuraCoreRepository(guardEndpoint = guard, guardedHello = DesktopAuraGuardHello.configured())
+    }
     val auraPlay = remember { DesktopAuraPlayGateway() }
     val catalog = remember { DesktopCatalogGateway() }
     val mediaServers = remember { DesktopMediaServersGateway() }
@@ -102,19 +111,42 @@ fun main() = application {
             localStatus == PlaybackStatus.PLAYING || localStatus == PlaybackStatus.BUFFERING
         }
 
-        LaunchedEffect(nowTitle, nowArtist, nowPlaying) {
+        val nowArtwork = if (isRemote) remoteState?.coverUrl.orEmpty() else localTrack?.coverUrl.orEmpty()
+        val livePosState by androidx.compose.runtime.rememberUpdatedState(nowPositionMs)
+        val liveDurState by androidx.compose.runtime.rememberUpdatedState(nowDurationMs)
+        LaunchedEffect(nowTitle, nowArtist, nowPlaying, nowArtwork, companionShelf) {
             withContext(Dispatchers.IO) {
                 if (nowTitle.isBlank()) {
                     nowPlayingPublisher.clear()
                 } else {
                     while (true) {
-                        nowPlayingPublisher.publish(nowTitle, nowArtist, nowPlaying)
-                        delay(3_000)
+                        nowPlayingPublisher.publish(
+                            title = nowTitle,
+                            artist = nowArtist,
+                            playing = nowPlaying,
+                            artwork = nowArtwork,
+                            shelf = companionShelf,
+                            positionMs = livePosState,
+                            durationMs = liveDurState,
+                        )
+                        delay(1_000)
                     }
                 }
             }
         }
 
+        LaunchedEffect(isRemote) {
+            while (true) {
+                val command = withContext(Dispatchers.IO) { nowPlayingPublisher.takeTransport() }
+                when (command) {
+                    "play" -> if (isRemote) auraPlay.play() else audioEngine.play()
+                    "pause" -> if (isRemote) auraPlay.pause() else audioEngine.pause()
+                    "next" -> if (isRemote) auraPlay.next() else audioEngine.next()
+                    "previous" -> if (isRemote) auraPlay.previous() else audioEngine.previous()
+                }
+                delay(350)
+            }
+        }
         DesktopMediaKeys(
             title = nowTitle,
             artist = nowArtist,
@@ -131,6 +163,7 @@ fun main() = application {
         Box(modifier = Modifier.fillMaxSize()) {
             AuraAmpApp(
                 audioEngine = audioEngine,
+                onCompanionShelf = { companionShelf = it },
                 auraCore = auraCore,
                 auraPlay = auraPlay,
                 catalog = catalog,

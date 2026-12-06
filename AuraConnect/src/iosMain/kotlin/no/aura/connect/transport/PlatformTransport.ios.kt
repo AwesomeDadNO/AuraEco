@@ -21,9 +21,15 @@ class KtorIosNodeTransport : NodeTransport {
         pairingEngine: PairingEngine,
         resolvePeerKey: (peerId: String) -> String?,
         onChannelAccepted: suspend (EncryptedChannel) -> Unit,
+        onPairingRequested: (PairingPromptRequest, String?) -> PairingPromptResponse,
     ) {
         // iOS client nodes connect outbound to AuraCore or paired LAN/Tailscale peers.
     }
+
+    override suspend fun pairPrompt(
+        endpoint: NodeEndpoint,
+        request: PairingPromptRequest,
+    ): Result<PairingPromptResponse> = ktorPairPrompt(httpClient, endpoint, request)
 
     override suspend fun pairInit(
         endpoint: NodeEndpoint,

@@ -1,0 +1,10 @@
+// Merge this tagOwners fragment into the existing policy; preserve existing grants and SSH rules.
+{
+  "tagOwners": {
+    "tag:auracore": ["autogroup:admin"],
+    "tag:aurabox": ["autogroup:admin"],
+    "tag:auraamp": ["autogroup:admin"],
+    "tag:aurahome": ["autogroup:admin"],
+    "tag:auraremote": ["autogroup:admin"]
+  }
+}

@@ -6,18 +6,18 @@ import no.aura.amp.desktop.core.MusicVideoItem
 import no.aura.amp.desktop.core.TrendingArtistItem
 
 enum class RailSection(val label: String) {
-    HOME("Hjem"),
-    BROWSE("Utforsk"),
-    SEARCH("Søk"),
-    FOLLOWING("Følger"),
-    NOTIFICATIONS("Varsler"),
+    HOME("Home"),
+    BROWSE("Browse"),
+    SEARCH("Search"),
+    FOLLOWING("Following"),
+    NOTIFICATIONS("Notifications"),
     LIBRARY("Artist"),
-    PLAYLISTS("Spillelister"),
-    MUSIC_VIDEOS("Musikkvideoer"),
-    LYRICS("Sangtekst"),
+    PLAYLISTS("Playlists"),
+    MUSIC_VIDEOS("Music Videos"),
+    LYRICS("Lyrics"),
     AUDIO("Settings"),
-    PROFILE("Profil"),
-    ABOUT("Om AuraAmp"),
+    PROFILE("Profile"),
+    ABOUT("About AuraAmp"),
 }
 
 enum class ContextKind {
@@ -124,6 +124,7 @@ data class OutputDevice(
     val active: Boolean = false,
     val isRemoteAuraPlay: Boolean = false,
     val isLocalAudio: Boolean = false,
+    val isSonos: Boolean = false,
     val isPaired: Boolean = false,
     val deviceId: String = "",
     val host: String = "",
@@ -164,9 +165,9 @@ data class AuraDesktopState(
     val openAlbumArtist: String = "",
     val openAlbumTracks: List<TrackItem> = emptyList(),
     val sessionTitle: String = "RemotePlay",
-    val sessionHost: String = "LYTTESESJON • AuraPlay v2",
-    val sessionDescription: String = "Synkronisert tapsfri lytting mot AuraBox TV & Sonos – i perfekt takt mellom stue og skrivebord.",
-    val sessionStatus: String = "AURAPLAY v2 • KLAR",
+    val sessionHost: String = "LISTENING SESSION • AuraPlay v2",
+    val sessionDescription: String = "Synchronized lossless listening across AuraBox TV & speakers — seamlessly in sync between living room and desktop.",
+    val sessionStatus: String = "AURAPLAY v2 • READY",
     val sessionJoined: Boolean = false,
     val sessionListeners: List<ListenerAvatar> = DemoCatalog.listeners,
     val sessionTracks: List<TrackItem> = DemoCatalog.sessionTracks,
@@ -189,7 +190,7 @@ data class AuraDesktopState(
     val highlightAboutQualityInfo: Boolean = false,
     val homeRightPane: HomeRightPane = HomeRightPane.OVERVIEW,
     val pinnedFavoritesId: String = "sys_liked",
-    val pinnedFavoritesTitle: String = "Mine favoritter",
+    val pinnedFavoritesTitle: String = "My Favorites",
     val selectedPlaylistId: String = "sys_library",
     val activeSourceTitle: String = "AuraMusic Library",
     val activeSourceContextId: String = "playlist_gold",
@@ -286,7 +287,7 @@ object DemoCatalog {
             id = "home_trending",
             kind = ContextKind.HOME,
             eyebrow = "TRENDING",
-            title = "DEEZER • HJEM",
+            title = "DEEZER • HOME",
             hasLiveEqualizer = true,
         ),
         ContextCardModel(
@@ -304,28 +305,28 @@ object DemoCatalog {
         ContextCardModel(
             id = "queue_now",
             kind = ContextKind.QUEUE,
-            eyebrow = "NESTE I KØEN",
-            title = "Avspillingskø",
+            eyebrow = "UP NEXT",
+            title = "Playback Queue",
         ),
         ContextCardModel(
             id = "session_remote",
             kind = ContextKind.SESSION,
-            eyebrow = "LYTTESESJON",
+            eyebrow = "LISTENING SESSION",
             title = "RemotePlay",
             hasBroadcastIcon = true,
         ),
         ContextCardModel(
             id = "charts_itunes",
             kind = ContextKind.CHARTS,
-            eyebrow = "TOPPLISTE",
-            title = "ITUNES NORGE",
+            eyebrow = "TOP CHARTS",
+            title = "ITUNES TOP CHARTS",
         ),
         ContextCardModel(
             id = "server_auracore",
             kind = ContextKind.SERVER,
-            eyebrow = "SERVER • ENHET",
-            title = "AuraCore • Kilder",
-            subtitle = "Lokal lydmotor",
+            eyebrow = "SERVER • DEVICE",
+            title = "AuraCore • Sources",
+            subtitle = "Local audio engine",
         ),
     )
 
@@ -423,15 +424,14 @@ object DemoCatalog {
     )
 
     val listeners = listOf(
-        ListenerAvatar("ST", "Stue-TV", Color(0xFFFF7A00)),
+        ListenerAvatar("TV", "Living Room TV", Color(0xFFFF7A00)),
         ListenerAvatar("SB", "Sonos Beam", Color(0xFF1F7A68)),
         ListenerAvatar("MB", "MacBook Pro", Color(0xFF5D6D7E)),
         ListenerAvatar("PH", "Galaxy S", Color(0xFFC05621)),
     )
 
     val outputs = listOf(
-        OutputDevice("local_desktop", "Denne Mac-en", "CoreAudio • Lokal", "Bit-perfekt FLAC / MP3 / WAV", active = true, isLocalAudio = true),
-        OutputDevice("sonos_beam", "Sonos Beam", "AuraPlay • Wi-Fi", "FLAC 24-bit • 48 kHz", active = false),
-        OutputDevice("usb_dac", "USB-DAC • CoreAudio", "Eksklusiv utgang", "Bit-perfect 24-bit • 192 kHz", active = false, isLocalAudio = true),
+        OutputDevice("local_desktop", "This Computer", "Local Audio", "Bit-perfect FLAC / MP3 / WAV", active = true, isLocalAudio = true),
+        OutputDevice("usb_dac", "USB-DAC", "Exclusive Output", "Bit-perfect 24-bit • 192 kHz", active = false, isLocalAudio = true),
     )
 }

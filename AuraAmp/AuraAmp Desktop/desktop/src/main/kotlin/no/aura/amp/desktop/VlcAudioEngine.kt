@@ -15,6 +15,8 @@ import kotlinx.coroutines.launch
 import no.aura.amp.desktop.audio.AudioEngine
 import no.aura.amp.desktop.audio.AudioFormatInfo
 import no.aura.amp.desktop.audio.PlaybackStatus
+import no.aura.amp.desktop.core.SonosLanBridge
+import no.aura.amp.desktop.core.SonosSpeaker
 import no.aura.amp.desktop.model.RepeatMode
 import no.aura.amp.desktop.model.TrackItem
 import uk.co.caprica.vlcj.binding.support.runtime.RuntimeUtil
@@ -360,6 +362,24 @@ class VlcAudioEngine(
         loadedSource = source
         loadedTrackId = track.id
         _status.value = PlaybackStatus.BUFFERING
+
+        // Update SonosLanBridge audio supplier with active track
+        runCatching {
+            if (track.localPath.isNotBlank()) {
+                val f = File(track.localPath)
+                if (f.isFile) {
+                    val cType = if (track.localPath.endsWith(".flac", ignoreCase = true)) "audio/flac" else "audio/mpeg"
+                    SonosLanBridge.setAudioSupplier(contentType = cType, length = f.length()) {
+                        java.io.FileInputStream(f)
+                    }
+                }
+            } else if (source.startsWith("http://127.0.0.1:") || source.startsWith("http")) {
+                SonosLanBridge.setAudioSupplier(contentType = "audio/mpeg") {
+                    runCatching { java.net.URI(source).toURL().openStream() }.getOrNull()
+                }
+            }
+        }
+
         scope.launch {
             val started = runCatching { mp.media().play(source) }.getOrDefault(false)
             if (!started) {
@@ -466,6 +486,12 @@ class VlcAudioEngine(
         val clamped = volume.coerceIn(0f, 1f)
         _volume.value = clamped
         if (clamped > 0f) _isMuted.value = false
+        val mp = player ?: return
+        scope.launch { applyVolumeToVlc(mp) }
+    }
+
+    override fun setMute(muted: Boolean) {
+        _isMuted.value = muted
         val mp = player ?: return
         scope.launch { applyVolumeToVlc(mp) }
     }

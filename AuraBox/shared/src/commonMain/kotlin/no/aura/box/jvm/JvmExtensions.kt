@@ -1,5 +1,9 @@
 package no.aura.box.jvm
 
+import kotlinx.coroutines.sync.withLock
+
+import kotlin.time.Duration.Companion.seconds
+
 import no.aura.box.t
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -149,6 +153,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         val profiles = auraCore.profiles()
         if (profiles is no.aura.corelink.CoreResult.Error) return no.aura.box.AuraProfileBackupResult.Failed(profiles.description)
         val state = auraCore.syncState()
+        if (state is no.aura.corelink.CoreResult.Error) return no.aura.box.AuraProfileBackupResult.Failed(state.description)
         if (auraCore.musicSession !== connection) return no.aura.box.AuraProfileBackupResult.Failed(t("AuraCore connection changed."))
         val rows = (profiles as? no.aura.corelink.CoreResult.Ok)?.data?.get("profiles")
         return no.aura.box.AuraProfileBackupResult.Loaded(no.aura.box.decodeAuraProfiles(rows),
@@ -415,18 +420,24 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override fun receiveRemoteVideoQueue(enqueue: ((no.aura.box.RemoteVideo, (Boolean) -> Unit) -> Unit)?) {
         amp.onVideoQueue = enqueue
     }
-    private suspend fun joinTailnetViaCore(onlyIfNew: Boolean): String? {
-        val tailnet = env.tailnet?.takeIf { it.available } ?: return null
-        if (tailnet.connectedAddress != null || (onlyIfNew && tailnet.configured)) return null
+    private val tailnetJoining = kotlinx.coroutines.sync.Mutex()
+    private suspend fun joinTailnetViaCore(onlyIfNew: Boolean): String? = tailnetJoining.withLock {
+        val tailnet = env.tailnet?.takeIf { it.available } ?: return@withLock null
+        if (tailnet.connectedAddress != null) return@withLock null
+        if (tailnet.configured && !tailnet.requiresEnrollment) {
+            tailnet.start()
+            if(tailnet.connectedAddress!=null) return@withLock null
+            if(!tailnet.requiresEnrollment) return@withLock tailnet.connectionStatus
+        }
         val home = auraCore.musicSession?.address?.base
         val answer = auraCore.tailnetJoin()
         if (answer !is no.aura.corelink.CoreResult.Ok) {
-            return (answer as? no.aura.corelink.CoreResult.Error)?.description ?: t("Could not reach AuraCore.")
+            return@withLock (answer as? no.aura.corelink.CoreResult.Error)?.description ?: t("Could not reach AuraCore.")
         }
         val address = answer.data["address"] as? String
         val key = answer.data["auth_key"] as? String
-        if (address == null || key == null) return t("AuraCore did not send a Tailscale key.")
-        return if (tailnet.join(address, key, home, answer.data["hostname"] as? String)) null else t("Tailscale could not connect.")
+        if (address == null || key == null) return@withLock t("AuraCore did not send a Tailscale key.")
+        if (tailnet.join(address, key, home, answer.data["hostname"] as? String)) null else tailnet.connectionStatus
     }
 
     internal fun playVideo(session: VideoSession) { videoExpanded = true; video = session }
@@ -655,10 +666,69 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     @Composable
     override fun Startup(receiveAuraPlay: Boolean) {
+        LaunchedEffect(auraCore.server, auraCore.auraGuardActive, receiveAuraPlay) {
+            if (!receiveAuraPlay || !auraCore.auraGuardActive) return@LaunchedEffect
+            while (true) {
+                auraCore.remoteEvents { event ->
+                    val payload = event["payload"] as? Map<*, *> ?: emptyMap<String, Any?>()
+                    if (event["type"] == "REMOTE_COMMAND") {
+                        when (event["action"]) {
+                            "REMOTE_KEY" -> {
+                                val key = (payload["key"] as? String)?.let { name ->
+                                    no.aura.connect.modules.remote.RemoteKey.entries.firstOrNull { it.name == name }
+                                }
+                                if (key != null) env.callbackExecutor.execute {
+                                    env.remoteKeys?.press(key.name, payload["hold"] == true)
+                                }
+                            }
+                            "PLAY_TARGET", "QUEUE_VIDEO" -> {
+                                val titleKey = payload["title_key"] as? String
+                                if (titleKey != null && titleKey.length <= 128 && titleKey.startsWith("tmdb:")) {
+                                    val video = no.aura.box.RemoteVideo(
+                                        titleKey, (payload["title"] as? String).orEmpty().take(200),
+                                        (payload["season"] as? Number)?.toInt(), (payload["episode"] as? Number)?.toInt(),
+                                        (payload["position_ms"] as? Number)?.toLong()?.coerceAtLeast(0) ?: 0L,
+                                    )
+                                    env.callbackExecutor.execute {
+                                        if (event["action"] == "QUEUE_VIDEO") amp.onVideoQueue?.invoke(video) { }
+                                        else amp.onVideoPlay?.invoke(video)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                kotlinx.coroutines.delay(1_000)
+            }
+        }
         env.RemoteHost()
-        LaunchedEffect(Unit) { env.startAuraTailnet() }
-        // Built-in Tailscale: once paired, ask AuraCore for a way in (it hands out a one-time device key).
-        LaunchedEffect(auraCore.server?.id) { if (auraCore.server != null) joinTailnetViaCore(onlyIfNew = true) }
+        LaunchedEffect(auraCore.musicSession) {
+            val connection=auraCore.musicSession ?: return@LaunchedEffect
+            val tailnet=env.tailnet
+            if (tailnet?.configured==true) env.startAuraTailnet()
+            var tailnetAttempt: kotlin.time.TimeMark?=null
+            while (auraCore.musicSession===connection) {
+                if (tailnet?.configured==true && !tailnet.requiresEnrollment) tailnet.start()
+                val secured=if (auraCore.canEnrollAuraGuard && auraCore.auraGuardEnabled) auraCore.ensureAuraGuard() else no.aura.corelink.CoreResult.Ok(emptyMap())
+                if (secured is no.aura.corelink.CoreResult.Ok && tailnet!=null) {
+                    val status=auraCore.connectionSecurity() as? no.aura.corelink.CoreResult.Ok
+                    if (status!=null) {
+                        if (status.data["tailscale_available"]!=true) tailnet.pause()
+                        else if(tailnet.available) {
+                            (status.data["tailscale_url"] as? String)?.let { tailnet.updateAddress(it) }
+                            val port=(status.data["guard_device_port"] as? Number)?.toInt()?.takeIf {it in 1..65535}
+                            tailnet.setGuardPorts(setOfNotNull(port))
+                            if (tailnet.configured) tailnet.start()
+                            if (tailnet.requiresEnrollment && (tailnetAttempt==null || tailnetAttempt!!.elapsedNow()>=120.seconds)) {
+                                tailnetAttempt=kotlin.time.TimeSource.Monotonic.markNow()
+                                joinTailnetViaCore(onlyIfNew=true)
+                            }
+                        }
+                    }
+                }
+                delay(30_000)
+            }
+        }
         LaunchedEffect(Unit) {
             val old = withContext(Dispatchers.IO) { env.ultraCodeStore.load() }
             if (old != null && importLegacyUltraMax(null, old.value)) withContext(Dispatchers.IO) { env.ultraCodeStore.clear() }
@@ -998,10 +1068,16 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             }
         }
         if (vertical) {
+            val fullContinue = t("Continue watching")
+            val sidebarContinue = if (fullContinue.length > 16) t("Continue") else fullContinue
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(
+                    Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                     Icon(painterResource(Res.drawable.aura_resume), null, Modifier.size(19.dp), tint = Muted)
-                    Text(t("Continue watching"), color = Muted, fontWeight = FontWeight.Medium)
+                    Text(sidebarContinue, color = Muted, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false, overflow = TextOverflow.Ellipsis)
                 }
                 items.forEach { item -> key(item.id) { card(item) } }
             }
@@ -1018,7 +1094,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override fun SettingsSections(section: no.aura.box.AuraIntegrationSection) {
         if (section == no.aura.box.AuraIntegrationSection.Core) {
             Card("AuraCore") {
-                no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore)
+                no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore, (suspend { env.scanPairingQr() }).takeIf { env.canScanPairingQr }, env.tailnet?.savedAddress)
                 env.tailnet?.Settings(auraCore.server != null) { joinTailnetViaCore(onlyIfNew = false) }
             }
             return

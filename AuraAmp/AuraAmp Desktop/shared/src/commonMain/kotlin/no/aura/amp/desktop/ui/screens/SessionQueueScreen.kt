@@ -33,7 +33,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,11 +54,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.ListenerAvatar
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.model.formatDuration
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.EqualizerBars
+import no.aura.amp.desktop.ui.components.auraTrackContextTrigger
 
 /**
  * Mode B – RemotePlay / Queue / Playlist Screen (faithful to reference image 2).
@@ -155,7 +159,7 @@ fun SessionQueueScreen(
                                 .background(AuraColors.LiveDot)
                         )
                         Text(
-                            text = "DIREKTE",
+                            text = t("LIVE"),
                             color = AuraColors.LiveDot,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.Bold,
@@ -307,6 +311,7 @@ fun TrackRowItem(
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val isHovered by interactionSource.collectIsHoveredAsState()
+    var contextMenuOpen by remember { mutableStateOf(false) }
 
     val rowBg = when {
         isFocused -> AuraColors.AccentTint
@@ -319,6 +324,7 @@ fun TrackRowItem(
             .fillMaxWidth()
             .background(rowBg)
             .then(if (isFocused) Modifier.border(1.5.dp, AuraColors.Accent, RoundedCornerShape(4.dp)) else Modifier)
+            .auraTrackContextTrigger { contextMenuOpen = true }
             .hoverable(interactionSource)
             .focusable(interactionSource = interactionSource)
             .onKeyEvent { event ->
@@ -416,6 +422,13 @@ fun TrackRowItem(
                     )
                 }
             }
+
+            Spacer(Modifier.width(4.dp))
+            no.aura.amp.desktop.ui.components.TrackContextMenuButton(
+                track = track,
+                expandedExternal = contextMenuOpen,
+                onDismissExternal = { contextMenuOpen = false },
+            )
 
             if (onRemove != null && isHovered) {
                 Spacer(Modifier.width(6.dp))

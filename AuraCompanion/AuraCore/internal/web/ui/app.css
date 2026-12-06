@@ -920,3 +920,7 @@ svg.fill { fill: currentColor; stroke: none; }
 .profile-access-dialog::backdrop { background: #0009; }
 .profile-access-dialog .row { justify-content: flex-start; cursor: pointer; }
 .profile-access-dialog input[type="checkbox"] { accent-color: var(--accent); }
+
+/* Integration tabs show one focused settings panel at a time. */
+#integration-panel { grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr); }
+#integration-panel > * { grid-column: 1 / -1; }

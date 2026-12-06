@@ -20,6 +20,14 @@ internal class Library(private val store: KeyValueStore, private val change: (St
 
     fun toggleSaved(key: String) { saved = if (key in saved) saved - key else saved + key; write("watchlist", saved); change(key, true, key in saved) }
     fun toggleLiked(key: String) { liked = if (key in liked) liked - key else liked + key; write("liked", liked); change(key, false, key in liked) }
+    fun pendingAuraSync(server: String): List<AuraVideoChange> = buildList {
+        for ((kind, local) in listOf("watchlist" to saved, "liked" to liked)) {
+            val previous = read("aurasync.$server.$kind")
+            (local - previous).forEach { add(AuraVideoChange(it, kind == "watchlist", true)) }
+            (previous - local).forEach { add(AuraVideoChange(it, kind == "watchlist", false)) }
+        }
+    }
+
     fun mergeAuraSync(server: String, state: AuraVideoSync) {
         fun merge(kind: String, local: Set<String>, remote: Set<String>): Set<String> {
             val source = "aurasync.$server.$kind"
@@ -44,3 +52,16 @@ internal class Library(private val store: KeyValueStore, private val change: (St
 /** Alternate up to ten titles of each type, preserving their order within each type. */
 fun <T : Any> mixedWatchlist(movies: List<T>, series: List<T>): List<T> =
     (0 until 10).flatMap { index -> listOfNotNull(movies.getOrNull(index), series.getOrNull(index)) }
+
+internal data class AuraVideoChange(val key: String, val watchlist: Boolean, val enabled: Boolean)
+
+internal suspend fun syncAuraVideoNow(store: KeyValueStore, extension: AuraExtensions, profileId: String): Boolean {
+    val server = extension.auraSyncServer ?: return false
+    for (change in Library(store).pendingAuraSync(server)) {
+        if (extension.auraSyncServer != server || !extension.pushAuraVideoChange(change.key, change.watchlist, change.enabled, profileId)) return false
+    }
+    val remote = extension.fetchAuraVideoSync(profileId) ?: return false
+    if (extension.auraSyncServer != server) return false
+    Library(store).mergeAuraSync(server, remote)
+    return true
+}

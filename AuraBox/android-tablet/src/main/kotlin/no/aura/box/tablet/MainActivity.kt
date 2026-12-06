@@ -33,6 +33,33 @@ import no.aura.connect.model.Platform
 import kotlin.coroutines.resume
 
 class MainActivity : ComponentActivity() {
+    private var qrReceiver: ((Result<String?>) -> Unit)? = null
+    private val qrLauncher = registerForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
+        val receiver = qrReceiver
+        qrReceiver = null
+        val denied = result.originalIntent?.getBooleanExtra(com.google.zxing.client.android.Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true
+        receiver?.invoke(if (denied) Result.failure(no.aura.corelink.QrCameraPermissionRequired()) else Result.success(result.contents))
+    }
+
+    private suspend fun scanCoreQr(): String? = kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        if (qrReceiver != null) {
+            continuation.resumeWith(Result.failure(IllegalStateException("QR scanner is already open")))
+        } else {
+            val receiver: (Result<String?>) -> Unit = { if (continuation.isActive) continuation.resumeWith(it) }
+            qrReceiver = receiver
+            continuation.invokeOnCancellation { if (qrReceiver === receiver) qrReceiver = null }
+            try {
+                qrLauncher.launch(com.journeyapps.barcodescanner.ScanOptions()
+                    .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                    .setPrompt("Scan the pairing QR code in AuraCore")
+                    .setBeepEnabled(false).setBarcodeImageEnabled(false))
+            } catch (error: Exception) {
+                if (qrReceiver === receiver) qrReceiver = null
+                if (continuation.isActive) continuation.resumeWith(Result.failure(error))
+            }
+        }
+    }
+
     private var localNetworkAccess by mutableStateOf(false)
     private val localNetworkPermission = registerForActivityResult(ActivityResultContracts.RequestPermission()) {
         localNetworkAccess = canUseLocalNetwork()
@@ -60,6 +87,7 @@ class MainActivity : ComponentActivity() {
         val homeRole = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {}
         localNetworkAccess = canUseLocalNetwork()
         val activePlatform = TabletPlatform(applicationContext,
+            qrScanner = { scanCoreQr() },
             localNetworkAccess = { localNetworkAccess },
             requestLocalNetwork = {
                 if (!canUseLocalNetwork()) localNetworkPermission.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
@@ -138,6 +166,7 @@ private class TabletApps(private val context: Context, private val requestHome: 
 
 private class TabletPlatform(
     private val app: Context,
+    private val qrScanner: suspend () -> String?,
     private val requestLocation: () -> Unit,
     private val localNetworkAccess: () -> Boolean,
     private val requestLocalNetwork: () -> Unit,
@@ -160,7 +189,7 @@ private class TabletPlatform(
     override val extensions: AuraExtensions = JvmExtensions(AndroidEnv(app,
         if (app.resources.configuration.smallestScreenWidthDp >= 600) "AuraBox tablet" else "AuraBox phone",
         // Android AuraBox uses the existing AuraBox peer role at any screen size.
-        Platform.ANDROID, localNetworkAccess))
+        Platform.ANDROID, localNetworkAccess, qrScanner))
     override val locationSupported = true
     private var permissionResult by mutableStateOf<Boolean?>(null)
     override val locationPermissionResult: Boolean? get() = permissionResult

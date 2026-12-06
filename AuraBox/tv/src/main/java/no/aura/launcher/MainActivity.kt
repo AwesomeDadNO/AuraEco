@@ -140,6 +140,7 @@ class MainActivity : ComponentActivity() {
                     val simkl = remember(context) { Simkl(context) }
                     val profiles = remember(context) { Profiles(context) }
                     val auraCore = remember(context) { createAuraCore(context.applicationContext) }
+                    AuraCoreConnectionLifecycle(auraCore,context.applicationContext)
                     val ownerModules = remember(context) { ModuleSettings(context.applicationContext) }
                     val modules = remember(context, profiles.active) {
                         if (profiles.active == "main" || profiles.active.isBlank()) ownerModules
@@ -455,9 +456,9 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
     val auraAmp = musicPlatform.auraAmp.takeIf { profiles.allowsMusic }
     val ampAvailability = no.aura.box.rememberAuraAmp(auraAmp, showPlayback = owner)
     val homeRows = buildList {
+        if (owner && ampAvailability.installed) add(HomeRow.Music)
         addAll(listOf(HomeRow.Watchlist, HomeRow.Apps, HomeRow.Trending, HomeRow.New, HomeRow.Continue,
             HomeRow.Movies, HomeRow.Series, HomeRow.Family, HomeRow.Animation))
-        if (owner && ampAvailability.installed) add(HomeRow.Music)
     }
     fun defaultHomeRow(row: HomeRow): Boolean = when (row) {
         HomeRow.Watchlist -> true
@@ -999,9 +1000,10 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         entry.takeIf { choices.isEmpty() && heroes.isEmpty() && catalog == null },
                         onFocused = { returnTarget = it }, edit = { editingFavoriteApps = true })
                 }
-                LaunchedEffect(genre?.id, genre == null && heroes.isNotEmpty()) {
-                    if (genre == null && heroes.isNotEmpty() && homeState.firstVisibleItemIndex > 0) homeState.scrollToItem(0)
+                val arrangedHomeRows = remember(homeLayout, homeRows) {
+                    homeLayout.arranged(homeRows).filter { homeLayout.isShown(it, defaultHomeRow(it)) }
                 }
+                val musicAtTop = auraAmp != null && arrangedHomeRows.firstOrNull() == HomeRow.Music
                 LazyColumn(
                     state = homeState,
                     modifier = Modifier.weight(1f),
@@ -1009,6 +1011,9 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                     contentPadding = PaddingValues(top = 2.dp, bottom = 24.dp),
                 ) {
                     val popular = mostViewed(visibleMovies, visibleSeries, skip = emptyList())
+                    if (musicAtTop) item("auraamp-top") {
+                        no.aura.box.AuraAmpHomeWidget(auraAmp!!, ampAvailability.playback, Modifier.focusProperties { left = menu })
+                    }
                     if (favoriteAboveHero) item("favorite-apps") { favoriteRow() }
                     val firstPopulated = if (heroes.isNotEmpty() || popular.isNotEmpty()) 0 else -1
                     if (heroes.isNotEmpty() || genre != null) item(key = "home-hero") {
@@ -1023,7 +1028,6 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                                     .focusRequester(focus).focusProperties { left = menu }
                                     .onFocusChanged { if (it.isFocused) returnTarget = focus }) {
                                     homeGenre = null
-                                    scope.launch { homeState.animateScrollToItem(0) }
                                 }
                             }
                             itemsIndexed(choices, key = { _, item -> item.id }) { _, item ->
@@ -1031,7 +1035,6 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                                 FilterButton(item.name, selected = genre?.id == item.id, modifier = Modifier
                                     .focusRequester(focus).onFocusChanged { if (it.isFocused) returnTarget = focus }) {
                                     homeGenre = item
-                                    scope.launch { homeState.animateScrollToItem(0) }
                                 }
                             }
                         }
@@ -1058,7 +1061,8 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
                         }
                         return@LazyColumn
                     }
-                    for (row in homeLayout.arranged(homeRows).filter { homeLayout.isShown(it, defaultHomeRow(it)) }) {
+                    for (row in arrangedHomeRows) {
+                        if (row == HomeRow.Music && musicAtTop) continue
                         val items = when (row) {
                             HomeRow.Watchlist -> watchlist
                             HomeRow.Trending -> popular
@@ -1271,6 +1275,7 @@ private fun AuraLauncher(resumeCount: Int, simkl: Simkl, history: ViewingHistory
         text = { Text(t("Could not open the title.")) },
         confirmButton = { Pill(t("Close")) { resumeError = false } },
     )
+    musicPlatform.extensions.ConnectPrompts()
 }
 
 private val HeaderBackground: Color @Composable get() = LocalAuraAppearance.current.panel

@@ -1,6 +1,8 @@
 package no.aura.launcher
 
 import no.aura.box.t
+import no.aura.box.ui.rememberVideoControlsVisibility
+import no.aura.box.ui.videoControlsMouse
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -33,10 +35,6 @@ internal fun videoSourceLabel(index: Int, quality: String, name: String, detail:
 internal fun seekVideoPosition(time: Long, offset: Long, duration: Long): Long =
     (time + offset).coerceIn(0L, duration.coerceAtLeast(0L))
 
-internal fun shouldAutoHideVideoControls(
-    playWhenReady: Boolean, playbackState: Int, optionsOpen: Boolean, hasFrame: Boolean = true,
-): Boolean = hasFrame && playWhenReady && !optionsOpen && playbackState in Player.STATE_BUFFERING..Player.STATE_READY
-
 private data class VideoTrack(val group: Tracks.Group?, val index: Int, val label: String, val enabled: Boolean = true)
 
 @androidx.annotation.OptIn(androidx.media3.common.util.UnstableApi::class)
@@ -57,9 +55,8 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
     var parameters by remember(player) { mutableStateOf(player.trackSelectionParameters) }
     var time by remember(player) { mutableLongStateOf(0L) }
     var duration by remember(player) { mutableLongStateOf(0L) }
-    var shown by remember(selection) { mutableStateOf(true) }
-    var optionsOpen by remember(selection) { mutableStateOf(false) }
-    var interaction by remember { mutableIntStateOf(0) }
+    val controlsState = rememberVideoControlsVisibility(selection)
+    val shown = controlsState.visible
     val play = remember { FocusRequester() }
     val wake = remember { FocusRequester() }
 
@@ -86,11 +83,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
     }
     val nextFocus = remember { FocusRequester() }
     val showNext = no.aura.box.ui.rememberNextEpisodeCue(selection, time, duration, nextEpisode != null && hasFrame)
-    LaunchedEffect(showNext) { if (showNext) shown = true }
-    val autoHide = shouldAutoHideVideoControls(playWhenReady, playbackState, optionsOpen || showNext, hasFrame)
-    LaunchedEffect(autoHide, shown, interaction) {
-        if (autoHide && shown) { delay(10_000L); shown = false }
-    }
+    LaunchedEffect(showNext) { if (showNext) controlsState.show() }
     LaunchedEffect(shown) {
         if (!shown) {
             withFrameNanos { }
@@ -100,7 +93,7 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
 
     fun seek(position: Long) {
         if (player.isCurrentMediaItemSeekable) player.seekTo(seekVideoPosition(position, 0, duration))
-        interaction++
+        controlsState.show()
     }
     fun choices(type: Int): List<VideoTrack> = buildList {
         add(VideoTrack(null, 0, "Automatisk"))
@@ -153,14 +146,38 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
         val choose = onSelectResizeMode ?: return
         if (mode == resizeMode) return
         choose(mode)
-        interaction++
+        controlsState.show()
     }
     val handleKey: (KeyEvent) -> Boolean = handleKey@{ event ->
         if (event.key == Key.Back || event.key == Key.Escape) {
-            if (event.type == KeyEventType.KeyUp) close()
+            if (event.type == KeyEventType.KeyUp) { if (shown) controlsState.hide() else close() }
             true
         } else if (event.type != KeyEventType.KeyDown) false
-        else if (event.key in setOf(Key.Menu, Key.F) && onSelectResizeMode != null) {
+        else if (event.key == Key.MediaPlayPause) {
+            if (player.playWhenReady) player.pause() else {
+                if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+                player.play()
+            }
+            controlsState.show()
+            true
+        } else if (event.key == Key.MediaPlay) {
+            if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
+            player.play()
+            controlsState.show()
+            true
+        } else if (event.key == Key.MediaPause) {
+            player.pause()
+            controlsState.show()
+            true
+        } else if (event.key == Key.MediaRewind) {
+            seek(seekVideoPosition(player.currentPosition.coerceAtLeast(0L), -10_000L, player.duration.coerceAtLeast(0L)))
+            controlsState.show()
+            true
+        } else if (event.key == Key.MediaFastForward) {
+            seek(seekVideoPosition(player.currentPosition.coerceAtLeast(0L), 10_000L, player.duration.coerceAtLeast(0L)))
+            controlsState.show()
+            true
+        } else if (event.key in setOf(Key.Menu, Key.F) && onSelectResizeMode != null) {
             if (event.nativeKeyEvent.repeatCount > 0) return@handleKey true
             val next = when (resizeMode) {
                 androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_FIT -> androidx.media3.ui.AspectRatioFrameLayout.RESIZE_MODE_ZOOM
@@ -171,10 +188,10 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
             true
         }
         else if (!shown && event.key in setOf(Key.DirectionCenter, Key.DirectionUp, Key.DirectionDown, Key.DirectionLeft, Key.DirectionRight, Key.Enter)) {
-            shown = true
+            controlsState.show()
             true
         } else {
-            interaction++
+            controlsState.show()
             false
         }
     }
@@ -206,25 +223,29 @@ internal fun VideoControls(player: Player, selection: PlaySelection, streams: Li
                     if (player.playbackState == Player.STATE_ENDED) player.seekTo(0L)
                     player.play()
                 }
-                interaction++
+                controlsState.show()
             },
             close = close, nextEpisode = nextEpisode, openQueue = openQueue, playButtonModifier = Modifier.focusRequester(play),
-            onOptionsChanged = { optionsOpen = it },
+            onOptionsChanged = { controlsState.show() },
         )
         no.aura.box.ui.EpisodeActionButtons(time, duration, emptyList(), ::seek, nextEpisode.takeIf { showNext },
             Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 22.dp), Modifier.focusRequester(nextFocus))
         }
     }
-    Box(Modifier.fillMaxSize().onPreviewKeyEvent(handleKey)) {
+    Box(Modifier.fillMaxSize().videoControlsMouse(controlsState).onPreviewKeyEvent(handleKey)) {
         VideoCertification(certification, descriptors, time, Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
+        Box(Modifier.fillMaxSize().focusRequester(wake).clickable { controlsState.toggle() })
         when {
-            !shown -> Box(Modifier.fillMaxSize().focusRequester(wake).clickable { shown = true })
+            !shown -> Unit
             separateWindow -> Popup(
                 alignment = Alignment.Center,
-                onDismissRequest = close,
+                onDismissRequest = { controlsState.hide() },
                 properties = PopupProperties(focusable = true, dismissOnClickOutside = false, clippingEnabled = false),
             ) {
-                Box(Modifier.fillMaxSize().onPreviewKeyEvent(handleKey)) { controls() }
+                Box(Modifier.fillMaxSize().videoControlsMouse(controlsState).onPreviewKeyEvent(handleKey)) {
+                    Box(Modifier.fillMaxSize().clickable { controlsState.hide() })
+                    controls()
+                }
             }
             else -> controls()
         }

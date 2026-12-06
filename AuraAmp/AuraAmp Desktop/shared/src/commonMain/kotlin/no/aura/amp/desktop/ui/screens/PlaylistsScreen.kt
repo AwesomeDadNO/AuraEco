@@ -56,8 +56,10 @@ import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.SpotifyAuthStatus
 import no.aura.amp.desktop.core.SpotifyPlaylistSummary
 import no.aura.amp.desktop.core.UserPlaylist
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.TrackItem
 import no.aura.amp.desktop.theme.AuraColors
+import no.aura.amp.desktop.ui.components.auraTvFocusable
 
 /**
  * Custom Playlists & Library menu view (`RailSection.PLAYLISTS`):
@@ -101,22 +103,23 @@ fun PlaylistsScreen(
     var newName by remember { mutableStateOf("") }
     var newDesc by remember { mutableStateOf("") }
     var spotifyLinkInput by remember { mutableStateOf("") }
+    val firstTrackFocusRequester = remember { FocusRequester() }
 
     val selectedCustom = userPlaylists.firstOrNull { it.id == selectedPlaylistId }
     val activeTitle = when (selectedPlaylistId) {
-        PLAYLIST_LIKED -> "Likte låter"
+        PLAYLIST_LIKED -> t("Liked Songs")
         PLAYLIST_LIBRARY -> "AuraMusic Library"
         else -> selectedCustom?.name ?: "AuraMusic Library"
     }
     val activeEyebrow = when (selectedPlaylistId) {
-        PLAYLIST_LIKED -> "FAVORITTER • SYNKRONISERT"
-        PLAYLIST_LIBRARY -> "AURACORE • MEDIESERVERE • LOKALT"
-        else -> "EGEN SPILLELISTE"
+        PLAYLIST_LIKED -> "${t("Favorites").uppercase()} • AURASYNC"
+        PLAYLIST_LIBRARY -> "AURACORE • MEDIA SERVERS • LOCAL"
+        else -> t("Custom Playlist").uppercase()
     }
     val activeDesc = when (selectedPlaylistId) {
-        PLAYLIST_LIKED -> "Alle låter du har markert med hjerte i AuraAmp."
-        PLAYLIST_LIBRARY -> "Ditt samlede tapsfrie bibliotek fra AuraCore, Plex/Jellyfin/Emby og lokale filer."
-        else -> selectedCustom?.description?.ifBlank { "Din egen spilleliste i AuraAmp Desktop." } ?: ""
+        PLAYLIST_LIKED -> t("All songs you have marked as favorites in AuraAmp.")
+        PLAYLIST_LIBRARY -> t("Your unified lossless library from AuraCore, Plex/Jellyfin/Emby, and local files.")
+        else -> selectedCustom?.description?.ifBlank { t("Custom playlist in AuraAmp.") } ?: ""
     }
     val activeTracks = when (selectedPlaylistId) {
         PLAYLIST_LIKED -> likedTracks
@@ -142,7 +145,7 @@ fun PlaylistsScreen(
                 horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Text(
-                    text = "SPILLELISTER",
+                    text = t("Playlists").uppercase(),
                     color = AuraColors.TextSecondary,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -158,7 +161,7 @@ fun PlaylistsScreen(
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                 ) {
                     Icon(Icons.Rounded.Add, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                    Text("Ny liste", color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
+                    Text(t("New Playlist"), color = Color.White, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
 
@@ -177,13 +180,13 @@ fun PlaylistsScreen(
                     PlaylistField(
                         value = newName,
                         onValueChange = { newName = it },
-                        placeholder = "Navn på spilleliste…",
+                        placeholder = t("Playlist name…"),
                         onFocusChanged = onTextInputFocusChanged,
                     )
                     PlaylistField(
                         value = newDesc,
                         onValueChange = { newDesc = it },
-                        placeholder = "Beskrivelse (valgfritt)",
+                        placeholder = t("Description (optional)"),
                         onFocusChanged = onTextInputFocusChanged,
                     )
                     Row(
@@ -192,7 +195,7 @@ fun PlaylistsScreen(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "Avbryt",
+                            text = t("Cancel"),
                             color = AuraColors.TextSecondary,
                             fontSize = 12.sp,
                             modifier = Modifier
@@ -214,7 +217,7 @@ fun PlaylistsScreen(
                                 }
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         ) {
-                            Text("Opprett", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                            Text(t("Create"), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -229,26 +232,37 @@ fun PlaylistsScreen(
             ) {
                 item(key = PLAYLIST_LIKED) {
                     PlaylistSidebarItem(
-                        title = "Likte låter",
-                        subtitle = "${likedTracks.size} spor",
+                        title = t("Liked Songs"),
+                        subtitle = "${likedTracks.size} ${t("tracks")}",
                         icon = Icons.Rounded.Favorite,
                         selected = selectedPlaylistId == PLAYLIST_LIKED,
                         onClick = { onSelectPlaylist(PLAYLIST_LIKED) },
+                        modifier = Modifier
+                            .focusRequester(contentFocusRequester)
+                            .focusProperties {
+                                up = topCardsFocusRequester
+                                left = railFocusRequester
+                                if (activeTracks.isNotEmpty()) right = firstTrackFocusRequester
+                            },
                     )
                 }
                 item(key = PLAYLIST_LIBRARY) {
                     PlaylistSidebarItem(
                         title = "AuraMusic Library",
-                        subtitle = "${libraryTracks.size} spor",
+                        subtitle = "${libraryTracks.size} ${t("tracks")}",
                         icon = Icons.Rounded.LibraryMusic,
                         selected = selectedPlaylistId == PLAYLIST_LIBRARY,
                         onClick = { onSelectPlaylist(PLAYLIST_LIBRARY) },
+                        modifier = Modifier.focusProperties {
+                            left = railFocusRequester
+                            if (activeTracks.isNotEmpty()) right = firstTrackFocusRequester
+                        },
                     )
                 }
 
                 item(key = "divider_custom") {
                     Text(
-                        text = "EGNE SPILLELISTER (${userPlaylists.size})",
+                        text = "${t("YOUR PLAYLISTS")} (${userPlaylists.size})",
                         color = AuraColors.TextSecondary,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -260,11 +274,15 @@ fun PlaylistsScreen(
                 items(userPlaylists, key = { it.id }) { pl ->
                     PlaylistSidebarItem(
                         title = pl.name,
-                        subtitle = "${pl.tracks.size} spor",
+                        subtitle = "${pl.tracks.size} ${t("tracks")}",
                         icon = Icons.AutoMirrored.Outlined.QueueMusic,
                         selected = selectedPlaylistId == pl.id,
                         onClick = { onSelectPlaylist(pl.id) },
                         onDelete = { onDeletePlaylist(pl.id) },
+                        modifier = Modifier.focusProperties {
+                            left = railFocusRequester
+                            if (activeTracks.isNotEmpty()) right = firstTrackFocusRequester
+                        },
                     )
                 }
 
@@ -295,7 +313,7 @@ fun PlaylistsScreen(
                             )
                             if (spotifyStatus.connected) {
                                 Text(
-                                    text = "Logg ut",
+                                    text = t("Disconnect"),
                                     color = AuraColors.TextMuted,
                                     fontSize = 10.5.sp,
                                     modifier = Modifier.clickable(onClick = onDisconnectSpotify),
@@ -304,7 +322,7 @@ fun PlaylistsScreen(
                         }
 
                         Text(
-                            text = spotifyStatus.statusMessage,
+                            text = t(spotifyStatus.statusMessage),
                             color = AuraColors.TextSecondary,
                             fontSize = 11.sp,
                             maxLines = 2,
@@ -322,7 +340,7 @@ fun PlaylistsScreen(
                                 contentAlignment = Alignment.Center,
                             ) {
                                 Text(
-                                    text = if (isBusySpotify) "Logger inn…" else "Koble til Spotify (OAuth)",
+                                    text = if (isBusySpotify) "${t("Loading")}…" else t("Connect Spotify (OAuth)"),
                                     color = Color(0xFF0A140D),
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
@@ -339,7 +357,7 @@ fun PlaylistsScreen(
                                     .padding(horizontal = 10.dp, vertical = 7.dp),
                             ) {
                                 Text(
-                                    text = "Importer Likte sanger fra Spotify",
+                                    text = t("Import Liked Songs from Spotify"),
                                     color = Color(0xFF5EE88E),
                                     fontSize = 11.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -362,7 +380,7 @@ fun PlaylistsScreen(
                                     contentAlignment = Alignment.CenterStart,
                                 ) {
                                     if (spotifyLinkInput.isEmpty()) {
-                                        Text("Spotify-lenke/ID…", color = AuraColors.TextMuted, fontSize = 11.sp)
+                                        Text(t("Spotify link or ID…"), color = AuraColors.TextMuted, fontSize = 11.sp)
                                     }
                                     BasicTextField(
                                         value = spotifyLinkInput,
@@ -387,13 +405,13 @@ fun PlaylistsScreen(
                                         .padding(horizontal = 10.dp),
                                     contentAlignment = Alignment.Center,
                                 ) {
-                                    Text("Hent", color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                    Text(t("Import"), color = Color.White, fontSize = 11.sp, fontWeight = FontWeight.Bold)
                                 }
                             }
 
                             if (spotifyPlaylists.isNotEmpty()) {
                                 Text(
-                                    text = "DINE SPOTIFY-LISTER (${spotifyPlaylists.size})",
+                                    text = "${t("SPOTIFY PLAYLISTS")} (${spotifyPlaylists.size})",
                                     color = AuraColors.TextMuted,
                                     fontSize = 9.5.sp,
                                     fontWeight = FontWeight.Bold,
@@ -422,7 +440,7 @@ fun PlaylistsScreen(
                                                 overflow = TextOverflow.Ellipsis,
                                             )
                                             Text(
-                                                text = if (sp.importable) "${sp.trackCount} spor" else sp.note,
+                                                text = if (sp.importable) "${sp.trackCount} ${t("tracks")}" else sp.note,
                                                 color = AuraColors.TextMuted,
                                                 fontSize = 10.sp,
                                                 maxLines = 1,
@@ -431,7 +449,7 @@ fun PlaylistsScreen(
                                         }
                                         if (sp.importable) {
                                             Text(
-                                                text = "Importer",
+                                                text = t("Import"),
                                                 color = AuraColors.Accent,
                                                 fontSize = 10.5.sp,
                                                 fontWeight = FontWeight.Bold,
@@ -510,7 +528,7 @@ fun PlaylistsScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             Text(
-                                text = "+ Legg til «${currentTrack.title.take(18)}»",
+                                text = "+ ${t("Add")} «${currentTrack.title.take(18)}»",
                                 color = AuraColors.TextPrimary,
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.SemiBold,
@@ -529,7 +547,7 @@ fun PlaylistsScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "Spill av alle",
+                            text = t("Play All"),
                             color = Color.White,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.Bold,
@@ -543,11 +561,7 @@ fun PlaylistsScreen(
             if (activeTracks.isEmpty()) {
                 Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.CenterStart) {
                     Text(
-                        text = if (selectedCustom != null) {
-                            "Spillelisten er tom — klikk «+ Legg til» oppe til høyre for å legge til låten som spilles."
-                        } else {
-                            "Ingen spor i denne listen ennå."
-                        },
+                        text = t("No tracks in this playlist yet."),
                         color = AuraColors.TextSecondary,
                         fontSize = 14.5.sp,
                     )
@@ -570,11 +584,11 @@ fun PlaylistsScreen(
                             onClickArtist = { onClickArtist(track.artist) },
                             onRemove = selectedCustom?.let { pl -> { onRemoveTrackFromPlaylist(pl.id, track.id) } },
                             modifier = Modifier
-                                .then(if (index == 0) Modifier.focusRequester(contentFocusRequester) else Modifier)
+                                .then(if (index == 0) Modifier.focusRequester(firstTrackFocusRequester) else Modifier)
                                 .focusProperties {
                                     if (index == 0) up = topCardsFocusRequester
                                     if (index == activeTracks.lastIndex) down = dockPlayFocusRequester
-                                    left = railFocusRequester
+                                    left = contentFocusRequester
                                 },
                         )
                     }
@@ -592,25 +606,26 @@ private fun PlaylistSidebarItem(
     selected: Boolean,
     onClick: () -> Unit,
     onDelete: (() -> Unit)? = null,
+    modifier: Modifier = Modifier,
 ) {
     val interaction = remember { MutableInteractionSource() }
     val hovered by interaction.collectIsHoveredAsState()
     val shape = RoundedCornerShape(9.dp)
 
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .clip(shape)
+            .auraTvFocusable(isTvMode = true, shape = shape, focusScale = 1.03f, onClick = onClick)
             .background(
                 when {
                     selected -> AuraColors.CardSurface.copy(alpha = 0.72f)
                     hovered -> AuraColors.CardSurface.copy(alpha = 0.48f)
                     else -> AuraColors.CardSurface.copy(alpha = 0.28f)
-                }
+                },
+                shape,
             )
             .border(1.dp, if (selected) AuraColors.AccentBorder else AuraColors.Hairline, shape)
             .hoverable(interaction)
-            .clickable(interactionSource = interaction, indication = null, onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {

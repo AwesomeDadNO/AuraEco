@@ -41,6 +41,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraAmpLogoBadge
 import no.aura.amp.desktop.ui.components.auraTvFocusable
@@ -89,7 +90,7 @@ fun AboutScreen(
                 AuraAmpLogoBadge(size = 46.dp)
                 Column {
                     Text(
-                        text = "OM AURAAMP • AURASYSTEMS",
+                        text = "${t("About AuraAmp").uppercase()} • AURASYSTEMS",
                         color = AuraColors.Accent,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
@@ -100,7 +101,7 @@ fun AboutScreen(
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
                         Text(
-                            text = "AuraAmp Desktop",
+                            text = "AuraAmp",
                             color = AuraColors.TextPrimary,
                             fontSize = 32.sp,
                             fontWeight = FontWeight.Black,
@@ -122,7 +123,7 @@ fun AboutScreen(
                         }
                     }
                     Text(
-                        text = "Rammeløs Hi-Res musikkspiller for Desktop & TV • libVLC DSP • AuraCore • AuraPlay v2",
+                        text = t("Frameless Hi-Res music player for Desktop & TV • 10-band DSP • AuraCore • AuraPlay v2"),
                         color = AuraColors.TextSecondary,
                         fontSize = 12.5.sp,
                     )
@@ -184,7 +185,7 @@ fun AboutScreen(
                         .padding(horizontal = 14.dp, vertical = 10.dp),
                 ) {
                     Text(
-                        text = "Settings",
+                        text = t("Settings"),
                         color = AuraColors.TextPrimary,
                         fontSize = 12.5.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -235,7 +236,7 @@ fun AboutScreen(
                     modifier = Modifier.size(19.dp),
                 )
                 Text(
-                    text = "LYDKVALITET — HVORFOR KAN VI IKKE GARANTERE LOSSLESS FLAC?",
+                    text = t("AUDIO QUALITY — HOW LOSSLESS FLAC WORKS"),
                     color = AuraColors.Accent,
                     fontSize = 11.5.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -244,7 +245,7 @@ fun AboutScreen(
             }
 
             Text(
-                text = "Valget «Lossless (FLAC)» i brukerinnstillingene ber alltid lydmotoren om å hente høyest mulig tapsfri lydkvalitet, men om du faktisk får ekte FLAC avhenger alltid av kilden sporet strømmes fra:",
+                text = t("Selecting Lossless (FLAC) always requests the highest lossless stream available, depending on the audio source:"),
                 color = AuraColors.TextPrimary,
                 fontSize = 13.5.sp,
                 lineHeight = 20.sp,
@@ -255,13 +256,13 @@ fun AboutScreen(
                 horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 AboutBulletCard(
-                    title = "1. Eget musikkbibliotek (AuraCore / Server / Lokalt)",
-                    body = "Du får ekte, ukomprimert tapsfri lyd (16-bit eller 24-bit FLAC/WAV/ALAC) dersom du selv besitter og lagrer tapsfrie lydfiler på din egen AuraCore-server, Plex/Jellyfin/Emby-server eller lokalt på Mac-en. Er kildefilen MP3 eller AAC, spilles den i filens opprinnelige kvalitet.",
+                    title = t("1. Personal Library (AuraCore / Media Server / Local)"),
+                    body = t("Uncompressed 16-bit or 24-bit FLAC/WAV/ALAC plays bit-perfectly when stored on your AuraCore server, Plex/Jellyfin/Emby server, or locally on your device."),
                     modifier = Modifier.weight(1f),
                 )
                 AboutBulletCard(
-                    title = "2. Deezer via Eclipse (ARL)",
-                    body = "Lossless FLAC over Deezer krever et aktivt Deezer-abonnement som støtter HiFi / Lossless FLAC. Har kontoen et abonnement uten HiFi — eller dersom en eldre utgivelse ikke finnes i FLAC hos Deezer — faller strømmen automatisk ned til høyeste tilgjengelige kvalitet (320 kbps eller 128 kbps MP3).",
+                    title = t("2. Deezer via Eclipse (ARL)"),
+                    body = t("Lossless FLAC over Deezer requires a Deezer HiFi subscription. Otherwise playback automatically falls back to 320 kbps or 128 kbps."),
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -281,7 +282,7 @@ fun AboutScreen(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "Tips: Bunnspilleren viser alltid faktisk dekodet format, samplingsfrekvens og bitrate direkte fra libVLC (f.eks. FLAC • 44.1 kHz eller MP3 • 320 kbps).",
+                    text = t("The bottom player bar always displays the real decoded format, sample rate, and bitrate."),
                     color = AuraColors.TextSecondary,
                     fontSize = 12.sp,
                 )
@@ -295,11 +296,11 @@ fun AboutScreen(
         ) {
             AboutCard(
                 icon = Icons.Outlined.Info,
-                title = "OM AURAAMP",
+                title = t("About AuraAmp").uppercase(),
                 modifier = Modifier.weight(1.25f),
             ) {
                 Text(
-                    text = "AuraAmp er bygget av AuraSystems som en rask, rammeløs og reklamefri musikkspiller for både skrivebord og stue-TV. Appen samler ditt eget tapsfrie bibliotek fra AuraCore / AuraMusicEngine, lokale filer, Plex, Jellyfin, Emby og Deezer/Eclipse i én ren flate.",
+                    text = t("AuraAmp is built by AuraSystems as a fast, frameless, ad-free music player for Desktop, Mobile, and TV — uniting AuraCore, local files, Plex, Jellyfin, Emby, and Deezer/Eclipse."),
                     color = AuraColors.TextSecondary,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
@@ -309,22 +310,22 @@ fun AboutScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    AboutMetaChip("Versjon $AURA_APP_VERSION")
-                    AboutMetaChip("libVLC 10-bånds DSP")
+                    AboutMetaChip("v$AURA_APP_VERSION")
+                    AboutMetaChip("10-band DSP")
                     AboutMetaChip("AuraCore TLS-Pinned")
-                    AboutMetaChip("AuraSync + AuraBox Profiler")
-                    AboutMetaChip("AuraPlay v2 Casting")
-                    AboutMetaChip("Spotify OAuth Import")
+                    AboutMetaChip("AuraSync + AuraBox")
+                    AboutMetaChip("AuraPlay v2")
+                    AboutMetaChip("Spotify Import")
                 }
             }
 
             AboutCard(
                 icon = Icons.Rounded.LocalCafe,
-                title = "STØTT UTVIKLINGEN",
+                title = t("SUPPORT DEVELOPMENT"),
                 modifier = Modifier.weight(0.95f),
             ) {
                 Text(
-                    text = "Liker du AuraAmp og økosystemet rundt AuraCore og AuraBox? Du kan støtte videre utvikling, oppdateringer og kaffe til sene kvelder via Buy Me a Coffee.",
+                    text = t("Enjoying AuraAmp, AuraCore, and AuraBox? Support ongoing development and updates via Buy Me a Coffee."),
                     color = AuraColors.TextSecondary,
                     fontSize = 13.sp,
                     lineHeight = 20.sp,
@@ -353,7 +354,7 @@ fun AboutScreen(
                         )
                         Column {
                             Text(
-                                text = "Støtt via Buy Me a Coffee",
+                                text = "Buy Me a Coffee",
                                 color = AuraColors.TextPrimary,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
@@ -382,47 +383,43 @@ fun AboutScreen(
         ) {
             AboutCard(
                 icon = Icons.Outlined.GraphicEq,
-                title = "HJELPETEKSTER & KOM I GANG",
+                title = t("GETTING STARTED"),
                 modifier = Modifier.weight(1.35f),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     HelpRow(
                         heading = "AuraCore & AuraMusicEngine",
-                        text = "Åpne Kilder i venstremenyen (lydbølge-ikonet), trykk «Søk på LAN» eller skriv inn serveradressen og den 6-sifrede paringskoden. Alle spor og albumcovere strømmes trygt med TLS-pinning.",
+                        text = t("Open Settings in the left rail to pair with AuraCore using a 6-digit code and stream securely with TLS pinning."),
                     )
                     HelpRow(
                         heading = "Deezer ARL (Eclipse)",
-                        text = "Lim inn din Deezer ARL-token under Kilder for å spille sanger i full lengde i ønsket lydkvalitet. Uten ARL spilles 30-sekunders forhåndsvisninger.",
+                        text = t("Paste your Deezer ARL token in Settings to stream full-length tracks in your preferred audio quality."),
                     )
                     HelpRow(
                         heading = "Spotify Playlist Import",
-                        text = "Gå til Spillelister og trykk «Koble til Spotify (OAuth)» i sidepanelet for å importere spillelister eller Likte låter. (Redirect URI: http://127.0.0.1:47139/callback)",
+                        text = t("Open Playlists and connect Spotify (OAuth) in the sidebar to import playlists or Liked Songs."),
                     )
                     HelpRow(
-                        heading = "Equalizer (10-bånds DSP) & Toppkort",
-                        text = "Trykk på EQ-ikonet nederst til høyre i spilleren (eller under Brukerinnstillinger) for presets og egne navngitte lydprofiler. Trykk på tannhjul/widget-ikonet øverst til høyre for å tilpasse toppkortene.",
-                    )
-                    HelpRow(
-                        heading = "Varsler for ny musikk & AuraPlay TV",
-                        text = "Følg favorittartistene dine for å få automatiske varsler på bjelle-ikonet når nye album/singler slippes. Klikk «Spiller på» øverst for å sende køen direkte til AuraBox TV.",
+                        heading = t("Equalizer & Top Widgets"),
+                        text = t("Click the EQ icon in the player bar for 10-band DSP presets, or customize top bar widgets from the top-right button."),
                     )
                 }
             }
 
             AboutCard(
                 icon = Icons.Outlined.Keyboard,
-                title = "HURTIGTASTER",
+                title = t("KEYBOARD SHORTCUTS"),
                 modifier = Modifier.weight(0.85f),
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    ShortcutRow("Mellomrom", "Spill / Pause")
-                    ShortcutRow("Cmd + K", "Hurtigsøk")
-                    ShortcutRow("Cmd + O", "Åpne lokale lydfiler")
-                    ShortcutRow("Cmd + ← / →", "Forrige / Neste spor")
-                    ShortcutRow("Alt + ← / →", "Naviger tilbake / frem")
-                    ShortcutRow("Cmd + T", "Bytt Desktop / TV-modus")
-                    ShortcutRow("Cmd + Shift + S", "Skjermsparer-modus")
-                    ShortcutRow("Esc", "Lukk popover / skjermsparer")
+                    ShortcutRow("Space", t("Play / Pause"))
+                    ShortcutRow("Cmd + K", t("Search"))
+                    ShortcutRow("Cmd + O", t("Open Audio Files"))
+                    ShortcutRow("Cmd + ← / →", t("Previous / Next"))
+                    ShortcutRow("Alt + ← / →", t("Back / Forward"))
+                    ShortcutRow("Cmd + T", t("Toggle Desktop / TV Mode"))
+                    ShortcutRow("Cmd + Shift + S", t("Screensaver"))
+                    ShortcutRow("Esc", t("Close"))
                 }
             }
         }

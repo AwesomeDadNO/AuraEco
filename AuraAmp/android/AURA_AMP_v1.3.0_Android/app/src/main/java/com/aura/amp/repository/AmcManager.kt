@@ -168,17 +168,17 @@ object AmcManager {
             if (cleanCode.length != 6) return@withContext Result.failure(Exception("The pairing code must be 6 digits."))
             // AuraCore with its own HTTPS port: remember its key now and send the code and the token encrypted.
             val twin = AuraCoreTls.encryptedTwin(plainUrl)
-            twin?.let { AuraCoreTls.trust(it.pin) }
             val cleanUrl = twin?.url ?: plainUrl
 
             val body = JSONObject().apply {
+                put("application", "auraamp")
                 put("code", cleanCode)
                 put("device_id", deviceId?.takeIf { it.isNotBlank() } ?: ("auraamp_mobile_" + (System.currentTimeMillis() % 100000)))
                 put("name", deviceName)
                 put("type", "PHONE")
             }
 
-            val conn = (URL("$cleanUrl/api/link/claim").openConnection() as HttpURLConnection).apply {
+            val conn = AuraCoreTls.openPairing(URL("$cleanUrl/api/link/claim"), twin?.pin).apply {
                 requestMethod = "POST"
                 connectTimeout = 8000
                 readTimeout = 8000
@@ -226,7 +226,7 @@ object AmcManager {
         if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Not connected to AMC."))
 
         try {
-            val jsonStr = httpGet(baseUrl, "/api/music/status", token) ?: return@withContext Result.failure(Exception("AMC did not answer."))
+            val jsonStr = httpGet(context, baseUrl, "/api/music/status", token) ?: return@withContext Result.failure(Exception("AMC did not answer."))
             val json = JSONObject(jsonStr)
             val status = AmcMusicStatus(
                 discover = json.optBoolean("discover", false),
@@ -248,7 +248,7 @@ object AmcManager {
         if (baseUrl.isBlank() || token.isBlank()) return@withContext Result.failure(Exception("Not connected to AMC."))
 
         try {
-            val jsonStr = httpGet(baseUrl, "/api/library", token) ?: return@withContext Result.failure(Exception("AMC did not answer."))
+            val jsonStr = httpGet(context, baseUrl, "/api/library", token) ?: return@withContext Result.failure(Exception("AMC did not answer."))
             val json = JSONObject(jsonStr)
             val summary = AmcLibrarySummary(
                 version = json.optString("version", ""),
@@ -284,14 +284,14 @@ object AmcManager {
             if (genre.isNotBlank()) q.append("&genre=" + URLEncoder.encode(genre, "UTF-8"))
             if (source.isNotBlank()) q.append("&source=" + URLEncoder.encode(source, "UTF-8"))
 
-            val jsonStr = httpGet(baseUrl, q.toString(), token) ?: return@withContext emptyList()
+            val jsonStr = httpGet(context, baseUrl, q.toString(), token) ?: return@withContext emptyList()
             val json = JSONObject(jsonStr)
             val items = json.optJSONArray("items") ?: JSONArray()
             val mediaBase = AuraCoreTls.mediaBase(context, baseUrl)
             val list = mutableListOf<Track>()
             for (i in 0 until items.length()) {
                 val obj = items.optJSONObject(i) ?: continue
-                parseAmcTrack(mediaBase, obj)?.let(list::add)
+                parseAmcTrack(context, mediaBase, obj)?.let(list::add)
             }
             if (genre.isBlank() && source.isBlank() && offset == 0) {
                 _libraryTracks.value = list
@@ -309,7 +309,7 @@ object AmcManager {
         if (baseUrl.isBlank() || token.isBlank()) return@withContext emptyList()
 
         try {
-            val jsonStr = httpGet(baseUrl, "/api/library/albums?sort=$sort&limit=500", token) ?: return@withContext emptyList()
+            val jsonStr = httpGet(context, baseUrl, "/api/library/albums?sort=$sort&limit=500", token) ?: return@withContext emptyList()
             val json = JSONObject(jsonStr)
             val items = json.optJSONArray("items") ?: JSONArray()
             val mediaBase = AuraCoreTls.mediaBase(context, baseUrl)
@@ -320,7 +320,7 @@ object AmcManager {
                 val title = obj.optString("title").ifBlank { "Untitled Album" }
                 val artist = obj.optString("artist").ifBlank { "Unknown Artist" }
                 val coverRel = obj.optString("cover_url", "")
-                val coverUrl = buildCoverUrl(mediaBase, coverRel)
+                val coverUrl = if (MobileAuraGuard.active(context)) MobileAuraGuard.media(context, coverRel) else buildCoverUrl(mediaBase, coverRel)
 
                 list.add(
                     AmcAlbumItem(
@@ -358,7 +358,7 @@ object AmcManager {
 
         try {
             val q = URLEncoder.encode(query.trim(), "UTF-8")
-            val jsonStr = httpGet(baseUrl, "/api/music/search?q=$q", token, readTimeoutMs = 25000)
+            val jsonStr = httpGet(context, baseUrl, "/api/music/search?q=$q", token, readTimeoutMs = 25000)
                 ?: return@withContext AmcSearchResult(errorMessage = "Could not get an answer from AMC.")
             val json = JSONObject(jsonStr)
 
@@ -375,7 +375,7 @@ object AmcManager {
             val tracksArr = libObj?.optJSONArray("tracks") ?: JSONArray()
             for (i in 0 until tracksArr.length()) {
                 val obj = tracksArr.optJSONObject(i) ?: continue
-                parseAmcTrack(AuraCoreTls.mediaBase(context, baseUrl), obj)?.let(libTracks::add)
+                parseAmcTrack(context, AuraCoreTls.mediaBase(context, baseUrl), obj)?.let(libTracks::add)
             }
 
             // 2. Discoverable albums and songs from MusicBrainz
@@ -444,7 +444,7 @@ object AmcManager {
                 put("release_id", releaseId.trim())
             }
 
-            val conn = (URL("$baseUrl/api/music/downloads").openConnection() as HttpURLConnection).apply {
+            val conn = AuraCoreTls.openProtected(URL("$baseUrl/api/music/downloads")).apply {
                 requestMethod = "POST"
                 connectTimeout = 8000
                 readTimeout = 8000
@@ -488,7 +488,7 @@ object AmcManager {
         if (baseUrl.isBlank() || token.isBlank()) return@withContext emptyList()
 
         try {
-            val jsonStr = httpGet(baseUrl, "/api/music/downloads", token) ?: return@withContext emptyList()
+            val jsonStr = httpGet(context, baseUrl, "/api/music/downloads", token) ?: return@withContext emptyList()
             val json = JSONObject(jsonStr)
             val items = json.optJSONArray("items") ?: JSONArray()
             val list = mutableListOf<AmcDownloadJob>()
@@ -529,7 +529,7 @@ object AmcManager {
         var conn: HttpURLConnection? = null
         try {
             val url = URL("$baseUrl/api/events")
-            conn = (url.openConnection() as HttpURLConnection).apply {
+            conn = AuraCoreTls.openProtected(url).apply {
                 requestMethod = "GET"
                 connectTimeout = 10_000
                 readTimeout = 0 // Infinite read timeout for long-lived SSE stream
@@ -605,9 +605,11 @@ object AmcManager {
         val token = UserPreferences.getAmcAccessToken(context)
         if (baseUrl.isNotBlank() && token.isNotBlank()) {
             try {
-                httpDelete(baseUrl, "/api/link/me", token)
+                if (MobileAuraGuard.active(context)) MobileAuraGuard.request(context, baseUrl, token, "DELETE", "/api/link/me")
+                else httpDelete(baseUrl, "/api/link/me", token)
             } catch (_: Exception) {}
         }
+        MobileAuraGuard.forget(context)
         UserPreferences.clearAmcConnection(context)
         _libraryTracks.value = emptyList()
         _librarySummary.value = null
@@ -630,15 +632,15 @@ object AmcManager {
         else "${baseUrl.trimEnd('/')}/${trimmed.trimStart('/')}"
     }
 
-    private fun parseAmcTrack(baseUrl: String, item: JSONObject): Track? {
+    private fun parseAmcTrack(context: Context, baseUrl: String, item: JSONObject): Track? {
         val rawId = item.optString("id").takeIf { it.isNotBlank() } ?: return null
         val title = item.optString("title").ifBlank { "Untitled" }
         val artist = item.optString("artist").ifBlank { "Unknown Artist" }
         val album = item.optString("album", "")
         val coverRel = item.optString("cover_url", "")
-        val coverUrl = buildCoverUrl(baseUrl, coverRel)
+        val coverUrl = if (MobileAuraGuard.active(context)) MobileAuraGuard.media(context, coverRel) else buildCoverUrl(baseUrl, coverRel)
         val streamRel = item.optString("stream_url", "")
-        val streamUrl = resolveMediaUrl(baseUrl, streamRel)
+        val streamUrl = if (MobileAuraGuard.active(context)) MobileAuraGuard.media(context, streamRel) else resolveMediaUrl(baseUrl, streamRel)
         val durationMs = item.optLong("duration_ms", 0L)
 
         return Track(
@@ -674,18 +676,23 @@ object AmcManager {
         )
     }
 
-    private fun httpGet(baseUrl: String, path: String, token: String, readTimeoutMs: Int = 8000): String? {
+    private suspend fun httpGet(context: Context, baseUrl: String, path: String, token: String, readTimeoutMs: Int = 8000): String? {
+        if (MobileAuraGuard.active(context)) return MobileAuraGuard.read(context, baseUrl, path, token)
         return try {
             val url = URL("$baseUrl$path")
-            val conn = (url.openConnection() as HttpURLConnection).apply {
+            val conn = AuraCoreTls.openProtected(url).apply {
                 requestMethod = "GET"
                 connectTimeout = 8000
                 readTimeout = readTimeoutMs
                 setRequestProperty("Authorization", "Bearer $token")
                 setRequestProperty("Accept", "application/json")
             }
-            if (conn.responseCode !in 200..299) null
-            else conn.inputStream.bufferedReader().use { it.readText() }
+            try {
+                if (conn.responseCode !in 200..299) null
+                else conn.inputStream.bufferedReader().use { it.readText() }
+            } finally {
+                conn.disconnect()
+            }
         } catch (_: Exception) {
             null
         }
@@ -694,12 +701,12 @@ object AmcManager {
     private fun httpDelete(baseUrl: String, path: String, token: String) {
         try {
             val url = URL("$baseUrl$path")
-            val conn = url.openConnection() as HttpURLConnection
+            val conn = AuraCoreTls.openProtected(url)
             conn.requestMethod = "DELETE"
             conn.connectTimeout = 5000
             conn.readTimeout = 5000
             conn.setRequestProperty("Authorization", "Bearer $token")
-            conn.responseCode
+            try { conn.responseCode } finally { conn.disconnect() }
         } catch (_: Exception) {}
     }
 }

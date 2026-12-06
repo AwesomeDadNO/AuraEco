@@ -1,7 +1,9 @@
 package no.aura.connect.remote
 
 import android.Manifest
+import android.content.Context
 import android.content.pm.PackageManager
+import android.net.wifi.WifiManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -22,7 +24,15 @@ class MainActivity : ComponentActivity() {
         hasLocalNetwork = checkLocalNetwork()
     }
     private val runtime by lazy {
-        JvmExtensions(AndroidEnv(applicationContext, "AuraConnect · ${Build.MODEL}", Platform.ANDROID) { hasLocalNetwork })
+        JvmExtensions(
+            AndroidEnv(
+                context = applicationContext,
+                deviceName = "AuraRemote · ${Build.MODEL}",
+                deviceType = Platform.ANDROID,
+                localNetworkAccess = { hasLocalNetwork },
+                qrScanner = null,
+            )
+        )
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -34,6 +44,25 @@ class MainActivity : ComponentActivity() {
                 if (Build.VERSION.SDK_INT >= 37) requestNetwork.launch(Manifest.permission.ACCESS_LOCAL_NETWORK)
             }
         }
+    }
+
+    private var multicastLock: WifiManager.MulticastLock? = null
+
+    override fun onStart() {
+        super.onStart()
+        runCatching {
+            val wifi = applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wifi?.createMulticastLock("AuraRemoteDiscovery")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+    }
+
+    override fun onStop() {
+        runCatching { multicastLock?.takeIf { it.isHeld }?.release() }
+        multicastLock = null
+        super.onStop()
     }
 
     override fun onResume() {

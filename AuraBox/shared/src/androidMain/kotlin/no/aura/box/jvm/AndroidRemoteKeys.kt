@@ -4,10 +4,13 @@ import android.app.Activity
 import android.app.Application
 import android.content.Intent
 import android.media.AudioManager
+import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
 import android.view.KeyCharacterMap
 import android.view.KeyEvent
+import android.view.View
+import android.view.inspector.WindowInspector
 import android.view.inputmethod.EditorInfo
 import no.aura.connect.modules.remote.RemoteKey
 import java.lang.ref.WeakReference
@@ -62,10 +65,31 @@ internal class AndroidRemoteKeys(private val app: Application) : RemoteKeys {
         }
         activity.runOnUiThread {
             val now = SystemClock.uptimeMillis()
-            activity.dispatchKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0))
-            if (hold) activity.dispatchKeyEvent(KeyEvent(now, now + 500, KeyEvent.ACTION_DOWN, code, 1, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0,
-                KeyEvent.FLAG_LONG_PRESS))
-            activity.dispatchKeyEvent(KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0))
+            val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, code, 0)
+            val longDown = if (hold) {
+                KeyEvent(now, now + 500, KeyEvent.ACTION_DOWN, code, 1, 0, KeyCharacterMap.VIRTUAL_KEYBOARD, 0, KeyEvent.FLAG_LONG_PRESS)
+            } else null
+            val up = KeyEvent(now, SystemClock.uptimeMillis(), KeyEvent.ACTION_UP, code, 0)
+
+            // VideoControls and modal dialogs on TV run inside separate Popup/Dialog windows;
+            // dispatch to the topmost focused window root view first so playback overlays stay controllable.
+            val popupTarget: View? = if (Build.VERSION.SDK_INT >= 29) {
+                runCatching {
+                    val roots = WindowInspector.getGlobalWindowViews().filter { it.isShown }
+                    (roots.lastOrNull { it.hasWindowFocus() } ?: roots.lastOrNull())
+                        ?.takeIf { it !== activity.window?.decorView }
+                }.getOrNull()
+            } else null
+
+            if (popupTarget != null) {
+                popupTarget.dispatchKeyEvent(down)
+                if (longDown != null) popupTarget.dispatchKeyEvent(longDown)
+                popupTarget.dispatchKeyEvent(up)
+            } else {
+                activity.dispatchKeyEvent(down)
+                if (longDown != null) activity.dispatchKeyEvent(longDown)
+                activity.dispatchKeyEvent(up)
+            }
         }
         return true
     }

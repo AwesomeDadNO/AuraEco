@@ -29,7 +29,13 @@ object AuraStreamProxy {
         data class AuthenticatedHttp(
             val upstreamUrl: String,
             val bearerToken: String,
+            val pin: String?,
             val expiresAtMs: Long,
+        ) : Route()
+
+        data class Guarded(
+            val expiresAtMs: Long,
+            val serve: (String, String?, OutputStream) -> Boolean,
         ) : Route()
 
         data class DeezerStriped(
@@ -49,32 +55,44 @@ object AuraStreamProxy {
     @Volatile private var server: ServerSocket? = null
     @Volatile private var running = false
 
-    fun isActiveProxyUrl(url: String): Boolean {
+    fun isActiveProxyUrl(url: String, requireGuard: Boolean = false): Boolean {
         val currentPort = server?.takeIf { !it.isClosed }?.localPort ?: return false
         val prefix = "http://127.0.0.1:$currentPort/stream/"
         if (!url.startsWith(prefix)) return false
         val token = url.removePrefix(prefix).substringBefore('?').substringBefore('/')
         val route = routes[token] ?: return false
+        if (requireGuard && route is Route.AuthenticatedHttp) return false
         val now = System.currentTimeMillis()
         val expires = when (route) {
             is Route.AuthenticatedHttp -> route.expiresAtMs
             is Route.DeezerStriped -> route.expiresAtMs
+            is Route.Guarded -> route.expiresAtMs
         }
         return expires > now
     }
 
-    fun proxyAuraCoreStream(upstreamUrl: String, bearerToken: String): String {
+    fun proxyAuraCoreStream(upstreamUrl: String, bearerToken: String, pin: String? = null): String {
         val port = ensureStarted() ?: return upstreamUrl
-        val cacheKey = "$upstreamUrl|$bearerToken"
+        val cacheKey = "$upstreamUrl|$bearerToken|$pin"
         val existing = authRouteTokens[cacheKey]
         val token = if (existing != null && routes.containsKey(existing)) existing else randomToken()
         routes[token] = Route.AuthenticatedHttp(
             upstreamUrl = upstreamUrl,
             bearerToken = bearerToken,
+            pin = pin,
             expiresAtMs = System.currentTimeMillis() + ROUTE_TTL_MS,
         )
         authRouteTokens[cacheKey] = token
         pruneExpired()
+        return "http://127.0.0.1:$port/stream/$token"
+    }
+
+    fun proxyGuardedStream(serve: (String, String?, OutputStream) -> Boolean): String? {
+        val port = ensureStarted() ?: return null
+        pruneExpired()
+        if (routes.size >= 8_000) return null
+        val token = randomToken()
+        routes[token] = Route.Guarded(System.currentTimeMillis() + ROUTE_TTL_MS, serve)
         return "http://127.0.0.1:$port/stream/$token"
     }
 
@@ -165,6 +183,11 @@ object AuraStreamProxy {
                     return
                 }
                 when (route) {
+                    is Route.Guarded -> {
+                        if (route.expiresAtMs <= System.currentTimeMillis() || !route.serve(method, rangeHeader, out)) {
+                            writeSimple(out, 502, "Bad Gateway")
+                        }
+                    }
                     is Route.AuthenticatedHttp -> handleAuthenticatedHttp(route, method, rangeHeader, out)
                     is Route.DeezerStriped -> handleDeezerStriped(route, method, rangeHeader, out)
                 }
@@ -178,7 +201,7 @@ object AuraStreamProxy {
         rangeHeader: String?,
         out: OutputStream,
     ) {
-        val conn = openUpstream(route.upstreamUrl, route.bearerToken, rangeHeader, method)
+        val conn = openUpstream(route.upstreamUrl, route.bearerToken, route.pin, rangeHeader, method)
         try {
             val code = conn.responseCode
             val reason = conn.responseMessage ?: if (code == 206) "Partial Content" else "OK"
@@ -312,17 +335,24 @@ object AuraStreamProxy {
         }
     }
 
-    private fun openUpstream(url: String, bearerToken: String, rangeHeader: String?, method: String): HttpURLConnection {
-        var current = url
+    private fun openUpstream(url: String, bearerToken: String, pin: String?, rangeHeader: String?, method: String): HttpURLConnection {
+        val origin = URI(url)
+        var current = origin
+        var forwardCredentials = true
         repeat(4) {
-            val conn = (URI(current).toURL().openConnection() as HttpURLConnection).apply {
-                AuraCoreTls.applyTo(this)
+            require(current.userInfo == null && current.host != null && current.scheme in setOf("http", "https")) {
+                "Unsupported audio stream redirect."
+            }
+            forwardCredentials = forwardCredentials && AuraCoreTls.sameOrigin(origin, current)
+            val upstream = if (forwardCredentials) AuraCoreTls.openProtected(current, pin)
+                else current.toURL().openConnection() as HttpURLConnection
+            val conn = upstream.apply {
                 requestMethod = method
                 connectTimeout = 10_000
                 readTimeout = 20_000
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "AURA-AMP/2.0")
-                if (bearerToken.isNotBlank()) {
+                if (forwardCredentials && bearerToken.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $bearerToken")
                 }
                 if (!rangeHeader.isNullOrBlank()) {
@@ -334,13 +364,13 @@ object AuraStreamProxy {
                 val loc = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (!loc.isNullOrBlank()) {
-                    current = URI(current).resolve(loc).toString()
+                    current = current.resolve(loc)
                     return@repeat
                 }
             }
             return conn
         }
-        return (URI(current).toURL().openConnection() as HttpURLConnection)
+        throw java.io.IOException("Too many audio stream redirects.")
     }
 
     private fun readFully(input: InputStream, buf: ByteArray): Int {
@@ -402,6 +432,7 @@ object AuraStreamProxy {
         get() = when (this) {
             is Route.AuthenticatedHttp -> expiresAtMs
             is Route.DeezerStriped -> expiresAtMs
+            is Route.Guarded -> expiresAtMs
         }
 
     private const val STRIPE_SIZE = 2048

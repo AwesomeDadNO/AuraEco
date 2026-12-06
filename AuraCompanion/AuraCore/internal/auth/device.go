@@ -91,9 +91,20 @@ func (m *DeviceManager) CancelCodes() {
 }
 
 // ClaimCode verifies a 6-digit code and issues a permanent device Bearer token.
-func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string) (token string, dev config.Device, err error) {
+func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string, applications ...string) (token string, dev config.Device, err error) {
 	if deviceID == "" || len(deviceID) > 128 || strings.TrimSpace(deviceID) != deviceID ||
 		strings.EqualFold(deviceID, "admin") || strings.EqualFold(deviceID, "connect-admin") {
+		return "", config.Device{}, ErrBadDevice
+	}
+	if len(applications) > 1 {
+		return "", config.Device{}, ErrBadDevice
+	}
+	requested := ""
+	if len(applications) == 1 {
+		requested = applications[0]
+	}
+	application, valid := config.DeviceApplication(config.Device{ID: deviceID, Type: deviceType, Application: requested})
+	if !valid {
 		return "", config.Device{}, ErrBadDevice
 	}
 	m.mu.Lock()
@@ -110,6 +121,7 @@ func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string) (toke
 	tokenHash := HashToken(token)
 
 	dev = config.Device{
+		Application: application,
 		ID:          deviceID,
 		Name:        name,
 		Type:        deviceType,
@@ -163,4 +175,27 @@ func (m *DeviceManager) AuthenticateToken(token string) (config.Device, bool) {
 		}
 	}
 	return config.Device{}, false
+}
+
+func (m *DeviceManager) PairingCodeActive(code string) bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	c := m.codes[code]
+	return c != nil && time.Now().Before(c.ExpiresAt)
+}
+
+// PairingCodesForBootstrap copies live codes without exposing them through an API.
+func (m *DeviceManager) PairingCodesForBootstrap() []Code {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := []Code{}
+	for key, c := range m.codes {
+		if time.Now().After(c.ExpiresAt) {
+			delete(m.codes, key)
+		} else {
+			out = append(out, *c)
+		}
+	}
+	slices.SortFunc(out, func(a, b Code) int { return b.ExpiresAt.Compare(a.ExpiresAt) })
+	return out
 }

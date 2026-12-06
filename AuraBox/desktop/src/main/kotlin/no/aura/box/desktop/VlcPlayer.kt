@@ -1,6 +1,9 @@
 package no.aura.box.desktop
 
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import no.aura.box.ui.rememberVideoControlsVisibility
+import no.aura.box.ui.videoControlsMouse
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -59,7 +62,9 @@ import java.nio.ByteBuffer
  * system's default player.
  */
 internal object Vlc {
-    val factory: MediaPlayerFactory? by lazy {
+    val factory: MediaPlayerFactory? by lazy { createFactory() }
+
+    fun createFactory(vararg options: String): MediaPlayerFactory? =
         runCatching {
             // Bundled libVLC: in the app's resources (.app/.msi/.deb) or next to the jar (portable zip).
             val jarDir = runCatching { File(Vlc::class.java.protectionDomain.codeSource.location.toURI()).parentFile }.getOrNull()
@@ -76,13 +81,13 @@ internal object Vlc {
                 // On Windows libVLC finds plugins/ next to libvlc.dll by itself.
                 if (!System.getProperty("os.name").lowercase().contains("win"))
                     uk.co.caprica.vlcj.binding.lib.LibC.INSTANCE.setenv("VLC_PLUGIN_PATH", File(bundled, "plugins").absolutePath, 1)
-                MediaPlayerFactory(null as NativeDiscovery?, "--no-video-title-show", "--quiet")
+                MediaPlayerFactory(null as NativeDiscovery?, "--no-video-title-show", "--quiet", *options)
             } else {
                 if (!NativeDiscovery().discover()) return@runCatching null
-                MediaPlayerFactory(null as NativeDiscovery?, "--no-video-title-show", "--quiet")
+                MediaPlayerFactory(null as NativeDiscovery?, "--no-video-title-show", "--quiet", *options)
             }
         }.onFailure { if (System.getProperty("aura.vlcDebug") != null) it.printStackTrace() }.getOrNull()
-    }
+
     val available get() = factory != null
 }
 
@@ -187,34 +192,25 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
             delay(300)
         }
     }
-    var controlsVisible by remember(session) { mutableStateOf(true) }
-    var optionsOpen by remember(session) { mutableStateOf(false) }
-    var lastInput by remember(session) { mutableIntStateOf(0) }
-    fun showControls() {
-        controlsVisible = true
-        lastInput++
-    }
-    LaunchedEffect(hasFrame, playing, controlsVisible, optionsOpen, lastInput) {
-        if (hasFrame && playing && controlsVisible && !optionsOpen) {
-            delay(4_000L)
-            controlsVisible = false
-        }
-    }
+    val controls = rememberVideoControlsVisibility(session)
+    fun showControls() { controls.show() }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     Box(Modifier.fillMaxSize().background(Color.Black)
-        .onPointerEvent(PointerEventType.Move) { showControls() }
-        .onPointerEvent(PointerEventType.Press) { showControls() }
+        .videoControlsMouse(controls)
         .focusRequester(focus).focusable()
         .onPreviewKeyEvent {
             if (it.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            if (it.key == Key.Escape || it.key == Key.Back) {
+                if (controls.visible) controls.hide() else if (expanded) onExpand(false) else onClose()
+                return@onPreviewKeyEvent true
+            }
             showControls()
             when (it.key) {
                 Key.Spacebar -> { if (playing) player.controls().pause() else player.controls().play(); true }
                 Key.DirectionRight -> { player.controls().skipTime(10_000); true }
                 Key.DirectionLeft -> { player.controls().skipTime(-10_000); true }
                 Key.F -> { onExpand(!expanded); true }
-                Key.Escape -> { if (expanded) onExpand(false) else onClose(); true }
                 else -> false
             }
         }) {
@@ -226,13 +222,14 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
                 drawImage(img, dstOffset = IntOffset(((size.width - w) / 2).toInt(), ((size.height - h) / 2).toInt()), dstSize = IntSize(w.toInt(), h.toInt()))
             }
         }
+        Box(Modifier.fillMaxSize().clickable { controls.toggle() })
         if (!hasFrame && !exhausted) no.aura.box.ui.VideoLoadingSplash("AuraBox", session.artwork)
         message?.let { Text(it, Modifier.align(Alignment.Center).background(Color(0xAA000000), androidx.compose.foundation.shape.RoundedCornerShape(12.dp)).padding(14.dp), color = Color.White) }
         VideoCertification(session.certification.takeIf { hasFrame }, session.certificationDescriptors, time,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
         no.aura.box.ui.EpisodeActionButtons(time, length, chapters, { player.controls().setTime(it) },
             next.takeIf { showNext }, Modifier.align(Alignment.TopEnd).padding(top = 72.dp, end = 22.dp))
-        if (controlsVisible || !playing) VideoPlayerControls(
+        if (controls.visible) VideoPlayerControls(
             title = session.title, subtitle = session.subtitle, artwork = session.artwork,
             positionMs = time, durationMs = length, playing = playing,
             audioTracks = player.audio().trackDescriptions().map { it.id() to it.description() },
@@ -246,7 +243,7 @@ internal fun VlcVideoView(factory: MediaPlayerFactory, session: no.aura.box.jvm.
             togglePlay = { if (playing) player.controls().pause() else player.controls().play() },
             skipForward = { player.controls().skipTime(10_000) }, close = onClose,
             nextEpisode = next, toggleFullscreen = { onExpand(!expanded) },
-            onOptionsChanged = { optionsOpen = it; showControls() },
+            onOptionsChanged = { showControls() },
         )
     }
 }

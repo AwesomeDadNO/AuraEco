@@ -7,12 +7,33 @@ import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Binder
+import android.os.Process
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.encodeToString
 import no.aura.connect.model.AuraJson
 import no.aura.connect.model.AuraSnapshot
 import java.io.File
+
+internal val KNOWN_AURA_PACKAGES = setOf(
+    "com.aura.amp",
+    "com.aura.amp.tv",
+    "no.aura.amp",
+    "no.aura.amp.tv",
+    "no.aura.box",
+    "no.aura.box.preview",
+    "no.aura.box.tablet",
+    "no.aura.box.tablet.preview",
+    "no.aura.box.tv",
+    "no.aura.entertainment.preview",
+    "no.aura.os.tv",
+    "no.aura.os.tv.v2demo",
+    "no.aura.connect.remote",
+    "no.aura.home",
+    "no.aura.studio",
+)
 
 /**
  * Signature-protected ContentProvider inherited automatically by every Android / Google TV Aura app.
@@ -33,7 +54,21 @@ class AuraHandoffContentProvider : ContentProvider() {
         sortOrder: String?,
     ): Cursor? {
         val ctx = context ?: return null
+        if (!isAuthorizedCaller(ctx)) return null
         val file = File(ctx.filesDir, HANDOFF_FILE_NAME)
+        if (!file.exists()) {
+            val built = runCatching {
+                runBlocking { AndroidHandoffRegistry.liveSnapshotSupplier?.invoke() }
+            }.getOrNull()
+            if (built != null) {
+                runCatching {
+                    val label = AndroidHandoffRegistry.displayNameOverride
+                        ?: runCatching { ctx.applicationInfo.loadLabel(ctx.packageManager).toString() }.getOrDefault(ctx.packageName)
+                    val sealed = runBlocking { HandoffCrypto.seal(built, label) }
+                    file.writeText(AuraJson.encodeToString(sealed), Charsets.UTF_8)
+                }
+            }
+        }
         if (!file.exists()) return null
 
         val rawText = runCatching { file.readText(Charsets.UTF_8) }.getOrNull() ?: return null
@@ -60,6 +95,15 @@ class AuraHandoffContentProvider : ContentProvider() {
         return cursor
     }
 
+    private fun isAuthorizedCaller(ctx: Context): Boolean {
+        val callingUid = Binder.getCallingUid()
+        val myUid = Process.myUid()
+        if (callingUid == myUid) return true
+        if (ctx.packageManager.checkSignatures(myUid, callingUid) == PackageManager.SIGNATURE_MATCH) return true
+        val callerPackages = runCatching { ctx.packageManager.getPackagesForUid(callingUid) }.getOrNull().orEmpty()
+        return callerPackages.any { it in KNOWN_AURA_PACKAGES }
+    }
+
     override fun getType(uri: Uri): String = "vnd.android.cursor.item/vnd.no.aura.handoff"
     override fun insert(uri: Uri, values: ContentValues?): Uri? = null
     override fun delete(uri: Uri, selection: String?, selectionArgs: Array<out String>?): Int = 0
@@ -70,9 +114,15 @@ class AuraHandoffContentProvider : ContentProvider() {
     }
 }
 
-internal object AndroidHandoffRegistry {
+object AndroidHandoffRegistry {
     @Volatile
     var appContext: Context? = null
+
+    @Volatile
+    var displayNameOverride: String? = null
+
+    @Volatile
+    var liveSnapshotSupplier: (suspend () -> AuraSnapshot?)? = null
 }
 
 class AndroidLocalHandoffProvider(
@@ -80,13 +130,14 @@ class AndroidLocalHandoffProvider(
     private val displayNameOverride: String? = null,
 ) : LocalHandoffProvider {
 
-    private val knownAuraPackages = listOf(
-        "no.aura.amp",
-        "no.aura.amp.tv",
-        "no.aura.box",
-        "no.aura.home",
-        "no.aura.studio",
-    )
+    init {
+        AndroidHandoffRegistry.appContext = context.applicationContext
+        if (!displayNameOverride.isNullOrBlank()) {
+            AndroidHandoffRegistry.displayNameOverride = displayNameOverride
+        }
+    }
+
+    private val knownAuraPackages = KNOWN_AURA_PACKAGES.toList()
 
     override suspend fun discoverLocalApps(): List<InstalledAuraApp> = withContext(Dispatchers.IO) {
         val selfPackage = context.packageName

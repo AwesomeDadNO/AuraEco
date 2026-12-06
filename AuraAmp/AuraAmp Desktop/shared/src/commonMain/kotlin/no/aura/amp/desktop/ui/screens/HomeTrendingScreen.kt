@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import no.aura.amp.desktop.core.FollowedArtist
 import no.aura.amp.desktop.core.TrendingArtistItem
 import no.aura.amp.desktop.core.UserPlaylist
+import no.aura.amp.desktop.i18n.t
 import no.aura.amp.desktop.model.AlbumItem
 import no.aura.amp.desktop.model.AuraDesktopState
 import no.aura.amp.desktop.model.DemoCatalog
@@ -70,6 +71,7 @@ import no.aura.amp.desktop.model.formatDuration
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.components.AuraArtworkImage
 import no.aura.amp.desktop.ui.components.EqualizerBars
+import no.aura.amp.desktop.ui.components.auraTrackContextTrigger
 import no.aura.amp.desktop.ui.components.auraTvFocusable
 
 /**
@@ -160,7 +162,7 @@ fun HomeTrendingScreen(
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                             ) {
                                 Text(
-                                    text = if (state.isPlaying) "SPILLER NÅ" else "PAUSET",
+                                    text = if (state.isPlaying) t("Now Playing").uppercase() else t("Paused").uppercase(),
                                     color = Color.White,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -183,7 +185,7 @@ fun HomeTrendingScreen(
                         Spacer(Modifier.height(6.dp))
 
                         Text(
-                            text = playing.artist.ifBlank { "Ukjent artist" },
+                            text = playing.artist.ifBlank { t("Unknown Artist") },
                             color = AuraColors.TextPrimary,
                             fontSize = if (tv) 32.sp else 44.sp,
                             fontWeight = FontWeight.Black,
@@ -263,12 +265,12 @@ fun HomeTrendingScreen(
                     ) {
                         Icon(
                             imageVector = if (state.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                            contentDescription = if (state.isPlaying) "Pause" else "Spill",
+                            contentDescription = if (state.isPlaying) t("Pause") else t("Play"),
                             tint = Color.White,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = if (state.isPlaying) "Pause" else "Spill",
+                            text = if (state.isPlaying) t("Pause") else t("Play"),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -293,7 +295,7 @@ fun HomeTrendingScreen(
                             .padding(horizontal = if (tv) 12.dp else 14.dp, vertical = if (tv) 7.dp else 9.dp),
                     ) {
                         Text(
-                            text = "Åpne artist",
+                            text = t("View Artist"),
                             color = AuraColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -335,7 +337,7 @@ fun HomeTrendingScreen(
                             )
                         }
                         Text(
-                            text = if (isFollowingNowArtist) "Følger" else "+ Følg",
+                            text = if (isFollowingNowArtist) t("Following") else "+ ${t("Follow")}",
                             color = if (isFollowingNowArtist) AuraColors.Accent else AuraColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -351,9 +353,9 @@ fun HomeTrendingScreen(
                 ) {
                     Text(
                         text = if (state.homeRightPane == HomeRightPane.QUEUE) {
-                            "KILDE: ${state.activeSourceTitle.uppercase()}"
+                            "${t("Source").uppercase()}: ${state.activeSourceTitle.uppercase()}"
                         } else {
-                            "FESTET LISTE: ${state.pinnedFavoritesTitle.uppercase()}"
+                            "${t("Pinned Playlist").uppercase()}: ${t(state.pinnedFavoritesTitle).uppercase()}"
                         },
                         color = AuraColors.TextSecondary,
                         fontSize = 10.5.sp,
@@ -380,7 +382,7 @@ fun HomeTrendingScreen(
                                     .padding(horizontal = 7.dp, vertical = 2.dp),
                             ) {
                                 Text(
-                                    text = "#${heroIndex + 1} BLANT ARTISTER",
+                                    text = "#${heroIndex + 1} ${t("TRENDING ARTISTS")}",
                                     color = Color.White,
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.ExtraBold,
@@ -452,12 +454,12 @@ fun HomeTrendingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.PlayArrow,
-                            contentDescription = "Spill",
+                            contentDescription = t("Play"),
                             tint = Color.White,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = "Spill",
+                            text = t("Play"),
                             color = Color.White,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
@@ -481,7 +483,7 @@ fun HomeTrendingScreen(
                             .padding(horizontal = if (tv) 12.dp else 14.dp, vertical = if (tv) 7.dp else 9.dp),
                     ) {
                         Text(
-                            text = "Artist",
+                            text = t("Artist"),
                             color = AuraColors.TextPrimary,
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -525,7 +527,7 @@ fun HomeTrendingScreen(
                             )
                         }
                         Text(
-                            text = if (isFollowingHero) "Følger" else "+ Følg",
+                            text = if (isFollowingHero) t("Following") else "+ ${t("Follow")}",
                             color = if (isFollowingHero) AuraColors.Accent else AuraColors.TextPrimary,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -584,12 +586,12 @@ fun HomeTrendingScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.People,
-                            contentDescription = "Artister du følger",
+                            contentDescription = t("Following"),
                             tint = AuraColors.Accent,
                             modifier = Modifier.size(12.dp),
                         )
                         Text(
-                            text = "Følger (${followedArtists.size})",
+                            text = "${t("Following")} (${followedArtists.size})",
                             color = AuraColors.TextPrimary,
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -746,7 +748,7 @@ private fun OverviewRightPane(
             .verticalScroll(rememberScrollState()),
     ) {
         Text(
-            text = "TRENDING NÅ",
+            text = t("TRENDING NOW"),
             color = AuraColors.TextSecondary,
             fontSize = 10.5.sp,
             fontWeight = FontWeight.SemiBold,
@@ -775,14 +777,14 @@ private fun OverviewRightPane(
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Text(
-                text = "NYTT FRA DE DU FØLGER",
+                text = t("NEW FROM FOLLOWED ARTISTS"),
                 color = AuraColors.TextSecondary,
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 letterSpacing = 1.4.sp,
             )
             Text(
-                text = "Se fulgte →",
+                text = t("See all"),
                 color = AuraColors.Accent,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
@@ -870,28 +872,28 @@ private fun QueueRightPane(
         ) {
             Column {
                 Text(
-                    text = "KØ · ${queue.size} SPOR",
+                    text = "${t("Queue").uppercase()} · ${queue.size} ${t("tracks").uppercase()}",
                     color = AuraColors.Accent,
                     fontSize = 11.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.3.sp,
                 )
                 Text(
-                    text = "Flytt spor, velg «Spill neste» eller hopp rett inn",
+                    text = t("Reorder tracks, choose Play Next, or jump directly in"),
                     color = AuraColors.TextSecondary,
                     fontSize = 12.sp,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 PaneChip(
-                    label = if (state.isShuffle) "Tilfeldig PÅ" else "Stokk",
+                    label = if (state.isShuffle) t("Shuffle ON") else t("Shuffle"),
                     icon = Icons.Rounded.Shuffle,
                     active = state.isShuffle,
                     isTvMode = state.isTvMode,
                     onClick = onToggleShuffle,
                 )
                 PaneChip(
-                    label = "Lukk",
+                    label = t("Close"),
                     icon = Icons.Rounded.Close,
                     active = false,
                     isTvMode = state.isTvMode,
@@ -963,7 +965,7 @@ private fun QueueRightPane(
                                     .padding(horizontal = 8.dp, vertical = 4.dp),
                             ) {
                                 Text(
-                                    text = "Spill neste",
+                                    text = t("Play Next"),
                                     color = AuraColors.TextPrimary,
                                     fontSize = 10.5.sp,
                                     fontWeight = FontWeight.SemiBold,
@@ -971,12 +973,12 @@ private fun QueueRightPane(
                             }
                         }
                         if (idx > 0) {
-                            QueueMiniBtn(Icons.Rounded.ArrowUpward, "Flytt opp") { onMoveQueueItem(idx, idx - 1) }
+                            QueueMiniBtn(Icons.Rounded.ArrowUpward, t("Move up")) { onMoveQueueItem(idx, idx - 1) }
                         }
                         if (idx < queue.lastIndex) {
-                            QueueMiniBtn(Icons.Rounded.ArrowDownward, "Flytt ned") { onMoveQueueItem(idx, idx + 1) }
+                            QueueMiniBtn(Icons.Rounded.ArrowDownward, t("Move down")) { onMoveQueueItem(idx, idx + 1) }
                         }
-                        QueueMiniBtn(Icons.Rounded.Close, "Fjern") { onRemoveQueueItem(idx) }
+                        QueueMiniBtn(Icons.Rounded.Close, t("Remove")) { onRemoveQueueItem(idx) }
                     }
                 }
             }
@@ -1017,14 +1019,14 @@ private fun FavoritesRightPane(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "FESTET LISTE · ${pinnedTracks.size} SPOR",
+                    text = "${t("Pinned Playlist").uppercase()} · ${pinnedTracks.size} ${t("tracks").uppercase()}",
                     color = AuraColors.Accent,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.3.sp,
                 )
                 Text(
-                    text = state.pinnedFavoritesTitle,
+                    text = t(state.pinnedFavoritesTitle),
                     color = AuraColors.TextPrimary,
                     fontSize = 20.sp,
                     fontWeight = FontWeight.ExtraBold,
@@ -1035,7 +1037,7 @@ private fun FavoritesRightPane(
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                 Box {
                     PaneChip(
-                        label = "Fest annen liste",
+                        label = t("Pin Playlist"),
                         icon = Icons.Rounded.PushPin,
                         trailingIcon = Icons.Rounded.KeyboardArrowDown,
                         active = false,
@@ -1050,7 +1052,7 @@ private fun FavoritesRightPane(
                             .background(AuraColors.CardSurface),
                     ) {
                         val options = buildList {
-                            add(PLAYLIST_LIKED to "Mine favoritter")
+                            add(PLAYLIST_LIKED to t("My Favorites"))
                             add(PLAYLIST_LIBRARY to "AuraMusic Library")
                             userPlaylists.forEach { add(it.id to it.name) }
                         }
@@ -1082,14 +1084,14 @@ private fun FavoritesRightPane(
                 }
                 if (pinnedTracks.isNotEmpty()) {
                     PaneChip(
-                        label = "Spill",
+                        label = t("Play"),
                         icon = Icons.Rounded.PlayArrow,
                         active = true,
                         isTvMode = state.isTvMode,
                         onClick = { onPlayTrack(pinnedTracks.first(), pinnedTracks) },
                     )
                 }
-                PaneChip(label = "Lukk", icon = Icons.Rounded.Close, active = false, isTvMode = state.isTvMode, onClick = onClosePane)
+                PaneChip(label = t("Close"), icon = Icons.Rounded.Close, active = false, isTvMode = state.isTvMode, onClick = onClosePane)
             }
         }
 
@@ -1097,7 +1099,7 @@ private fun FavoritesRightPane(
 
         if (pinnedTracks.isEmpty()) {
             Text(
-                text = "Ingen spor i «${state.pinnedFavoritesTitle}» ennå. Klikk på hjertet på en låt eller legg til i spillelisten.",
+                text = t("No tracks in this playlist yet."),
                 color = AuraColors.TextSecondary,
                 fontSize = 13.sp,
             )
@@ -1142,21 +1144,20 @@ private fun ChartsRightPane(
         ) {
             Column {
                 Text(
-                    text = "TOPPLISTE · NORGE",
+                    text = t("Top Charts").uppercase(),
                     color = AuraColors.Accent,
                     fontSize = 10.5.sp,
                     fontWeight = FontWeight.Bold,
                     letterSpacing = 1.3.sp,
                 )
                 Text(
-                    text = if (showAlbums) "Mest populære album" else "Mest spilte låter",
+                    text = if (showAlbums) t("Top Albums") else t("Top Songs"),
                     color = AuraColors.TextPrimary,
                     fontSize = 19.sp,
                     fontWeight = FontWeight.ExtraBold,
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                // Låter / Album segmented toggle
                 Row(
                     modifier = Modifier
                         .clip(RoundedCornerShape(18.dp))
@@ -1164,10 +1165,10 @@ private fun ChartsRightPane(
                         .padding(3.dp),
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    ChartTabPill("Låter", selected = !showAlbums, isTvMode = state.isTvMode) { showAlbums = false }
-                    ChartTabPill("Album", selected = showAlbums, isTvMode = state.isTvMode) { showAlbums = true }
+                    ChartTabPill(t("Songs"), selected = !showAlbums, isTvMode = state.isTvMode) { showAlbums = false }
+                    ChartTabPill(t("Albums"), selected = showAlbums, isTvMode = state.isTvMode) { showAlbums = true }
                 }
-                PaneChip(label = "Lukk", icon = Icons.Rounded.Close, active = false, isTvMode = state.isTvMode, onClick = onClosePane)
+                PaneChip(label = t("Close"), icon = Icons.Rounded.Close, active = false, isTvMode = state.isTvMode, onClick = onClosePane)
             }
         }
 
@@ -1244,9 +1245,11 @@ private fun HomeTrackRow(
     onClickArtist: () -> Unit,
     onToggleLike: () -> Unit,
 ) {
+    var contextMenuOpen by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .auraTrackContextTrigger { contextMenuOpen = true }
             .auraTvFocusable(
                 isTvMode = isTvMode,
                 shape = RoundedCornerShape(8.dp),
@@ -1300,11 +1303,18 @@ private fun HomeTrackRow(
         )
         Icon(
             imageVector = if (track.isLiked) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-            contentDescription = "Lik",
+            contentDescription = no.aura.amp.desktop.i18n.t("Favorite"),
             tint = if (track.isLiked) AuraColors.Accent else AuraColors.TextMuted.copy(alpha = 0.7f),
             modifier = Modifier
                 .size(18.dp)
                 .then(if (!isTvMode) Modifier.clickable(onClick = onToggleLike) else Modifier),
+        )
+        Spacer(Modifier.width(4.dp))
+        no.aura.amp.desktop.ui.components.TrackContextMenuButton(
+            track = track,
+            expandedExternal = contextMenuOpen,
+            onDismissExternal = { contextMenuOpen = false },
+            isTvMode = isTvMode,
         )
     }
 }

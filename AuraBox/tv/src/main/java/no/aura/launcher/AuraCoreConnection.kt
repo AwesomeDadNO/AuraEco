@@ -9,11 +9,17 @@ import java.net.SocketTimeoutException
 import java.net.URL
 import java.util.UUID
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import kotlin.time.Duration.Companion.seconds
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import no.aura.corelink.*
+import no.aura.box.jvm.AuraGuardLauncherBridge
+import no.aura.connect.guard.AndroidAuraGuardKey
+import no.aura.os.v2.mediaserver.MediaResponse
 import no.aura.os.v2.mediaserver.UrlConnectionMediaHttp
 
 internal val LocalAuraCore = staticCompositionLocalOf<AuraCoreClient?> { null }
@@ -48,7 +54,43 @@ internal fun createAuraCore(context: Context): AuraCoreClient {
         // A new IP address for the AuraCore machine: find the same server again instead of losing the pairing.
         discover = { findAuraCore() },
         // HTTPS on the home network, checked against the key remembered when pairing (also trusted by Media3).
-        trust = no.aura.compat.AuraTrust::setPin)
+        trust = no.aura.compat.AuraTrust::setPin,
+        guardedTransport = launcherGuard(context.applicationContext, vault))
+}
+
+private fun launcherGuard(context: Context, vault: AndroidKeystoreStorage): CoreGuardTransport {
+    val executable = java.io.File(context.applicationInfo.nativeLibraryDir, "libauraguard_client.so")
+    val bridge = AuraGuardLauncherBridge(
+        vault, executable.path,
+        { pin -> AndroidAuraGuardKey.open(context, pin).publicKeySpki() },
+        { pin, digest -> AndroidAuraGuardKey.open(context, pin).signSha256Digest(digest) },
+        { base, port -> no.aura.box.jvm.AndroidTailnet.existing?.guardRoute(base,port) },
+        prepareRoute = { no.aura.box.jvm.AndroidTailnet.existing?.let { if (it.configured && !it.requiresEnrollment) it.start() } },
+    )
+    fun CoreGuardTransport.Peer.shared() = AuraGuardLauncherBridge.Peer(serverId, address, fingerprint)
+    return object : CoreGuardTransport {
+        override suspend fun confirmCode(address: String, code: String) = bridge.confirmCode(address, code)
+        override fun activeRoute(peer: CoreGuardTransport.Peer?) = bridge.activeRoute(peer?.shared())
+        override fun enabled(peer: CoreGuardTransport.Peer?) = bridge.enabled(peer?.shared())
+        override fun forget(peer: CoreGuardTransport.Peer) = bridge.forget(peer.shared())
+        override suspend fun enroll(peer: CoreGuardTransport.Peer, token: String, offer: CoreJson) =
+            bridge.enroll(peer.shared(), token, offer)
+        override suspend fun request(
+            peer: CoreGuardTransport.Peer,
+            token: String,
+            method: String,
+            path: String,
+            headers: Map<String, String>,
+            body: String?,
+        ): MediaResponse {
+            val response = bridge.request(peer.shared(), token, method, path, headers, body)
+            return MediaResponse(response.code, response.body)
+        }
+        override suspend fun events(peer: CoreGuardTransport.Peer, token: String, path: String, onEvent: suspend (CoreJson) -> Unit) =
+            bridge.events(peer.shared(), token, path, onEvent)
+        override fun signedMediaUrl(peer: CoreGuardTransport.Peer, token: String, path: String) =
+            bridge.signedMediaUrl(peer.shared(), token, path)
+    }
 }
 
 internal suspend fun findAuraCore(): List<CoreDiscovery> = withContext(Dispatchers.IO) {
@@ -71,4 +113,38 @@ internal suspend fun findAuraCore(): List<CoreDiscovery> = withContext(Dispatche
         }
     }
     found.values.toList()
+}
+
+@Composable
+internal fun AuraCoreConnectionLifecycle(client: AuraCoreClient,context: Context) {
+    LaunchedEffect(client.musicSession) {
+        val connection=client.musicSession ?: return@LaunchedEffect
+        val tailnet=no.aura.box.jvm.AndroidTailnet.get(context,"AuraBox TV")
+        if (tailnet.configured) tailnet.start()
+        var attempted:kotlin.time.TimeMark?=null
+        while(client.musicSession===connection) {
+            if(tailnet.configured && !tailnet.requiresEnrollment) tailnet.start()
+            val protected=if(client.canEnrollAuraGuard && client.auraGuardEnabled) client.ensureAuraGuard() else CoreResult.Ok(emptyMap())
+            if (protected is CoreResult.Ok) {
+                val status=client.connectionSecurity() as? CoreResult.Ok
+                if(status!=null) {
+                    if(status.data["tailscale_available"]!=true) tailnet.pause()
+                    else if(tailnet.available) {
+                        (status.data["tailscale_url"] as? String)?.let { tailnet.updateAddress(it) }
+                        val port=(status.data["guard_device_port"] as? Number)?.toInt()?.takeIf {it in 1..65535}
+                        tailnet.setGuardPorts(setOfNotNull(port))
+                        if(tailnet.configured) tailnet.start()
+                        if(tailnet.requiresEnrollment && (attempted==null || attempted!!.elapsedNow()>=120.seconds)) {
+                            attempted=kotlin.time.TimeSource.Monotonic.markNow()
+                            val offer=client.tailnetJoin() as? CoreResult.Ok
+                            val address=offer?.data?.get("address") as? String
+                            val key=offer?.data?.get("auth_key") as? String
+                            if(address!=null && key!=null) tailnet.join(address,key,connection.address.base,offer.data["hostname"] as? String)
+                        }
+                    }
+                }
+            }
+            kotlinx.coroutines.delay(30_000)
+        }
+    }
 }

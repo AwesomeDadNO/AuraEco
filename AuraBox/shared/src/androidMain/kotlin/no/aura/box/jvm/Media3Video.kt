@@ -2,6 +2,13 @@ package no.aura.box.jvm
 
 import androidx.annotation.OptIn
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.input.key.*
+import no.aura.box.ui.rememberVideoControlsVisibility
+import no.aura.box.ui.videoControlsMouse
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -122,7 +129,12 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
             delay(250)
         }
     }
-    androidx.activity.compose.BackHandler { if (expanded) onExpand(false) else onClose() }
+    val controls = rememberVideoControlsVisibility(session)
+    val inputFocus = remember { FocusRequester() }
+    LaunchedEffect(controls.visible) { if (!controls.visible) inputFocus.requestFocus() }
+    androidx.activity.compose.BackHandler {
+        if (controls.visible) controls.hide() else if (expanded) onExpand(false) else onClose()
+    }
     @Suppress("UNUSED_VARIABLE") val tracksRefresh = refresh
     val audioGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_AUDIO }
     val textGroups = player.currentTracks.groups.filter { it.type == C.TRACK_TYPE_TEXT }
@@ -154,16 +166,26 @@ internal fun Media3VideoPlayer(session: VideoSession, expanded: Boolean, onExpan
                 .addOverride(TrackSelectionOverride(group.mediaTrackGroup, track)).build()
         }
     }
-    Box(Modifier.fillMaxSize().background(Color.Black)) {
+    Box(Modifier.fillMaxSize().background(Color.Black).videoControlsMouse(controls)
+        .focusRequester(inputFocus).focusable().onPreviewKeyEvent {
+            if (it.type != KeyEventType.KeyDown) false
+            else if (it.key == Key.DirectionUp && !controls.visible) { controls.show(); true }
+            else if (it.key == Key.Escape) {
+                if (controls.visible) controls.hide() else if (expanded) onExpand(false) else onClose()
+                true
+            }
+            else { if (controls.visible) controls.show(); false }
+        }) {
         AndroidView({ PlayerView(it).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             setShutterBackgroundColor(android.graphics.Color.BLACK)
             this.player = player; useController = false; keepScreenOn = true
         } }, Modifier.fillMaxSize())
+        Box(Modifier.fillMaxSize().clickable { controls.toggle() })
         if (!hasFrame && !exhausted) no.aura.box.ui.VideoLoadingSplash("AuraBox", session.artwork)
         VideoCertification(session.certification.takeIf { hasFrame }, session.certificationDescriptors, position,
             Modifier.align(Alignment.TopStart).padding(start = 22.dp, top = 92.dp))
-        VideoPlayerControls(
+        if (controls.visible) VideoPlayerControls(
             title = session.title, subtitle = session.subtitle, artwork = session.artwork,
             positionMs = position, durationMs = duration, playing = playing,
             audioTracks = audioOptions, selectedAudio = selectedIndex(audioGroups),

@@ -2,18 +2,38 @@ package no.aura.box.jvm
 
 import io.ktor.http.encodeURLParameter
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Send
+import androidx.compose.material.icons.automirrored.rounded.VolumeDown
+import androidx.compose.material.icons.automirrored.rounded.VolumeOff
+import androidx.compose.material.icons.automirrored.rounded.VolumeUp
 import androidx.compose.material.icons.outlined.PlayArrow
 import androidx.compose.material.icons.outlined.Tv
+import androidx.compose.material.icons.rounded.FastForward
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Menu
+import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -35,35 +55,68 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import no.aura.box.*
+import no.aura.box.ui.AuraAppearance
 import no.aura.box.ui.Pill
+import no.aura.box.ui.auraBackdrop
 import no.aura.corelink.CoreResult
+import no.aura.corelink.AuraCoreClient
+import no.aura.corelink.AuraCoreSettings
 import no.aura.connect.modules.play.PlayAction
 import no.aura.connect.modules.play.PlayMediaItem
 import no.aura.connect.modules.remote.RemoteKey
 import no.aura.os.v2.tmdb.*
 
-private val RemoteOrange = Color(0xFFFF831F)
+private val RemoteOrange = Color(0xFFFF7A1A)
+private val RemoteOrangeBright = Color(0xFFFF8C38)
 private val RemoteSurface = Color(0xFF242424)
 private val RemoteMenu = Color(0xFF322D2A)
-private enum class RemoteSection(val label: String) { Box("AuraBox"), Amp("AuraAmp"), Core("AuraCore") }
+private val RemoteKeySurface = Color(0xFF433C38)
+private enum class RemoteSection(val labelEn: String) {
+    Remote("Remote"),
+    Box("AuraBox"),
+    Amp("AuraAmp"),
+    Speakers("Speakers"),
+    Core("AuraCore"),
+}
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -> Unit) {
     val scope = rememberCoroutineScope()
     val connections = runtime.amp
     val prefs = remember { runtime.env.prefs("aura_remote_ui") }
-    var section by rememberSaveable { mutableStateOf(RemoteSection.Box) }
+    LaunchedEffect(prefs) {
+        val savedLang = prefs.getString("language")
+        I18n.language = if (savedLang.isNullOrBlank()) Language.EN else Language.fromCode(savedLang)
+    }
+    var section by rememberSaveable { mutableStateOf(RemoteSection.Remote) }
     var query by rememberSaveable(section) { mutableStateOf("") }
     var devicesOpen by rememberSaveable { mutableStateOf(false) }
     var feedback by remember { mutableStateOf<String?>(null) }
     var targetId by remember(section) { mutableStateOf(prefs.getString("target.${section.name}")) }
-    val devices = connections.devices.filter {
-        when (section) {
-            RemoteSection.Box, RemoteSection.Core -> it.isTv
-            RemoteSection.Amp -> !it.isTv || it.isAuraBoxDevice
+    val guarded = runtime.auraCore.auraGuardActive
+    val guardedDevices by produceState(emptyList<BoxPairedDevice>(), guarded, runtime.auraCore.server) {
+        if (guarded) while (true) {
+            val rows = (runtime.auraCore.guardedRemoteDevices() as? CoreResult.Ok)?.data?.get("devices") as? List<*>
+            value = rows.orEmpty().mapNotNull { item ->
+                val row = item as? Map<*, *> ?: return@mapNotNull null
+                val id = row["id"] as? String ?: return@mapNotNull null
+                val rawType = row["type"] as? String
+                val platform = if (rawType == "TV") no.aura.connect.model.Platform.ANDROID_TV
+                    else no.aura.connect.model.Platform.entries.firstOrNull { it.name == rawType }
+                        ?: no.aura.connect.model.Platform.ANDROID
+                BoxPairedDevice(id, (row["name"] as? String).orEmpty(), platform)
+            }
+            delay(3_000)
         }
     }
-    val target = devices.firstOrNull { it.deviceId == targetId } ?: devices.singleOrNull()
+    val devices = (if (guarded) guardedDevices else connections.devices).filter {
+        when (section) {
+            RemoteSection.Remote, RemoteSection.Box, RemoteSection.Core -> it.isTv || it.isAuraBoxDevice
+            RemoteSection.Amp, RemoteSection.Speakers -> true
+        }
+    }
+    val target = devices.firstOrNull { it.deviceId == targetId } ?: devices.firstOrNull()
     var transportVideo by remember { mutableStateOf<RemoteVideo?>(null) }
     val remoteStates by connections.playModule.remoteStates.collectAsState()
     val ampState = target?.deviceId?.let { remoteStates[it] }
@@ -79,82 +132,181 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
         }
     }
     LaunchedEffect(section, target?.deviceId, ready) {
-        if (ready && target != null) {
+        if (ready && target != null && !guarded) {
             connections.reach(target.deviceId)
         }
     }
+    suspend fun sendGuarded(id: String, action: String, payload: Map<String, Any?>): Boolean =
+        runtime.auraCore.sendRemoteCommand(mapOf(
+            "type" to "REMOTE_COMMAND", "target_device_id" to id, "action" to action, "payload" to payload,
+        )) is CoreResult.Ok
+
     fun sendVideo(video: RemoteVideo, queue: Boolean) {
         val id = target?.deviceId ?: run { devicesOpen = true; return }
         feedback = null
         scope.launch {
-            val ok = connections.sendVideo(id, video, queueOnly = queue)
+            val ok = if (guarded) sendGuarded(id, if (queue) "QUEUE_VIDEO" else "PLAY_TARGET", mapOf(
+                "title_key" to video.titleKey, "title" to video.title, "season" to video.season,
+                "episode" to video.episode, "position_ms" to video.positionMs,
+            )) else connections.sendVideo(id, video, queueOnly = queue)
             feedback = when {
-                ok && queue -> "Lagt i videokø."
+                ok && queue -> t("Added to video queue.")
                 ok -> {
                     transportVideo = video
+                    // Jump immediately to the full Remote screen so the user can steer playback!
+                    section = RemoteSection.Remote
                     null
                 }
-                else -> "Enheten svarte ikke."
+                else -> t("Device did not respond.")
             }
         }
     }
-    fun tvKey(key: RemoteKey) {
+    fun tvKey(key: RemoteKey, hold: Boolean = false) {
         val id = target?.deviceId ?: run { devicesOpen = true; return }
         scope.launch {
-            val ok = connections.sendRemoteKey(id, key)
-            if (!ok) feedback = "Enheten svarte ikke."
+            val ok = if (guarded) sendGuarded(id, "REMOTE_KEY", mapOf("key" to key.name, "hold" to hold))
+                else connections.sendRemoteKey(id, key, hold)
+            if (!ok) feedback = t("Device did not respond.")
         }
     }
     fun sendMusic(tracks: List<PlayMediaItem>, queue: Boolean) {
         val device = target ?: run { devicesOpen = true; return }
         scope.launch {
             val ok = connections.castAudio(device.deviceId, tracks, queueOnly = queue)
-            if (!ok) feedback = "Enheten svarte ikke."
+            if (!ok) feedback = t("Device did not respond.")
         }
     }
 
-    MaterialTheme(colorScheme = darkColorScheme(primary = RemoteOrange, background = Color(0xFF0D0D0F), surface = RemoteSurface)) {
-        Column(Modifier.fillMaxSize()
-            .background(Brush.verticalGradient(listOf(Color(0xFF072922), Color(0xFF0D0D0F))))
-            .windowInsetsPadding(WindowInsets.safeDrawing).imePadding().padding(horizontal = 16.dp)) {
-            Row(Modifier.fillMaxWidth().height(58.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text("AuraConnect", Modifier.weight(1f), fontSize = 24.sp, fontWeight = FontWeight.Bold)
-                target?.let { Text(it.name, Modifier.widthIn(max = 132.dp), maxLines = 1, overflow = TextOverflow.Ellipsis, fontSize = 12.sp) }
-                IconButton(onClick = { devicesOpen = true }) { Icon(Icons.Outlined.Tv, "Velg avspillingsenhet", tint = RemoteOrange) }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                RemoteSection.entries.forEach { item ->
-                    FilterChip(section == item, { section = item; feedback = null }, label = { Text(item.label) })
+    MaterialTheme(
+        colorScheme = darkColorScheme(
+            primary = RemoteOrange,
+            background = AuraAppearance.Classic.background,
+            surface = RemoteSurface,
+            surfaceContainer = RemoteMenu,
+            surfaceContainerHigh = RemoteMenu,
+        )
+    ) {
+        Column(
+            Modifier.fillMaxSize()
+                .auraBackdrop(AuraAppearance.Classic)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .imePadding()
+                .padding(horizontal = 18.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(top = 10.dp, bottom = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(Modifier.size(10.dp).clip(CircleShape).background(RemoteOrange))
+                    Text("AuraRemote", fontSize = 22.sp, fontWeight = FontWeight.ExtraBold, color = Color.White, letterSpacing = (-0.4).sp)
+                }
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(99.dp))
+                        .background(RemoteMenu)
+                        .border(1.5.dp, if (target != null) RemoteOrange else Color.White.copy(alpha = 0.16f), RoundedCornerShape(99.dp))
+                        .clickable { devicesOpen = true }
+                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(if (target != null) RemoteOrange else Color(0xFF9AA5AF)),
+                    )
+                    Text(
+                        text = target?.name ?: t("Pair Device"),
+                        modifier = Modifier.widthIn(max = 150.dp),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                    )
+                    Icon(Icons.Outlined.Tv, t("Select playback device"), tint = RemoteOrange, modifier = Modifier.size(16.dp))
                 }
             }
-            OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
-                singleLine = true, placeholder = { Text("Søk i ${section.label}") }, shape = RoundedCornerShape(24.dp))
-            if (!network) Pill("Gi tilgang til lokalt nettverk", onClick = requestNetwork)
+            LazyRow(
+                modifier = Modifier.padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                items(RemoteSection.entries) { item ->
+                    val selected = section == item
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (selected) RemoteOrange else RemoteSurface)
+                            .border(1.dp, if (selected) RemoteOrangeBright else Color.White.copy(alpha = 0.12f), RoundedCornerShape(99.dp))
+                            .clickable { section = item; feedback = null }
+                            .padding(horizontal = 15.dp, vertical = 7.dp),
+                    ) {
+                        Text(
+                            text = t(item.labelEn),
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color.White,
+                        )
+                    }
+                }
+            }
+            if (section == RemoteSection.Box || section == RemoteSection.Amp || section == RemoteSection.Core) {
+                OutlinedTextField(query, { query = it.take(100) }, Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    singleLine = true, placeholder = { Text(t("Search %s", t(section.labelEn))) }, shape = RoundedCornerShape(24.dp))
+            }
+            if (!network) Pill(t("Allow local network access"), onClick = requestNetwork)
             feedback?.let { Text(it, Modifier.padding(vertical = 6.dp), color = Color(0xFFFFB4A0), fontSize = 13.sp) }
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 when (section) {
+                    RemoteSection.Remote -> RemoteControlPad(
+                        target = target,
+                        nowPlayingTitle = transportVideo?.title ?: ampState?.currentItem?.title,
+                        onKey = { k -> tvKey(k, false) },
+                        onHoldOk = { tvKey(RemoteKey.OK, true) },
+                        onSendText = { value ->
+                            val id = target?.deviceId ?: run { devicesOpen = true; return@RemoteControlPad }
+                            scope.launch {
+                                val ok = connections.remoteModule.sendText(id, value, submit = true)
+                                if (!ok) feedback = t("Device did not respond.")
+                            }
+                        },
+                        onPairDevice = { devicesOpen = true },
+                    )
                     RemoteSection.Box -> RemoteVideoFeed(runtime, query, ::sendVideo)
                     RemoteSection.Amp -> RemoteMusicFeed(runtime, query, ::sendMusic)
+                    RemoteSection.Speakers -> RemoteSpeakersPanel(connections, runtime.auraCore)
                     RemoteSection.Core -> RemoteCoreFeed(runtime, query, ::sendVideo)
                 }
             }
-            if (target != null) {
+            if (target != null && section != RemoteSection.Remote) {
                 val caption = if (section == RemoteSection.Amp) ampState?.currentItem?.title else transportVideo?.title
-                Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(19.dp)).background(RemoteMenu).padding(8.dp)) {
-                    caption?.takeIf(String::isNotBlank)?.let { Text(it, Modifier.padding(start = 8.dp), maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly) {
+                Column(
+                    Modifier.fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(RemoteMenu)
+                        .border(1.dp, RemoteOrange.copy(alpha = 0.45f), RoundedCornerShape(20.dp))
+                        .padding(10.dp),
+                ) {
+                    caption?.takeIf(String::isNotBlank)?.let {
+                        Text(it, Modifier.padding(horizontal = 8.dp, vertical = 2.dp), color = Color.White, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
                         TextButton(onClick = {
                             if (section == RemoteSection.Amp) scope.launch { connections.sendAudioCommand(target.deviceId, PlayAction.PREVIOUS) }
-                            else tvKey(RemoteKey.PREVIOUS)
-                        }) { Text("Forrige") }
+                            else tvKey(RemoteKey.REWIND)
+                        }) { Text(if (section == RemoteSection.Amp) t("Previous") else "-10s", color = Color.White) }
                         TextButton(onClick = {
                             if (section == RemoteSection.Amp) scope.launch { connections.sendAudioCommand(target.deviceId, PlayAction.TOGGLE) }
                             else tvKey(RemoteKey.PLAY_PAUSE)
-                        }) { Text("Spill / pause") }
+                        }) { Text(t("Play / Pause"), color = RemoteOrange, fontWeight = FontWeight.Bold) }
                         TextButton(onClick = {
                             if (section == RemoteSection.Amp) scope.launch { connections.sendAudioCommand(target.deviceId, PlayAction.NEXT) }
-                            else tvKey(RemoteKey.NEXT)
-                        }) { Text("Neste") }
+                            else tvKey(RemoteKey.FORWARD)
+                        }) { Text(if (section == RemoteSection.Amp) t("Next") else "+10s", color = Color.White) }
+                        Pill(t("Remote"), primary = true) { section = RemoteSection.Remote }
                     }
                 }
                 Spacer(Modifier.height(10.dp))
@@ -162,7 +314,15 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
         }
         LaunchedEffect(devicesOpen, ready) { if (devicesOpen && ready) connections.scanNearby() }
         if (devicesOpen) {
-            RemoteDeviceChooser(connections, devices, network, requestNetwork, close = { devicesOpen = false }) {
+            RemoteDeviceChooser(
+                connections = connections,
+                auraCore = runtime.auraCore,
+                devices = devices,
+                network = network,
+                prefs = prefs,
+                requestNetwork = requestNetwork,
+                close = { devicesOpen = false },
+            ) {
                 targetId = it
                 prefs.putString("target.${section.name}", it)
                 devicesOpen = false
@@ -172,27 +332,490 @@ fun AuraRemoteApp(runtime: JvmExtensions, network: Boolean, requestNetwork: () -
     }
 }
 
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun RemoteControlPad(
+    target: BoxPairedDevice?,
+    nowPlayingTitle: String?,
+    onKey: (RemoteKey) -> Unit,
+    onHoldOk: () -> Unit,
+    onSendText: (String) -> Unit,
+    onPairDevice: () -> Unit,
+) {
+    var inputText by remember { mutableStateOf("") }
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(16.dp),
+    ) {
+        if (target == null) {
+            Spacer(Modifier.height(40.dp))
+            Box(
+                modifier = Modifier
+                    .size(72.dp)
+                    .clip(CircleShape)
+                    .background(RemoteMenu)
+                    .border(2.dp, RemoteOrange, CircleShape),
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Outlined.Tv, null, tint = RemoteOrange, modifier = Modifier.size(34.dp))
+            }
+            Text(t("No paired devices yet."), color = Color(0xFFDCE3E7), fontSize = 15.sp)
+            Pill(t("Pair Device"), primary = true, onClick = onPairDevice)
+            return
+        }
+
+        if (!nowPlayingTitle.isNullOrBlank()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(16.dp))
+                    .background(RemoteMenu)
+                    .border(1.dp, RemoteOrange.copy(alpha = 0.55f), RoundedCornerShape(16.dp))
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(Icons.Rounded.PlayArrow, null, tint = RemoteOrange, modifier = Modifier.size(20.dp))
+                Text(
+                    text = nowPlayingTitle,
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Aura Circular D-Pad Wheel (warm Aura charcoal + signature Aura Orange OK)
+        Box(
+            modifier = Modifier
+                .size(240.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.radialGradient(
+                        colors = listOf(RemoteKeySurface, RemoteMenu),
+                    )
+                )
+                .border(1.5.dp, RemoteOrange.copy(alpha = 0.45f), CircleShape),
+            contentAlignment = Alignment.Center,
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .clickable { onKey(RemoteKey.UP) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowUp, t("Up"), tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .clickable { onKey(RemoteKey.DOWN) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.KeyboardArrowDown, t("Down"), tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .padding(start = 8.dp)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .clickable { onKey(RemoteKey.LEFT) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, t("Left"), tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterEnd)
+                    .padding(end = 8.dp)
+                    .size(64.dp)
+                    .clip(CircleShape)
+                    .clickable { onKey(RemoteKey.RIGHT) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, t("Right"), tint = Color.White, modifier = Modifier.size(34.dp))
+            }
+
+            // Center Aura Orange OK button
+            Box(
+                modifier = Modifier
+                    .size(86.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(RemoteOrangeBright, RemoteOrange)))
+                    .border(2.dp, Color.White.copy(alpha = 0.30f), CircleShape)
+                    .combinedClickable(
+                        onClick = { onKey(RemoteKey.OK) },
+                        onLongClick = onHoldOk,
+                    ),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text("OK", color = Color.White, fontWeight = FontWeight.ExtraBold, fontSize = 18.sp, letterSpacing = 0.5.sp)
+            }
+        }
+
+        // System Navigation Row (Back · Home · Menu)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+        ) {
+            RemoteCircleAction(Icons.AutoMirrored.Rounded.ArrowBack, t("Back")) { onKey(RemoteKey.BACK) }
+            RemoteCircleAction(Icons.Rounded.Home, t("Home")) { onKey(RemoteKey.HOME) }
+            RemoteCircleAction(Icons.Rounded.Menu, t("Menu")) { onKey(RemoteKey.MENU) }
+        }
+
+        // Media Transport Deck
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(24.dp))
+                .background(RemoteMenu)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 10.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { onKey(RemoteKey.PREVIOUS) }) {
+                Icon(Icons.Rounded.SkipPrevious, t("Previous"), tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+            IconButton(onClick = { onKey(RemoteKey.REWIND) }) {
+                Icon(Icons.Rounded.FastRewind, t("Rewind"), tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            Box(
+                modifier = Modifier
+                    .size(56.dp)
+                    .clip(CircleShape)
+                    .background(Brush.verticalGradient(listOf(RemoteOrangeBright, RemoteOrange)))
+                    .clickable { onKey(RemoteKey.PLAY_PAUSE) },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(Icons.Rounded.PlayArrow, t("Play / Pause"), tint = Color.White, modifier = Modifier.size(30.dp))
+            }
+            IconButton(onClick = { onKey(RemoteKey.FORWARD) }) {
+                Icon(Icons.Rounded.FastForward, t("Forward"), tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            IconButton(onClick = { onKey(RemoteKey.NEXT) }) {
+                Icon(Icons.Rounded.SkipNext, t("Next"), tint = Color.White, modifier = Modifier.size(26.dp))
+            }
+        }
+
+        // Volume Rocker Strip
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(99.dp))
+                .background(RemoteMenu)
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(99.dp))
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = { onKey(RemoteKey.VOLUME_DOWN) }) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeDown, "${t("Volume")} -", tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+            IconButton(onClick = { onKey(RemoteKey.MUTE) }) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeOff, t("Mute"), tint = RemoteOrangeBright, modifier = Modifier.size(22.dp))
+            }
+            IconButton(onClick = { onKey(RemoteKey.VOLUME_UP) }) {
+                Icon(Icons.AutoMirrored.Rounded.VolumeUp, "${t("Volume")} +", tint = Color.White, modifier = Modifier.size(24.dp))
+            }
+        }
+
+        // TV Keyboard Input
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = inputText,
+                onValueChange = { inputText = it.take(240) },
+                placeholder = { Text(t("Type on the TV"), fontSize = 13.5.sp) },
+                singleLine = true,
+                modifier = Modifier.weight(1f),
+                shape = RoundedCornerShape(99.dp),
+            )
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(if (inputText.isNotBlank()) RemoteOrange else RemoteKeySurface)
+                    .clickable(enabled = inputText.isNotBlank()) {
+                        val trimmed = inputText.trim()
+                        if (trimmed.isNotEmpty()) {
+                            onSendText(trimmed)
+                            inputText = ""
+                        }
+                    },
+                contentAlignment = Alignment.Center,
+            ) {
+                Icon(
+                    Icons.AutoMirrored.Rounded.Send,
+                    t("Send"),
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun RemoteCircleAction(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    onClick: () -> Unit,
+) {
+    Column(
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        Box(
+            modifier = Modifier
+                .size(54.dp)
+                .clip(CircleShape)
+                .background(RemoteKeySurface)
+                .border(1.dp, Color.White.copy(alpha = 0.14f), CircleShape)
+                .clickable(onClick = onClick),
+            contentAlignment = Alignment.Center,
+        ) {
+            Icon(icon, label, tint = Color.White, modifier = Modifier.size(24.dp))
+        }
+        Text(label, fontSize = 11.5.sp, color = Color(0xFFDCE3E7), fontWeight = FontWeight.Medium)
+    }
+}
+
+@Composable
+private fun RemoteSpeakersPanel(connections: BoxConnections, auraCore: no.aura.corelink.AuraCoreClient) {
+    val speakers by connections.speakerModule.speakers.collectAsState()
+    val scope = rememberCoroutineScope()
+    val server = auraCore.server
+    val homeSnapshot by produceState<Map<String, Any?>?>(initialValue = null, server) {
+        if (server != null) {
+            value = (auraCore.home() as? no.aura.corelink.CoreResult.Ok)?.data
+        }
+    }
+    val sonosDevices = remember(homeSnapshot) {
+        val devList = homeSnapshot?.get("devices") as? List<*> ?: emptyList<Any?>()
+        devList.mapNotNull { it as? Map<*, *> }
+            .filter { (it["id"] as? String).orEmpty().startsWith("sonos:") }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(vertical = 12.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (speakers.isEmpty() && sonosDevices.isEmpty()) {
+            Text(t("No speakers found yet. Power on an AuraSpeaker on your network."), color = Color(0xFFB7C0C5), fontSize = 14.sp)
+        } else {
+            // Native AuraSpeakers
+            speakers.values.forEach { sp ->
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(RemoteMenu).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(sp.displayName, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("${sp.activeOutput?.name ?: "Output"} • ${(sp.volume * 100).toInt()}%", color = Color(0xFFB7C0C5), fontSize = 12.sp)
+                        }
+                        Pill(if (sp.muted) t("Unmute") else t("Mute")) {
+                            scope.launch {
+                                connections.speakerModule.configureSpeaker(
+                                    sp.deviceId,
+                                    no.aura.connect.modules.speaker.SpeakerConfigureRequest(volume = sp.volume, muted = !sp.muted),
+                                    )
+                            }
+                        }
+                    }
+                    Slider(
+                        value = sp.volume.coerceIn(0f, 1f),
+                        onValueChange = { vol ->
+                            scope.launch {
+                                connections.speakerModule.configureSpeaker(
+                                    sp.deviceId,
+                                    no.aura.connect.modules.speaker.SpeakerConfigureRequest(volume = vol, muted = sp.muted),
+                                )
+                            }
+                        },
+                    )
+                }
+            }
+
+            // Sonos LAN Speakers from AuraCore
+            sonosDevices.forEach { dev ->
+                val id = (dev["id"] as? String).orEmpty()
+                val name = (dev["name"] as? String).orEmpty().ifBlank { "Sonos Speaker" }
+                val room = (dev["room"] as? String).orEmpty()
+                val isPlaying = dev["state"] == "playing"
+                val media = dev["media"] as? Map<*, *>
+                val volInt = (media?.get("volume") as? Number)?.toInt() ?: 25
+                var currentVol by remember(volInt) { mutableStateOf(volInt / 100f) }
+
+                Column(
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(16.dp)).background(RemoteMenu).padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(name, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            val subtitle = if (room.isNotBlank() && room != name) "Sonos • $room • ${(currentVol * 100).toInt()}%" else "Sonos • ${(currentVol * 100).toInt()}%"
+                            Text(subtitle, color = Color(0xFFB7C0C5), fontSize = 12.sp)
+                        }
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Pill(if (isPlaying) t("Pause") else t("Play")) {
+                                scope.launch {
+                                    auraCore.homeAction(id, if (isPlaying) "off" else "on")
+                                }
+                            }
+                        }
+                    }
+                    Slider(
+                        value = currentVol.coerceIn(0f, 1f),
+                        onValueChange = { vol ->
+                            currentVol = vol
+                            scope.launch {
+                                auraCore.homeAction(id, "volume", (vol * 100).toDouble())
+                            }
+                        },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RemoteDeviceChooser(
-    connections: BoxConnections, devices: List<BoxPairedDevice>, network: Boolean,
-    requestNetwork: () -> Unit, close: () -> Unit, select: (String) -> Unit,
+    connections: BoxConnections,
+    auraCore: AuraCoreClient,
+    devices: List<BoxPairedDevice>,
+    network: Boolean,
+    prefs: JvmPrefs,
+    requestNetwork: () -> Unit,
+    close: () -> Unit,
+    select: (String) -> Unit,
 ) {
+    val scope = rememberCoroutineScope()
+    var coreSettings by remember { mutableStateOf(false) }
     var address by remember { mutableStateOf("") }
     var code by remember { mutableStateOf("") }
-    AlertDialog(onDismissRequest = close, title = { Text("Avspillingsenhet") }, text = {
-        Column(Modifier.heightIn(max = 510.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            if (!network) Pill("Gi nettverkstilgang", onClick = requestNetwork)
+    var showPairForm by remember { mutableStateOf(devices.isEmpty()) }
+    var localApps by remember { mutableStateOf<List<no.aura.connect.handoff.InstalledAuraApp>>(emptyList()) }
+    LaunchedEffect(Unit) {
+        localApps = runCatching { connections.node.handoff.discoverLocalApps() }.getOrDefault(emptyList())
+    }
+    AlertDialog(onDismissRequest = close, title = { Text(t("Select playback device")) }, text = {
+        Column(Modifier.heightIn(max = 520.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!network) Pill(t("Allow local network access"), onClick = requestNetwork)
             devices.forEach { device -> Pill(device.name, Icons.Outlined.Tv) { select(device.deviceId) } }
-            if (devices.isEmpty()) Text("Ingen parede enheter for denne appen.")
-            Text("Enheter i nærheten", fontWeight = FontWeight.SemiBold)
-            connections.nearby.forEach { device -> Pill(device.name) { connections.pairWith(device) } }
-            Pill("Søk igjen") { connections.scanNearby() }
-            OutlinedTextField(address, { address = it.take(128) }, label = { Text("Adresse og port") }, singleLine = true)
-            OutlinedTextField(code, { code = it.filter(Char::isDigit).take(6) }, label = { Text("Paringskode") }, singleLine = true)
-            if (address.isNotBlank() && code.length == 6) Pill("Koble til") { connections.pairLocalAddress(address.trim(), code) }
+            if (devices.isEmpty()) Text(t("No paired devices yet."))
+
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Pill(t("Sync now"), primary = true) {
+                    scope.launch { connections.pollLocalProfiles(manual = true) }
+                }
+                Pill(if (showPairForm) t("Close") else t("Pair Device")) {
+                    showPairForm = !showPairForm
+                    if (showPairForm) connections.scanNearby()
+                }
+            }
+
+            if (showPairForm) {
+                if (connections.nearby.isNotEmpty()) {
+                    Text(t("Nearby devices"), fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                    connections.nearby.forEach { device ->
+                        val epText = "${device.endpoint.host}:${device.endpoint.port}"
+                        Pill("${device.name} · $epText", Icons.Outlined.Tv) {
+                            address = epText
+                            if (code.length == 6) {
+                                connections.pairWith(device, code)
+                            } else {
+                                connections.requestPairingOn(device)
+                            }
+                        }
+                    }
+                } else {
+                    Text(t("Searching local network… You can also enter IP (and optional :port) below."), color = Color(0xFFB7C0C5), fontSize = 12.sp)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                    OutlinedTextField(
+                        value = address,
+                        onValueChange = { address = it.take(128) },
+                        label = { Text(t("Local address and port")) },
+                        placeholder = { Text("192.168.10.239:47290") },
+                        singleLine = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    if (address.isNotBlank()) {
+                        Pill(t("Request code")) { connections.requestPairingOnAddress(address.trim()) }
+                    }
+                }
+                OutlinedTextField(
+                    value = code,
+                    onValueChange = { code = it.filter(Char::isDigit).take(6) },
+                    label = { Text(t("Pairing code")) },
+                    placeholder = { Text("6-digit PIN") },
+                    singleLine = true,
+                )
+                val busy = connections.pairingWith != null
+                if (busy) {
+                    Text(t("Pairing with %s…", connections.pairingWith.orEmpty()), color = RemoteOrange, fontSize = 13.sp)
+                } else if (address.isNotBlank() && code.length == 6) {
+                    Pill(t("Pair"), primary = true) { connections.pairLocalAddress(address.trim(), code) }
+                }
+            }
+
+            if (localApps.isNotEmpty()) {
+                Text(t("Transfer from…"), fontWeight = FontWeight.SemiBold)
+                localApps.forEach { app ->
+                    Pill(t("Transfer from %s", app.displayName)) {
+                        scope.launch {
+                            val snap = connections.node.handoff.importFromApp(app.packageId).getOrNull()
+                            if (snap != null) {
+                                connections.applyImportedHandoffSnapshot(snap)
+                            }
+                        }
+                    }
+                }
+            }
+
+            Pill("AuraCore") { coreSettings = !coreSettings }
+            if (coreSettings) AuraCoreSettings(auraCore, ::findAuraCore)
+
+            Text(t("Language"), fontWeight = FontWeight.SemiBold)
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Language.entries.forEach { lang ->
+                    val active = I18n.language == lang
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (active) RemoteOrange else Color.White.copy(alpha = 0.08f))
+                            .clickable {
+                                I18n.language = lang
+                                prefs.putString("language", lang.code)
+                            }
+                            .padding(horizontal = 10.dp, vertical = 5.dp),
+                    ) {
+                        Text(lang.native, color = Color.White, fontSize = 11.5.sp, fontWeight = if (active) FontWeight.Bold else FontWeight.Normal)
+                    }
+                }
+            }
+
             connections.message?.let { Text(it) }
         }
-    }, confirmButton = { TextButton(onClick = close) { Text("Lukk") } })
+    }, confirmButton = { TextButton(onClick = close) { Text(t("Close")) } })
 }
 
 private data class RemoteVideoCard(val title: TmdbTitle, val resume: AuraSyncResume? = null) {

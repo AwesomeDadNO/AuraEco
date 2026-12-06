@@ -495,6 +495,7 @@ internal fun SharedProfileGate(
                                     restore = profiles::applyArchive,
                                     removeLocal = profiles::removeByRemoteId,
                                     onRestored = profiles::reload,
+                                    syncNow = { syncAuraVideoNow(scoped.store, ext, profiles.remoteId(profile.id)) },
                                     settings = {
                                         AuraPortableSettings(I18n.language, false,
                                             false, platform.store.get("module.anime") != "false",

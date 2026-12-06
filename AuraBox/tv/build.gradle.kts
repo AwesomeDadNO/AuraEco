@@ -36,12 +36,14 @@ val tvTests = isolateLegacy("isolateTvTests", "src/test/java")
 
 // Built-in Tailscale helper, packaged as a native library so Android installs it executable.
 apply(from = rootProject.file("gradle/tailscale-helper.gradle.kts"))
+apply(from = rootProject.file("gradle/auraguard-helper.gradle.kts"))
 tasks.matching { it.name.startsWith("merge") && it.name.endsWith("JniLibFolders") }.configureEach { dependsOn("buildTailscaleHelperAndroid") }
 
 android {
     packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets.getByName("main").apply {
         jniLibs.srcDir(layout.buildDirectory.dir("tailscale-jni").get().asFile)
+        jniLibs.srcDir(layout.buildDirectory.dir("auraguard-jni").get().asFile)
         java.setSrcDirs(emptyList<String>())
         kotlin.setSrcDirs(listOf(layout.buildDirectory.dir("generated/isolation/isolateTvRuntime")))
     }
