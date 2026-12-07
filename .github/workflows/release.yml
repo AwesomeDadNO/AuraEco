@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Valgfri release-tagg for manuell kjoring (f.eks. v0.1.0)'
+        description: 'Valgfri release-tagg (f.eks. v0.1.0)'
         required: false
         default: ''
   push:
