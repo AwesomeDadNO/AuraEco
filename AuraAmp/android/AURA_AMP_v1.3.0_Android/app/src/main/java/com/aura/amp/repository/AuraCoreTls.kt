@@ -71,8 +71,15 @@ object AuraCoreTls {
     }
 
     /** Opens a credential-bearing request before headers or request bodies are attached. */
-    fun openProtected(url: URL): HttpsURLConnection =
-        openHttps(url, remembered?.also { require(it.matches(url)) { "AuraCore origin changed." } })
+    fun openProtected(url: URL): HttpURLConnection {
+        val pin = remembered?.also { require(it.matches(url)) { "AuraCore origin changed." } }
+        if (url.path != "/api/v1/link/auraguard/enroll") {
+            MobileAuraGuard.tailnetRoute(url)?.let { route ->
+                return (route.openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false }
+            }
+        }
+        return openHttps(url, pin)
+    }
 
     fun openPairing(url: URL, advertisedPin: String?): HttpsURLConnection {
         require(advertisedPin == null || validPin(advertisedPin)) { "Invalid AuraCore certificate fingerprint." }
@@ -132,6 +139,43 @@ object AuraCoreTls {
     }
 
     /** The plain address for music and cover links, given the address calls go to. */
+    /** The player's TLS store cannot validate AuraCore's private certificate. Use the paired pin for its media. */
+    fun playerUrl(context: Context, relative: String): String {
+        val path = runCatching { java.net.URI(relative) }.getOrNull() ?: return ""
+        if (path.isAbsolute || path.rawAuthority != null || path.rawFragment != null ||
+            path.rawPath?.matches(Regex("/api/(?:v1/)?library/stream/[A-Za-z0-9_-]{1,128}")) != true) return ""
+        val app = context.applicationContext
+        val base = UserPreferences.getAuraCoreServerUrl(app).trimEnd('/')
+        val token = UserPreferences.getAuraCoreAccessToken(app)
+        val pin = UserPreferences.getAuraCorePin(app)
+        if (!base.startsWith("https://") || token.isBlank()) return ""
+        return DeezerHiFiProxy.proxyGuardedStream { method, range, output ->
+            if (base != UserPreferences.getAuraCoreServerUrl(app).trimEnd('/') ||
+                token != UserPreferences.getAuraCoreAccessToken(app) || pin != UserPreferences.getAuraCorePin(app) ||
+                MobileAuraGuard.active(app)) return@proxyGuardedStream false
+            val url = URL(base + relative)
+            val connection = (MobileAuraGuard.tailnet(app).api(url)?.openConnection() as? HttpURLConnection)
+                ?: openPairing(url, pin.ifBlank { null })
+            try {
+                connection.instanceFollowRedirects = false
+                connection.requestMethod = method
+                connection.connectTimeout = 8_000
+                connection.readTimeout = 20_000
+                connection.setRequestProperty("Authorization", "Bearer $token")
+                range?.takeIf { it.length <= 80 && it.matches(Regex("bytes=[0-9]*-[0-9]*")) }
+                    ?.let { connection.setRequestProperty("Range", it) }
+                val code = connection.responseCode
+                val headers = listOf("Content-Type", "Content-Length", "Content-Range", "Accept-Ranges")
+                    .mapNotNull { name -> connection.getHeaderField(name)?.let { name to it } }.toMap()
+                val input = if (method == "GET" && code in 200..299) connection.inputStream else ByteArray(0).inputStream()
+                input.use { no.aura.connect.guard.writeAuraGuardMediaResponse(mapOf("status" to code, "headers" to headers), method, it, output) }
+                true
+            } finally {
+                connection.disconnect()
+            }
+        }.orEmpty()
+    }
+
     fun mediaBase(context: Context, base: String): String =
         UserPreferences.getAuraCorePlainUrl(context).takeIf { it.isNotBlank() && base.startsWith("https://") } ?: base
 }

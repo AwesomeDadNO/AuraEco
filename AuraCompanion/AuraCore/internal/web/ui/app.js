@@ -3351,6 +3351,12 @@
           }, 'primary')) : null,
           !d.tls && d.https_error ? h('p', { class: 'result err' }, d.https_error) : null,
           d.tls && !d.page_encrypted ? h('div', { class: 'actions' }, h('a', { class: 'btn small', href: 'https://' + location.hostname + ':' + d.tls.port + '/#security' }, t('Open the encrypted address'))) : null,
+          sw(t('AuraGuard'), d.auraguard_enabled !== false, async (on) => {
+            try {
+              store.security = await api('/api/v1/security', { method: 'PUT', body: { auraguard_enabled: on } });
+              setSave(t('Saved'), 'ok'); renderPage();
+            } catch (error) { setSave(error.message, 'err'); renderPage(); }
+          }, t('Takes effect when AuraCore restarts.')),
           d.tls ? sw(t('Only encrypted connections'), !!d.require_tls, async (on) => {
             if (on && !confirm(t('Aura devices with an old app lose their connection until the app is updated. Turn on?'))) { renderPage(); return; }
             store.security = await api('/api/v1/security', { method: 'PUT', body: { require_tls: on } });

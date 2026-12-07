@@ -21,6 +21,10 @@ func currentSID() (*windows.SID, error) {
 	return user.User.Sid, nil
 }
 
+func allowedPrivateOwner(owner, user, admins, system *windows.SID) bool {
+	return owner != nil && (owner.Equals(user) || owner.Equals(admins) || owner.Equals(system))
+}
+
 func PrivatePath(path string, info os.FileInfo) error {
 	user, err := currentSID()
 	if err != nil {
@@ -30,13 +34,17 @@ func PrivatePath(path string, info os.FileInfo) error {
 	if err != nil {
 		return err
 	}
+	admins, err := windows.CreateWellKnownSid(windows.WinBuiltinAdministratorsSid)
+	if err != nil {
+		return err
+	}
 	descriptor, err := windows.GetNamedSecurityInfo(path, windows.SE_FILE_OBJECT,
 		windows.OWNER_SECURITY_INFORMATION|windows.DACL_SECURITY_INFORMATION)
 	if err != nil {
 		return err
 	}
 	owner, _, err := descriptor.Owner()
-	if err != nil || owner == nil || !owner.Equals(user) && !owner.Equals(system) {
+	if err != nil || !allowedPrivateOwner(owner, user, admins, system) {
 		return errors.New("AuraGuard path has an unexpected Windows owner")
 	}
 	acl, _, err := descriptor.DACL()

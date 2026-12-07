@@ -27,6 +27,7 @@ import javax.crypto.spec.SecretKeySpec
 object AuraStreamProxy {
     private sealed class Route {
         data class AuthenticatedHttp(
+            val route: ((java.net.URL) -> java.net.URL?)?,
             val upstreamUrl: String,
             val bearerToken: String,
             val pin: String?,
@@ -71,12 +72,13 @@ object AuraStreamProxy {
         return expires > now
     }
 
-    fun proxyAuraCoreStream(upstreamUrl: String, bearerToken: String, pin: String? = null): String {
+    fun proxyAuraCoreStream(upstreamUrl: String, bearerToken: String, pin: String? = null, route: ((java.net.URL) -> java.net.URL?)? = null): String {
         val port = ensureStarted() ?: return upstreamUrl
         val cacheKey = "$upstreamUrl|$bearerToken|$pin"
         val existing = authRouteTokens[cacheKey]
         val token = if (existing != null && routes.containsKey(existing)) existing else randomToken()
         routes[token] = Route.AuthenticatedHttp(
+            route = route,
             upstreamUrl = upstreamUrl,
             bearerToken = bearerToken,
             pin = pin,
@@ -201,7 +203,7 @@ object AuraStreamProxy {
         rangeHeader: String?,
         out: OutputStream,
     ) {
-        val conn = openUpstream(route.upstreamUrl, route.bearerToken, route.pin, rangeHeader, method)
+        val conn = openUpstream(route.upstreamUrl, route.bearerToken, route.pin, rangeHeader, method, route.route)
         try {
             val code = conn.responseCode
             val reason = conn.responseMessage ?: if (code == 206) "Partial Content" else "OK"
@@ -335,7 +337,7 @@ object AuraStreamProxy {
         }
     }
 
-    private fun openUpstream(url: String, bearerToken: String, pin: String?, rangeHeader: String?, method: String): HttpURLConnection {
+    private fun openUpstream(url: String, bearerToken: String, pin: String?, rangeHeader: String?, method: String, route: ((java.net.URL) -> java.net.URL?)?): HttpURLConnection {
         val origin = URI(url)
         var current = origin
         var forwardCredentials = true
@@ -344,8 +346,12 @@ object AuraStreamProxy {
                 "Unsupported audio stream redirect."
             }
             forwardCredentials = forwardCredentials && AuraCoreTls.sameOrigin(origin, current)
-            val upstream = if (forwardCredentials) AuraCoreTls.openProtected(current, pin)
-                else current.toURL().openConnection() as HttpURLConnection
+            val tailnetUrl = if (forwardCredentials) route?.invoke(current.toURL()) else null
+            val upstream = when {
+                tailnetUrl != null -> tailnetUrl.openConnection() as HttpURLConnection
+                forwardCredentials -> AuraCoreTls.openProtected(current, pin)
+                else -> current.toURL().openConnection() as HttpURLConnection
+            }
             val conn = upstream.apply {
                 requestMethod = method
                 connectTimeout = 10_000

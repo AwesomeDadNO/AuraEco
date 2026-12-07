@@ -366,7 +366,7 @@ func deviceRouteAllowed(method, path string) bool {
 	case "GET /api/auraconnect/snapshot", "POST /api/auraconnect/snapshot", "GET /api/auraconnect/stream", "POST /api/auraconnect/dispatch",
 		"GET /api/v1/remote/devices", "GET /api/v1/remote/stream", "POST /api/v1/remote/state", "POST /api/v1/remote/command",
 		"GET /api/v1/home", "GET /api/v1/home/events", "POST /api/v1/home/action",
-		"GET /api/v1/link/devices", "POST /api/v1/link/invite", "POST /api/v1/tailnet/join",
+		"GET /api/v1/link/devices", "POST /api/v1/link/invite", "POST /api/v1/link/apps", "POST /api/v1/tailnet/join",
 		"GET /api/v1/link/maintenance", "GET /api/v1/link/maintenance/errors", "POST /api/v1/link/maintenance/backup", "POST /api/v1/link/maintenance/restart",
 		"POST /api/v1/profiles", "DELETE /api/v1/link/me", "DELETE /api/link/me":
 		return true

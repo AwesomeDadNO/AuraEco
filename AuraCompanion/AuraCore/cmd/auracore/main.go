@@ -170,6 +170,10 @@ func run() string {
 		log.Printf("AuraConnect hub on (%s)", acDBPath)
 	}
 
+	guardEnabled := store.Get().Security.UsesAuraGuard()
+	if !guardEnabled {
+		*guardHTTPSAddr = "off"
+	}
 	if *guardHTTPSAddr == "auto" || *guardPairAddr == "auto" {
 		addrs, _ := net.InterfaceAddrs()
 		names := make([]string, 0, len(addrs))
@@ -191,7 +195,7 @@ func run() string {
 	if *guardPairAddr == "off" {
 		*guardPairAddr = ""
 	}
-	if *auraGuardDir != "" && *guardHTTPSAddr == "" {
+	if guardEnabled && *auraGuardDir != "" && *guardHTTPSAddr == "" {
 		if srv.AuraConnect == nil {
 			fatal("AuraGuard pilot requires AuraConnect.")
 		}
@@ -218,6 +222,14 @@ func run() string {
 
 	tsNode := network.NewTailscaleNode(store.Get().Tailscale, filepath.Dir(store.Path()))
 	srv.TailscaleNode = tsNode
+	hostTailnet := network.WatchHostTailnet(ctx, ln.Addr().(*net.TCPAddr))
+	tailnetAddress := func() string {
+		if address := tsNode.Address(); address != "" {
+			return address
+		}
+		return hostTailnet()
+	}
+	srv.TailnetAdvertisement = tailnetAddress
 	if agent != nil {
 		agent.SetTailscaleStatusProvider(func() jarvis.TailscaleStatus {
 			status := tsNode.Status()
@@ -230,7 +242,7 @@ func run() string {
 		d, err := network.ListenDiscovery(*discoveryPort, func() (string, string, int) {
 			c := store.Get()
 			return c.ServerID, c.ServerName, port
-		})
+		}, tailnetAddress)
 		if err != nil {
 			log.Printf("discovery off: %v", err)
 		} else {

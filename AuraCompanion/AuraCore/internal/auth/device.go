@@ -162,6 +162,43 @@ func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string, appli
 	return token, dev, nil
 }
 
+// RegisterSibling issues independent credentials without granting more authority than its authenticated sponsor.
+func (m *DeviceManager) RegisterSibling(sponsor config.Device, id, application, name string) (string, config.Device, error) {
+	app, valid := config.DeviceApplication(config.Device{Application: application})
+	if !valid || application != app || id == "" || len(id) > 128 || strings.TrimSpace(id) != id ||
+		strings.EqualFold(id, "admin") || strings.EqualFold(id, "connect-admin") || strings.TrimSpace(name) == "" || len(name) > 128 {
+		return "", config.Device{}, ErrBadDevice
+	}
+	token := NewToken()
+	var device config.Device
+	_, err := m.store.Update(func(cfg *config.Config) error {
+		current, ok := cfg.Devices[sponsor.ID]
+		if !ok || !current.CanInvite || current.TokenHash != sponsor.TokenHash {
+			return ErrInviteDenied
+		}
+		sourceApp, ok := config.DeviceApplication(current)
+		if !ok || sourceApp == app {
+			return ErrBadDevice
+		}
+		if _, paired := cfg.Devices[id]; paired {
+			return ErrInviteDenied
+		}
+		device = config.Device{
+			ID: id, Name: name, Type: current.Type, Application: app,
+			TokenHash: HashToken(token), PairedAt: time.Now().UTC(), PairedVia: current.ID,
+			CanInvite: current.CanInvite, CanDownload: current.CanDownload, CanStream: current.CanStream,
+			CanRemote: current.CanRemote, TailnetBlocked: current.TailnetBlocked,
+			SyncProfiles: slices.Clone(current.GrantedSyncProfiles()),
+		}
+		cfg.Devices[id] = device
+		return nil
+	})
+	if err != nil {
+		return "", config.Device{}, err
+	}
+	return token, device, nil
+}
+
 // AuthenticateToken verifies a Bearer token against stored devices.
 func (m *DeviceManager) AuthenticateToken(token string) (config.Device, bool) {
 	if token == "" {

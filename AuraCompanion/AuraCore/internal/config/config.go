@@ -150,9 +150,15 @@ func (s *Store) SaveModuleSettings(id string, enabled *bool, raw json.RawMessage
 }
 
 type SecurityConfig struct {
+	// nil preserves the secure default for existing and new installations.
+	AuraGuardEnabled *bool `json:"auraguard_enabled,omitempty"`
 	// RequireTLS refuses Aura devices that talk to AuraCore over plain HTTP on the home network (HTTPS and
 	// Tailscale, which is encrypted, keep working). Off until every app has been updated.
 	RequireTLS bool `json:"require_tls,omitempty"`
+}
+
+func (s SecurityConfig) UsesAuraGuard() bool {
+	return s.AuraGuardEnabled == nil || *s.AuraGuardEnabled
 }
 
 // BackupConfig is automatic nightly backups. Key is derived from the backup password (never stored); the
@@ -425,6 +431,10 @@ type CinemaMode struct {
 
 // Clone returns a deep copy of c.
 func (c Config) Clone() Config {
+	if c.Security.AuraGuardEnabled != nil {
+		enabled := *c.Security.AuraGuardEnabled
+		c.Security.AuraGuardEnabled = &enabled
+	}
 	c.Devices = maps.Clone(c.Devices)
 	for id, d := range c.Devices {
 		d.SyncProfiles = slices.Clone(d.SyncProfiles)

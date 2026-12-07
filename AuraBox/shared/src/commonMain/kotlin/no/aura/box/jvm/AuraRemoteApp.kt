@@ -792,7 +792,7 @@ private fun RemoteDeviceChooser(
             }
 
             Pill("AuraCore") { coreSettings = !coreSettings }
-            if (coreSettings) AuraCoreSettings(auraCore, ::findAuraCore)
+            if (coreSettings) AuraCoreSettings(auraCore, { findAuraCore() })
 
             Text(t("Language"), fontWeight = FontWeight.SemiBold)
             FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {

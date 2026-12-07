@@ -20,6 +20,13 @@ import javax.swing.SwingUtilities
  * java.util.prefs for small settings, and playback handed to VLC (or the system's default player).
  */
 internal object DesktopEnv : JvmEnv {
+    private val sharedCoreProfiles = no.aura.connect.pairing.SharedCoreProfileStore()
+    override fun readPeerCoreProfile() = sharedCoreProfiles.read(no.aura.connect.pairing.AuraApp.Amp)
+    override fun publishCoreProfile(profile: no.aura.connect.pairing.SharedCoreProfile?) {
+        val app = no.aura.connect.pairing.AuraApp.Box
+        if (profile == null) sharedCoreProfiles.clear(app) else sharedCoreProfiles.publish(app, profile)
+    }
+
     override val auraGuardHello = DesktopAuraGuardHello.configured()
     val dataDir: File = run {
         val home = System.getProperty("user.home")

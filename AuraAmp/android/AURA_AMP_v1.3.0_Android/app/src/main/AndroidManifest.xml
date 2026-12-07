@@ -21,6 +21,9 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32"/>
     <!-- Needed on Android 11+ (API 30+) to query web browsers and external packages -->
     <queries>
+        <package android:name="no.aura.box.tablet" />
+        <package android:name="no.aura.box.tablet.preview" />
+        <package android:name="no.aura.entertainment.preview" />
         <package android:name="com.henry.kite"/>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
@@ -34,6 +37,11 @@
         </intent>
     </queries>
     <application android:allowBackup="false" android:allowAudioPlaybackCapture="true" android:label="AURA AMP" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:theme="@style/Theme.AuraAmp" android:usesCleartextTraffic="true" android:supportsRtl="true">
+        <provider
+            android:name="no.aura.connect.pairing.AuraCoreProfileProvider"
+            android:authorities="${applicationId}.aura.coreprofile"
+            android:exported="true" />
+
         <meta-data android:name="com.google.android.gms.car.application" android:resource="@xml/automotive_app_desc"/>
         <meta-data android:name="com.google.android.gms.cast.framework.OPTIONS_PROVIDER_CLASS_NAME" android:value="com.aura.amp.AuraCastOptionsProvider"/>
         <provider android:name=".AuraAmpCompanionProvider" android:authorities="com.aura.amp.companion"

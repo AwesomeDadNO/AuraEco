@@ -8,6 +8,7 @@
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
     <uses-permission android:name="no.aura.amp.tv.permission.READ_COMPANION_WIDGET" />
     <queries>
+        <package android:name="com.aura.amp" />
         <package android:name="no.aura.amp.tv" />
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -24,6 +25,11 @@
         android:icon="@drawable/aurabox_launcher_icon"
         android:banner="@drawable/hero_nattlys"
         android:theme="@style/Theme.AuraOS">
+        <provider
+            android:name="no.aura.connect.pairing.AuraCoreProfileProvider"
+            android:authorities="${applicationId}.aura.coreprofile"
+            android:exported="true" />
+
         <activity android:name=".MainActivity" android:exported="true" android:launchMode="singleTask">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

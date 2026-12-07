@@ -332,7 +332,7 @@ func TestGitDiffAppliesToOriginal(t *testing.T) {
 	if err := os.WriteFile(path, before, 0600); err != nil {
 		t.Fatal(err)
 	}
-	cmd := exec.Command("git", "apply", "--check", "-")
+	cmd := exec.Command("git", "-c", "core.autocrlf=false", "apply", "--check", "-")
 	cmd.Dir = area
 	cmd.Stdin = strings.NewReader(diff)
 	if output, err := cmd.CombinedOutput(); err != nil {
@@ -341,6 +341,13 @@ func TestGitDiffAppliesToOriginal(t *testing.T) {
 	content, err := os.ReadFile(path)
 	if err != nil || string(content) != string(before) {
 		t.Fatalf("source was changed: %v", err)
+	}
+}
+
+func TestNormalizePatchLineEndings(t *testing.T) {
+	got := normalizePatchLineEndings([]byte("diff --git a/file b/file\r\n--- a/file\r\n+++ b/file\r\n@@ -1 +1 @@\r\n-old\r\n+new\r\n"))
+	if strings.Contains(got, "\r") || !strings.Contains(got, "@@ -1 +1 @@\n-old\n+new\n") {
+		t.Fatalf("patch line endings were not normalized: %q", got)
 	}
 }
 

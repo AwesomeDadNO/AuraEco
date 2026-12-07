@@ -45,36 +45,37 @@ var setupHTML []byte
 
 // Server represents the master HTTP server for AuraCore.
 type Server struct {
-	codePairs         codePairState
-	EnableHTTPS       func() error
-	tlsStartupError   string
-	GuardDeviceHTTPS  *liveguard.DeviceHTTPS
-	GuardPairingHTTPS *liveguard.PairingHTTPS
-	store             *config.Store
-	db                *database.DB
-	devices           *auth.DeviceManager
-	sessions          *auth.Sessions
-	remoteHub         *remote.Hub
-	kernel            *core.Kernel // event log, home model, modules (nil in tests that do not need it)
-	automationsMu     sync.Mutex
-	twoFA             twoFactorState
-	automations       *automate.Engine // while AuraHome runs
-	dns               dnsState         // AuraGuard's DNS filter
-	home              *home.Service
-	matter            MatterControl
-	bridge            BridgeControl
-	bridgeState       bridgeState
-	guard             *guard.Guard
-	jarvis            atomic.Pointer[jarvis.Supervisor]
-	jarvisAgent       atomic.Pointer[jarvis.Agent]
-	seen              *deviceSeen
-	nest              nestStates
-	tailnet           tailnetState
-	energy            *energy.Service
-	info              *info.Service
-	media             *media.Service
-	TailscaleNode     *network.TailscaleNode
-	AMC               *amc.Service
+	codePairs            codePairState
+	EnableHTTPS          func() error
+	tlsStartupError      string
+	GuardDeviceHTTPS     *liveguard.DeviceHTTPS
+	GuardPairingHTTPS    *liveguard.PairingHTTPS
+	store                *config.Store
+	db                   *database.DB
+	devices              *auth.DeviceManager
+	sessions             *auth.Sessions
+	remoteHub            *remote.Hub
+	kernel               *core.Kernel // event log, home model, modules (nil in tests that do not need it)
+	automationsMu        sync.Mutex
+	twoFA                twoFactorState
+	automations          *automate.Engine // while AuraHome runs
+	dns                  dnsState         // AuraGuard's DNS filter
+	home                 *home.Service
+	matter               MatterControl
+	bridge               BridgeControl
+	bridgeState          bridgeState
+	guard                *guard.Guard
+	jarvis               atomic.Pointer[jarvis.Supervisor]
+	jarvisAgent          atomic.Pointer[jarvis.Agent]
+	seen                 *deviceSeen
+	nest                 nestStates
+	tailnet              tailnetState
+	energy               *energy.Service
+	info                 *info.Service
+	media                *media.Service
+	TailscaleNode        *network.TailscaleNode
+	TailnetAdvertisement func() string
+	AMC                  *amc.Service
 	// root is the whole handler, so an AuraConnect operation is carried out exactly as its route would be.
 	root        atomic.Pointer[http.Handler]
 	photos      photoStore
@@ -185,6 +186,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/v1/tailnet/join", s.requireDevice(s.tailnetJoin))
 	mux.Handle("GET /api/v1/link/auraguard", s.requireDevice(s.guardConnectionStatus))
 	mux.Handle("POST /api/v1/link/auraguard/enroll", s.requireDevice(s.selfGuardEnrollment))
+	mux.Handle("POST /api/v1/link/apps", s.requireDevice(s.registerSiblingApp))
 	mux.Handle("PUT /api/v1/link/auraguard", s.requireDevice(s.setConnectionGuard))
 	mux.Handle("GET /api/v1/admin/tailnet/devices", s.requireAdmin(s.adminTailnetDevices))
 	mux.Handle("DELETE /api/v1/admin/tailnet/devices/{id}", s.requireAdmin(s.adminTailnetDelete))
@@ -448,13 +450,23 @@ func (s *Server) logout(w http.ResponseWriter, r *http.Request) {
 
 // ---- AuraConnect & Device APIs -------------------------------------------
 
+func (s *Server) advertisedTailnet() string {
+	if s.TailnetAdvertisement != nil {
+		return network.DiscoveryTailnetAddress(s.TailnetAdvertisement())
+	}
+	if s.TailscaleNode == nil {
+		return ""
+	}
+	return network.DiscoveryTailnetAddress(s.TailscaleNode.Address())
+}
+
 func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get()
 	serverType := "CORE"
 	if strings.HasPrefix(r.URL.Path, "/api/link") && !strings.HasPrefix(r.URL.Path, "/api/v1/link") {
 		serverType = "SERVER"
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
+	info := map[string]any{
 		"application": "auracore",
 		"server_id":   cfg.ServerID,
 		"server_name": cfg.ServerName,
@@ -462,11 +474,16 @@ func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 		"api":         1,
 		"version":     s.Version,
 		"tls":         s.tlsInfo(),
-	})
+	}
+	if endpoint := s.advertisedTailnet(); endpoint != "" {
+		info["tailscale_url"] = endpoint
+	}
+	writeJSON(w, http.StatusOK, info)
 }
 
 type claimRequest struct {
 	Application string `json:"application"`
+	GuardEnroll bool   `json:"guard_enroll"`
 	Code        string `json:"code"`
 	DeviceID    string `json:"device_id"`
 	Name        string `json:"name"`
@@ -518,7 +535,7 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 		serverType = "SERVER"
 	}
 
-	writeJSON(w, http.StatusOK, map[string]any{
+	response := map[string]any{
 		"token": token,
 		"server": map[string]any{
 			"server_id":   cfg.ServerID,
@@ -536,7 +553,17 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 			"can_stream":   dev.CanStream,
 			"can_remote":   dev.CanRemote,
 		},
-	})
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	if in.GuardEnroll && r.TLS != nil && s.GuardPairingHTTPS != nil {
+		if offer, err := s.GuardPairingHTTPS.Offer(dev.ID); err == nil {
+			response["guard_offer"] = offer
+		}
+	}
+	if endpoint := s.advertisedTailnet(); endpoint != "" {
+		response["tailscale_url"] = endpoint
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (s *Server) linkMe(w http.ResponseWriter, r *http.Request) {

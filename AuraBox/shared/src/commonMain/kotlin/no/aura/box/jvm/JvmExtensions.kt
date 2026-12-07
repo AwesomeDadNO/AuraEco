@@ -709,23 +709,23 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
             var tailnetAttempt: kotlin.time.TimeMark?=null
             while (auraCore.musicSession===connection) {
                 if (tailnet?.configured==true && !tailnet.requiresEnrollment) tailnet.start()
-                val secured=if (auraCore.canEnrollAuraGuard && auraCore.auraGuardEnabled) auraCore.ensureAuraGuard() else no.aura.corelink.CoreResult.Ok(emptyMap())
-                if (secured is no.aura.corelink.CoreResult.Ok && tailnet!=null) {
+                if (tailnet != null) {
                     val status=auraCore.connectionSecurity() as? no.aura.corelink.CoreResult.Ok
                     if (status!=null) {
-                        if (status.data["tailscale_available"]!=true) tailnet.pause()
-                        else if(tailnet.available) {
+                        if (status.data["tailscale_blocked"] == true) tailnet.pause()
+                        else if (tailnet.available) {
                             (status.data["tailscale_url"] as? String)?.let { tailnet.updateAddress(it) }
                             val port=(status.data["guard_device_port"] as? Number)?.toInt()?.takeIf {it in 1..65535}
                             tailnet.setGuardPorts(setOfNotNull(port))
                             if (tailnet.configured) tailnet.start()
-                            if (tailnet.requiresEnrollment && (tailnetAttempt==null || tailnetAttempt!!.elapsedNow()>=120.seconds)) {
+                            if (status.data["tailscale_available"] == true && tailnet.requiresEnrollment && (tailnetAttempt==null || tailnetAttempt!!.elapsedNow()>=120.seconds)) {
                                 tailnetAttempt=kotlin.time.TimeSource.Monotonic.markNow()
                                 joinTailnetViaCore(onlyIfNew=true)
                             }
                         }
                     }
                 }
+                if (auraCore.canEnrollAuraGuard && auraCore.auraGuardEnabled) auraCore.ensureAuraGuard()
                 delay(30_000)
             }
         }
@@ -1094,7 +1094,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     override fun SettingsSections(section: no.aura.box.AuraIntegrationSection) {
         if (section == no.aura.box.AuraIntegrationSection.Core) {
             Card("AuraCore") {
-                no.aura.corelink.AuraCoreSettings(auraCore, ::findAuraCore, (suspend { env.scanPairingQr() }).takeIf { env.canScanPairingQr }, env.tailnet?.savedAddress)
+                no.aura.corelink.AuraCoreSettings(auraCore, { findAuraCore(env) }, (suspend { env.scanPairingQr() }).takeIf { env.canScanPairingQr }, env.tailnet?.savedAddress)
                 env.tailnet?.Settings(auraCore.server != null) { joinTailnetViaCore(onlyIfNew = false) }
             }
             return

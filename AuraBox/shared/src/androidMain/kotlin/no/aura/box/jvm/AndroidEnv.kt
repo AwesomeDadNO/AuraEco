@@ -46,6 +46,11 @@ class AndroidEnv(
     private val qrScanner: (suspend () -> String?)? = null,
 ) : JvmEnv {
     private val guardContext = context.applicationContext
+    override fun publishCoreProfile(profile: no.aura.connect.pairing.SharedCoreProfile?) =
+        no.aura.connect.pairing.AndroidCoreProfiles.publish(guardContext, profile)
+
+    override fun readPeerCoreProfile() =
+        no.aura.connect.pairing.AndroidCoreProfiles.readPeer(guardContext, no.aura.connect.pairing.AuraApp.Box)
     override val canScanPairingQr get() = qrScanner != null && guardContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
     override suspend fun scanPairingQr(): String? = qrScanner?.invoke()
     override val auraGuardExecutable: String

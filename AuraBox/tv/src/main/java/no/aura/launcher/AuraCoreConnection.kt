@@ -55,7 +55,8 @@ internal fun createAuraCore(context: Context): AuraCoreClient {
         discover = { findAuraCore() },
         // HTTPS on the home network, checked against the key remembered when pairing (also trusted by Media3).
         trust = no.aura.compat.AuraTrust::setPin,
-        guardedTransport = launcherGuard(context.applicationContext, vault))
+        guardedTransport = launcherGuard(context.applicationContext, vault),
+        publishProfile = { no.aura.connect.pairing.AndroidCoreProfiles.publish(context, it) })
 }
 
 private fun launcherGuard(context: Context, vault: AndroidKeystoreStorage): CoreGuardTransport {
@@ -124,17 +125,16 @@ internal fun AuraCoreConnectionLifecycle(client: AuraCoreClient,context: Context
         var attempted:kotlin.time.TimeMark?=null
         while(client.musicSession===connection) {
             if(tailnet.configured && !tailnet.requiresEnrollment) tailnet.start()
-            val protected=if(client.canEnrollAuraGuard && client.auraGuardEnabled) client.ensureAuraGuard() else CoreResult.Ok(emptyMap())
-            if (protected is CoreResult.Ok) {
+            run {
                 val status=client.connectionSecurity() as? CoreResult.Ok
                 if(status!=null) {
-                    if(status.data["tailscale_available"]!=true) tailnet.pause()
+                    if (status.data["tailscale_blocked"] == true) tailnet.pause()
                     else if(tailnet.available) {
                         (status.data["tailscale_url"] as? String)?.let { tailnet.updateAddress(it) }
                         val port=(status.data["guard_device_port"] as? Number)?.toInt()?.takeIf {it in 1..65535}
                         tailnet.setGuardPorts(setOfNotNull(port))
                         if(tailnet.configured) tailnet.start()
-                        if(tailnet.requiresEnrollment && (attempted==null || attempted!!.elapsedNow()>=120.seconds)) {
+                        if(status.data["tailscale_available"] == true && tailnet.requiresEnrollment && (attempted==null || attempted!!.elapsedNow()>=120.seconds)) {
                             attempted=kotlin.time.TimeSource.Monotonic.markNow()
                             val offer=client.tailnetJoin() as? CoreResult.Ok
                             val address=offer?.data?.get("address") as? String
@@ -144,6 +144,7 @@ internal fun AuraCoreConnectionLifecycle(client: AuraCoreClient,context: Context
                     }
                 }
             }
+            if (client.canEnrollAuraGuard && client.auraGuardEnabled) client.ensureAuraGuard()
             kotlinx.coroutines.delay(30_000)
         }
     }

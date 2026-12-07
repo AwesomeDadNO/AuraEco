@@ -113,7 +113,8 @@ fun ServerDeviceScreen(
     isBusyCore: Boolean = false,
     coreFeedback: String? = null,
     onDiscoverCore: () -> Unit = {},
-    onActivateAuraGuard: (String) -> Unit = {},
+    onActivateAuraGuard: (Boolean) -> Unit = {},
+    onTailnetAction: (Boolean) -> Unit = {},
     onPairCore: (baseUrl: String, code: String) -> Unit = { _, _ -> },
     onSyncCore: () -> Unit = {},
     onUnpairCore: () -> Unit = {},
@@ -173,7 +174,6 @@ fun ServerDeviceScreen(
     onTextInputFocusChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
-    var guardOffer by remember { mutableStateOf("") }
     var serverUrlInput by remember(auraCoreInfo.baseUrl, discoveredCoreServers) {
         mutableStateOf(
             auraCoreInfo.plainUrl.ifBlank {
@@ -592,23 +592,39 @@ fun ServerDeviceScreen(
                     }
                 }
 
-                if (!auraCoreInfo.guardActive && auraCoreInfo.guardAvailable) {
-                    CompactField(
-                        value = guardOffer,
-                        onValueChange = { guardOffer = it.trim().take(12_000) },
-                        placeholder = "Engangstilbud fra AuraCore",
-                        onFocusChanged = onTextInputFocusChanged,
-                        isSecret = true,
-                        isTvMode = isTvMode,
-                        modifier = Modifier.fillMaxWidth(),
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Text("AuraGuard")
+                    androidx.compose.material3.Switch(
+                        checked = auraCoreInfo.guardWanted, enabled = !isBusyCore, onCheckedChange = onActivateAuraGuard,
                     )
-                    SecondaryActionChip(label = "Aktiver AuraGuard", isTvMode = isTvMode, onClick = {
-                        if (!isBusyCore && guardOffer.isNotBlank()) {
-                            val offer = guardOffer
-                            guardOffer = ""
-                            onActivateAuraGuard(offer)
+                }
+
+                if (auraCoreInfo.tailnetStatus.isNotBlank()) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Innebygd Tailscale", fontSize = 17.sp)
+                        Text(
+                            auraCoreInfo.tailnetAddress?.let { "Tilkoblet. AuraCore er tilgjengelig via ${it.substringAfter("://")}." }
+                                ?: when {
+                                    !auraCoreInfo.connected -> "Koble til AuraCore først."
+                                    auraCoreInfo.tailnetStatus == "Disconnected" -> "Nå AuraCore utenfor hjemmet uten Tailscale-appen."
+                                    else -> auraCoreInfo.tailnetStatus
+                                },
+                            color = AuraColors.TextSecondary, fontSize = 14.sp,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            if (auraCoreInfo.connected && auraCoreInfo.tailnetAddress == null) {
+                                SecondaryActionChip(
+                                    label = if (isBusyCore) "Kobler til …" else if (auraCoreInfo.tailnetConfigured) "Prøv igjen" else "Koble til via AuraCore",
+                                    isTvMode = isTvMode,
+                                    onClick = { if (!isBusyCore) onTailnetAction(true) },
+                                )
+                            }
+                            if (auraCoreInfo.tailnetEnabled && auraCoreInfo.tailnetConfigured) {
+                                SecondaryActionChip(label = "Slå av", isTvMode = isTvMode,
+                                    onClick = { if (!isBusyCore) onTailnetAction(false) })
+                            }
                         }
-                    })
+                    }
                 }
 
                 if (pairedAuraPlayDevices.isNotEmpty()) {

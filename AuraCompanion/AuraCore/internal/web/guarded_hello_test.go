@@ -182,6 +182,7 @@ func TestAuraGuardPilotUsesCurrentAuraCoreDeviceGrants(t *testing.T) {
 		mux.Handle(route, server.requireAdminOrRemote(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
 	}
 	mux.Handle("POST /api/v1/link/invite", server.requireDevice(server.deviceNewCode))
+	mux.Handle("POST /api/v1/link/apps", server.requireDevice(server.registerSiblingApp))
 	mux.Handle("POST /api/v1/tailnet/join", server.requireDevice(server.tailnetJoin))
 	mux.Handle("GET /api/v1/link/devices", server.requireDevice(server.linkDevices))
 	mux.Handle("GET /api/v1/link/maintenance", server.requireMaintenance(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNoContent) }))
@@ -462,6 +463,35 @@ func TestAuraGuardPilotUsesCurrentAuraCoreDeviceGrants(t *testing.T) {
 	setBoxGrants(true)
 	status(deviceHTTP, "/api/v1/link/maintenance", http.StatusNoContent)
 	postDevice("/api/v1/link/invite", http.StatusOK)
+	registration, err := deviceHTTP.Request(ctx, http.MethodPost, "/api/v1/link/apps", nil,
+		strings.NewReader(`{"device_id":"sibling-amp","application":"auraamp","name":"AuraAmp"}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var app struct {
+		Token      string                  `json:"token"`
+		Tag        string                  `json:"tag"`
+		GuardOffer liveguard.PairingBundle `json:"guard_offer"`
+	}
+	err = json.NewDecoder(registration.Body).Decode(&app)
+	registration.Body.Close()
+	if err != nil || registration.StatusCode != http.StatusCreated || app.Token == "" || app.Token == token || app.Tag != "tag:auraamp" {
+		t.Fatalf("sibling registration returned %d (%v)", registration.StatusCode, err)
+	}
+	_, appKey, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appIdentity, err := auraguard.EnrollDeviceHTTP(ctx, "https://localhost:"+app.GuardOffer.Port, app.GuardOffer.Offer, appKey, roots, authority)
+	if err != nil {
+		t.Fatal(err)
+	}
+	appHTTP, err := auraguard.NewDeviceHTTP("https://localhost:"+strconv.Itoa(httpsAddress.Addr.(*net.TCPAddr).Port), app.Token, auraguard.PublicKeyPin(serverLeaf), appIdentity, roots)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer appHTTP.Close()
+	status(appHTTP, "/api/v1/link/me", http.StatusOK)
 	setBoxGrants(false)
 	status(deviceHTTP, "/api/v1/link/maintenance", http.StatusForbidden)
 	postDevice("/api/v1/link/invite", http.StatusForbidden)

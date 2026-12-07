@@ -160,15 +160,33 @@ object AmcManager {
         baseUrl: String,
         code: String,
         deviceName: String = "AuraAmp (${Build.MODEL ?: "Phone"})",
-        deviceId: String? = null
+        deviceId: String? = null,
+        qrOffer: CorePairingQr? = null
     ): Result<AmcPairResult> = withContext(Dispatchers.IO) {
         try {
             val plainUrl = baseUrl.trim().trimEnd('/')
             val cleanCode = code.trim().replace(Regex("[^0-9]"), "")
             if (cleanCode.length != 6) return@withContext Result.failure(Exception("The pairing code must be 6 digits."))
             // AuraCore with its own HTTPS port: remember its key now and send the code and the token encrypted.
-            val twin = AuraCoreTls.encryptedTwin(plainUrl)
-            val cleanUrl = twin?.url ?: plainUrl
+            val twin = if (qrOffer == null) AuraCoreTls.encryptedTwin(plainUrl) else null
+            val cleanUrl = qrOffer?.address ?: twin?.url ?: plainUrl
+            val pin = qrOffer?.pin ?: twin?.pin
+            if (qrOffer != null) {
+                val info = AuraCoreTls.openPairing(URL("$cleanUrl/api/v1/link/info"), pin).apply {
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                }
+                try {
+                    val serverId = if (info.responseCode == 200) {
+                        JSONObject(info.inputStream.bufferedReader().use { it.readText() }).optString("server_id")
+                    } else null
+                    if (serverId != qrOffer.serverId) {
+                        return@withContext Result.failure(Exception("AuraCore server does not match the QR code."))
+                    }
+                } finally {
+                    info.disconnect()
+                }
+            }
 
             val body = JSONObject().apply {
                 put("application", "auraamp")
@@ -179,7 +197,7 @@ object AmcManager {
                 put("tag", "tag:auraamp")
             }
 
-            val conn = AuraCoreTls.openPairing(URL("$cleanUrl/api/link/claim"), twin?.pin).apply {
+            val conn = AuraCoreTls.openPairing(URL("$cleanUrl/api/link/claim"), pin).apply {
                 requestMethod = "POST"
                 connectTimeout = 8000
                 readTimeout = 8000
@@ -214,7 +232,10 @@ object AmcManager {
 
             if (token.isBlank()) return@withContext Result.failure(Exception("AuraCore sent no device token."))
 
-            Result.success(AmcPairResult(token, serverId, serverName, cleanUrl, twin?.let { plainUrl }, twin?.pin))
+            if (qrOffer != null && serverId != qrOffer.serverId) {
+                return@withContext Result.failure(Exception("AuraCore server does not match the QR code."))
+            }
+            Result.success(AmcPairResult(token, serverId, serverName, cleanUrl, twin?.let { plainUrl }, pin))
         } catch (e: Exception) {
             Result.failure(Exception("Could not connect to AuraCore: ${e.message}"))
         }
@@ -626,13 +647,6 @@ object AmcManager {
         return if ('?' in resolved) "$resolved&size=512" else "$resolved?size=512"
     }
 
-    private fun resolveMediaUrl(baseUrl: String, rel: String): String {
-        val trimmed = rel.trim()
-        if (trimmed.isBlank()) return ""
-        return if (trimmed.startsWith("http://") || trimmed.startsWith("https://")) trimmed
-        else "${baseUrl.trimEnd('/')}/${trimmed.trimStart('/')}"
-    }
-
     private fun parseAmcTrack(context: Context, baseUrl: String, item: JSONObject): Track? {
         val rawId = item.optString("id").takeIf { it.isNotBlank() } ?: return null
         val title = item.optString("title").ifBlank { "Untitled" }
@@ -641,7 +655,8 @@ object AmcManager {
         val coverRel = item.optString("cover_url", "")
         val coverUrl = if (MobileAuraGuard.active(context)) MobileAuraGuard.media(context, coverRel) else buildCoverUrl(baseUrl, coverRel)
         val streamRel = item.optString("stream_url", "")
-        val streamUrl = if (MobileAuraGuard.active(context)) MobileAuraGuard.media(context, streamRel) else resolveMediaUrl(baseUrl, streamRel)
+        val streamUrl = if (MobileAuraGuard.active(context)) MobileAuraGuard.media(context, streamRel)
+        else AuraCoreTls.playerUrl(context, streamRel)
         val durationMs = item.optLong("duration_ms", 0L)
 
         return Track(

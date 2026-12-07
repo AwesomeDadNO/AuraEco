@@ -92,6 +92,7 @@ internal class AuraCoreClient(
     private val trust: ((String, String?) -> Unit)? = null,
     private val guardedHello: (suspend (token: String, fingerprint: String) -> String?)? = null,
     private val guardedTransport: CoreGuardTransport? = null,
+    private val publishProfile: (no.aura.connect.pairing.SharedCoreProfile?) -> Unit = {},
 ) {
     /**
      * [address] is where calls go: AuraCore's encrypted port when it has one ([pin] set), else its plain address.
@@ -108,10 +109,19 @@ internal class AuraCoreClient(
         val current = loadPairing()
         if (previous?.pin != null && previous.address != current?.address) trust?.invoke(previous.address.base, null)
         pairing = current
+        updateSharedProfile(tailnetAddress)
         guardAutomation.reload()
     }
 
     private var pairing by mutableStateOf(loadPairing())
+
+    init { updateSharedProfile() }
+
+    private fun updateSharedProfile(tailnet: String? = null) {
+        publishProfile(pairing?.let { current ->
+            current.pin?.let { no.aura.connect.pairing.SharedCoreProfile(current.server.id, current.address.base, it, tailnet ?: vault.get("tailnet-url.${current.server.id}")) }
+        })
+    }
     private val guardAutomation by lazy {
         CoreGuardAutomation(vault, { pairing?.guardPeer() },
             { guardedTransport?.enabled(pairing?.guardPeer()) == true },
@@ -139,7 +149,7 @@ internal class AuraCoreClient(
         val result=request(current.address,"GET","/link/auraguard",current.token,direct=true,forceGuard=true)
         if(result is CoreResult.Ok && pairing===current) {
             val url=tailnetDisplayUrl(result.data["tailscale_url"] as? String)
-            if(url!=null) { vault.put("tailnet-url.${current.server.id}",url);remoteAddress=url }
+            if(url!=null) { vault.put("tailnet-url.${current.server.id}",url);remoteAddress=url;updateSharedProfile(url) }
         }
         return result
     }
@@ -246,6 +256,7 @@ internal class AuraCoreClient(
             if (!save(next)) return CoreResult.Error(0, "Kunne ikke lagre AuraCore-tilkoblingen.")
             saved = true
             pairing = next
+            updateSharedProfile()
             guardAutomation.reload()
             if (previous?.pin != null && previous.address != base) trust?.invoke(previous.address.base, null)
             return check
@@ -269,6 +280,7 @@ internal class AuraCoreClient(
         if (!runCatching { vault.remove("pairing"); vault.get("pairing") == null }.getOrDefault(false)) return false
         val previous = pairing
         pairing = null
+        updateSharedProfile()
         previous?.guardPeer()?.let { guardedTransport?.forget(it) }
         if (previous?.pin != null) trust?.invoke(previous.address.base, null)
         return true

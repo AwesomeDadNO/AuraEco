@@ -5,7 +5,7 @@ import "testing"
 func TestSupportedBoxRoutesKeepExplicitBoundaries(t *testing.T) {
 	allowed := [][2]string{
 		{"GET", "/api/v1/link/me"}, {"DELETE", "/api/v1/link/me"}, {"GET", "/api/v1/link/devices"},
-		{"POST", "/api/v1/link/invite"}, {"POST", "/api/v1/tailnet/join"},
+		{"POST", "/api/v1/link/invite"}, {"POST", "/api/v1/link/apps"}, {"POST", "/api/v1/tailnet/join"},
 		{"GET", "/api/v1/link/maintenance"}, {"GET", "/api/v1/link/maintenance/errors"}, {"POST", "/api/v1/link/maintenance/backup"}, {"POST", "/api/v1/link/maintenance/restart"},
 		{"GET", "/api/auraconnect/snapshot"}, {"POST", "/api/auraconnect/snapshot"}, {"POST", "/api/auraconnect/dispatch"}, {"GET", "/api/auraconnect/stream"},
 		{"GET", "/api/v1/home"}, {"GET", "/api/v1/home/events"}, {"POST", "/api/v1/home/action"},

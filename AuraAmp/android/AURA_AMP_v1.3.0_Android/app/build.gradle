@@ -115,5 +115,10 @@ dependencies {
     // Unified AuraConnect KMP library (../../../AuraConnect, see settings.gradle).
     implementation 'no.aura.connect:AuraConnect:1.0.0'
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0'
+    implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     testImplementation 'junit:junit:4.13.2'
+    testImplementation 'org.json:json:20240303'
 }
+
+ext.auraRepoPath = rootProject.file("../../..").absolutePath
+apply from: new File(auraRepoPath, "AuraAmp/gradle/tailscale.gradle")

@@ -87,6 +87,9 @@ val winGuardFolder = layout.buildDirectory.dir("auraguard-windows")
 val winGuardTransport = registerGuardGoTask("buildAuraGuardWindowsTransport", winGuardFolder.map { it.file("auraguard-client.exe") }, "windows", "amd64", false)
 val winGuardKeys = registerGuardGoTask("buildAuraGuardWindowsKeys", winGuardFolder.map { it.file("auraguard-keychain.exe") }, "windows", "amd64", true)
 
+extra["auraRepoPath"] = rootProject.file("../..").absolutePath
+apply(from = rootProject.file("../gradle/tailscale.gradle"))
+
 val stagedAppResources = tasks.register<Sync>("stageAppResources") {
     val resourcesDir = layout.projectDirectory.dir("resources")
     val localLibVlc = layout.projectDirectory.dir("resources/macos-$macArch/libvlc").asFile
@@ -106,6 +109,13 @@ val stagedAppResources = tasks.register<Sync>("stageAppResources") {
         dependsOn(winGuardTransport, winGuardKeys)
         from(winGuardFolder) { into("windows-x64") }
     }
+    dependsOn("buildAuraAmpTailnetDesktop")
+    val platformFolder = when {
+        onMac -> "macos-$macArch"
+        System.getProperty("os.name").startsWith("Windows", true) -> "windows-x64"
+        else -> "linux-" + if (System.getProperty("os.arch") == "aarch64") "arm64" else "x64"
+    }
+    from(layout.buildDirectory.dir("tailscale")) { into(platformFolder) }
     into(layout.buildDirectory.dir("aura-app-resources"))
 }
 
@@ -118,7 +128,7 @@ compose.desktop {
             targetFormats(TargetFormat.Dmg, TargetFormat.Msi, TargetFormat.Deb)
             packageName = "AuraAmp Desktop"
             appResourcesRootDir.set(layout.dir(stagedAppResources.map { it.destinationDir }))
-            packageVersion = "1.0.1"
+            packageVersion = "1.0.8"
             description = "AuraAmp – Hi-Res Desktop & TV Music Player"
             vendor = "AuraSystems"
             modules("java.net.http", "java.prefs", "jdk.unsupported")

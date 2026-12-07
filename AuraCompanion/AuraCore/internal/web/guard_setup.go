@@ -2,10 +2,12 @@ package web
 
 import (
 	"encoding/json"
+	"errors"
 	"io"
 	"net"
 	"net/http"
 
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/liveguard"
 )
 
@@ -18,11 +20,16 @@ func (s *Server) guardConnectionStatus(w http.ResponseWriter, r *http.Request) {
 		enrolled = s.GuardDeviceHTTPS.HasIdentity(id)
 	}
 	cfg := s.store.Get().Tailscale
-	tailnetReady := s.TailscaleNode != nil && s.TailscaleNode.Address() != "" && cfg.OAuthClientID != "" && cfg.OAuthClientSecret != "" && !deviceFrom(r).TailnetBlocked
+	endpoint := s.advertisedTailnet()
+	blocked := deviceFrom(r).TailnetBlocked
+	tailnetReady := s.TailscaleNode != nil && s.TailscaleNode.Address() != "" && cfg.OAuthClientID != "" && cfg.OAuthClientSecret != "" && !blocked
 	w.Header().Set("Cache-Control", "no-store")
-	status := map[string]any{"guard_available": ready, "guard_enabled": enabled, "guard_enrolled": enrolled, "tailscale_available": tailnetReady}
-	if s.TailscaleNode != nil {
-		status["tailscale_url"] = s.TailscaleNode.Address()
+	status := map[string]any{
+		"guard_available": ready, "guard_enabled": enabled, "guard_enrolled": enrolled,
+		"tailscale_available": tailnetReady, "tailscale_blocked": blocked, "tailscale_url": endpoint,
+	}
+	if s.GuardPairingHTTPS != nil {
+		status["guard_pairing_port"] = s.GuardPairingHTTPS.Addr.(*net.TCPAddr).Port
 	}
 	if s.GuardDeviceHTTPS != nil {
 		status["guard_device_port"] = s.GuardDeviceHTTPS.Addr.(*net.TCPAddr).Port
@@ -76,4 +83,54 @@ func (s *Server) setConnectionGuard(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"enabled": *body.Enabled})
+}
+
+// registerSiblingApp relies on a Guard-authenticated sponsor acting as the local broker.
+// It never accepts a package name, tailnet address or ordinary bearer alone as proof of trust.
+func (s *Server) registerSiblingApp(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "no-store")
+	if !liveguard.DeviceOnly(r.Context()) {
+		writeErr(w, http.StatusForbidden, "Register through the trusted app's AuraGuard connection.")
+		return
+	}
+	if s.GuardPairingHTTPS == nil {
+		writeErr(w, http.StatusServiceUnavailable, "AuraGuard enrollment is unavailable.")
+		return
+	}
+	var request struct {
+		DeviceID    string `json:"device_id"`
+		Application string `json:"application"`
+		Name        string `json:"name"`
+	}
+	decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 2048))
+	decoder.DisallowUnknownFields()
+	if decoder.Decode(&request) != nil || decoder.Decode(new(any)) != io.EOF {
+		writeErr(w, http.StatusBadRequest, "Invalid app registration.")
+		return
+	}
+	token, device, err := s.devices.RegisterSibling(deviceFrom(r), request.DeviceID, request.Application, request.Name)
+	switch {
+	case errors.Is(err, auth.ErrBadDevice):
+		writeErr(w, http.StatusBadRequest, "Invalid app identity.")
+		return
+	case errors.Is(err, auth.ErrInviteDenied):
+		writeErr(w, http.StatusForbidden, "The source cannot register this app.")
+		return
+	case err != nil:
+		writeErr(w, http.StatusInternalServerError, "App registration could not be saved.")
+		return
+	}
+	offer, err := s.GuardPairingHTTPS.Offer(device.ID)
+	if err != nil {
+		if _, cleanupErr := s.removePairedDevice(device.ID, auth.HashToken(token)); cleanupErr != nil {
+			writeErr(w, http.StatusInternalServerError, "Could not roll back app registration.")
+			return
+		}
+		writeErr(w, http.StatusConflict, "AuraGuard enrollment is busy. Try again shortly.")
+		return
+	}
+	writeJSON(w, http.StatusCreated, map[string]any{
+		"device_id": device.ID, "application": device.Application, "tag": "tag:" + device.Application,
+		"token": token, "guard_offer": offer, "tailscale_url": s.advertisedTailnet(),
+	})
 }

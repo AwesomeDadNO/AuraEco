@@ -50,10 +50,29 @@ fun main() = application {
     val nowPlayingPublisher = remember { AuraBoxNowPlayingPublisher() }
     var companionShelf by remember { mutableStateOf(CompanionShelf()) }
     val auraCore = remember {
-        val guard = no.aura.connect.guard.DesktopAuraGuardKeys(
-            no.aura.amp.desktop.core.DesktopStorage.dataDir, "amp",
-        ).endpoint()
-        DesktopAuraCoreRepository(guardEndpoint = guard, guardedHello = DesktopAuraGuardHello.configured())
+        val storage = no.aura.amp.desktop.core.DesktopStorage
+        val vault = storage.vault("tailscale")
+        val binaryName = if (System.getProperty("os.name").startsWith("Windows", true)) "auraamp-tailscale.exe" else "auraamp-tailscale"
+        val tailnet = no.aura.connect.tailnet.AppTailnet(
+            { desktopTailnetBinary(storage.dataDir, binaryName) },
+            java.io.File(storage.dataDir, "tailscale"),
+            vault::get,
+            { name, value -> if (value == null) vault.remove(name) else vault.put(name, value) },
+        )
+        val guard = no.aura.connect.guard.DesktopAuraGuardKeys(storage.dataDir, "amp").endpoint(tailnet::dial)
+        DesktopAuraCoreRepository(
+            guardEndpoint = guard,
+            tailnet = tailnet,
+            guardedHello = DesktopAuraGuardHello.configured(),
+            sharedCoreProfiles = no.aura.connect.pairing.SharedCoreProfileStore(),
+        )
+    }
+    LaunchedEffect(auraCore) {
+        while (true) {
+            auraCore.refreshTailnet()
+            auraCore.ensureAuraGuard()
+            kotlinx.coroutines.delay(30_000)
+        }
     }
     val auraPlay = remember { DesktopAuraPlayGateway() }
     val catalog = remember { DesktopCatalogGateway() }
@@ -201,3 +220,24 @@ fun main() = application {
         }
     }
 }
+
+/** Compose's packaged resource copy can strip the source executable bit. */
+private fun desktopTailnetBinary(data: java.io.File, name: String): java.io.File? = runCatching {
+    val resources = System.getProperty("compose.application.resources.dir") ?: return null
+    val bundled = java.io.File(resources, name).takeIf { it.isFile } ?: return null
+    if (bundled.canExecute()) return bundled
+    val directory = java.io.File(data, "tailnet-bin")
+    check(directory.mkdirs() || directory.isDirectory)
+    val target = java.io.File(directory, name)
+    if (target.canExecute() && java.nio.file.Files.mismatch(target.toPath(), bundled.toPath()) == -1L) return target
+    val staged = java.io.File.createTempFile("tailnet-", ".tmp", directory)
+    try {
+        bundled.copyTo(staged, overwrite = true)
+        check(staged.setExecutable(true, true) || staged.canExecute())
+        java.nio.file.Files.move(staged.toPath(), target.toPath(),
+            java.nio.file.StandardCopyOption.ATOMIC_MOVE, java.nio.file.StandardCopyOption.REPLACE_EXISTING)
+        target.takeIf { it.canExecute() }
+    } finally {
+        staged.delete()
+    }
+}.getOrNull()

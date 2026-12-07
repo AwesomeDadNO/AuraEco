@@ -12,8 +12,8 @@ class DesktopAuraGuardKeys(private val data: File, private val scope: String) {
     private val transport by lazy { executable("auraguard-client") }
     private val signer by lazy { executable("auraguard-keychain") }
 
-    fun endpoint(): AuraGuardEndpoint? = transportPath()?.let {
-        AuraGuardEndpoint(AuraGuardProcess(File(it)), ::publicKey, ::sign)
+    fun endpoint(dialRoute: ((String, Int) -> String?)? = null): AuraGuardEndpoint? = transportPath()?.let {
+        AuraGuardEndpoint(AuraGuardProcess(File(it)), ::publicKey, ::sign, dialRoute)
     }
 
     fun transportPath(): String? = transport?.absolutePath?.takeIf { signer != null }

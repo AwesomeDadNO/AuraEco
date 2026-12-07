@@ -37,6 +37,11 @@ data class AuraCoreConnectionInfo(
     val statusMessage: String = "Ikke tilkoblet AuraCore / AuraMusicEngine",
     val guardAvailable: Boolean = false,
     val guardActive: Boolean = false,
+    val guardWanted: Boolean = true,
+    val tailnetStatus: String = "",
+    val tailnetAddress: String? = null,
+    val tailnetConfigured: Boolean = false,
+    val tailnetEnabled: Boolean = true,
 )
 
 data class AuraCorePlaylist(
@@ -83,7 +88,10 @@ interface AuraCoreRepository {
         code: String,
         deviceName: String = "AuraAmp Desktop",
     ): Result<AuraCoreConnectionInfo>
-    suspend fun activateAuraGuard(offer: String): Boolean = false
+    suspend fun ensureAuraGuard(): Boolean = false
+    suspend fun refreshTailnet(manual: Boolean = false) {}
+    suspend fun turnOffTailnet() {}
+    suspend fun setAuraGuardWanted(enabled: Boolean): Boolean = false
     suspend fun loadLibrary(): Result<AuraCoreLibraryData>
     fun isLiveProxyUrl(url: String): Boolean = false
     suspend fun resolveTrackStreamUrl(track: TrackItem): String = track.streamUrl

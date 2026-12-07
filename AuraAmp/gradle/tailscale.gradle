@@ -1,0 +1,32 @@
+def repo = project.file(project.findProperty('auraRepoPath'))
+def goModule = new File(repo, 'AuraCompanion/AuraCore')
+def source = new File(repo, 'AuraBox/desktop/packaging/tailscale/main.go')
+def androidSupport = new File(repo, 'AuraBox/desktop/packaging/tailscale/android_support.go')
+def go = ['/opt/homebrew/bin/go', '/usr/local/go/bin/go', '/usr/local/bin/go'].find { new File(it).canExecute() } ?: 'go'
+def build = { name, os, arch, output, extra ->
+    tasks.register(name, Exec) {
+        workingDir goModule
+        inputs.files(source, new File(goModule, 'go.mod'), new File(goModule, 'go.sum'))
+        outputs.file(output)
+        environment([GOOS: os, GOARCH: arch, CGO_ENABLED: '0'] + extra)
+        def files = [source.absolutePath]
+        if (os == 'android' || (os == 'linux' && arch == 'arm')) {
+            inputs.file(androidSupport)
+            files.add(androidSupport.absolutePath)
+        }
+        commandLine([go, 'build', '-mod=readonly', '-trimpath', '-ldflags=-s -w', '-o', output.absolutePath] + files)
+    }
+}
+if (plugins.hasPlugin('com.android.application')) {
+    def output = layout.buildDirectory.dir('tailscale-jni').get().asFile
+    android.sourceSets.main.jniLibs.srcDir(output)
+    def a64 = build('buildAuraAmpTailnetArm64', 'android', 'arm64', new File(output, 'arm64-v8a/libauraamptailscale.so'), [:])
+    def a32 = build('buildAuraAmpTailnetArm32', 'linux', 'arm', new File(output, 'armeabi-v7a/libauraamptailscale.so'), [GOARM: '7'])
+    tasks.named('preBuild').configure { dependsOn(a64, a32) }
+} else {
+    def arch = System.getProperty('os.arch') == 'aarch64' ? 'arm64' : 'amd64'
+    def osName = System.getProperty('os.name').toLowerCase(Locale.ROOT)
+    def os = osName.startsWith('mac') ? 'darwin' : osName.startsWith('windows') ? 'windows' : 'linux'
+    def name = os == 'windows' ? 'auraamp-tailscale.exe' : 'auraamp-tailscale'
+    build('buildAuraAmpTailnetDesktop', os, arch, layout.buildDirectory.file("tailscale/${name}").get().asFile, [:])
+}

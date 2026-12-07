@@ -116,15 +116,16 @@ func (s *Server) getSecurity(w http.ResponseWriter, r *http.Request) {
 	c := s.store.Get()
 	_, _, httpsError := s.TLSStatus()
 	writeJSON(w, http.StatusOK, map[string]any{"https_error": httpsError, "can_enable_https": s.EnableHTTPS != nil, "checks": s.securityChecks(r), "events": events,
-		"require_tls": c.Security.RequireTLS, "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil,
+		"require_tls": c.Security.RequireTLS, "auraguard_enabled": c.Security.UsesAuraGuard(), "tls": s.tlsInfo(), "page_encrypted": r.TLS != nil,
 		"guard": map[string]any{"encrypted": s.guardVault() != nil, "key_protection": guard.KeyProtection(),
 			"covers": []string{"settings_secrets", "event_log", "https_key", "sync_tokens", "room_photos", "backups"}}})
 }
 
 func (s *Server) putSecurity(w http.ResponseWriter, r *http.Request) {
 	var in struct {
-		RequireTLS  *bool `json:"require_tls"`
-		EnableHTTPS bool  `json:"enable_https"`
+		RequireTLS       *bool `json:"require_tls"`
+		AuraGuardEnabled *bool `json:"auraguard_enabled"`
+		EnableHTTPS      bool  `json:"enable_https"`
 	}
 	if !readJSON(w, r, &in) {
 		return
@@ -147,6 +148,9 @@ func (s *Server) putSecurity(w http.ResponseWriter, r *http.Request) {
 	if _, err := s.store.Update(func(c *config.Config) error {
 		if in.RequireTLS != nil {
 			c.Security.RequireTLS = *in.RequireTLS
+		}
+		if in.AuraGuardEnabled != nil {
+			c.Security.AuraGuardEnabled = in.AuraGuardEnabled
 		}
 		return nil
 	}); err != nil {

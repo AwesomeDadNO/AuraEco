@@ -1,5 +1,7 @@
 package com.aura.amp.ui.screens
 
+import com.aura.amp.repository.parsePairingQr
+import com.aura.amp.repository.QrCameraPermissionRequired
 import com.aura.amp.i18n.tr
 
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -88,8 +90,11 @@ fun SettingsScreen(
     var isVerifyingPin by remember { mutableStateOf(false) }
 
     // AuraCore & Embedded Modules State
+    val tailnet = remember(context) { MobileAuraGuard.tailnet(context) }
+    val tailnetStatus by tailnet.status.collectAsState()
+    var tailnetBusy by remember { mutableStateOf(false) }
+    var guardWanted by remember { mutableStateOf(MobileAuraGuard.wanted(context)) }
     var guardActive by remember { mutableStateOf(MobileAuraGuard.active(context)) }
-    var guardOffer by remember { mutableStateOf("") }
     var guardBusy by remember { mutableStateOf(false) }
     var auraCoreConnected by remember { mutableStateOf(UserPreferences.isAuraCoreConnected(context)) }
     var auraCoreServerUrl by remember { mutableStateOf(UserPreferences.getAuraCoreServerUrl(context)) }
@@ -113,12 +118,18 @@ fun SettingsScreen(
 
     LaunchedEffect(auraCoreConnected) {
         if (auraCoreConnected) {
+            guardActive = MobileAuraGuard.ensureEnrolled(context)
             val res = AmcManager.fetchLibrarySummary(context)
             if (res.isSuccess) {
                 amcSummary = res.getOrNull()
             }
             AuraSyncManager.pullAndMerge(context)
             auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
+        } else if (auraCoreUrlInput.isBlank()) {
+            val profile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+                no.aura.connect.pairing.AndroidCoreProfiles.readPeer(context, no.aura.connect.pairing.AuraApp.Amp)
+            }
+            if (profile != null && auraCoreUrlInput.isBlank()) auraCoreUrlInput = profile.address
         }
     }
 
@@ -140,6 +151,27 @@ fun SettingsScreen(
         }
 
         AppearanceCard(context)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text("AuraGuard", color = AuraTextPrimary)
+            androidx.compose.material3.Switch(checked = guardWanted, enabled = !guardBusy, onCheckedChange = { enabled ->
+                guardBusy = true
+                scope.launch {
+                    try {
+                        if (MobileAuraGuard.setWanted(context, enabled)) {
+                            guardWanted = enabled
+                            guardActive = MobileAuraGuard.active(context)
+                            if (auraCoreConnected) AuraSyncManager.startRealtimeSync(context)
+                        } else {
+                            auraCoreStatusMsg = "Kunne ikke oppdatere AuraGuard."
+                        }
+                    } finally { guardBusy = false }
+                }
+            })
+        }
 
         // Language Picker (English default + 14 languages matching AuraBox)
         LanguagePickerCard(context)
@@ -240,12 +272,42 @@ fun SettingsScreen(
                             Text(
                                 text = when {
                                     guardActive -> tr("Protected with AuraGuard.")
+                                    !guardWanted -> "AuraGuard er slått av."
                                     MobileAuraGuard.available(context) -> tr("AuraGuard is waiting for activation.")
                                     else -> tr("AuraGuard is not available on this device.")
                                 },
                                 color = if (guardActive) AuraStatusGreen else AuraTextSecondary,
                                 fontSize = 12.sp
                             )
+                        }
+                    }
+
+                    if (tailnet.available) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("Innebygd Tailscale", color = AuraTextPrimary, fontSize = 17.sp)
+                            Text(
+                                tailnet.connectedAddress?.let { "Tilkoblet. AuraCore er tilgjengelig via ${it.substringAfter("://")}." }
+                                    ?: if (tailnetStatus == "Disconnected") "Nå AuraCore utenfor hjemmet uten Tailscale-appen." else tailnetStatus,
+                                color = AuraTextSecondary, fontSize = 14.sp,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                if (tailnet.connectedAddress == null) {
+                                    Button(enabled = !tailnetBusy, onClick = {
+                                        tailnetBusy = true
+                                        scope.launch {
+                                            try { MobileAuraGuard.refreshTailnet(context, manual = true) }
+                                            finally { tailnetBusy = false }
+                                        }
+                                    }) {
+                                        Text(if (tailnetBusy) "Kobler til …" else if (tailnet.configured) "Prøv igjen" else "Koble til via AuraCore")
+                                    }
+                                }
+                                if (tailnet.enabled && (tailnet.configured || tailnet.connectedAddress != null)) {
+                                    androidx.compose.material3.OutlinedButton(enabled = !tailnetBusy, onClick = {
+                                        scope.launch { tailnet.turnOff() }
+                                    }) { Text("Slå av") }
+                                }
+                            }
                         }
                     }
 
@@ -338,33 +400,6 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (!guardActive && MobileAuraGuard.available(context)) {
-                        OutlinedTextField(
-                            value = guardOffer,
-                            onValueChange = { guardOffer = it.trim().take(12_000) },
-                            modifier = Modifier.fillMaxWidth(),
-                            label = { Text("Engangstilbud fra AuraCore") },
-                            visualTransformation = PasswordVisualTransformation(),
-                            enabled = !guardBusy,
-                            singleLine = true,
-                        )
-                        Button(enabled = !guardBusy && guardOffer.isNotBlank(), onClick = {
-                            val offer = guardOffer
-                            guardOffer = ""
-                            guardBusy = true
-                            scope.launch {
-                                try {
-                                    guardActive = MobileAuraGuard.activate(context, offer)
-                                    auraCoreStatusMsg = if (guardActive) "AuraGuard er aktivert." else "AuraGuard kunne ikke aktiveres."
-                                    if (guardActive) {
-                                        AuraSyncManager.startRealtimeSync(context)
-                                        AmcManager.fetchLibrarySummary(context)
-                                    }
-                                } finally { guardBusy = false }
-                            }
-                        }) { Text("Aktiver AuraGuard") }
-                    }
-
                     com.aura.amp.ui.components.PhotoBackupCard()
 
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -381,7 +416,6 @@ fun SettingsScreen(
                                 scope.launch {
                                     AmcManager.unpair(context)
                                     guardActive = false
-                                    guardOffer = ""
                                     auraCoreConnected = false
                                     auraCoreServerUrl = ""
                                     auraCoreServerName = ""
@@ -401,6 +435,60 @@ fun SettingsScreen(
                         text = tr("Connect to your own AuraCore server on the home network (for example port 8989). This gives you AuraMusic Engine, AuraSync (profile sync) and the TV remote."),
                         style = TextStyle(fontSize = 12.sp, color = AuraTextSecondary, lineHeight = 17.sp)
                     )
+
+                    Button(
+                        onClick = {
+                            val activity = context as? com.aura.amp.MainActivity ?: return@Button
+                            scope.launch {
+                                try {
+                                    auraCoreStatusMsg = tr("Opening QR scanner …")
+                                    val raw = activity.scanCoreQr()
+                                    if (raw == null) {
+                                        auraCoreStatusMsg = tr("Scan cancelled.")
+                                        return@launch
+                                    }
+                                    val offer = parsePairingQr(raw)
+                                    if (offer == null) {
+                                        auraCoreStatusMsg = tr("QR code is invalid or expired. Create a new one in AuraCore.")
+                                        return@launch
+                                    }
+                                    isPairingAuraCore = true
+                                    auraCoreStatusMsg = tr("Connecting to AuraCore …")
+                                    val stableDeviceId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
+                                    val res = AmcManager.claimCode(offer.address, offer.code, deviceId = stableDeviceId, qrOffer = offer)
+                                    isPairingAuraCore = false
+                                    if (res.isSuccess) {
+                                        val pair = res.getOrThrow()
+                                        UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName,
+                                            plainUrl = pair.plainUrl, pin = pair.pin)
+                                        guardActive = MobileAuraGuard.ensureEnrolled(context)
+                                        auraCoreConnected = true
+                                        auraCoreServerUrl = pair.baseUrl
+                                        auraCoreServerName = pair.serverName
+                                        auraCoreStatusMsg = tr("Connected to AuraCore!")
+
+                                        val sumRes = AmcManager.fetchLibrarySummary(context)
+                                        if (sumRes.isSuccess) amcSummary = sumRes.getOrNull()
+                                        AuraSyncManager.pullAndMerge(context, force = true)
+                                        AuraSyncManager.startRealtimeSync(context)
+                                        auraCoreVersion = UserPreferences.getAuraCoreVersion(context)
+                                    } else {
+                                        auraCoreStatusMsg = res.exceptionOrNull()?.message ?: tr("Pairing failed.")
+                                    }
+                                } catch (_: QrCameraPermissionRequired) {
+                                    auraCoreStatusMsg = tr("Allow AuraAmp to use the camera to scan the QR code.")
+                                } catch (e: Exception) {
+                                    auraCoreStatusMsg = e.message ?: tr("Could not open QR scanner.")
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = AuraPill),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = !isPairingAuraCore
+                    ) {
+                        Text(tr("📷 Scan AuraCore QR Code"), fontWeight = FontWeight.Bold, color = AuraTextPrimary)
+                    }
 
                     Button(
                         onClick = {
@@ -494,6 +582,7 @@ fun SettingsScreen(
                                     val pair = res.getOrThrow()
                                     UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName,
                                         plainUrl = pair.plainUrl, pin = pair.pin)
+                                    guardActive = MobileAuraGuard.ensureEnrolled(context)
                                     auraCoreConnected = true
                                     auraCoreServerUrl = pair.baseUrl
                                     auraCoreServerName = pair.serverName

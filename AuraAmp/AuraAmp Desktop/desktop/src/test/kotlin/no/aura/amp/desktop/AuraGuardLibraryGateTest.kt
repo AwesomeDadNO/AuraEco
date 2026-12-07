@@ -16,6 +16,19 @@ import kotlin.test.assertTrue
 
 class AuraGuardLibraryGateTest {
     @Test
+    fun guardPreferenceDefaultsToOnAndSurvivesRestart() = runBlocking {
+        val storage = InMemorySecureStorage()
+        val first = DesktopAuraCoreRepository(storage)
+        assertTrue(first.connectionInfo.value.guardWanted)
+        assertTrue(!first.connectionInfo.value.guardActive)
+        assertTrue(first.setAuraGuardWanted(false))
+        val restarted = DesktopAuraCoreRepository(storage)
+        assertTrue(!restarted.connectionInfo.value.guardWanted)
+        assertTrue(restarted.setAuraGuardWanted(true))
+        assertTrue(DesktopAuraCoreRepository(storage).connectionInfo.value.guardWanted)
+    }
+
+    @Test
     fun rejectedPilotDoesNotContactLegacyLibraryEndpoints() = runBlocking {
         val requests = AtomicInteger()
         val server = HttpServer.create(InetSocketAddress("127.0.0.1", 0), 0)

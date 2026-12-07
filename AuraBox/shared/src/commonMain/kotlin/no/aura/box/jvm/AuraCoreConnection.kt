@@ -39,12 +39,15 @@ internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
         // HTTPS on the home network, checked against the key remembered when pairing.
         trust = if (no.aura.compat.AuraTrust.supported) no.aura.compat.AuraTrust::setPin else null,
         guardedHello = env.auraGuardHello,
-        guardedTransport = createGuardTransport(env, vault))
+        guardedTransport = createGuardTransport(env, vault), publishProfile = env::publishCoreProfile)
 }
 
-internal suspend fun findAuraCore(): List<CoreDiscovery> =
-    lanBroadcastProbe("AURA-DISCOVER|1".encodeToByteArray(), 47132, 1500)
-        .mapNotNull { (reply, ip) -> coreDiscovery(reply, ip) }.distinctBy { it.address }
+internal suspend fun findAuraCore(env: JvmEnv? = null): List<CoreDiscovery> {
+    val localProfile = env?.readPeerCoreProfile()?.let { CoreDiscovery("AuraCore", it.address) }
+    val discovered = lanBroadcastProbe("AURA-DISCOVER|1".encodeToByteArray(), 47132, 1500)
+        .mapNotNull { (reply, ip) -> coreDiscovery(reply, ip) }
+    return (listOfNotNull(localProfile) + discovered).distinctBy { it.address }
+}
 
 internal expect suspend fun lanBroadcastProbe(payload: ByteArray, port: Int, windowMs: Long): List<Pair<String, String>>
 

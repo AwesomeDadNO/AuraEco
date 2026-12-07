@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
     inputs:
       tag_name:
-        description: 'Valgfri release-tagg (f.eks. v0.1.0)'
+        description: 'Valgfri release-tagg for manuell kjoring (f.eks. v0.1.0)'
         required: false
         default: ''
   push:
@@ -41,10 +41,10 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v6
         with:
           go-version-file: ${{ env.AURACORE_DIR }}/go.mod
           cache: true
@@ -73,11 +73,10 @@ jobs:
           ARTIFACT_NAME="AuraCore-${{ matrix.os_label }}"
           if [ "${{ matrix.archive }}" = "tar.gz" ]; then
             tar -czf "${ARTIFACT_NAME}.tar.gz" -C package .
-            sha256sum "${ARTIFACT_NAME}.tar.gz" > "${ARTIFACT_NAME}.tar.gz.sha256"
           else
-            7z a -tzip "${ARTIFACT_NAME}.zip" ./package/*
-            sha256sum "${ARTIFACT_NAME}.zip" > "${ARTIFACT_NAME}.zip.sha256"
+            tar -a -cf "${ARTIFACT_NAME}.zip" -C package .
           fi
+          sha256sum "${ARTIFACT_NAME}.${{ matrix.archive }}" > "${ARTIFACT_NAME}.${{ matrix.archive }}.sha256"
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4

@@ -2356,13 +2356,21 @@ fun AuraAmpApp(
                     isBusyCore = false
                 }
             },
-            onActivateAuraGuard = { offer ->
+            onTailnetAction = { enabled ->
                 scope.launch {
                     isBusyCore = true
                     try {
-                        coreFeedback = if (auraCore.activateAuraGuard(offer)) {
+                        if (enabled) auraCore.refreshTailnet(manual = true) else auraCore.turnOffTailnet()
+                    } finally { isBusyCore = false }
+                }
+            },
+            onActivateAuraGuard = { enabled ->
+                scope.launch {
+                    isBusyCore = true
+                    try {
+                        coreFeedback = if (auraCore.setAuraGuardWanted(enabled)) {
                             auraCore.loadLibrary().onSuccess(::applyAuraCoreLibrary)
-                            "AuraGuard er aktivert."
+                            if (enabled) "AuraGuard er slått på." else "AuraGuard er slått av."
                         } else "AuraGuard kunne ikke aktiveres."
                     } finally { isBusyCore = false }
                 }

@@ -11,16 +11,23 @@ import (
 	"time"
 
 	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/auth"
+	"github.com/AwesomeDadNO/AuraSystem/AuraCore/internal/network"
 	qrcode "github.com/skip2/go-qrcode"
 )
 
-func makePairingQR(code *auth.Code, serverID, address, pin string) (string, []byte, error) {
+func makePairingQR(code *auth.Code, serverID, address, pin string, tailnet ...string) (string, []byte, error) {
 	parsed, err := url.Parse(address)
 	key, keyErr := base64.StdEncoding.DecodeString(pin)
 	if err != nil || parsed.Scheme != "https" || parsed.Hostname() == "" || parsed.User != nil || keyErr != nil || len(key) != 32 || code == nil || time.Now().After(code.ExpiresAt) {
 		return "", nil, errors.New("secure pairing unavailable")
 	}
-	payload, err := json.Marshal(map[string]any{"type": "auracore-pairing", "version": 1, "address": address, "pin": pin, "server_id": serverID, "code": code.Code, "expires_at_ms": code.ExpiresAt.UnixMilli()})
+	fields := map[string]any{"type": "auracore-pairing", "version": 1, "address": address, "pin": pin, "server_id": serverID, "code": code.Code, "expires_at_ms": code.ExpiresAt.UnixMilli()}
+	if len(tailnet) > 0 {
+		if endpoint := network.DiscoveryTailnetAddress(tailnet[0]); endpoint != "" {
+			fields["tailscale_url"] = endpoint
+		}
+	}
+	payload, err := json.Marshal(fields)
 	if err != nil {
 		return "", nil, err
 	}
@@ -51,10 +58,14 @@ func pairingHost(requestHost string) string {
 
 func (s *Server) writePairingCode(w http.ResponseWriter, r *http.Request, code *auth.Code) {
 	result := map[string]any{"code": code.Code, "expires_at": code.ExpiresAt}
+	endpoint := s.advertisedTailnet()
+	if endpoint != "" {
+		result["tailscale_url"] = endpoint
+	}
 	port, pin, problem := s.TLSStatus()
 	if host := pairingHost(r.Host); host != "" && port > 0 {
 		address := "https://" + net.JoinHostPort(host, strconv.Itoa(port))
-		payload, png, err := makePairingQR(code, s.store.Get().ServerID, address, pin)
+		payload, png, err := makePairingQR(code, s.store.Get().ServerID, address, pin, endpoint)
 		if err == nil {
 			result["pairing_payload"] = payload
 			result["qr_png"] = "data:image/png;base64," + base64.StdEncoding.EncodeToString(png)

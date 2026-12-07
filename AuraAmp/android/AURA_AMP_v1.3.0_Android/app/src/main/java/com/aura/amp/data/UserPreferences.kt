@@ -269,16 +269,25 @@ object UserPreferences {
     ) {
         prefs(context).edit()
             .putString(KEY_AMC_URL, url.trim().trimEnd('/'))
-            .apply { if (pin != null && plainUrl != null) putString(KEY_AURACORE_PLAIN_URL, plainUrl.trim().trimEnd('/')).putString(KEY_AURACORE_PIN, pin)
-                     else remove(KEY_AURACORE_PLAIN_URL).remove(KEY_AURACORE_PIN) }
+            .putString(KEY_AURACORE_PLAIN_URL, plainUrl?.trim()?.trimEnd('/'))
+            .putString(KEY_AURACORE_PIN, pin)
             .putString(KEY_AMC_TOKEN, token)
             .putString(KEY_AMC_SERVER_ID, serverId)
             .putString(KEY_AMC_SERVER_NAME, serverName)
             .putString(KEY_AURACORE_VERSION, version)
             .apply()
+        publishAuraCoreProfile(context)
+    }
+
+    fun publishAuraCoreProfile(context: Context) {
+        val profile = no.aura.connect.pairing.SharedCoreProfile(
+            getAuraCoreServerId(context), getAuraCoreServerUrl(context), getAuraCorePin(context)
+        )
+        no.aura.connect.pairing.AndroidCoreProfiles.publish(context, profile.takeIf { isAuraCoreConnected(context) })
     }
 
     fun clearAuraCoreConnection(context: Context) {
+        no.aura.connect.pairing.AndroidCoreProfiles.publish(context, null)
         prefs(context).edit()
             .remove(KEY_AMC_URL)
             .remove(KEY_AURACORE_PLAIN_URL)

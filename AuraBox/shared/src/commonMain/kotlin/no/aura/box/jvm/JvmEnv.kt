@@ -13,6 +13,8 @@ import no.aura.compat.Executor
  * hands playback to an external player.
  */
 interface JvmEnv {
+    fun publishCoreProfile(profile: no.aura.connect.pairing.SharedCoreProfile?) {}
+    fun readPeerCoreProfile(): no.aura.connect.pairing.SharedCoreProfile? = null
     val canScanPairingQr: Boolean get() = false
     suspend fun scanPairingQr(): String? = null
     val hasLocalNetworkAccess: Boolean get() = true

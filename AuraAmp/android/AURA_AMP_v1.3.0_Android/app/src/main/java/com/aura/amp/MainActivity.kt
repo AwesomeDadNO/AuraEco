@@ -21,8 +21,51 @@ import kotlinx.coroutines.launch
 class MainActivity : ComponentActivity() {
     private val scope = CoroutineScope(Dispatchers.Main)
 
+    private var qrReceiver: ((Result<String?>) -> Unit)? = null
+    private val qrLauncher = registerForActivityResult(com.journeyapps.barcodescanner.ScanContract()) { result ->
+        val receiver = qrReceiver
+        qrReceiver = null
+        val denied = result.originalIntent?.getBooleanExtra(com.google.zxing.client.android.Intents.Scan.MISSING_CAMERA_PERMISSION, false) == true
+        receiver?.invoke(if (denied) Result.failure(com.aura.amp.repository.QrCameraPermissionRequired()) else Result.success(result.contents))
+    }
+
+    suspend fun scanCoreQr(): String? = kotlinx.coroutines.suspendCancellableCoroutine { continuation ->
+        if (qrReceiver != null) {
+            continuation.resumeWith(Result.failure(IllegalStateException("QR scanner is already open")))
+        } else {
+            val receiver: (Result<String?>) -> Unit = { if (continuation.isActive) continuation.resumeWith(it) }
+            qrReceiver = receiver
+            continuation.invokeOnCancellation { if (qrReceiver === receiver) qrReceiver = null }
+            try {
+                qrLauncher.launch(
+                    com.journeyapps.barcodescanner.ScanOptions()
+                        .setDesiredBarcodeFormats(com.journeyapps.barcodescanner.ScanOptions.QR_CODE)
+                        .setPrompt(com.aura.amp.i18n.tr("Scan the pairing QR code in AuraCore"))
+                        .setBeepEnabled(false)
+                        .setBarcodeImageEnabled(false)
+                )
+            } catch (error: Exception) {
+                if (qrReceiver === receiver) qrReceiver = null
+                if (continuation.isActive) continuation.resumeWith(Result.failure(error))
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        scope.coroutineContext[kotlinx.coroutines.Job]?.cancel()
+        super.onDestroy()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        com.aura.amp.data.UserPreferences.publishAuraCoreProfile(this)
+        scope.launch {
+            while (true) {
+                com.aura.amp.repository.MobileAuraGuard.refreshTailnet(applicationContext)
+                com.aura.amp.repository.MobileAuraGuard.ensureEnrolled(applicationContext)
+                kotlinx.coroutines.delay(30_000)
+            }
+        }
         DownloadManager.init(applicationContext)
         AuraNotificationManager.init(applicationContext)
         com.aura.amp.player.AuraEqualizerManager.init(applicationContext)
