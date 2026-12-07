@@ -17,7 +17,7 @@ class CoreCodePairingTest {
         override suspend fun request(peer: CoreGuardTransport.Peer, token: String, method: String, path: String, headers: Map<String,String>, body: String?): MediaResponse = error("Unexpected guarded request")
         override suspend fun events(peer: CoreGuardTransport.Peer, token: String, path: String, onEvent: suspend (CoreJson)->Unit) = 0
         override fun signedMediaUrl(peer: CoreGuardTransport.Peer, token: String, path: String): String? = null
-        fun client(): AuraCoreClient {
+        fun client(onProfile: (no.aura.connect.pairing.SharedCoreProfile?) -> Unit = {}): AuraCoreClient {
             val http = object : MediaHttp {
                 override suspend fun send(request: MediaRequest): MediaResponse {
                     calls += "${request.method}:${request.url}"
@@ -36,12 +36,16 @@ class CoreCodePairingTest {
             val vault=InMemorySecureStorage()
             if(existing) vault.put("pairing", """{"address":"https://old.example","token":"ac_old_token_12345678","server_id":"old-core","pin":"$pin"}""")
             return AuraCoreClient(http,events,vault,{"phone"},"Phone","PHONE",
-                trust={_, key -> calls += "trust:$key"},guardedTransport=this)
+                trust={_, key -> calls += "trust:$key"},guardedTransport=this, publishProfile=onProfile)
         }
     }
     @Test fun sixDigitsAuthenticateThePinBeforeClaiming() = runBlocking {
-        val fixture=Fixture();val client=fixture.client()
+        val fixture=Fixture()
+        var profile: no.aura.connect.pairing.SharedCoreProfile? = null
+        val client=fixture.client { profile = it }
         assertIs<CoreResult.Ok>(client.pair("http://192.168.1.9:8989","123456"))
+        assertEquals("tag:mobile", client.expectedTailnetTag)
+        assertEquals("tag:mobile", profile?.tailnetTag)
         assertTrue(fixture.calls[0].startsWith("confirm:"))
         assertEquals("trust:${fixture.pin}",fixture.calls[1])
         assertEquals(fixture.pin,client.serverFingerprint)

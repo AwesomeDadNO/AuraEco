@@ -22,7 +22,7 @@ func (s *Server) guardConnectionStatus(w http.ResponseWriter, r *http.Request) {
 	cfg := s.store.Get().Tailscale
 	endpoint := s.advertisedTailnet()
 	blocked := deviceFrom(r).TailnetBlocked
-	tailnetReady := s.TailscaleNode != nil && s.TailscaleNode.Address() != "" && cfg.OAuthClientID != "" && cfg.OAuthClientSecret != "" && !blocked
+	tailnetReady := s.TailscaleNode != nil && s.TailscaleNode.Address() != "" && cfg.OAuthClientID != "" && cfg.OAuthClientSecret != "" && !blocked && deviceFrom(r).TailnetOwner == ""
 	w.Header().Set("Cache-Control", "no-store")
 	status := map[string]any{
 		"guard_available": ready, "guard_enabled": enabled, "guard_enrolled": enrolled,
@@ -129,8 +129,9 @@ func (s *Server) registerSiblingApp(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusConflict, "AuraGuard enrollment is busy. Try again shortly.")
 		return
 	}
+	tag, _ := pairedDeviceTag(device)
 	writeJSON(w, http.StatusCreated, map[string]any{
-		"device_id": device.ID, "application": device.Application, "tag": "tag:" + device.Application,
+		"device_id": device.ID, "application": device.Application, "tag": tag,
 		"token": token, "guard_offer": offer, "tailscale_url": s.advertisedTailnet(),
 	})
 }

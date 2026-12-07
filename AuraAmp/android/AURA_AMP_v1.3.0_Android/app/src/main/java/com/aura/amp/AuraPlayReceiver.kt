@@ -2,6 +2,7 @@ package com.aura.amp
 
 import com.aura.amp.player.AudioPlayerManager
 import com.aura.amp.player.RepeatMode
+import com.aura.amp.sonos.AndroidSonosBridge
 import com.aura.amp.ui.model.Track
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,7 +107,13 @@ object AuraPlayReceiver {
                 if (cmd.playNext) AudioPlayerManager.playNext(track) else AudioPlayerManager.addToQueue(track)
             }
             PlayAction.QUEUE_CLEAR -> AudioPlayerManager.clearQueue()
-            PlayAction.SET_VOLUME,
+            PlayAction.SET_VOLUME -> {
+                cmd.volume?.let { vol ->
+                    if (AndroidSonosBridge.activeSpeaker.value != null) {
+                        AndroidSonosBridge.setVolume((vol * 100).toInt())
+                    }
+                }
+            }
             PlayAction.QUEUE_REMOVE,
             PlayAction.QUEUE_MOVE,
             -> Unit

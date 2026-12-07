@@ -3,7 +3,10 @@ package main
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
+
+	"auraguard"
 )
 
 func TestOpenIntelDBCreatesPrivateDatabase(t *testing.T) {
@@ -19,7 +22,18 @@ func TestOpenIntelDBCreatesPrivateDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if info.Mode().Perm()&0077 != 0 {
+	if runtime.GOOS == "windows" {
+		if err := auraguard.PrivatePath(filepath.Join(data, "assistant.sqlite"), info); err != nil {
+			t.Fatalf("database ACL is not private: %v", err)
+		}
+		dirInfo, err := os.Stat(data)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := auraguard.PrivatePath(data, dirInfo); err != nil {
+			t.Fatalf("database directory ACL is not private: %v", err)
+		}
+	} else if info.Mode().Perm()&0077 != 0 {
 		t.Fatalf("database is accessible to other users: %v", info.Mode().Perm())
 	}
 }

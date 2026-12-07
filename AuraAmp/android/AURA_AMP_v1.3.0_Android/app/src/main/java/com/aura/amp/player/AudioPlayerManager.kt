@@ -16,6 +16,7 @@ import com.aura.amp.AuraMediaService
 import com.aura.amp.AuraWidgetEngine
 import com.google.common.util.concurrent.ListenableFuture
 import com.aura.amp.AuraConnectManager
+import com.aura.amp.sonos.AndroidSonosBridge
 import com.aura.amp.data.DownloadManager
 import com.aura.amp.data.LocalAudioManager
 import com.aura.amp.repository.EclipseManager
@@ -77,9 +78,23 @@ object AudioPlayerManager {
     private val _queue = MutableStateFlow<List<Track>>(emptyList())
     val queue: StateFlow<List<Track>> = _queue.asStateFlow()
 
+    private val _isMutedForCasting = MutableStateFlow(false)
+    val isMutedForCasting: StateFlow<Boolean> = _isMutedForCasting.asStateFlow()
+
     private val _activeAudioQuality = MutableStateFlow("")
     /** Real-time decoded audio quality badge (e.g. "FLAC • 16-bit • 44.1 kHz", "MP3 • 320 kbps"). */
     val activeAudioQuality: StateFlow<String> = _activeAudioQuality.asStateFlow()
+
+    fun setMutedForCasting(muted: Boolean) {
+        _isMutedForCasting.value = muted
+        val controller = mediaController ?: return
+        if (muted) {
+            controller.volume = 0f
+            controller.pause()
+        } else {
+            controller.volume = 1f
+        }
+    }
 
     /** Called by AuraMediaService whenever ExoPlayer reports the actual decoded audio stream format. */
     fun updateFromExoFormat(
@@ -572,6 +587,10 @@ object AudioPlayerManager {
         if (targetUrl.isBlank()) { _isPlaying.value = false; return }
         _isPlaying.value = false
         activeFallbackUrl = fallbackUrl.takeIf { it != targetUrl }.orEmpty()
+
+        if (_isMutedForCasting.value) {
+            mediaController?.volume = 0f
+        }
         val metadata = MediaMetadata.Builder()
             .setTitle(track?.title ?: "AURA AMP")
             .setArtist(track?.artist ?: "")
@@ -652,6 +671,11 @@ object AudioPlayerManager {
 
     fun togglePlayPause() {
         if (mirroring) { AuraConnectManager.togglePlay(); return }
+        val activeSonos = AndroidSonosBridge.activeSpeaker.value
+        if (activeSonos != null) {
+            if (AndroidSonosBridge.isPlaying.value) AndroidSonosBridge.pause() else AndroidSonosBridge.resume()
+            return
+        }
         mediaController?.let { if (it.isPlaying) it.pause() else it.play() }
     }
 

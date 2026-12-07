@@ -46,11 +46,34 @@ class AndroidEnv(
     private val qrScanner: (suspend () -> String?)? = null,
 ) : JvmEnv {
     private val guardContext = context.applicationContext
+    override val coreDeviceType: String get() = no.aura.connect.tailnet.tailnetDeviceType(guardContext).coreType
     override fun publishCoreProfile(profile: no.aura.connect.pairing.SharedCoreProfile?) =
         no.aura.connect.pairing.AndroidCoreProfiles.publish(guardContext, profile)
 
     override fun readPeerCoreProfile() =
         no.aura.connect.pairing.AndroidCoreProfiles.readPeer(guardContext, no.aura.connect.pairing.AuraApp.Box)
+    override fun offerSiblingBroker(register: suspend (no.aura.connect.pairing.AuraApp, String) -> no.aura.connect.pairing.SiblingRegistration?) {
+        no.aura.connect.pairing.AndroidCoreProfiles.offerBroker({ app, id ->
+            val node = tailnet.takeIf { it.connectedAddress != null }
+            val grant = if (node != null) register(app, id) else null
+            if (grant != null && node != null) {
+                val ports = listOf("port", "device_port").mapNotNull { name ->
+                    grant.guardOffer[name]?.toString()?.trim('"')?.toIntOrNull()?.takeIf { it in 1..65535 }
+                }.toSet()
+                node.setGuardPorts(ports)
+            }
+            grant
+        }, { base, port -> tailnet.guardRoute(base, port) })
+    }
+
+    override suspend fun registerFromSibling(id: String) =
+        no.aura.connect.pairing.AndroidCoreProfiles.registerFromPeer(guardContext, no.aura.connect.pairing.AuraApp.Box, id)
+
+    override fun auraGuardRoute(base: String, port: Int): String? =
+        tailnet.guardRoute(base, port) ?: no.aura.connect.pairing.AndroidCoreProfiles.peerGuardRoute(
+            guardContext, no.aura.connect.pairing.AuraApp.Box, base, port,
+        )
+
     override val canScanPairingQr get() = qrScanner != null && guardContext.packageManager.hasSystemFeature(android.content.pm.PackageManager.FEATURE_CAMERA_ANY)
     override suspend fun scanPairingQr(): String? = qrScanner?.invoke()
     override val auraGuardExecutable: String

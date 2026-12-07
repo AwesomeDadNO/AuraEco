@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -31,20 +32,21 @@ type tailnetState struct {
 }
 
 func deviceTag(cfg config.Tailscale) string {
-	if t := strings.TrimSpace(cfg.DeviceTag); t != "" {
+	if t := strings.TrimSpace(cfg.DeviceTag); slices.Contains(config.ManagedTailnetDeviceTags(), t) {
 		return t
 	}
-	return "tag:aurabox"
+	return "tag:desktop"
+}
+
+func pairedDeviceTag(dev config.Device) (string, error) {
+	tag, ok := config.TailnetDeviceTag(dev)
+	if !ok {
+		return "", fmt.Errorf("unsupported paired device type")
+	}
+	return tag, nil
 }
 
 // deviceKeys returns the minter for the current settings, keeping its cached OAuth token while they stay the same.
-func applicationTag(dev config.Device) (string, error) {
-	app, ok := config.DeviceApplication(dev)
-	if !ok {
-		return "", fmt.Errorf("unsupported paired application")
-	}
-	return "tag:" + app, nil
-}
 func (s *Server) deviceKeys(cfg config.Tailscale, tags ...string) *network.DeviceKeys {
 	s.tailnet.mu.Lock()
 	defer s.tailnet.mu.Unlock()
@@ -58,7 +60,7 @@ func (s *Server) deviceKeys(cfg config.Tailscale, tags ...string) *network.Devic
 		tag = tags[0]
 	}
 	if s.tailnet.keys[tag] == nil {
-		s.tailnet.keys[tag] = &network.DeviceKeys{ClientID: cfg.OAuthClientID, ClientSecret: cfg.OAuthClientSecret, Tag: tag, ManagedTags: config.ClientApplicationTags(), API: s.tailnet.api}
+		s.tailnet.keys[tag] = &network.DeviceKeys{ClientID: cfg.OAuthClientID, ClientSecret: cfg.OAuthClientSecret, Tag: tag, ManagedTags: config.ManagedTailnetDeviceTags(), API: s.tailnet.api}
 	}
 	return s.tailnet.keys[tag]
 }
@@ -111,6 +113,10 @@ func (s *Server) tailnetJoin(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusForbidden, "The AuraCore administrator has blocked Tailscale for this device.")
 		return
 	}
+	if dev.TailnetOwner != "" {
+		writeErr(w, http.StatusConflict, "This app uses the paired device's shared Tailscale node.")
+		return
+	}
 	cfg := s.store.Get().Tailscale
 	address := ""
 	if s.TailscaleNode != nil {
@@ -152,9 +158,9 @@ func (s *Server) tailnetJoin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	tag, err := applicationTag(dev)
+	tag, err := pairedDeviceTag(dev)
 	if err != nil {
-		writeErr(w, http.StatusForbidden, "Unsupported paired application.")
+		writeErr(w, http.StatusForbidden, "Unsupported paired device type.")
 		return
 	}
 	key, err := s.deviceKeys(cfg, tag).Mint(r.Context(), "Aura "+dev.Name)
@@ -187,21 +193,56 @@ func (s *Server) adminTailnetDevices(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]map[string]any, 0, len(nodes))
 	for _, n := range nodes {
+		if _, paired := owner[n.ID]; !paired {
+			continue
+		}
 		row := map[string]any{"id": n.ID, "name": n.Name, "hostname": n.Hostname, "os": n.OS,
-			"addresses": n.Addresses, "last_seen": n.LastSeen, "online": n.Online}
+			"addresses": n.Addresses, "last_seen": n.LastSeen, "online": n.Online, "tags": n.Tags}
 		if d, ok := owner[n.ID]; ok {
 			row["device_id"], row["device_name"], row["blocked"] = d.ID, d.Name, d.TailnetBlocked
+			row["device_type"], row["platform"] = d.Type, d.Platform
+			row["tailnet_tag"], _ = config.TailnetDeviceTag(d)
 		}
 		out = append(out, row)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{"configured": true, "nodes": out})
 }
 
+func observedTailnetType(tags []string) (tag, deviceType string) {
+	for _, candidate := range []struct{ tag, kind string }{
+		{"tag:desktop", "DESKTOP"}, {"tag:mobile", "PHONE"}, {"tag:tablet", "TABLET"},
+	} {
+		for _, actual := range tags {
+			if actual == candidate.tag {
+				return candidate.tag, candidate.kind
+			}
+		}
+	}
+	return "", ""
+}
+
 // DELETE /api/v1/admin/tailnet/devices/{id}: removes one Aura machine from the tailnet (it can rejoin through
 // AuraCore unless its device is blocked).
 func (s *Server) adminTailnetDelete(w http.ResponseWriter, r *http.Request) {
-	cfg := s.store.Get().Tailscale
-	if err := s.deviceKeys(cfg).Delete(r.Context(), r.PathValue("id")); err != nil {
+	cfg := s.store.Get()
+	keys := s.deviceKeys(cfg.Tailscale)
+	nodes, err := keys.Devices(r.Context())
+	if err != nil {
+		writeErr(w, http.StatusBadGateway, err.Error())
+		return
+	}
+	id := r.PathValue("id")
+	allowed := false
+	for _, device := range cfg.Devices {
+		for _, n := range nodesOf(device, nodes) {
+			allowed = allowed || n.ID == id
+		}
+	}
+	if !allowed {
+		writeErr(w, http.StatusBadGateway, "Not an Aura device on the tailnet.")
+		return
+	}
+	if err := keys.Delete(r.Context(), id); err != nil {
 		writeErr(w, http.StatusBadGateway, err.Error())
 		return
 	}
@@ -366,7 +407,8 @@ func (s *Server) linkDevices(w http.ResponseWriter, r *http.Request) {
 			if !s.guardedRemoteCommandAllowed(me, remote.RemoteCommand{Type: remote.TypeRemoteCommand, TargetDeviceID: target.ID, Action: "PAUSE"}) {
 				continue
 			}
-			rows = append(rows, map[string]any{"id": target.ID, "name": target.Name, "type": target.Type, "online": true, "addresses": []string{}})
+			tag, _ := config.TailnetDeviceTag(target)
+			rows = append(rows, map[string]any{"id": target.ID, "name": target.Name, "type": target.Type, "platform": target.Platform, "tailnet_tag": tag, "online": true, "addresses": []string{}})
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"devices": rows})
 		return
@@ -385,7 +427,8 @@ func (s *Server) linkDevices(w http.ResponseWriter, r *http.Request) {
 		if d.ID == me.ID {
 			continue
 		}
-		row := map[string]any{"id": d.ID, "name": d.Name, "type": d.Type, "online": false, "addresses": []string{}}
+		tag, _ := config.TailnetDeviceTag(d)
+		row := map[string]any{"id": d.ID, "name": d.Name, "type": d.Type, "platform": d.Platform, "tailnet_tag": tag, "online": false, "addresses": []string{}}
 		if !d.TailnetBlocked {
 			var addrs []string
 			for _, n := range nodesOf(d, nodes) {

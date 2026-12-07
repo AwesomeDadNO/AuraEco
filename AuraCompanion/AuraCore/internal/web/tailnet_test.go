@@ -45,10 +45,11 @@ func (f *fakeTailscale) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 func TestTailnetDeviceControl(t *testing.T) {
 	fake := &fakeTailscale{devices: []map[string]any{
-		{"nodeId": "nTV1", "name": "aurabox-tv-abc123.tail1.ts.net.", "hostname": "aurabox-tv-abc123", "tags": []string{"tag:aurabox"}, "connectedToControl": true},
-		{"nodeId": "nTV2", "name": "aurabox-tv-abc123-1.tail1.ts.net.", "hostname": "aurabox-tv-abc123", "tags": []string{"tag:aurabox"}},
-		{"nodeId": "nMac", "name": "aurabox-mac-def456.tail1.ts.net.", "hostname": "aurabox-mac-def456", "tags": []string{"tag:aurabox"}},
-		{"nodeId": "nOld", "name": "aurabox-old.tail1.ts.net.", "hostname": "aurabox-old", "tags": []string{"tag:aurabox"}},
+		{"nodeId": "nTV1", "name": "aurabox-tv-abc123.tail1.ts.net.", "hostname": "aurabox-tv-abc123", "tags": []string{"tag:tablet"}, "connectedToControl": true},
+		{"nodeId": "nTV2", "name": "aurabox-tv-abc123-1.tail1.ts.net.", "hostname": "aurabox-tv-abc123", "tags": []string{"tag:tablet"}},
+		{"nodeId": "nMac", "name": "aurabox-mac-def456.tail1.ts.net.", "hostname": "aurabox-mac-def456", "tags": []string{"tag:desktop"}},
+		{"nodeId": "nOld", "name": "aurabox-old.tail1.ts.net.", "hostname": "aurabox-old", "tags": []string{"tag:desktop"}},
+		{"nodeId": "nForeign", "name": "unrelated.tail1.ts.net.", "hostname": "unrelated", "tags": []string{"tag:desktop"}},
 		{"nodeId": "nCore", "name": "auracore.tail1.ts.net.", "hostname": "auracore"},
 	}}
 	api := httptest.NewServer(fake)
@@ -83,8 +84,8 @@ func TestTailnetDeviceControl(t *testing.T) {
 	// The list holds only tagged Aura machines, matched to their paired devices (with Tailscale's "-1" clash names).
 	_, list := call(s.adminTailnetDevices, "GET", "", "")
 	nodes := list["nodes"].([]any)
-	if len(nodes) != 4 {
-		t.Fatalf("want 4 Aura machines (not AuraCore itself): %v", nodes)
+	if len(nodes) != 3 {
+		t.Fatalf("want 3 paired Aura machines (not AuraCore itself): %v", nodes)
 	}
 	owners := map[string]any{}
 	for _, n := range nodes {
@@ -99,8 +100,11 @@ func TestTailnetDeviceControl(t *testing.T) {
 	if code, _ := call(s.adminTailnetDelete, "DELETE", "nCore", ""); code != http.StatusBadGateway {
 		t.Fatalf("deleting an untagged machine must fail, got %d", code)
 	}
+	if code, _ := call(s.adminTailnetDelete, "DELETE", "nForeign", ""); code != http.StatusBadGateway {
+		t.Fatalf("deleting an unrelated desktop must fail, got %d", code)
+	}
 	// A leftover machine can.
-	if code, _ := call(s.adminTailnetDelete, "DELETE", "nOld", ""); code != 200 {
+	if code, _ := call(s.adminTailnetDelete, "DELETE", "nOld", ""); code != http.StatusBadGateway {
 		t.Fatalf("delete leftover: %d", code)
 	}
 
@@ -133,8 +137,24 @@ func TestTailnetDeviceControl(t *testing.T) {
 	if code, _ := call(s.adminDeviceRemove, "DELETE", "nope", ""); code != http.StatusNotFound {
 		t.Fatalf("unknown device: %d", code)
 	}
-	if strings.Join(fake.deleted, ",") != "nOld,nTV1,nTV2,nMac" {
+	if strings.Join(fake.deleted, ",") != "nTV1,nTV2,nMac" {
 		t.Fatalf("deleted: %v", fake.deleted)
+	}
+}
+
+func TestObservedTailnetTypeUsesDeviceTypeTags(t *testing.T) {
+	for _, test := range []struct {
+		tag, kind string
+	}{
+		{"tag:desktop", "DESKTOP"}, {"tag:mobile", "PHONE"}, {"tag:tablet", "TABLET"},
+	} {
+		tag, kind := observedTailnetType([]string{test.tag})
+		if tag != test.tag || kind != test.kind {
+			t.Errorf("observedTailnetType(%q) = %q, %q", test.tag, tag, kind)
+		}
+	}
+	if tag, kind := observedTailnetType([]string{"tag:auraamp"}); tag != "" || kind != "" {
+		t.Fatalf("legacy app tag must not be mislabeled as a hardware type: %q %q", tag, kind)
 	}
 }
 
@@ -145,5 +165,29 @@ func TestTailnetHostNames(t *testing.T) {
 	}
 	if tailnetHost(config.Device{ID: "a1", Name: "!!!"}) != "aurabox-a1" {
 		t.Fatal("empty name")
+	}
+}
+
+func TestPairedDeviceTagUsesHardwareClassForEveryApp(t *testing.T) {
+	for _, app := range []string{"auraamp", "aurabox", "auraremote"} {
+		for kind, want := range map[string]string{
+			"DESKTOP_MACOS": "tag:desktop", "DESKTOP_LINUX": "tag:desktop", "DESKTOP_WINDOWS": "tag:desktop",
+			"PHONE": "tag:mobile", "ANDROID": "tag:mobile",
+			"TABLET": "tag:tablet", "ANDROID_TV": "tag:tablet", "TV": "tag:tablet",
+		} {
+			tag, err := pairedDeviceTag(config.Device{Application: app, Type: kind})
+			if err != nil || tag != want {
+				t.Errorf("%s %s: got %q (%v), want %q", app, kind, tag, err, want)
+			}
+		}
+	}
+	for _, test := range []struct{ kind, platform, want string }{
+		{"AMP", "Windows", "tag:desktop"}, {"REMOTE", "iPadOS", "tag:tablet"},
+		{"REMOTE", "Android", "tag:mobile"},
+	} {
+		tag, err := pairedDeviceTag(config.Device{Application: "auraamp", Type: test.kind, Platform: test.platform})
+		if err != nil || tag != test.want {
+			t.Errorf("platform %s/%s: got %q (%v), want %q", test.kind, test.platform, tag, err, test.want)
+		}
 	}
 }

@@ -24,7 +24,7 @@ import java.security.cert.X509Certificate
 import java.util.concurrent.TimeUnit
 
 internal actual fun createGuardTransport(env: JvmEnv, vault: SecureStorage): CoreGuardTransport? =
-    env.auraGuardExecutable?.let { AuraGuardTransport(vault, AuraGuardProcess(File(it)), env::auraGuardPublicKey, env::signAuraGuardDigest, env.tailnet?.let { tailnet -> tailnet::guardRoute }, prepareRoute = { env.tailnet?.let { if (it.configured && !it.requiresEnrollment) it.start() } }) }
+    env.auraGuardExecutable?.let { AuraGuardTransport(vault, AuraGuardProcess(File(it)), env::auraGuardPublicKey, env::signAuraGuardDigest, env::auraGuardRoute, prepareRoute = { env.tailnet?.let { if (it.configured && !it.requiresEnrollment) it.start() } }) }
 
 /** Bridges the separately namespaced Android TV launcher to the shared transport. */
 class AuraGuardLauncherBridge(

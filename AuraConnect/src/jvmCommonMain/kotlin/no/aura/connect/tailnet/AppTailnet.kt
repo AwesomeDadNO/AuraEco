@@ -21,6 +21,7 @@ class AppTailnet(
     private val read: (String) -> String?,
     private val write: (String, String?) -> Unit,
     private val dns: () -> List<String> = { emptyList() },
+    private val deviceType: TailnetDeviceType = TailnetDeviceType.Desktop,
 ) {
     private data class Route(val process: Process, val home: String, val address: String, val api: String, val ports: Map<Int, String>)
     private val mutex = Mutex()
@@ -29,26 +30,26 @@ class AppTailnet(
     private var needsLogin = false
     private val _status = MutableStateFlow("Disconnected")
     val status = _status.asStateFlow()
-    val available get() = binary() != null
-    val configured get() = read("address") != null
-    val enabled get() = read("enabled") != "false"
-    val connectedAddress get() = route?.takeIf { it.process.isAlive }?.address
+    val available get() = false // Disabled embedded Tailscale in client apps
+    val configured get() = false
+    val enabled get() = false
+    val connectedAddress: String? get() = null
 
     suspend fun turnOff() = mutex.withLock {
         write("enabled", "false")
         stop()
-        _status.value = "Tailscale is off."
+        _status.value = "Tailscale is disabled."
     }
 
     data class Reply(val code: Int, val body: String) {
         fun payload(): JsonObject? = runCatching { Json.parseToJsonElement(body).jsonObject }.getOrNull()
-        fun joinError(): String {
+        fun joinError(expectedTag: String): String {
             val text = payload()?.get("error")?.let { (it as? JsonPrimitive)?.contentOrNull }.orEmpty()
             return when {
                 code == 0 -> "Could not reach AuraCore. Trying again automatically."
                 code == 429 -> "AuraCore asked to wait before another attempt."
-                code == 502 && "tag:auraamp" in text && ("not permitted" in text || "invalid" in text) ->
-                    "Tailscale rejected tag:auraamp. Allow this tag for AuraCore's OAuth client."
+                code == 502 && expectedTag in text && ("not permitted" in text || "invalid" in text) ->
+                    "Tailscale rejected $expectedTag. Allow this tag for AuraCore's OAuth client."
                 code == 403 -> "AuraCore does not allow this device to join Tailscale."
                 code == 409 -> "AuraCore has not enabled built-in Tailscale for this device."
                 else -> "AuraCore could not issue a Tailscale key (HTTP $code). Trying again automatically."
@@ -100,75 +101,7 @@ class AppTailnet(
         join: suspend () -> Reply?,
         manual: Boolean = false,
     ) {
-        if (!available || server.isBlank() || !home.startsWith("https://")) return
-        if (manual) mutex.withLock { write("enabled", null) }
-        if (!enabled) return
-        resume(server, home)
-        val info = security()
-        mutex.withLock {
-            if (!enabled) return@withLock
-            if (info == null) {
-                if (connectedAddress == null) _status.value = "Could not reach AuraCore. Trying again automatically."
-                return@withLock
-            }
-            if (info["tailscale_blocked"]?.jsonPrimitive?.booleanOrNull == true) {
-                stop()
-                write("blocked", "true")
-                _status.value = "Blocked by AuraCore"
-                return@withLock
-            }
-            write("blocked", null)
-            val address = address(info["tailscale_url"]?.jsonPrimitive?.contentOrNull)
-            if (address == null) {
-                if (connectedAddress == null) _status.value = "AuraCore is not advertising a Tailscale address."
-                return@withLock
-            }
-            val guardPorts = setOfNotNull(
-                info["guard_device_port"]?.jsonPrimitive?.intOrNull,
-                info["guard_pairing_port"]?.jsonPrimitive?.intOrNull,
-            ).filterTo(mutableSetOf()) { it in 1..65535 }
-            if (read("server") != server || read("home") != home || needsLogin) {
-                if (info["tailscale_available"]?.jsonPrimitive?.booleanOrNull != true) {
-                    _status.value = "Built-in Tailscale is not configured in AuraCore."
-                    return@withLock
-                }
-                val now = System.nanoTime()
-                if (!manual && lastJoin != 0L && now - lastJoin < 30_000_000_000L) return@withLock
-                _status.value = "Connecting"
-                lastJoin = now
-                val reply = join() ?: Reply(0, "")
-                if (reply.code !in 200..299) {
-                    _status.value = reply.joinError()
-                    return@withLock
-                }
-                val offer = reply.payload() ?: run {
-                    _status.value = "AuraCore sent an invalid Tailscale response."
-                    return@withLock
-                }
-                val target = address(offer["address"]?.jsonPrimitive?.contentOrNull) ?: run {
-                    _status.value = "AuraCore sent an invalid Tailscale address."
-                    return@withLock
-                }
-                val key = offer["auth_key"]?.jsonPrimitive?.contentOrNull
-                    ?.takeIf { it.matches(Regex("tskey-auth-[A-Za-z0-9_-]{8,240}")) }
-                if (key == null || offer["tag"]?.jsonPrimitive?.contentOrNull != "tag:auraamp") {
-                    _status.value = "AuraCore did not issue an AuraAmp Tailscale key."
-                    return@withLock
-                }
-                val hostname = offer["hostname"]?.jsonPrimitive?.contentOrNull.orEmpty()
-                write("server", server)
-                write("home", home)
-                write("address", target)
-                write("ports", guardPorts.joinToString(","))
-                write("hostname", hostname)
-                start(home, target, guardPorts, key)
-            } else {
-                write("address", address)
-                val desired = guardPorts + ports(read("ports"))
-                write("ports", desired.joinToString(","))
-                start(home, address, desired)
-            }
-        }
+        _status.value = "Tailscale is disabled."
     }
 
     private fun ports(raw: String?) = raw.orEmpty().split(',').mapNotNull(String::toIntOrNull).filter { it in 1..65535 }.toSet()

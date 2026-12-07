@@ -16,13 +16,13 @@ class DesktopAuraConnectProtocolTest {
             name = "Test Desktop AuraAmp",
             platform = Platform.DESKTOP_MACOS,
             role = NodeRole.CLIENT,
-            capabilities = setOf("tag:auraamp", "aura.amp", "amp.player"),
+            capabilities = setOf("aura.amp", "amp.player"),
         )
 
         assertEquals("test-desktop-amp", device.id)
         assertEquals(Platform.DESKTOP_MACOS, device.platform)
         assertEquals(NodeRole.CLIENT, device.role)
-        assertTrue(device.capabilities.contains("tag:auraamp"))
+        assertTrue(device.capabilities.contains("aura.amp"))
         assertTrue(device.capabilities.contains("aura.amp"))
     }
 }

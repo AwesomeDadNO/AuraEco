@@ -58,6 +58,7 @@ object AndroidSonosBridge {
     @Volatile private var httpStreamServer: ServerSocket? = null
     @Volatile private var streamRunning = false
     @Volatile private var currentFile: File? = null
+    @Volatile private var currentDirectUrl: String? = null
     @Volatile private var currentContentType: String = "audio/mpeg"
 
     private val executor = Executors.newCachedThreadPool { r ->
@@ -293,9 +294,19 @@ object AndroidSonosBridge {
         }
     }
 
-    fun playOnSpeaker(speaker: SonosDevice, file: File, title: String) {
-        setFileToStream(file)
-        val streamUrl = startHttpStreamServer() ?: return
+    fun playOnSpeaker(speaker: SonosDevice, file: File?, directUrl: String? = null, title: String) {
+        val streamUrl = if (!directUrl.isNullOrBlank()) {
+            currentDirectUrl = directUrl
+            currentFile = null
+            directUrl
+        } else if (file != null && file.exists()) {
+            setFileToStream(file)
+            currentDirectUrl = null
+            startHttpStreamServer()
+        } else null
+
+        if (streamUrl.isNullOrBlank()) return
+
         _activeSpeaker.value = speaker
         _isPlaying.value = true
 

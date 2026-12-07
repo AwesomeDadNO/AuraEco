@@ -475,7 +475,7 @@ func TestAuraGuardPilotUsesCurrentAuraCoreDeviceGrants(t *testing.T) {
 	}
 	err = json.NewDecoder(registration.Body).Decode(&app)
 	registration.Body.Close()
-	if err != nil || registration.StatusCode != http.StatusCreated || app.Token == "" || app.Token == token || app.Tag != "tag:auraamp" {
+	if err != nil || registration.StatusCode != http.StatusCreated || app.Token == "" || app.Token == token || app.Tag != "tag:tablet" {
 		t.Fatalf("sibling registration returned %d (%v)", registration.StatusCode, err)
 	}
 	_, appKey, err := ed25519.GenerateKey(nil)

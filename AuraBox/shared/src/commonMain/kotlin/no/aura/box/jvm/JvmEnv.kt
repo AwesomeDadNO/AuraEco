@@ -15,6 +15,9 @@ import no.aura.compat.Executor
 interface JvmEnv {
     fun publishCoreProfile(profile: no.aura.connect.pairing.SharedCoreProfile?) {}
     fun readPeerCoreProfile(): no.aura.connect.pairing.SharedCoreProfile? = null
+    fun offerSiblingBroker(register: suspend (no.aura.connect.pairing.AuraApp, String) -> no.aura.connect.pairing.SiblingRegistration?) {}
+    suspend fun registerFromSibling(id: String): no.aura.connect.pairing.SiblingRegistration? = null
+    fun auraGuardRoute(base: String, port: Int): String? = tailnet?.guardRoute(base, port)
     val canScanPairingQr: Boolean get() = false
     suspend fun scanPairingQr(): String? = null
     val hasLocalNetworkAccess: Boolean get() = true
@@ -29,6 +32,7 @@ interface JvmEnv {
     fun tailnetInvite(): String? = tailnet?.invite()
     suspend fun applyTailnetInvite(data: String): Boolean = tailnet?.acceptInvite(data) ?: false
     val deviceName: String
+    val coreDeviceType: String get() = deviceType.name
     val deviceType: Platform
     /** Encrypted key/value storage for one area (Android Keystore on the tablet). */
     fun vault(namespace: String): SecureStorage

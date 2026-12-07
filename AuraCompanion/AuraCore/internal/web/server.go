@@ -314,11 +314,14 @@ func (s *Server) state(w http.ResponseWriter, r *http.Request) {
 
 	devs := make([]map[string]any, 0, len(cfg.Devices))
 	for _, d := range cfg.Devices {
+		tag, _ := config.TailnetDeviceTag(d)
 		devs = append(devs, map[string]any{
-			"id":         d.ID,
-			"name":       d.Name,
-			"type":       d.Type,
-			"paired_via": d.PairedVia,
+			"id":          d.ID,
+			"name":        d.Name,
+			"type":        d.Type,
+			"platform":    d.Platform,
+			"tailnet_tag": tag,
+			"paired_via":  d.PairedVia,
 		})
 	}
 
@@ -483,6 +486,7 @@ func (s *Server) linkInfo(w http.ResponseWriter, r *http.Request) {
 
 type claimRequest struct {
 	Application string `json:"application"`
+	Platform    string `json:"platform"`
 	GuardEnroll bool   `json:"guard_enroll"`
 	Code        string `json:"code"`
 	DeviceID    string `json:"device_id"`
@@ -505,7 +509,7 @@ func (s *Server) linkClaim(w http.ResponseWriter, r *http.Request) {
 			"detail": "Too many wrong pairing codes. Try again in " + wait.String() + "."})
 		return
 	}
-	token, dev, err := s.devices.ClaimCode(in.Code, in.DeviceID, in.Name, in.Type, in.Application)
+	token, dev, err := s.devices.ClaimCode(in.Code, in.DeviceID, in.Name, in.Type, in.Application, in.Platform)
 	if err != nil {
 		if errors.Is(err, auth.ErrBadCode) {
 			// A six-digit code can be guessed with enough tries: lock the address out, and cancel every open

@@ -281,7 +281,8 @@ object UserPreferences {
 
     fun publishAuraCoreProfile(context: Context) {
         val profile = no.aura.connect.pairing.SharedCoreProfile(
-            getAuraCoreServerId(context), getAuraCoreServerUrl(context), getAuraCorePin(context)
+            getAuraCoreServerId(context), getAuraCoreServerUrl(context), getAuraCorePin(context),
+            tailnetTag = no.aura.connect.tailnet.tailnetDeviceType(context).tag,
         )
         no.aura.connect.pairing.AndroidCoreProfiles.publish(context, profile.takeIf { isAuraCoreConnected(context) })
     }

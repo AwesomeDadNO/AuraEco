@@ -16,13 +16,13 @@ class AuraConnectProtocolTest {
             name = "Test AuraAmp Phone",
             platform = Platform.ANDROID,
             role = NodeRole.CLIENT,
-            capabilities = setOf("tag:auraamp", "aura.amp", "amp.player"),
+            capabilities = setOf("aura.amp", "amp.player"),
         )
 
         assertEquals("test-amp-device-01", device.id)
         assertEquals(Platform.ANDROID, device.platform)
         assertEquals(NodeRole.CLIENT, device.role)
-        assertTrue(device.capabilities.contains("tag:auraamp"))
+        assertTrue(device.capabilities.contains("aura.amp"))
         assertTrue(device.capabilities.contains("aura.amp"))
         assertTrue(device.capabilities.contains("amp.player"))
     }

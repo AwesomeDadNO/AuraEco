@@ -282,34 +282,7 @@ fun SettingsScreen(
                         }
                     }
 
-                    if (tailnet.available) {
-                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Text("Innebygd Tailscale", color = AuraTextPrimary, fontSize = 17.sp)
-                            Text(
-                                tailnet.connectedAddress?.let { "Tilkoblet. AuraCore er tilgjengelig via ${it.substringAfter("://")}." }
-                                    ?: if (tailnetStatus == "Disconnected") "Nå AuraCore utenfor hjemmet uten Tailscale-appen." else tailnetStatus,
-                                color = AuraTextSecondary, fontSize = 14.sp,
-                            )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                if (tailnet.connectedAddress == null) {
-                                    Button(enabled = !tailnetBusy, onClick = {
-                                        tailnetBusy = true
-                                        scope.launch {
-                                            try { MobileAuraGuard.refreshTailnet(context, manual = true) }
-                                            finally { tailnetBusy = false }
-                                        }
-                                    }) {
-                                        Text(if (tailnetBusy) "Kobler til …" else if (tailnet.configured) "Prøv igjen" else "Koble til via AuraCore")
-                                    }
-                                }
-                                if (tailnet.enabled && (tailnet.configured || tailnet.connectedAddress != null)) {
-                                    androidx.compose.material3.OutlinedButton(enabled = !tailnetBusy, onClick = {
-                                        scope.launch { tailnet.turnOff() }
-                                    }) { Text("Slå av") }
-                                }
-                            }
-                        }
-                    }
+                    // Innebygd Tailscale er deaktivert i klientappene. Brukere benytter den vanlige Tailscale-appen ved behov.
 
                     val linkedProfileName = activeAuraProfile?.name
                         ?: syncStatus.activeProfileName.ifBlank { UserPreferences.getAuraCoreProfileName(context) }
@@ -455,7 +428,7 @@ fun SettingsScreen(
                                     isPairingAuraCore = true
                                     auraCoreStatusMsg = tr("Connecting to AuraCore …")
                                     val stableDeviceId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
-                                    val res = AmcManager.claimCode(offer.address, offer.code, deviceId = stableDeviceId, qrOffer = offer)
+                                    val res = AmcManager.claimCode(offer.address, offer.code, deviceId = stableDeviceId, qrOffer = offer, deviceType = no.aura.connect.tailnet.tailnetDeviceType(context))
                                     isPairingAuraCore = false
                                     if (res.isSuccess) {
                                         val pair = res.getOrThrow()
@@ -576,7 +549,7 @@ fun SettingsScreen(
                                 isPairingAuraCore = true
                                 auraCoreStatusMsg = tr("Connecting to AuraCore …")
                                 val stableDeviceId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
-                                val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput, deviceId = stableDeviceId)
+                                val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput, deviceId = stableDeviceId, deviceType = no.aura.connect.tailnet.tailnetDeviceType(context))
                                 isPairingAuraCore = false
                                 if (res.isSuccess) {
                                     val pair = res.getOrThrow()

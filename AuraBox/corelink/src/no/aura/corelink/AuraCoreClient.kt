@@ -117,9 +117,47 @@ internal class AuraCoreClient(
 
     init { updateSharedProfile() }
 
+    internal val expectedTailnetTag get() = no.aura.connect.tailnet.TailnetDeviceType.fromCoreType(deviceType)?.tag
+
+    internal val siblingDeviceId get() = deviceId()
+    internal val hasPairing get() = pairing != null
+    internal val usesSiblingNode get() = pairing?.let {
+        vault.get("shared-tailnet." + it.server.id) == it.token
+    } == true
+
+    internal suspend fun sponsorSibling(app: no.aura.connect.pairing.AuraApp, id: String): no.aura.connect.pairing.SiblingRegistration? {
+        val current = pairing ?: return null
+        val pin = current.pin ?: return null
+        val tag = expectedTailnetTag ?: return null
+        if (!auraGuardActive) return null
+        val response = request(current.address, "POST", "/link/apps", current.token, mapOf(
+            "application" to app.application, "device_id" to id,
+            "name" to if (app == no.aura.connect.pairing.AuraApp.Amp) "AuraAmp" else "AuraBox",
+        ), forceGuard = true) as? CoreResult.Ok ?: return null
+        val profile = no.aura.connect.pairing.SharedCoreProfile(current.server.id, current.address.base, pin, tailnetTag = tag)
+        return no.aura.connect.pairing.SiblingRegistration.fromCore(profile, app, id, JsonOut.write(response.data))
+    }
+
+    internal suspend fun acceptSibling(grant: no.aura.connect.pairing.SiblingRegistration): Boolean {
+        if (pairing != null || trust == null || guardedTransport == null) return false
+        val profile = grant.profile
+        if (!profile.isValid() || profile.tailnetTag != expectedTailnetTag || !validToken(grant.token)) return false
+        val base = address(profile.address)?.takeIf { it.https } ?: return false
+        val offer = parseCoreJson(grant.guardOffer.toString()) ?: return false
+        val record = Pairing(CoreServer(profile.serverId, "AuraCore", base.base), base, grant.token, base, profile.fingerprint)
+        if (!save(record)) return false
+        trust.invoke(base.base, profile.fingerprint)
+        vault.put("shared-tailnet." + profile.serverId, grant.token)
+        pairing = record
+        updateSharedProfile()
+        guardAutomation.reload()
+        enrollAuraGuard(offer)
+        return true
+    }
+
     private fun updateSharedProfile(tailnet: String? = null) {
         publishProfile(pairing?.let { current ->
-            current.pin?.let { no.aura.connect.pairing.SharedCoreProfile(current.server.id, current.address.base, it, tailnet ?: vault.get("tailnet-url.${current.server.id}")) }
+            current.pin?.let { no.aura.connect.pairing.SharedCoreProfile(current.server.id, current.address.base, it, tailnet ?: vault.get("tailnet-url.${current.server.id}"), expectedTailnetTag) }
         })
     }
     private val guardAutomation by lazy {

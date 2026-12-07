@@ -19,10 +19,10 @@ import (
 // without the user handling keys. It uses a Tailscale OAuth client (scope "auth_keys", owning the device tag):
 // every key is single-use, pre-approved, tagged and short-lived.
 type DeviceKeys struct {
-	ManagedTags  []string // application tags visible to administration; excludes Core itself
+	ManagedTags  []string // device-type tags visible to administration; excludes Core itself
 	ClientID     string
 	ClientSecret string
-	Tag          string // e.g. "tag:aurabox"
+	Tag          string // e.g. "tag:desktop"
 	API          string // https://api.tailscale.com, replaceable in tests
 	HTTP         *http.Client
 
@@ -32,7 +32,6 @@ type DeviceKeys struct {
 }
 
 var (
-	validTag   = regexp.MustCompile(`^tag:[a-z0-9][a-z0-9-]{0,62}$`)
 	ErrNoOAuth = errors.New("tailscale oauth client is not configured")
 )
 
@@ -87,8 +86,8 @@ func (k *DeviceKeys) accessToken(ctx context.Context) (string, error) {
 
 // Check verifies the OAuth client without creating anything.
 func (k *DeviceKeys) Check(ctx context.Context) error {
-	if !validTag.MatchString(k.Tag) {
-		return fmt.Errorf("the device tag must look like tag:aurabox")
+	if k.Tag != "tag:desktop" && k.Tag != "tag:mobile" && k.Tag != "tag:tablet" {
+		return fmt.Errorf("the device tag must be desktop, mobile or tablet")
 	}
 	_, err := k.accessToken(ctx)
 	return err
@@ -96,8 +95,8 @@ func (k *DeviceKeys) Check(ctx context.Context) error {
 
 // Mint creates one single-use, pre-approved auth key for a device, valid for ten minutes.
 func (k *DeviceKeys) Mint(ctx context.Context, description string) (string, error) {
-	if !validTag.MatchString(k.Tag) {
-		return "", fmt.Errorf("the device tag must look like tag:aurabox")
+	if k.Tag != "tag:desktop" && k.Tag != "tag:mobile" && k.Tag != "tag:tablet" {
+		return "", fmt.Errorf("the device tag must be desktop, mobile or tablet")
 	}
 	token, err := k.accessToken(ctx)
 	if err != nil {
@@ -168,6 +167,7 @@ type TailnetDevice struct {
 	Addresses []string `json:"addresses"`
 	LastSeen  string   `json:"last_seen"`
 	Online    bool     `json:"online"`
+	Tags      []string `json:"-"`
 }
 
 func (k *DeviceKeys) call(ctx context.Context, method, path string) (*http.Response, error) {
@@ -238,7 +238,7 @@ func (k *DeviceKeys) Devices(ctx context.Context) ([]TailnetDevice, error) {
 			id = d.ID
 		}
 		list = append(list, TailnetDevice{ID: id, Name: strings.TrimSuffix(d.Name, "."), Hostname: d.Hostname, OS: d.OS,
-			Addresses: d.Addresses, LastSeen: d.LastSeen, Online: d.ConnectedToControl})
+			Addresses: d.Addresses, LastSeen: d.LastSeen, Online: d.ConnectedToControl, Tags: d.Tags})
 	}
 	return list, nil
 }

@@ -255,7 +255,32 @@ fun PlayerBottomBar(
                             if (isTvMode) left = dockPlayFocusRequester
                         },
                     )
-                    if (!isTvMode) {
+                    if (isTvMode) {
+                        TransportIconButton(
+                            icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
+                            contentDescription = t("Repeat"),
+                            isActive = repeatMode != RepeatMode.OFF,
+                            iconSize = 20.dp,
+                            allowFocus = true,
+                            onClick = onCycleRepeat,
+                            modifier = Modifier.focusProperties {
+                                up = contentFocusRequester
+                                left = dockPlayFocusRequester
+                            },
+                        )
+                        TransportIconButton(
+                            icon = Icons.Rounded.Shuffle,
+                            contentDescription = t("Shuffle"),
+                            isActive = isShuffle,
+                            iconSize = 20.dp,
+                            allowFocus = true,
+                            onClick = onToggleShuffle,
+                            modifier = Modifier.focusProperties {
+                                up = contentFocusRequester
+                                right = dockPlayFocusRequester
+                            },
+                        )
+                    } else {
                         TransportIconButton(
                             icon = if (repeatMode == RepeatMode.ONE) Icons.Rounded.RepeatOne else Icons.Rounded.Repeat,
                             contentDescription = t("Repeat"),

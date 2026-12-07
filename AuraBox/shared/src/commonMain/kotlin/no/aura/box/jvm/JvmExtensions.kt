@@ -422,22 +422,7 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
     }
     private val tailnetJoining = kotlinx.coroutines.sync.Mutex()
     private suspend fun joinTailnetViaCore(onlyIfNew: Boolean): String? = tailnetJoining.withLock {
-        val tailnet = env.tailnet?.takeIf { it.available } ?: return@withLock null
-        if (tailnet.connectedAddress != null) return@withLock null
-        if (tailnet.configured && !tailnet.requiresEnrollment) {
-            tailnet.start()
-            if(tailnet.connectedAddress!=null) return@withLock null
-            if(!tailnet.requiresEnrollment) return@withLock tailnet.connectionStatus
-        }
-        val home = auraCore.musicSession?.address?.base
-        val answer = auraCore.tailnetJoin()
-        if (answer !is no.aura.corelink.CoreResult.Ok) {
-            return@withLock (answer as? no.aura.corelink.CoreResult.Error)?.description ?: t("Could not reach AuraCore.")
-        }
-        val address = answer.data["address"] as? String
-        val key = answer.data["auth_key"] as? String
-        if (address == null || key == null) return@withLock t("AuraCore did not send a Tailscale key.")
-        if (tailnet.join(address, key, home, answer.data["hostname"] as? String)) null else tailnet.connectionStatus
+        return@withLock null
     }
 
     internal fun playVideo(session: VideoSession) { videoExpanded = true; video = session }
@@ -666,6 +651,20 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
 
     @Composable
     override fun Startup(receiveAuraPlay: Boolean) {
+        LaunchedEffect(auraCore) {
+            env.offerSiblingBroker(auraCore::sponsorSibling)
+            while (!auraCore.hasPairing) {
+                val grant = withContext(Dispatchers.IO) {
+                    val profile = env.readPeerCoreProfile() ?: return@withContext null
+                    env.registerFromSibling(auraCore.siblingDeviceId)?.takeIf {
+                        it.profile.serverId == profile.serverId && it.profile.fingerprint == profile.fingerprint &&
+                            it.profile.address == profile.address && it.profile.tailnetTag == profile.tailnetTag
+                    }
+                }
+                if (grant != null && auraCore.acceptSibling(grant)) break
+                delay(30_000)
+            }
+        }
         LaunchedEffect(auraCore.server, auraCore.auraGuardActive, receiveAuraPlay) {
             if (!receiveAuraPlay || !auraCore.auraGuardActive) return@LaunchedEffect
             while (true) {
@@ -704,7 +703,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         env.RemoteHost()
         LaunchedEffect(auraCore.musicSession) {
             val connection=auraCore.musicSession ?: return@LaunchedEffect
-            val tailnet=env.tailnet
+            if (auraCore.usesSiblingNode) env.tailnet?.pause()
+            val tailnet=env.tailnet.takeUnless { auraCore.usesSiblingNode }
             if (tailnet?.configured==true) env.startAuraTailnet()
             var tailnetAttempt: kotlin.time.TimeMark?=null
             while (auraCore.musicSession===connection) {
@@ -716,7 +716,8 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
                         else if (tailnet.available) {
                             (status.data["tailscale_url"] as? String)?.let { tailnet.updateAddress(it) }
                             val port=(status.data["guard_device_port"] as? Number)?.toInt()?.takeIf {it in 1..65535}
-                            tailnet.setGuardPorts(setOfNotNull(port))
+                            val pairPort=(status.data["guard_pairing_port"] as? Number)?.toInt()?.takeIf {it in 1..65535}
+                            tailnet.setGuardPorts(setOfNotNull(port, pairPort))
                             if (tailnet.configured) tailnet.start()
                             if (status.data["tailscale_available"] == true && tailnet.requiresEnrollment && (tailnetAttempt==null || tailnetAttempt!!.elapsedNow()>=120.seconds)) {
                                 tailnetAttempt=kotlin.time.TimeSource.Monotonic.markNow()
@@ -1095,7 +1096,11 @@ class JvmExtensions(internal val env: JvmEnv) : AuraExtensions {
         if (section == no.aura.box.AuraIntegrationSection.Core) {
             Card("AuraCore") {
                 no.aura.corelink.AuraCoreSettings(auraCore, { findAuraCore(env) }, (suspend { env.scanPairingQr() }).takeIf { env.canScanPairingQr }, env.tailnet?.savedAddress)
-                env.tailnet?.Settings(auraCore.server != null) { joinTailnetViaCore(onlyIfNew = false) }
+                if (auraCore.usesSiblingNode) {
+                    Text(t("Using the device’s existing Tailscale connection."))
+                } else {
+                    env.tailnet?.Settings(auraCore.server != null) { joinTailnetViaCore(onlyIfNew = false) }
+                }
             }
             return
         }

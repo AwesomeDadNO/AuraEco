@@ -33,7 +33,7 @@ internal fun createAuraCore(env: JvmEnv): AuraCoreClient {
             } catch (e: CancellationException) { throw e } catch (_: Exception) { 0 }
         }
     }, vault, { vault.get("device-id") ?: UUID.randomUUID().toString().also { vault.put("device-id", it) } },
-        env.deviceName, env.deviceType.name, env::auraCoreRoute,
+        env.deviceName, env.coreDeviceType, env::auraCoreRoute,
         // A new IP address for the AuraCore machine: find the same server again instead of losing the pairing.
         discover = { findAuraCore() },
         // HTTPS on the home network, checked against the key remembered when pairing.

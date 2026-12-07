@@ -468,7 +468,8 @@ func generateDiff(ctx context.Context, area string, edit sourceEdit, index int) 
 	if err := os.WriteFile(filepath.Join(area, after), edit.after, 0600); err != nil {
 		return "", err
 	}
-	cmd := exec.CommandContext(ctx, "git", "-c", "core.autocrlf=false", "-c", "core.quotePath=false", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--", before, after)
+	gitBefore, gitAfter := gitDiffPath(before), gitDiffPath(after)
+	cmd := exec.CommandContext(ctx, "git", "-c", "core.autocrlf=false", "-c", "core.quotePath=false", "diff", "--no-index", "--no-ext-diff", "--no-textconv", "--", gitBefore, gitAfter)
 	cmd.Dir = area
 	cmd.Env = []string{"PATH=" + os.Getenv("PATH"), "HOME=" + area, "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=" + os.DevNull}
 	output, err := cmd.Output()
@@ -477,7 +478,7 @@ func generateDiff(ctx context.Context, area string, edit sourceEdit, index int) 
 		return "", errors.New("could not generate a bounded Git diff")
 	}
 	lines := strings.Split(normalizePatchLineEndings(output), "\n")
-	if len(lines) < 5 || lines[0] != "diff --git a/"+before+" b/"+after || lines[2] != "--- a/"+before || lines[3] != "+++ b/"+after ||
+	if len(lines) < 5 || lines[0] != "diff --git a/"+gitBefore+" b/"+gitAfter || lines[2] != "--- a/"+gitBefore || lines[3] != "+++ b/"+gitAfter ||
 		strings.ContainsAny(edit.path, "\r\n\t\"\\ ") {
 		return "", errors.New("unexpected patch format")
 	}
@@ -489,4 +490,8 @@ func generateDiff(ctx context.Context, area string, edit sourceEdit, index int) 
 
 func normalizePatchLineEndings(output []byte) string {
 	return strings.ReplaceAll(strings.ReplaceAll(string(output), "\r\n", "\n"), "\r", "\n")
+}
+
+func gitDiffPath(path string) string {
+	return strings.ReplaceAll(filepath.ToSlash(path), "\\", "/")
 }

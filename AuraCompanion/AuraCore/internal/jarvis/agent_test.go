@@ -351,6 +351,12 @@ func TestNormalizePatchLineEndings(t *testing.T) {
 	}
 }
 
+func TestGitDiffPathUsesStableSeparators(t *testing.T) {
+	if got := gitDiffPath(`before\0`); got != "before/0" {
+		t.Fatalf("Git diff path is not platform-independent: %q", got)
+	}
+}
+
 func TestPatchDecisionIsPersistentAndOneTime(t *testing.T) {
 	db, err := openMemory(filepath.Join(t.TempDir(), "assistant.sqlite"))
 	if err != nil {

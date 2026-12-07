@@ -59,17 +59,22 @@ fun main() = application {
             vault::get,
             { name, value -> if (value == null) vault.remove(name) else vault.put(name, value) },
         )
-        val guard = no.aura.connect.guard.DesktopAuraGuardKeys(storage.dataDir, "amp").endpoint(tailnet::dial)
+        val broker = no.aura.connect.pairing.DesktopCoreBroker(no.aura.connect.pairing.AuraApp.Amp)
+        val guard = no.aura.connect.guard.DesktopAuraGuardKeys(storage.dataDir, "amp").endpoint { base, port ->
+            tailnet.dial(base, port) ?: broker.peerGuardRoute(base, port)
+        }
         DesktopAuraCoreRepository(
             guardEndpoint = guard,
             tailnet = tailnet,
             guardedHello = DesktopAuraGuardHello.configured(),
             sharedCoreProfiles = no.aura.connect.pairing.SharedCoreProfileStore(),
+            siblingBroker = broker,
         )
     }
     LaunchedEffect(auraCore) {
+        auraCore.offerSiblingBroker()
         while (true) {
-            auraCore.refreshTailnet()
+            auraCore.connectFromSibling()
             auraCore.ensureAuraGuard()
             kotlinx.coroutines.delay(30_000)
         }

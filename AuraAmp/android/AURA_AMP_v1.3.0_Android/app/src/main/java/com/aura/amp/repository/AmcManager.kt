@@ -161,7 +161,8 @@ object AmcManager {
         code: String,
         deviceName: String = "AuraAmp (${Build.MODEL ?: "Phone"})",
         deviceId: String? = null,
-        qrOffer: CorePairingQr? = null
+        qrOffer: CorePairingQr? = null,
+        deviceType: no.aura.connect.tailnet.TailnetDeviceType = no.aura.connect.tailnet.TailnetDeviceType.Mobile,
     ): Result<AmcPairResult> = withContext(Dispatchers.IO) {
         try {
             val plainUrl = baseUrl.trim().trimEnd('/')
@@ -193,8 +194,7 @@ object AmcManager {
                 put("code", cleanCode)
                 put("device_id", deviceId?.takeIf { it.isNotBlank() } ?: ("auraamp_mobile_" + (System.currentTimeMillis() % 100000)))
                 put("name", deviceName)
-                put("type", "PHONE")
-                put("tag", "tag:auraamp")
+                put("type", deviceType.coreType)
             }
 
             val conn = AuraCoreTls.openPairing(URL("$cleanUrl/api/link/claim"), pin).apply {

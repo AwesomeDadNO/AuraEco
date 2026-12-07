@@ -47,11 +47,11 @@ class TailnetHelper(
 
     private var needsLogin = false
     override val requiresEnrollment get() = !configured || needsLogin
-    override val available get() = binary() != null
-    override val connectedAddress get() = connectedState.takeIf { process?.isAlive == true }
-    override val savedAddress get() = vault.get("address")
-    override val connectionStatus get() = status
-    override val configured get() = vault.get("address") != null
+    override val available get() = false
+    override val connectedAddress: String? get() = null
+    override val savedAddress: String? get() = null
+    override val connectionStatus get() = "Tailscale is disabled."
+    override val configured get() = false
 
     private fun matched(base: String): Route? = connected?.takeIf {
         process?.isAlive == true && (base.trimEnd('/').equals(it.address, ignoreCase = true) || base.trimEnd('/').equals(it.home, ignoreCase = true))

@@ -341,7 +341,7 @@
 
   function devices() {
     const map = (store.settings && store.settings.devices) || {};
-    return Object.values(map).sort((a, b) => (a.name || '').localeCompare(b.name || '', locale()));
+      return Object.values(map).sort((a, b) => (a.type || '').localeCompare(b.type || '') || (a.name || '').localeCompare(b.name || '', locale()));
   }
 
   // ---- Actions ---------------------------------------------------------------
@@ -3651,7 +3651,7 @@
         tsBox.replaceChildren(...(nodes.length ? nodes.map((n) => h('div', { class: 'row' },
           h('div', {},
             h('div', { class: 'row-title' }, n.device_name || n.hostname || n.name),
-            h('div', { class: 'row-sub' }, [n.hostname, (n.addresses || [])[0], n.os,
+            h('div', { class: 'row-sub' }, [n.device_type ? deviceType(n.device_type) : null, n.platform, n.tailnet_tag || (n.tags || []).join(', '), n.hostname, (n.addresses || [])[0], n.os,
               n.online ? t('Online') : n.last_seen ? t('Last seen {date}', { date: fmtDate(n.last_seen) }) : null,
               n.device_name ? null : t('Not linked to a paired device')].filter(Boolean).join(' · '))),
           h('div', { class: 'actions' },
@@ -3676,7 +3676,7 @@
           list.length ? h('div', { class: 'rows' }, list.map((d) => h('div', { class: 'row' },
             h('div', {},
               h('div', { class: 'row-title' }, d.name || d.id),
-              h('div', { class: 'row-sub' }, [deviceType(d.type), t('paired {date}', { date: fmtDate(d.paired_at) }),
+              h('div', { class: 'row-sub' }, [deviceType(d.type), d.platform, d.tailnet_tag, t('paired {date}', { date: fmtDate(d.paired_at) }),
                 d.paired_via && d.paired_via !== 'admin' ? t('invited by {name}', { name: byId[d.paired_via] || d.paired_via }) : null].filter(Boolean).join(' · '))),
             h('div', { class: 'tags' }, perms(d).map((p) => h('span', { class: 'tag' }, p)),
               d.tailnet_blocked ? h('span', { class: 'tag' }, t('Tailscale blocked')) : null),
@@ -3791,7 +3791,7 @@
             h('div', { class: 'muted', style: 'font-size:13px' }, t('Only needed if paired AuraBox and AuraAmp devices should reach AuraCore away from home without the Tailscale app. To use it, create an OAuth client in the Tailscale admin console under Settings → OAuth clients with write access to Auth Keys and Devices Core, and the device tag.')),
             field(t('OAuth client ID'), input(tsCfg.oauth_client_id, (v) => setTs((x) => { x.oauth_client_id = v.trim(); }))),
             secret(t('OAuth client secret'), !!tsCfg.oauth_client_secret, (v) => setTs((x) => { x.oauth_client_secret = v.trim(); })),
-            field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:aurabox' })),
+            field(t('Device tag'), input(tsCfg.device_tag, (v) => setTs((x) => { x.device_tag = v.trim(); }), { placeholder: 'tag:desktop' })),
             h('div', { class: 'inline' }, btn(t('Test'), testOAuth), oauthOut)),
           ts.running ? h('div', { class: 'rows' }, ts.magic_dns ? row(t('Address'), ts.magic_dns) : null, ts.ip ? row('IP', ts.ip) : null) : null,
           ts.error ? h('span', { class: 'result err' }, ts.error) : null);

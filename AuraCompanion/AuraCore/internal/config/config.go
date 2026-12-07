@@ -185,8 +185,9 @@ type Device struct {
 	Application       string    `json:"application,omitempty"` // validated product identity, distinct from hardware type
 	ID                string    `json:"id"`
 	Name              string    `json:"name"`
-	Type              string    `json:"type"`       // PHONE, TABLET, TV, DESKTOP, AMP, REMOTE
-	TokenHash         string    `json:"token_hash"` // SHA-256 of Bearer token
+	Type              string    `json:"type"`               // PHONE, TABLET, TV, DESKTOP, AMP, REMOTE
+	Platform          string    `json:"platform,omitempty"` // macOS, Linux, Windows, Android, iOS, Android TV, etc.
+	TokenHash         string    `json:"token_hash"`         // SHA-256 of Bearer token
 	CanInvite         bool      `json:"can_invite"`
 	CanStream         bool      `json:"can_stream"`
 	CanMaintain       bool      `json:"can_maintain,omitempty"`
@@ -199,6 +200,7 @@ type Device struct {
 	// Built-in Tailscale: the machine name AuraCore gave the device on the tailnet, and whether the
 	// admin has blocked it from getting tailnet access.
 	TailnetHost    string `json:"tailnet_host,omitempty"`
+	TailnetOwner   string `json:"tailnet_owner,omitempty"`
 	TailnetBlocked bool   `json:"tailnet_blocked,omitempty"`
 }
 
@@ -233,7 +235,7 @@ type Tailscale struct {
 	// single-use key, so the device's built-in Tailscale joins without the user handling keys.
 	OAuthClientID     string `json:"oauth_client_id,omitempty"`
 	OAuthClientSecret string `json:"oauth_client_secret,omitempty" secret:"true"`
-	DeviceTag         string `json:"device_tag,omitempty"` // default "tag:aurabox"
+	DeviceTag         string `json:"device_tag,omitempty"` // default "tag:desktop" for OAuth diagnostics
 }
 
 // SmartHome controls smart home integration. Address and APIKey are a Home Assistant

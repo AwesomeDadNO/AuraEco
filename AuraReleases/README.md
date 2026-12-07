@@ -8,14 +8,14 @@ Her ligger ferdige, lokale installasjonsfiler per app. Byggnumrene under viser d
 | --- | --- | --- | --- |
 | AuraBox | Mac, Apple silicon | [1.1.0 · bygg 104](AuraBox/build104/AuraBox-1.1.0-build104-mac-arm64.dmg) | ARM64-DMG verifisert. Eksisterende Tailscale-noder holdes tilkoblet når nye OAuth-nøkler ikke kan utstedes. |
 | AuraBox | Google TV / Android TV Preview | [Bygg 85](AuraBox/AuraOS-TV-preview-build85.apk) | Bekreftet på Google TV Streamer (Popup-tastestyring + medietaster under film) |
-| AuraBox | Android Preview | [Bygg 104](AuraBox/build104/AuraBox-Android-Preview-build104.apk) | Signert og installert som oppdatering på Galaxy via ADB. |
-| AuraBox | Android, ordinær app-ID | [Bygg 104](AuraBox/build104/AuraBox-Android-release-build104.apk) | Signert og verifisert. |
+| AuraBox | Android Tablet release | [Release build](AuraBox/AuraBox_v1.2.5_AndroidTablet_release.apk) | Verifisert release-bygg uten innebygd Tailscale. Lokalnet, QR/linkkode og AuraGuard primærvei. |
+| AuraAmp | Android release | [1.3.0 release](AuraAmp/AuraAmp_v1.3.0_Android_release.apk) | Verifisert release-bygg uten innebygd Tailscale. Lokalnet, QR/linkkode og AuraGuard primærvei. |
 | AuraBox | Windows | [1.1.0 · bygg 71](AuraBox/AuraBox-Setup-1.1.0-build71.exe) | Eldre arkivpakke |
 | AuraBox | Linux, CachyOS / Arch, x86-64 | [1.1.0 · bygg 69](AuraBox/aurabox-1.1.0-69-x86_64.pkg.tar.xz) | Eldre arkivpakke |
-| AuraAmp | Mac, Apple silicon | [Desktop 1.0.7](AuraAmp/AuraAmp-Desktop-1.0.7-mac-arm64-tailscale.dmg) | ARM64-DMG og oppstart av innebygd Tailscale-hjelper verifisert. Det aktive tailnettet avviser foreløpig nøkkelutstedelse for `tag:auraamp`. |
+| AuraAmp | Mac, Apple silicon | [Desktop 1.0.8](AuraAmp/AuraAmp-Desktop-1.0.8-mac-arm64-tailscale-retry.dmg) | ARM64-DMG verifisert. Tailscale-kort med tilkoblingsknapp, automatiske nye forsøk og tydelig feilstatus. |
 | AuraAmp | Windows x64 | [1.0.0 release ZIP](AuraAmp/AuraAmp-windows-x64-release-v1.0.0.zip) | Ferdig pakket (Uber-JAR + `Run-AuraAmp.bat`) |
 | AuraAmp | Google TV / Android TV | [1.0.0 release](AuraAmp/AuraAmp-androidTv-release-v1.0.0.apk) | Bekreftet på Google TV Streamer (fast rail, Back-hierarki, D-pad playlists, lyttestatistikk) |
-| AuraAmp | Android | [1.3.7-alpha · bygg 10320](AuraAmp/AuraAmp-Android-1.3.7-build10320-tailscale.apk) | Signert, installert og startet på Galaxy via ADB. Innebygd Tailscale-hjelper og automatisk ruting for parede AuraCore-tilkoblinger. |
+| AuraAmp | Android | [1.3.7-alpha · bygg 10322](AuraAmp/AuraAmp-Android-1.3.7-build10322-device-tags.apk) | Signert og installert på Galaxy. Enhetstype-tagger ved ny Tailscale-innmelding med oppdatert AuraCore. |
 | AuraCore | Mac, Apple silicon | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-macOS-AppleSilicon.dmg) | Ferdig pakket 4. desember (også som PKG og ZIP, ny AuraConnect + Matter) |
 | AuraCore | Windows x64 | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-x64.zip) | Ferdig pakket 4. desember (`AuraCore.exe` + Matter `node.exe`) |
 | AuraCore | Windows ARM64 | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-ARM64.zip) | Ferdig pakket 4. desember (`AuraCore.exe`) |

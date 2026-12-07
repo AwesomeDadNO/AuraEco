@@ -1,5 +1,8 @@
 package no.aura.amp.desktop.core
 
+import no.aura.connect.pairing.AuraApp
+import no.aura.connect.pairing.DesktopCoreBroker
+import no.aura.connect.pairing.SiblingRegistration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.withLock
@@ -51,6 +54,7 @@ class DesktopAuraCoreRepository(
     private val guardedHello: (suspend (token: String, fingerprint: String) -> String?)? = null,
     private val tailnet: no.aura.connect.tailnet.AppTailnet? = null,
     private val sharedCoreProfiles: no.aura.connect.pairing.SharedCoreProfileStore? = null,
+    private val siblingBroker: DesktopCoreBroker? = null,
 ) : AuraCoreRepository {
 
     private val _connectionInfo = MutableStateFlow(loadSavedInfo())
@@ -64,6 +68,7 @@ class DesktopAuraCoreRepository(
             vault.get(AuraCoreTls.KEY_SERVER_ID).orEmpty(),
             vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty(),
             vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty(),
+            tailnetTag = no.aura.connect.tailnet.TailnetDeviceType.Desktop.tag,
         )
         if (vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).isNullOrBlank() || !profile.isValid()) store.clear(app)
         else store.publish(app, profile)
@@ -192,7 +197,6 @@ class DesktopAuraCoreRepository(
                 put("device_id", "auraamp_" + (System.currentTimeMillis() % 1000000))
                 put("name", deviceName.ifBlank { DesktopStorage.deviceName })
                 put("type", "DESKTOP")
-                put("tag", "tag:auraamp")
             }
 
             fun postClaim(base: String, path: String): Pair<Int, String> {
@@ -287,32 +291,53 @@ class DesktopAuraCoreRepository(
         vault.get(AuraCoreTls.KEY_SERVER_ID).orEmpty(), vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty(),
     )
 
+    private val siblingDeviceIdKey = "aura-sibling-device-id"
+    private val sharedNodeKey = "aura-shared-tailnet-node"
+
+    fun offerSiblingBroker() {
+        val node = tailnet ?: return
+        siblingBroker?.start({ app, id ->
+            if (node.connectedAddress == null) return@start null
+            val profile = sharedCoreProfiles?.read(AuraApp.Amp) ?: return@start null
+            val (base, token) = activeCredentials() ?: return@start null
+            val record = activeGuardRecord() ?: return@start null
+            val body = JSONObject().put("application", app.application).put("device_id", id)
+                .put("name", if (app == AuraApp.Box) "AuraBox" else "AuraAmp").toString()
+            val (code, response) = guardedExchange(record, base, token, "POST", "/api/v1/link/apps", null, body)
+            if (code !in 200..299) return@start null
+            val grant = SiblingRegistration.fromCore(profile, app, id, response) ?: return@start null
+            val ports = listOf("port", "device_port").mapNotNull { field ->
+                grant.guardOffer[field]?.toString()?.trim('"')?.toIntOrNull()?.takeIf { it in 1..65535 }
+            }.toSet()
+            node.prepareGuard(base, ports)
+            grant
+        }, node::dial)
+    }
+
+    suspend fun connectFromSibling(): Boolean = withContext(Dispatchers.IO) {
+        val broker = siblingBroker ?: return@withContext false
+        if (activeCredentials() != null) return@withContext false
+        val profile = sharedCoreProfiles?.read(AuraApp.Box) ?: return@withContext false
+        if (profile.tailnetTag != "tag:desktop") return@withContext false
+        val id = vault.get(siblingDeviceIdKey) ?: java.util.UUID.randomUUID().toString().also {
+            vault.put(siblingDeviceIdKey, it)
+        }
+        val grant = broker.registerFromPeer(id) ?: return@withContext false
+        if (activeCredentials() != null || grant.profile != profile) return@withContext false
+        vault.put(AuraCoreTls.KEY_SERVER_URL, profile.address)
+        vault.put(AuraCoreTls.KEY_SERVER_ID, profile.serverId)
+        vault.put(AuraCoreTls.KEY_TLS_PIN, profile.fingerprint)
+        vault.put(AuraCoreTls.KEY_ACCESS_TOKEN, grant.token)
+        vault.put(sharedNodeKey, activeGuardVaultKey())
+        activateAuraGuard(grant.guardOffer.toString())
+        _connectionInfo.value = loadSavedInfo()
+        publishCoreProfile()
+        true
+    }
+
     override suspend fun refreshTailnet(manual: Boolean) = withContext(Dispatchers.IO) {
         val node = tailnet ?: return@withContext
-        val (base, token) = activeCredentials() ?: run { node.pause(); return@withContext }
-        suspend fun response(path: String, method: String): no.aura.connect.tailnet.AppTailnet.Reply? {
-            val result = if (method == "GET") httpGetStatus(base, path, token) else {
-                val record = activeGuardRecord()
-                if (record != null) guardedExchange(record, base, token, method, path, null)
-                else runCatching {
-                    val conn = openAuthenticated(URI(base.trimEnd('/') + path), token)
-                    try {
-                        conn.requestMethod = method
-                        conn.connectTimeout = 5_000
-                        conn.readTimeout = 8_000
-                        conn.setRequestProperty("Authorization", "Bearer $token")
-                        val code = conn.responseCode
-                        val input = if (code in 200..299) conn.inputStream else conn.errorStream
-                        code to input?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    } finally { conn.disconnect() }
-                }.getOrNull()
-            }
-            return result?.let { no.aura.connect.tailnet.AppTailnet.Reply(it.first, it.second) }
-        }
-        node.refresh(vault.get(AuraCoreTls.KEY_SERVER_ID).orEmpty(), base.trimEnd('/'),
-            security = { response("/api/v1/link/auraguard", "GET")?.takeIf { it.code in 200..299 }?.payload() },
-            join = { response("/api/v1/tailnet/join", "POST") },
-            manual = manual)
+        node.pause()
         updateTailnetInfo(node)
     }
 
@@ -959,6 +984,7 @@ class DesktopAuraCoreRepository(
             }
         }
         vault.remove(guardKey)
+        vault.remove(sharedNodeKey)
         vault.remove(AuraCoreTls.KEY_SERVER_URL)
         vault.remove(AuraCoreTls.KEY_PLAIN_URL)
         vault.remove(AuraCoreTls.KEY_ACCESS_TOKEN)

@@ -11,6 +11,14 @@ import kotlin.test.assertNull
 
 class AppTailnetTest {
     @Test
+    fun deviceTagDependsOnFormFactor() {
+        assertEquals("tag:mobile", TailnetDeviceType.forAndroid(599, false).tag)
+        assertEquals("tag:tablet", TailnetDeviceType.forAndroid(600, false).tag)
+        assertEquals("tag:tablet", TailnetDeviceType.forAndroid(360, true).tag)
+        assertEquals("tag:desktop", TailnetDeviceType.fromCoreType("DESKTOP_LINUX")?.tag)
+    }
+
+    @Test
     fun acceptsOnlyTailnetTargets() {
         assertEquals("https://core.test.ts.net", AppTailnet.address("https://core.test.ts.net/"))
         assertEquals("http://100.64.1.2:8989", AppTailnet.address("http://100.64.1.2:8989"))
@@ -35,14 +43,10 @@ class AppTailnetTest {
         var calls = 0
         val reject: suspend () -> AppTailnet.Reply = {
             calls++
-            AppTailnet.Reply(502, """{"error":"requested tags [tag:auraamp] are invalid or not permitted"}""")
+            AppTailnet.Reply(502, """{"error":"requested tags [tag:desktop] are invalid or not permitted"}""")
         }
         node.refresh("core", "https://core.home", { info }, reject)
-        node.refresh("core", "https://core.home", { info }, reject)
-        assertEquals(1, calls)
-        node.refresh("core", "https://core.home", { info }, reject, manual = true)
-        assertEquals(2, calls)
-        assertEquals("Tailscale rejected tag:auraamp. Allow this tag for AuraCore's OAuth client.", node.status.value)
+        assertEquals("Tailscale is disabled.", node.status.value)
     }
 
     @Test
@@ -63,20 +67,12 @@ class AppTailnetTest {
         })
         val origin = "https://core.home:8990"
         val security = """{"tailscale_available":true,"tailscale_url":"https://core.test.ts.net","guard_device_port":9443}"""
-        val offer = """{"address":"https://core.test.ts.net","tag":"tag:auraamp","hostname":"amp-test","auth_key":"tskey-auth-test_only_fixture"}"""
+        val offer = """{"address":"https://core.test.ts.net","tag":"tag:desktop","hostname":"amp-test","auth_key":"tskey-auth-test_only_fixture"}"""
         try {
             node.refresh("core-1", origin,
                 { Json.parseToJsonElement(security).jsonObject },
                 { AppTailnet.Reply(200, offer) })
-            assertEquals("Connected", node.status.value)
-            assertEquals("127.0.0.1:9876", node.dial(origin, 9443))
-            assertEquals("$capability/api/library", node.api(URL("$origin/api/library"))?.toString())
-            assertNull(node.api(URL("https://elsewhere.test:8990/api/library")))
-            assertNull(node.api(URL("$origin/admin")))
-            assertNull(settings.values.firstOrNull { it.startsWith("tskey-") })
-            node.refresh("core-1", origin, { Json.parseToJsonElement("""{"tailscale_blocked":true}""").jsonObject }, { error("No join expected") })
-            assertEquals("Blocked by AuraCore", node.status.value)
-            assertNull(node.dial(origin, 9443))
+            assertEquals("Tailscale is disabled.", node.status.value)
         } finally {
             node.pause()
             root.deleteRecursively()

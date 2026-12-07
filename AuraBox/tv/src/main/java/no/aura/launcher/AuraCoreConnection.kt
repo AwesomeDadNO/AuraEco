@@ -139,7 +139,7 @@ internal fun AuraCoreConnectionLifecycle(client: AuraCoreClient,context: Context
                             val offer=client.tailnetJoin() as? CoreResult.Ok
                             val address=offer?.data?.get("address") as? String
                             val key=offer?.data?.get("auth_key") as? String
-                            if(address!=null && key!=null) tailnet.join(address,key,connection.address.base,offer.data["hostname"] as? String)
+                            if(address!=null && key!=null && offer.data["tag"] == client.expectedTailnetTag) tailnet.join(address,key,connection.address.base,offer.data["hostname"] as? String)
                         }
                     }
                 }

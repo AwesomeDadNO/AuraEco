@@ -72,7 +72,7 @@ class DesktopAuraPlayGateway(
             name = DesktopStorage.deviceName,
             platform = if (isTvDevice) Platform.ANDROID_TV else detectDesktopPlatform(),
             role = NodeRole.CLIENT,
-            capabilities = setOf("tag:auraamp", "aura.amp", "amp.player"),
+            capabilities = setOf("aura.amp", "amp.player"),
         ),
         storage = vault,
         listenPort = listenPort,

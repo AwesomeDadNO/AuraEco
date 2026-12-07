@@ -5,6 +5,9 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import no.aura.box.jvm.*
 import no.aura.connect.model.Platform
+import no.aura.connect.pairing.AuraApp
+import no.aura.connect.pairing.DesktopCoreBroker
+import no.aura.connect.pairing.SiblingRegistration
 import no.aura.connect.storage.LocalSecureStorage
 import no.aura.connect.storage.SecureStorage
 import java.awt.Desktop
@@ -26,6 +29,24 @@ internal object DesktopEnv : JvmEnv {
         val app = no.aura.connect.pairing.AuraApp.Box
         if (profile == null) sharedCoreProfiles.clear(app) else sharedCoreProfiles.publish(app, profile)
     }
+
+    private val siblingBroker by lazy { DesktopCoreBroker(AuraApp.Box) }
+
+    override fun offerSiblingBroker(register: suspend (AuraApp, String) -> SiblingRegistration?) {
+        siblingBroker.start({ app, id ->
+            if (tailnet.connectedAddress == null) return@start null
+            val grant = register(app, id) ?: return@start null
+            val ports = listOf("port", "device_port").mapNotNull { name ->
+                grant.guardOffer[name]?.toString()?.trim('"')?.toIntOrNull()?.takeIf { it in 1..65535 }
+            }.toSet()
+            grant.takeIf { tailnet.setGuardPorts(ports) }
+        }, tailnet::guardRoute)
+    }
+
+    override suspend fun registerFromSibling(id: String) = siblingBroker.registerFromPeer(id)
+
+    override fun auraGuardRoute(base: String, port: Int): String? =
+        tailnet.guardRoute(base, port) ?: siblingBroker.peerGuardRoute(base, port)
 
     override val auraGuardHello = DesktopAuraGuardHello.configured()
     val dataDir: File = run {

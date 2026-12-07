@@ -20,12 +20,14 @@ data class SharedCoreProfile(
     val address: String,
     val fingerprint: String,
     val tailnetAddress: String? = null,
+    val tailnetTag: String? = null,
 ) {
     fun isValid(): Boolean =
         serverId.isNotBlank() && serverId.length <= 128 && isHttpsOrigin(address) &&
             fingerprint.length == 44 &&
             runCatching { Base64.decode(fingerprint).size == 32 }.getOrDefault(false) &&
-            (tailnetAddress == null || isHttpsOrigin(tailnetAddress))
+            (tailnetAddress == null || isHttpsOrigin(tailnetAddress)) &&
+            (tailnetTag == null || no.aura.connect.tailnet.TailnetDeviceType.acceptsTag(tailnetTag))
 
     private fun isHttpsOrigin(raw: String): Boolean {
         val match = originPattern.matchEntire(raw) ?: return false

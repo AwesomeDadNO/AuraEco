@@ -59,9 +59,12 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         com.aura.amp.data.UserPreferences.publishAuraCoreProfile(this)
+        com.aura.amp.repository.MobileAuraGuard.offerSiblingBroker(applicationContext)
         scope.launch {
             while (true) {
-                com.aura.amp.repository.MobileAuraGuard.refreshTailnet(applicationContext)
+                if (com.aura.amp.repository.MobileAuraGuard.connectFromSibling(applicationContext)) {
+                    com.aura.amp.repository.AuraSyncManager.startRealtimeSync(applicationContext)
+                }
                 com.aura.amp.repository.MobileAuraGuard.ensureEnrolled(applicationContext)
                 kotlinx.coroutines.delay(30_000)
             }

@@ -96,12 +96,16 @@ func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string, appli
 		strings.EqualFold(deviceID, "admin") || strings.EqualFold(deviceID, "connect-admin") {
 		return "", config.Device{}, ErrBadDevice
 	}
-	if len(applications) > 1 {
+	if len(applications) > 2 {
 		return "", config.Device{}, ErrBadDevice
 	}
 	requested := ""
-	if len(applications) == 1 {
+	platform := ""
+	if len(applications) >= 1 {
 		requested = applications[0]
+	}
+	if len(applications) == 2 {
+		platform = applications[1]
 	}
 	application, valid := config.DeviceApplication(config.Device{ID: deviceID, Type: deviceType, Application: requested})
 	if !valid {
@@ -125,6 +129,7 @@ func (m *DeviceManager) ClaimCode(code, deviceID, name, deviceType string, appli
 		ID:          deviceID,
 		Name:        name,
 		Type:        deviceType,
+		Platform:    platform,
 		TokenHash:   tokenHash,
 		CanInvite:   deviceType == "PHONE" || deviceType == "DESKTOP" || deviceType == "TABLET",
 		CanStream:   true,
@@ -183,9 +188,14 @@ func (m *DeviceManager) RegisterSibling(sponsor config.Device, id, application, 
 		if _, paired := cfg.Devices[id]; paired {
 			return ErrInviteDenied
 		}
+		owner := current.ID
+		if current.TailnetOwner != "" {
+			owner = current.TailnetOwner
+		}
 		device = config.Device{
-			ID: id, Name: name, Type: current.Type, Application: app,
-			TokenHash: HashToken(token), PairedAt: time.Now().UTC(), PairedVia: current.ID,
+			ID: id, Name: name, Type: current.Type, Platform: current.Platform, Application: app,
+			TailnetOwner: owner,
+			TokenHash:    HashToken(token), PairedAt: time.Now().UTC(), PairedVia: current.ID,
 			CanInvite: current.CanInvite, CanDownload: current.CanDownload, CanStream: current.CanStream,
 			CanRemote: current.CanRemote, TailnetBlocked: current.TailnetBlocked,
 			SyncProfiles: slices.Clone(current.GrantedSyncProfiles()),

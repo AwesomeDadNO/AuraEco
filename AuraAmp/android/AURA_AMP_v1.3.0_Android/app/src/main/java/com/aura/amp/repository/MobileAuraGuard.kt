@@ -24,6 +24,60 @@ internal object MobileAuraGuard {
 
     @Volatile private var tailnet: no.aura.connect.tailnet.AppTailnet? = null
 
+    private val localApp = no.aura.connect.pairing.AuraApp.Amp
+    private val siblingLock = kotlinx.coroutines.sync.Mutex()
+    private fun siblingKey(context: Context) = "shared-node/" + key(context)
+    private fun usesSiblingNode(context: Context) = preferences(context).getBoolean(siblingKey(context), false)
+
+    fun offerSiblingBroker(context: Context) {
+        val app = context.applicationContext
+        no.aura.connect.pairing.AndroidCoreProfiles.offerBroker({ target, id ->
+            val node = tailnet(app)
+            val base = UserPreferences.getAmcServerUrl(app).trimEnd('/')
+            val token = UserPreferences.getAmcAccessToken(app)
+            if (!active(app) || node.connectedAddress == null || token.isBlank()) {
+                null
+            } else {
+                val profile = no.aura.connect.pairing.SharedCoreProfile(
+                    UserPreferences.getAmcServerId(app), base, UserPreferences.getAuraCorePin(app),
+                    tailnetTag = no.aura.connect.tailnet.tailnetDeviceType(app).tag,
+                )
+                val body = JSONObject().put("application", target.application).put("device_id", id)
+                    .put("name", if (target == no.aura.connect.pairing.AuraApp.Box) "AuraBox" else "AuraAmp")
+                val result = request(app, base, token, "POST", "/api/v1/link/apps", body = body.toString())
+                if (result?.first != 201) null else {
+                    val grant = no.aura.connect.pairing.SiblingRegistration.fromCore(profile, target, id, result.second)
+                    if (grant != null) node.prepareGuard(base, grant.guardPorts())
+                    grant
+                }
+            }
+        }, { base, port -> tailnet(app).dial(base, port) })
+    }
+
+    private fun no.aura.connect.pairing.SiblingRegistration.guardPorts(): Set<Int> =
+        listOf("port", "device_port").mapNotNull { name ->
+            guardOffer[name]?.toString()?.trim('"')?.toIntOrNull()?.takeIf { it in 1..65535 }
+        }.toSet()
+
+    suspend fun connectFromSibling(context: Context): Boolean = siblingLock.withLock {
+        if (UserPreferences.isAuraCoreConnected(context)) return@withLock false
+        val tag = no.aura.connect.tailnet.tailnetDeviceType(context).tag
+        val profile = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            no.aura.connect.pairing.AndroidCoreProfiles.readPeer(context, localApp)
+        } ?: return@withLock false
+        if (profile.tailnetTag != tag) return@withLock false
+        val id = UserPreferences.getOrCreateAuraCoreDeviceId(context)
+        val grant = no.aura.connect.pairing.AndroidCoreProfiles.registerFromPeer(context, localApp, id)
+            ?: return@withLock false
+        if (grant.profile.serverId != profile.serverId || grant.profile.fingerprint != profile.fingerprint ||
+            grant.profile.tailnetTag != tag || UserPreferences.isAuraCoreConnected(context)) return@withLock false
+        UserPreferences.saveAuraCoreConnection(context, grant.profile.address, grant.token, grant.profile.serverId,
+            "AuraCore", pin = grant.profile.fingerprint)
+        preferences(context).edit().putBoolean(siblingKey(context), true).commit()
+        if (wanted(context)) activate(context, grant.guardOffer.toString())
+        true
+    }
+
     fun tailnetRoute(url: java.net.URL): java.net.URL? = tailnet?.api(url)
 
     @Synchronized
@@ -40,6 +94,7 @@ internal object MobileAuraGuard {
                 val manager = app.getSystemService(android.net.ConnectivityManager::class.java)
                 manager.getLinkProperties(manager.activeNetwork)?.dnsServers.orEmpty().mapNotNull { it.hostAddress?.substringBefore('%') }
             },
+            deviceType = no.aura.connect.tailnet.tailnetDeviceType(app),
         ).also {
             tailnet = it
             observeNetworks(app, it)
@@ -72,36 +127,18 @@ internal object MobileAuraGuard {
     }
 
     suspend fun refreshTailnet(context: Context, manual: Boolean = false) = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-        val base = UserPreferences.getAmcServerUrl(context).trimEnd('/')
-        val token = UserPreferences.getAmcAccessToken(context)
         val node = tailnet(context)
-        if (token.isBlank()) { node.pause(); return@withContext }
-        suspend fun response(path: String, method: String): no.aura.connect.tailnet.AppTailnet.Reply? {
-            val result = if (active(context)) request(context, base, token, method, path) else runCatching {
-                val conn = AuraCoreTls.openProtected(java.net.URL(base + path))
-                try {
-                    conn.requestMethod = method
-                    conn.connectTimeout = 5_000
-                    conn.readTimeout = 8_000
-                    conn.setRequestProperty("Authorization", "Bearer $token")
-                    val code = conn.responseCode
-                    val input = if (code in 200..299) conn.inputStream else conn.errorStream
-                    code to input?.bufferedReader()?.use { it.readText() }.orEmpty()
-                } finally { conn.disconnect() }
-            }.getOrNull()
-            return result?.let { no.aura.connect.tailnet.AppTailnet.Reply(it.first, it.second) }
-        }
-        node.refresh(UserPreferences.getAmcServerId(context), base,
-            security = { response("/api/v1/link/auraguard", "GET")?.takeIf { it.code in 200..299 }?.payload() },
-            join = { response("/api/v1/tailnet/join", "POST") },
-            manual = manual)
+        node.pause()
     }
 
     private fun endpoint(context: Context) = AuraGuardEndpoint(
         AuraGuardProcess(File(context.applicationInfo.nativeLibraryDir, "libauraguard_client.so")),
         { pin -> AndroidAuraGuardKey.open(context, pin).publicKeySpki() },
         { pin, digest -> AndroidAuraGuardKey.open(context, pin).signSha256Digest(digest) },
-        dialRoute = tailnet(context)::dial,
+        dialRoute = { base, port ->
+            if (usesSiblingNode(context)) no.aura.connect.pairing.AndroidCoreProfiles.peerGuardRoute(context, localApp, base, port)
+            else tailnet(context).dial(base, port)
+        },
     )
 
     fun available(context: Context) = UserPreferences.getAuraCorePin(context).isNotBlank()
@@ -174,7 +211,7 @@ internal object MobileAuraGuard {
     }
 
     fun forget(context: Context) {
-        preferences(context).edit().remove(key(context)).apply()
+        preferences(context).edit().remove(key(context)).remove(siblingKey(context)).apply()
     }
 
     private fun identity(context: Context): Map<String, Any?>? =

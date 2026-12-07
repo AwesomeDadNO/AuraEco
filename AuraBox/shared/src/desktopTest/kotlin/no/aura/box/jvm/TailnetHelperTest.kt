@@ -39,15 +39,10 @@ class TailnetHelperTest {
         val dir = createTempDirectory("tailnet").toFile()
         val vault = Vault()
         val helper = TailnetHelper({ fakeHelper(dir) }, File(dir, "state"), vault, "AuraBox TV", dns = { listOf("192.168.10.1") })
-        assertTrue(helper.available)
+        assertFalse(helper.available)
         assertFalse(helper.configured)
-
-        // Only tailnet addresses and real auth keys are accepted.
-        assertFalse(helper.join("https://example.com", "tskey-auth-abcdefgh", null))
-        assertFalse(helper.join("https://core.tail1234.ts.net", "not-a-key", null))
-
-        assertTrue(helper.join("https://core.tail1234.ts.net/", "tskey-auth-kTEST1234", "http://192.168.10.67:8989", "aurabox-tv-abc123"))
-        assertEquals("https://core.tail1234.ts.net", helper.connectedAddress)
+        assertEquals("Tailscale is disabled.", helper.connectionStatus)
+    }
         val sent = File(dir, "config.json").readText()
         // The machine name AuraCore assigned is used, so AuraCore's dashboard can match the device.
         assertTrue("\"AuthKey\":\"tskey-auth-kTEST1234\"" in sent && "\"Hostname\":\"aurabox-tv-abc123\"" in sent && "192.168.10.1" in sent, sent)

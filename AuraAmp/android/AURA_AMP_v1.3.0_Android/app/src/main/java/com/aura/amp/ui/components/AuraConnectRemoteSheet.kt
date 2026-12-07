@@ -115,7 +115,10 @@ private fun DeviceSwitcher() {
         val isPhoneActive = active == null && activeSonos == null
         SwitchRow(Icons.Default.PhoneAndroid, "This phone", if (isPhoneActive) tr("Playing here") else tr("Tap to move the music here"),
             selected = isPhoneActive, onClick = {
-                if (activeSonos != null) AndroidSonosBridge.stop()
+                if (activeSonos != null) {
+                    AndroidSonosBridge.stop()
+                    AudioPlayerManager.setMutedForCasting(false)
+                }
                 AuraConnectManager.playOnPhone()
             }, onForget = null)
         tvs.forEach { tv ->
@@ -137,13 +140,11 @@ private fun DeviceSwitcher() {
                             ?: DownloadManager.localFile(context, trk.id).takeIf { it.isFile }
                     } else null
 
-                    if (localFile != null && localFile.isFile) {
-                        AudioPlayerManager.pause()
-                        AndroidSonosBridge.playOnSpeaker(sonos, localFile, trk?.title ?: "AuraAmp")
-                    } else {
-                        // Dummy stream placeholder if purely remote
-                        AndroidSonosBridge.playOnSpeaker(sonos, File("/dev/null"), trk?.title ?: "AuraAmp")
-                    }
+                    val streamUrlToUse = if (localFile != null && localFile.isFile) null
+                    else trk?.streamUrl?.ifBlank { trk.previewUrl }?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+
+                    AudioPlayerManager.setMutedForCasting(true)
+                    AndroidSonosBridge.playOnSpeaker(sonos, localFile, streamUrlToUse, trk?.title ?: "AuraAmp")
                 }, onForget = null)
         }
     }
