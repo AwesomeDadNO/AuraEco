@@ -9,10 +9,12 @@ if (localPropsFile.exists()) localPropsFile.withInputStream { localProps.load(it
 def apiKey = { String name -> (localProps.getProperty(name) ?: System.getenv(name) ?: '').trim() }
 
 apply from: rootProject.file("../../../AuraBox/gradle/auraguard-helper.gradle.kts")
+apply from: rootProject.file("../../gradle/aura-sdk-android.gradle.kts")
 
 android {
     packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("auraguard-jni").get().asFile)
+    sourceSets.main.jniLibs.srcDir(layout.buildDirectory.dir("aura-sdk-jni").get().asFile)
     namespace 'com.aura.amp'
     compileSdk 37
     defaultConfig {

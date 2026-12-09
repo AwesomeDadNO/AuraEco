@@ -69,3 +69,18 @@ When preparing an official release:
 ## Automated Enforcement
 
 CI validation (`scripts/verify-changelog.sh` and `.github/workflows/changelog-and-ci.yml`) enforces that pull requests and feature-branch pushes modifying production code include an appropriate `CHANGELOG.md` update. Documentation-only changes and explicitly labeled exceptions (`skip-changelog` PR label) are exempted. Development agents MUST NOT bypass this validation.
+
+# Token Efficiency Policy
+
+These rules apply across all Aura Systems applications, services, libraries, and shared components:
+
+- Prefer `batch_search` over repeated shell searches.
+- Batch independent tool calls whenever possible.
+- Use `run_checks` compact mode by default; retrieve full build output only when diagnosing failures.
+- Use `quick_outline` before reading large source files and `read_slices` for targeted code inspection.
+- Avoid standalone progress and focus updates.
+- Do not repeat approved implementation plans.
+- Use Graphify (`graphify-out/`) with targeted queries and limited output (200–800 initial token budget; expand only when necessary), without regenerating the graph or scanning the entire repository.
+- Preserve full Design Lock, security, testing, and release requirements; never reduce security, test coverage, or implementation quality to save tokens.
+- Run complete quality gates before committing and pushing.
+- Keep final delivery reports concise and evidence-based.
