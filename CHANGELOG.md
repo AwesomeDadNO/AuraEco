@@ -11,6 +11,12 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ### Added
 
+- **Plex/Jellyfin-Style AuraMedia Grid & Browsing View (`aura-web`, `index.html`):**
+  - **What:** Implemented responsive poster card grid (`.poster-grid`, `.poster-card`), category tab filtering (Movies, TV Shows, Music, Music Videos, Home Videos, Needs Review), layout view switcher (Grid vs Table view), search filtering, artwork fallbacks, and single-click inline authenticated video/audio streaming.
+  - **Why:** Fulfill AuraWeb Media Library acceptance criteria for a rich local media browsing experience.
+  - **Affected components:** `crates/aura-web/src/static/index.html`.
+  - **Verification status:** Format check, clippy, workspace tests (37 passed), and release build verified.
+
 - **Mixed-Content Media Auto-Discovery & "Needs Review" Category (`aura-media`, `index.html`):**
   - **What:** Refined auto-classification in `aura-media` (`parse_video_filename_and_context`) so videos with low confidence or missing season/year patterns default to `"unknown"` ("Needs Review") instead of misclassifying as home videos or movies. Added "Needs Review" category filter options in the UI.
   - **Why:** Allow single mixed media directories while keeping unmatched content organized for manual review without mislabelling.
