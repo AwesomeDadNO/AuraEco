@@ -86,6 +86,14 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ### Fixed
 
+- **Media Library Empty Query String `year=` Deserialization Regression (`aura-web`):**
+  - **What:** Changed `MediaQuery.year` from `Option<i32>` to `Option<String>` with a `parsed_year() -> Option<i32>` parser that trims and treats empty strings as `None`, and updated `openMediaItemDetail(id)` in `index.html` to look up items across both `mediaCurrentItems` and `mediaRecentItems`.
+  - **Why:** In commit `e7fba766`, `fetchMedia()` sent `/api/media/overview?...&year=&...` whenever the Year dropdown was at its default `"All Years"` (`value=""`), which caused Axum's `serde_urlencoded` `Query<MediaQuery>` extractor to fail with `HTTP 400 Bad Request: Failed to deserialize query string: cannot parse integer from empty string` and prevented existing indexed media from rendering.
+  - **Affected components:** `AuraServer/crates/aura-web/src/media.rs`, `AuraServer/crates/aura-web/src/static/index.html`.
+  - **Compatibility:** Non-breaking; both omitted `year` and empty `year=` query strings deserialize cleanly while integer `year=2024` filters work as expected.
+  - **Migration requirements:** None; existing SQLite database records remain untouched without requiring a reset or rescan.
+  - **Verification status:** Verified via `test_media_query_deserializes_empty_year_and_filters` unit test, 40 passing workspace tests, and live `/api/media/overview` verification against the existing 12-item SQLite database (`All`, `Movies`, `Music Videos`, `Music`, and `Needs Review`).
+
 - **Authoritative Jarvis Runtime Status Across AuraGuard, Overview, Health & Settings (`aura-jarvis`, `aura-guard`, `aura-web`):**
   - **What:** Replaced hardcoded `"Not installed"` strings in `collect_guard_status` (`crates/aura-guard/src/lib.rs`) and `get_settings` (`crates/aura-web/src/settings.rs`) with a single authoritative runtime status (`JarvisService::authoritative_runtime_status()`) distinguishing `ready`, `loading`, `installed`, `stopped`, `disabled`, `failed`, and `not_installed`. Synchronized `server_config.jarvis_enabled` with `jarvis_config.enabled`, added startup GGUF auto-discovery in `ensure_catalog_seeded_with_dir` so existing verified models in `models_dir` automatically restore and launch `llama-server` on server restart without re-downloading, and removed the invalid `-y` option from `brew install llama.cpp` (`NONINTERACTIVE=1` with null stdin).
   - **Why:** Resolve P0 physical testing inconsistency where Jarvis was actively running `Qwen 2.5 1.5B` with Apple Metal while AuraGuard, Overview, and Settings displayed `"Not installed"`.
