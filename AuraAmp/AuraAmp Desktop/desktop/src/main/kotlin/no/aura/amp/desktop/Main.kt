@@ -42,7 +42,9 @@ import no.aura.amp.desktop.core.LocalAudioLoader
 import no.aura.amp.desktop.theme.AuraColors
 import no.aura.amp.desktop.ui.AuraAmpApp
 
-fun main() = application {
+fun main() {
+    println("AuraSdkBridge: isNativeLoaded=${no.aura.sdk.AuraSdkBridge.isNativeLoaded} protocolVersion=${no.aura.sdk.AuraSdkBridge.protocolVersion()}")
+    application {
     val windowState = rememberWindowState(size = DpSize(1360.dp, 860.dp))
     val isMac = remember { System.getProperty("os.name").startsWith("Mac", ignoreCase = true) }
 
@@ -223,6 +225,7 @@ fun main() = application {
                 )
             }
         }
+    }
     }
 }
 
