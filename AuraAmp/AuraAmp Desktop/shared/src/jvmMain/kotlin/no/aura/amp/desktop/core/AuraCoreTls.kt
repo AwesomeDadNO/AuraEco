@@ -1,15 +1,14 @@
 package no.aura.amp.desktop.core
 
+import no.aura.sdk.AuraSdkBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
-import java.security.MessageDigest
 import java.security.cert.Certificate
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
-import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -23,9 +22,7 @@ import javax.net.ssl.X509TrustManager
  * so receivers (and libVLC/Coil) can fetch them seamlessly.
  */
 object AuraCoreTls {
-    fun pinOf(cert: Certificate): String = Base64.getEncoder().encodeToString(
-        MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
-    )
+    fun pinOf(cert: Certificate): String = AuraSdkBridge.computeSpkiPin(cert.publicKey.encoded)
 
     internal fun sameOrigin(first: URI, second: URI): Boolean =
         first.userInfo == null && second.userInfo == null && first.host != null && second.host != null &&

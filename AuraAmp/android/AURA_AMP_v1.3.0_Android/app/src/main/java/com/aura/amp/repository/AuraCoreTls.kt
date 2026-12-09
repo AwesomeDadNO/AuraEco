@@ -49,7 +49,7 @@ object AuraCoreTls {
     }
 
     fun pinOf(cert: Certificate): String =
-        Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded))
+        no.aura.sdk.AuraSdkBridge.computeSpkiPin(cert.publicKey.encoded)
 
     private fun URL.effectivePort(): Int = if (port == -1) defaultPort else port
 

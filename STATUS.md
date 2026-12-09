@@ -1,9 +1,9 @@
 # Aura Systems — Project Status
 
 **Last updated:** 2026-12-09  
-**Release target:** Aura V1 Production Release Candidate 2 (RC2) — **BASELINE LOCKED (`AuraAmp` V1 Integration Baseline)**  
-**Baseline commit:** `0671dadfd0c5c7498248e80a9e4200f3613e4ce8`  
-**Active feature branch:** `feat/auraserver-rc2-jarvis-matter-acceptance` (PR #1 — open, all CI checks green, awaiting product owner merge approval)  
+**Release target:** Aura V1 Production Release Candidate 2 (RC2) — **`AuraAmp` V1 P0/P1 Complete (Baseline Lock & Shared Rust `aura-sdk` Integration)**  
+**Baseline commit:** `0671dadfd0c5c7498248e80a9e4200f3613e4ce8` (tagged `auraamp-v1-p0-baseline`)  
+**Active feature branch:** `feat/auraamp-v1-core-integration`  
 **SQLite schema version:** `V6` (`v6_direct_matter_and_jarvis_installer`)
 
 ## Physical Acceptance Testing Status (Product Owner Sign-Off)
@@ -38,9 +38,9 @@
 | `AuraServer/crates/aura-backup` | Encrypted `AURABAK1` (Gzip + AES-256-GCM) snapshots, preview, restore | Baseline Locked (RC2) | Unit tests, automatic post-pairing & pre-patch trigger | — |
 | `AuraServer/crates/aura-jarvis` | Authoritative runtime status, model wizard, Apple Metal/`llama-server` supervisor, automatic model restart restoration, live SSE & chat inference | Baseline Locked (RC2) | Physical acceptance passed on Apple M2 host (`llama-server` + `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` `-ngl 99` auto-restored; unified `Ready (Apple Metal)` across all views) | Advanced Jarvis security verification & 7B model benchmark |
 | `AuraServer/crates/aura-smarthub` + `AuraServer/matter` | Direct Matter (`@project-chip/matter.js` `0.18.1`) + optional Home Assistant REST/WS | Baseline Locked (RC2) | Unit tests, live `ServerNode` virtual light commissioning + `brightness: 75` + Multi-Admin + removal + mDNS scan | Physical Matter hardware testing (Thread/Wi-Fi devices) |
-| `AuraServer/crates/aura-sdk` | Shared protocol client, C-ABI (`aura_sdk.h`), Swift & Kotlin JNA bindings | Baseline Locked (RC2) | 8 frozen `AuraAmp` V1 golden fixture tests, `/usr/bin/swiftc` smoke test | `AuraAmp` V1 client integration & Kotlin Android NDK compile |
+| `AuraServer/crates/aura-sdk` | Shared protocol client, C-ABI (`aura_sdk.h`), Swift & Kotlin JNA bindings | P1 Integrated (`AuraAmp` Desktop & Android JNA) | 8 frozen `AuraAmp` V1 golden fixture tests passed over live JNA C-ABI in `:desktop:test` and `:app:testDebugUnitTest`, 64-worker concurrency & `aura_sdk_free_string` verified | Android NDK `arm64-v8a`/`armeabi-v7a` `.so` cross-compile (NDK not installed on host) & P2+ C-ABI exports |
 | `AuraServer/crates/aura-web` | Axum transport, auth middleware, bounded `Range` (`206`), web dashboard (`index.html`), onboarding, Aura Design System | Baseline Locked (RC2) | Physical acceptance passed, integration suites, official radial gradient theme verified | — |
-| `AuraAmp` / `AuraBox` | Mobile & Google TV clients (next phase: `AuraAmp` V1 integration against locked RC2 baseline) | Ready for V1 Integration | 8 golden JSON fixtures in `AuraServer/docs/fixtures/auraamp_v1/` | Physical `AuraAmp` V1 & `AuraBox` E2E integration |
+| `AuraAmp` (`AuraAmp Desktop`, `androidTv`, `android`) | Mobile, Google TV & Desktop clients | P0 & P1 Complete | Rollback tag `auraamp-v1-p0-baseline` locked; `:desktop:test` (10/10), `:desktop:snapshot` (22/22 visual references preserved), `:androidTv:assembleDebug`, Android `:app:testDebugUnitTest` (14/14), and `:app:assembleDebug` passing with live `libaura_sdk.dylib` JNA FFI | P2–P6 migration (awaiting product owner approval) & physical device E2E run |
 
 ## Remaining Blockers & Outstanding Tasks (Post-RC2 Baseline Lock)
 

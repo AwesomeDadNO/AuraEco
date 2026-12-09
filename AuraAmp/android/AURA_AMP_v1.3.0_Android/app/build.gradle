@@ -114,10 +114,12 @@ dependencies {
     implementation 'com.google.guava:guava:33.4.8-android'
     // Unified AuraConnect KMP library (../../../AuraConnect, see settings.gradle).
     implementation 'no.aura.connect:AuraConnect:1.0.0'
+    implementation 'net.java.dev.jna:jna:5.15.0@aar'
     implementation 'org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0'
     implementation 'com.journeyapps:zxing-android-embedded:4.3.0'
     testImplementation 'junit:junit:4.13.2'
     testImplementation 'org.json:json:20240303'
+    testImplementation 'net.java.dev.jna:jna:5.15.0'
 }
 
 ext.auraRepoPath = rootProject.file("../../..").absolutePath

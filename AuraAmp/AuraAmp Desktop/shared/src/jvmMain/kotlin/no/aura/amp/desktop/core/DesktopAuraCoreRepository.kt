@@ -1,7 +1,6 @@
 package no.aura.amp.desktop.core
 
 import no.aura.connect.pairing.AuraApp
-import no.aura.connect.pairing.DesktopCoreBroker
 import no.aura.connect.pairing.SiblingRegistration
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
@@ -53,8 +52,8 @@ class DesktopAuraCoreRepository(
     private val guardEndpoint: AuraGuardEndpoint? = null,
     private val guardedHello: (suspend (token: String, fingerprint: String) -> String?)? = null,
     private val tailnet: no.aura.connect.tailnet.AppTailnet? = null,
-    private val sharedCoreProfiles: no.aura.connect.pairing.SharedCoreProfileStore? = null,
-    private val siblingBroker: DesktopCoreBroker? = null,
+    private val sharedCoreProfiles: SharedCoreProfileProvider? = null,
+    private val siblingBroker: CoreSiblingBrokerProvider? = null,
 ) : AuraCoreRepository {
 
     private val _connectionInfo = MutableStateFlow(loadSavedInfo())
@@ -190,12 +189,21 @@ class DesktopAuraCoreRepository(
 
             val twin = AuraCoreTls.encryptedTwin(normalizedInput)
             val cleanUrl = twin?.url ?: normalizedInput
+            val devId = "auraamp_" + (System.currentTimeMillis() % 1000000)
+            val devName = deviceName.ifBlank { DesktopStorage.deviceName }
+            val sdkReq = no.aura.sdk.AuraSdkBridge.buildClaimRequest(
+                baseUrl = cleanUrl,
+                code = cleanCode,
+                deviceId = devId,
+                name = devName,
+                deviceType = "DESKTOP",
+            ).getOrNull()
 
-            val body = JSONObject().apply {
+            val body = JSONObject(sdkReq?.bodyJson ?: "{}").apply {
                 put("application", "auraamp")
                 put("code", cleanCode)
-                put("device_id", "auraamp_" + (System.currentTimeMillis() % 1000000))
-                put("name", deviceName.ifBlank { DesktopStorage.deviceName })
+                put("device_id", devId)
+                put("name", devName)
                 put("type", "DESKTOP")
             }
 
@@ -949,10 +957,20 @@ class DesktopAuraCoreRepository(
                 }
                 if (conn.responseCode in 200..299) {
                     val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+                    val blockBuf = StringBuilder()
                     while (currentCoroutineContext().isActive) {
                         val line = reader.readLine() ?: break
-                        if (line.startsWith("data:")) {
-                            onLibraryUpdated()
+                        if (line.isBlank()) {
+                            val block = blockBuf.toString()
+                            blockBuf.setLength(0)
+                            if (no.aura.sdk.AuraSdkBridge.parseSseFrame(block) != null) {
+                                onLibraryUpdated()
+                            }
+                        } else {
+                            blockBuf.appendLine(line)
+                            if (line.startsWith("data:")) {
+                                onLibraryUpdated()
+                            }
                         }
                     }
                 }

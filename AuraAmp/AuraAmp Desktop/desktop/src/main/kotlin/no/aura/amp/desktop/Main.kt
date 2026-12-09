@@ -67,8 +67,8 @@ fun main() = application {
             guardEndpoint = guard,
             tailnet = tailnet,
             guardedHello = DesktopAuraGuardHello.configured(),
-            sharedCoreProfiles = no.aura.connect.pairing.SharedCoreProfileStore(),
-            siblingBroker = broker,
+            sharedCoreProfiles = no.aura.amp.desktop.core.DesktopSharedCoreProfileAdapter(no.aura.connect.pairing.SharedCoreProfileStore()),
+            siblingBroker = no.aura.amp.desktop.core.DesktopCoreBrokerAdapter(broker),
         )
     }
     LaunchedEffect(auraCore) {
