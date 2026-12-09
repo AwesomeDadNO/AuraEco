@@ -14,6 +14,7 @@ Before modifying production code, every development session MUST review:
 2. `STATUS.md`
 3. `ROADMAP.md` (and `ROADMAP-V1.md` where applicable)
 4. `CHANGELOG.md` (and component changelogs such as `AuraServer/CHANGELOG.md`)
+5. `DESIGN_SYSTEM.md` (for AuraWeb frontend UI standards)
 
 Project knowledge belongs to Aura Systems, not to an individual AI provider.
 

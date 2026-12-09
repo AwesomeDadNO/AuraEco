@@ -11,6 +11,12 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ### Added
 
+- **Aura Design System & Radial Card Gradients (`aura-web`, `DESIGN_SYSTEM.md`):**
+  - **What:** Updated AuraWeb visual identity with global body gradient overlays (`rgba(13,13,15,.55)` to `--canvas-bottom`) and radial multi-spot gradient card containers (`--circle` spotlight highlights). Documented full palette tokens in `DESIGN_SYSTEM.md` and added to `AGENTS.md` project continuity list.
+  - **Why:** Establish mandatory visual identity across all AuraWeb panels (Overview, Media, SmartHub, Jarvis, Security, Backup, Settings).
+  - **Affected components:** `crates/aura-web/src/static/index.html`, `DESIGN_SYSTEM.md`, `AGENTS.md`.
+  - **Verification status:** Compiles cleanly and tests pass.
+
 - **Plex/Jellyfin-Style AuraMedia Grid & Browsing View (`aura-web`, `index.html`):**
   - **What:** Implemented responsive poster card grid (`.poster-grid`, `.poster-card`), category tab filtering (Movies, TV Shows, Music, Music Videos, Home Videos, Needs Review), layout view switcher (Grid vs Table view), search filtering, artwork fallbacks, and single-click inline authenticated video/audio streaming.
   - **Why:** Fulfill AuraWeb Media Library acceptance criteria for a rich local media browsing experience.

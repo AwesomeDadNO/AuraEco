@@ -19,7 +19,7 @@
 | `AuraServer/crates/aura-jarvis` | Model wizard, Apple Metal/`llama-server` supervisor, non-interactive `NONINTERACTIVE=1` Homebrew installer, line-by-line streaming logs, SSE streaming | Operational (RC2) | Verified live `llama-server` v1.1.1 binary installation via Homebrew (`/opt/homebrew/bin/llama-server`) with Apple Metal support | Admin-triggered 7B GGUF model download on physical host |
 | `AuraServer/crates/aura-smarthub` + `AuraServer/matter` | Direct Matter (`@project-chip/matter.js` `0.18.1`) + optional Home Assistant REST/WS | Operational (RC2) | Unit tests, live `ServerNode` virtual light commissioning + `brightness: 75` + Multi-Admin + removal + mDNS scan | Physical Thread/Wi-Fi Matter hardware commissioning |
 | `AuraServer/crates/aura-sdk` | Shared protocol client, C-ABI (`aura_sdk.h`), Swift & Kotlin JNA bindings | RC2 Foundation | 8 frozen `AuraAmp` V1 golden fixture tests, `/usr/bin/swiftc` smoke test | Kotlin compile (Android SDK/NDK not installed in dev env) |
-| `AuraServer/crates/aura-web` | Axum transport, auth middleware, bounded `Range` (`206`), web dashboard (`index.html`), onboarding | Operational (RC2) | Integration suites + live HTTPS E2E | — |
+| `AuraServer/crates/aura-web` | Axum transport, auth middleware, bounded `Range` (`206`), web dashboard (`index.html`), onboarding, Aura Design System | Operational (RC2) | Integration suites + live HTTPS E2E + official radial gradient theme verified | — |
 | `AuraAmp` / `AuraBox` | Mobile & Google TV clients (unmodified during AuraServer RC2) | Contract Frozen (V1) | 8 golden JSON fixtures in `AuraServer/docs/fixtures/auraamp_v1/` | Physical Android & Google TV E2E test |
 
 ## Remaining Blockers Before GA Release
