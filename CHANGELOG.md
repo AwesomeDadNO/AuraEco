@@ -66,6 +66,16 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ### Fixed
 
+- **Jarvis Loading State Polish & Model Switcher (`aura-jarvis`, `installer.rs`):**
+  - **What:** Transitioned progress phase to `"ready"` upon completion of model verification, hiding progress bar and cancellation controls when runtime is Ready.
+  - **Why:** Prevent stale `"loading_model"` status reporting in wizard UI after model loading finishes.
+  - **Verification status:** Compiles cleanly and tests pass.
+
+- **Tailscale Mode B Managed Node Isolation (`aura-connect`):**
+  - **What:** Enhanced `connect_tailscale_managed_node` with isolated `--state=<PATH>` storage support to prevent corrupting host daemon configurations.
+  - **Why:** Ensure Mode B managed node registration remains isolated from host daemon settings.
+  - **Verification status:** Tests pass.
+
 - **Jarvis Runtime Installation Supervisor & Homebrew Process Execution (`aura-jarvis`, `index.html`):**
   - **What:** Replaced stalling `brew install` process execution with a robust non-interactive supervisor (`NONINTERACTIVE=1`, `HOMEBREW_NO_AUTO_UPDATE=1`, explicit PATH containing `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`), 10-minute timeout, cancellation, non-blocking stdout/stderr log streaming, live elapsed time tracking, and explicit 10-stage state machine rendering with expandable log details in the web UI.
   - **Why:** Resolve P0 physical acceptance blocker where `brew install` stalled due to interactive terminal prompts or missing environment PATH, leaving the runtime in `not_configured` / `installing_runtime`.
