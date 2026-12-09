@@ -9,6 +9,16 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ## [Unreleased]
 
+### Changed
+
+- **AuraServer RC2 Physical Acceptance Sign-Off & Baseline Lock (`STATUS.md`, `RC2_VERIFICATION_REPORT.md`):**
+  - **What:** Recorded product owner physical acceptance sign-off (all 8 retest criteria passed) at baseline commit `e38212085a684a85d30f09902ca8af595cf75c79` and locked `AuraServer` RC2 as the development baseline for `AuraAmp` V1 integration. Documented outstanding post-baseline tasks: Tailscale, full-library Auto Discovery, TMDB verification, physical Matter testing, and advanced Jarvis security verification.
+  - **Why:** Establish an audited, frozen `AuraServer` RC2 baseline prior to starting `AuraAmp` V1 client integration.
+  - **Affected components:** `STATUS.md`, `CHANGELOG.md`, `AuraServer/CHANGELOG.md`, `AuraServer/docs/RC2_VERIFICATION_REPORT.md`.
+  - **Compatibility:** Preserves all working `AuraServer` RC2 functionality and frozen V1 client contracts without code changes.
+  - **Migration requirements:** None.
+  - **Verification status:** Physical acceptance testing passed (8/8 criteria) at commit `e38212085a684a85d30f09902ca8af595cf75c79`.
+
 ### Added
 
 - **TMDB Video Metadata Enrichment, Artwork Caching & Grouped Media Browsing (`aura-media`, `aura-db`, `aura-web`):**
