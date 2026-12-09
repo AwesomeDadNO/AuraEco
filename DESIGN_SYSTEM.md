@@ -4,33 +4,38 @@ This document defines the official visual identity, color tokens, and CSS backgr
 
 ## Color Tokens
 
+Extracted from the original Aura visual identity (`Aura/internal/web/ui/app.css`):
+
 ```css
 :root {
   /* Canvas & Background Gradients */
-  --canvas-bottom: #0d0d0f;
-  --bg-left: #101216;
-  --bg-mid: #14171d;
-  --bg-right: #111318;
+  --bg-left: #062922;       /* top left */
+  --bg-mid: #072722;        /* top centre */
+  --bg-right: #082922;      /* top right */
+  --canvas-top: #072722;
+  --canvas-bottom: #0d0d0f; /* the whole bottom edge */
 
   /* Cards & Surface Elements */
-  --card: #181b22;
-  --circle: rgba(255, 140, 0, 0.08);
-  --card-bg: var(--card);
-  --card-border: rgba(255, 255, 255, 0.08);
-  --tile-bg: #1f232b;
+  --card: #322d2a;          /* cards: warm dark brown */
+  --card-hi: #3a3430;       /* a card's lit top edge, menus over cards */
+  --nav: rgba(0, 0, 0, 0.22); /* a surface inside a card */
+  --glass: rgba(255, 255, 255, 0.07);
+  --glass-line: rgba(255, 255, 255, 0.09);
+  --pill: rgba(255, 255, 255, 0.07);
+  --pill-hover: rgba(255, 255, 255, 0.13);
+  --circle: rgba(255, 255, 255, 0.04);
 
   /* Accents & Brand Palette */
-  --accent: #ff8c00;
-  --text-main: #f5f5f5;
-  --text-muted: #9aa0a6;
+  --accent: #ff7a1a;        /* Aura orange */
+  --brand: #ff8a33;
+  --on-accent: #ffffff;
+  --text: #ffffff;
+  --text-2: #b3aca6;        /* secondary text, warm grey */
 
   /* Status Indicators */
-  --status-active: #22c55e;
-  --status-warn: #f59e0b;
-  --status-danger: #ef4444;
-
-  /* Navigation & Sidebar */
-  --sidebar-bg: #0d0e11;
+  --green: #3ccf7a;
+  --red: #ff5a64;
+  --radius: 24px;
 }
 ```
 
@@ -46,12 +51,11 @@ body {
 }
 ```
 
-### Cards & Container Panels
+### Cards, Navigation & Headers
 
 ```css
-.card {
+.card, .sidebar, .top-header, .wizard-card, .login-card {
   background: radial-gradient(circle 70px at calc(100% + 14px) -6px, var(--circle) 98%, transparent 100%), radial-gradient(circle 4px at calc(100% - 92px) 22px, rgba(255,138,61,.5) 96%, transparent 100%), radial-gradient(circle 3px at calc(100% - 34px) calc(100% - 18px), rgba(92,200,186,.45) 96%, transparent 100%), linear-gradient(165deg, rgba(255,255,255,.05) 0%, rgba(255,255,255,0) 38%), var(--card);
-  border: 1px solid var(--card-border);
-  border-radius: 16px;
+  border: 1px solid var(--glass-line);
 }
 ```

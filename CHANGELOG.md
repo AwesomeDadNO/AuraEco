@@ -11,11 +11,19 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ### Added
 
+- **TMDB Video Metadata Enrichment, Artwork Caching & Grouped Media Browsing (`aura-media`, `aura-db`, `aura-web`):**
+  - **What:** Ported AuraCore TMDB title/year scoring (`search_tmdb_best_hit`), full movie/TV/episode details retrieval (`/movie/{id}`, `/tv/{id}`, `/tv/{id}/season/{s}/episode/{e}`), genre name extraction, and local SQLite `media_artwork` poster caching (`art_tmdb_*`) while enforcing strict privacy so `home_video` items are never queried against external providers. Added dynamic Genre and Year filter dropdowns, Sort controls (`Title A–Z`, `Recently Added`, `Release Year`), a `Recently Added` shelf, TV Series -> Season -> Episode grouping, Music Artist -> Album -> Track grouping, and interactive Detail/Metadata Override modals (`POST /api/media/:id/classify`).
+  - **Why:** Complete Media Metadata and Media Browsing acceptance requirements with local poster caching and manual classification preservation across rescans.
+  - **Affected components:** `AuraServer/crates/aura-media/src/lib.rs`, `AuraServer/crates/aura-db/src/lib.rs`, `AuraServer/crates/aura-web/src/media.rs`, `AuraServer/crates/aura-web/src/static/index.html`.
+  - **Compatibility:** Additive query parameters (`genre`, `year`, `sort`) and response fields (`genres`, `years`, `recently_added`, `category_counts`) on `/api/media/overview`; preserves frozen V1 client endpoints.
+  - **Migration requirements:** None.
+  - **Verification status:** Verified via unit tests (`test_tmdb_enrichment_privacy_genres_and_manual_override_preservation`), 39 passing workspace tests, and live `/api/media/overview` verification.
+
 - **Aura Design System & Radial Card Gradients (`aura-web`, `DESIGN_SYSTEM.md`):**
-  - **What:** Updated AuraWeb visual identity with global body gradient overlays (`rgba(13,13,15,.55)` to `--canvas-bottom`) and radial multi-spot gradient card containers (`--circle` spotlight highlights). Documented full palette tokens in `DESIGN_SYSTEM.md` and added to `AGENTS.md` project continuity list.
-  - **Why:** Establish mandatory visual identity across all AuraWeb panels (Overview, Media, SmartHub, Jarvis, Security, Backup, Settings).
-  - **Affected components:** `crates/aura-web/src/static/index.html`, `DESIGN_SYSTEM.md`, `AGENTS.md`.
-  - **Verification status:** Compiles cleanly and tests pass.
+  - **What:** Updated AuraWeb visual identity with exact original Aura CSS tokens extracted from `Aura/internal/web/ui/app.css` (`--bg-left: #062922`, `--bg-mid: #072722`, `--bg-right: #082922`, `--canvas-bottom: #0d0d0f`, `--card: #322d2a`, `--card-hi: #3a3430`, `--circle: rgba(255,255,255,.04)`, `--accent: #ff7a1a`, `--brand: #ff8a33`, `--text-2: #b3aca6`), global body gradient overlays, and radial multi-spot gradient card, navigation, and header containers. Documented full palette tokens in `DESIGN_SYSTEM.md` and referenced from `AGENTS.md`.
+  - **Why:** Establish mandatory original Aura visual identity across all AuraWeb panels (Overview, Media, SmartHub, Jarvis, Security, Backup, Settings).
+  - **Affected components:** `AuraServer/crates/aura-web/src/static/index.html`, `DESIGN_SYSTEM.md`, `AGENTS.md`.
+  - **Verification status:** Compiles cleanly and verified in release build.
 
 - **Plex/Jellyfin-Style AuraMedia Grid & Browsing View (`aura-web`, `index.html`):**
   - **What:** Implemented responsive poster card grid (`.poster-grid`, `.poster-card`), category tab filtering (Movies, TV Shows, Music, Music Videos, Home Videos, Needs Review), layout view switcher (Grid vs Table view), search filtering, artwork fallbacks, and single-click inline authenticated video/audio streaming.
@@ -77,6 +85,14 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
   - **Verification status:** Verified via `production_readiness_suite.rs`, `rc2_jarvis_smarthub_updates_suite.rs`, and live HTTPS `curl` E2E run.
 
 ### Fixed
+
+- **Authoritative Jarvis Runtime Status Across AuraGuard, Overview, Health & Settings (`aura-jarvis`, `aura-guard`, `aura-web`):**
+  - **What:** Replaced hardcoded `"Not installed"` strings in `collect_guard_status` (`crates/aura-guard/src/lib.rs`) and `get_settings` (`crates/aura-web/src/settings.rs`) with a single authoritative runtime status (`JarvisService::authoritative_runtime_status()`) distinguishing `ready`, `loading`, `installed`, `stopped`, `disabled`, `failed`, and `not_installed`. Synchronized `server_config.jarvis_enabled` with `jarvis_config.enabled`, added startup GGUF auto-discovery in `ensure_catalog_seeded_with_dir` so existing verified models in `models_dir` automatically restore and launch `llama-server` on server restart without re-downloading, and removed the invalid `-y` option from `brew install llama.cpp` (`NONINTERACTIVE=1` with null stdin).
+  - **Why:** Resolve P0 physical testing inconsistency where Jarvis was actively running `Qwen 2.5 1.5B` with Apple Metal while AuraGuard, Overview, and Settings displayed `"Not installed"`.
+  - **Affected components:** `AuraServer/crates/aura-jarvis/src/lib.rs`, `AuraServer/crates/aura-jarvis/src/catalog.rs`, `AuraServer/crates/aura-jarvis/src/installer.rs`, `AuraServer/crates/aura-jarvis/src/models.rs`, `AuraServer/crates/aura-guard/src/lib.rs`, `AuraServer/crates/aura-web/src/guard.rs`, `AuraServer/crates/aura-web/src/health.rs`, `AuraServer/crates/aura-web/src/settings.rs`, `AuraServer/crates/aura-web/src/jarvis.rs`.
+  - **Compatibility:** Backward-compatible JSON fields; unifies `jarvis_state`, `jarvis_status`, and `jarvis_runtime_state` across all endpoints.
+  - **Migration requirements:** None; preserves existing `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` and `/opt/homebrew/bin/llama-server` installation.
+  - **Verification status:** Verified via unit tests (`test_authoritative_runtime_status_states_and_config_sync`) and live physical server restart (`./target/release/aura-core` + `llama-server -ngl 99`) confirming `/api/guard/status`, `/api/health`, `/api/settings`, `/api/v1/jarvis/status`, and live `/api/v1/jarvis/chat` inference all report `"Ready (Apple Metal)"`.
 
 - **Jarvis Loading State Polish & Model Switcher (`aura-jarvis`, `installer.rs`):**
   - **What:** Transitioned progress phase to `"ready"` upon completion of model verification, hiding progress bar and cancellation controls when runtime is Ready.
