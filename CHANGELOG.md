@@ -11,6 +11,18 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ### Added
 
+- **Mixed-Content Media Auto-Discovery & "Needs Review" Category (`aura-media`, `index.html`):**
+  - **What:** Refined auto-classification in `aura-media` (`parse_video_filename_and_context`) so videos with low confidence or missing season/year patterns default to `"unknown"` ("Needs Review") instead of misclassifying as home videos or movies. Added "Needs Review" category filter options in the UI.
+  - **Why:** Allow single mixed media directories while keeping unmatched content organized for manual review without mislabelling.
+  - **Affected components:** `crates/aura-media/src/lib.rs`, `crates/aura-web/src/static/index.html`.
+  - **Verification status:** Release build compiled and workspace tests passing.
+
+- **Tailscale Managed Node Connection Helper (`aura-connect`):**
+  - **What:** Added `connect_tailscale_managed_node` in `aura-connect::discovery` supporting `tailscale up --authkey <KEY> --hostname <NAME>` execution when Tailscale CLI is installed.
+  - **Why:** Enable active Tailscale Mode B node registration beyond status-key saving.
+  - **Affected components:** `crates/aura-connect/src/discovery.rs`.
+  - **Verification status:** Compiles cleanly and unit/integration tests pass.
+
 - **AuraServer Rust Production Foundation (RC1 & RC2):** Implemented modular local-first Rust workspace (`aura-core`, `aura-db`, `aura-guard`, `aura-connect`, `aura-sync`, `aura-media`, `aura-backup`, `aura-jarvis`, `aura-smarthub`, `aura-sdk`, `aura-web`).
   - **Why:** Replace legacy Go prototypes and demo/stub endpoints with a cohesive, memory-safe, zero-telemetry local-first backend.
   - **Affected components:** `AuraServer/Cargo.toml`, `AuraServer/crates/*`.
