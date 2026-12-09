@@ -1,0 +1,85 @@
+# Changelog
+
+All notable changes to **Aura Systems** are documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServer/CHANGELOG.md).
+
+## [Unreleased]
+
+### Added
+
+- **AuraServer Rust Production Foundation (RC1 & RC2):** Implemented modular local-first Rust workspace (`aura-core`, `aura-db`, `aura-guard`, `aura-connect`, `aura-sync`, `aura-media`, `aura-backup`, `aura-jarvis`, `aura-smarthub`, `aura-sdk`, `aura-web`).
+  - **Why:** Replace legacy Go prototypes and demo/stub endpoints with a cohesive, memory-safe, zero-telemetry local-first backend.
+  - **Affected components:** `AuraServer/Cargo.toml`, `AuraServer/crates/*`.
+  - **Compatibility:** Preserves frozen `AuraAmp` and `AuraBox` V1 HTTP/TLS/pairing/streaming contracts (verified by `AuraServer/docs/fixtures/auraamp_v1/01..08_*.json` and `crates/aura-sdk/tests/auraamp_golden_fixtures.rs`).
+  - **Migration requirements:** Automatic transactional SQLite migrations `V1`–`V6` on startup (`crates/aura-db/src/migrations.rs`).
+  - **Verification status:** `cargo fmt --check`, `cargo check`, `cargo clippy -- -D warnings`, `cargo test --workspace` (37 workspace tests across 24 suites), and `cargo build --release` verified locally. Physical `AuraAmp` / `AuraBox` device run pending.
+
+- **AuraJarvis Local AI Wizard, Apple Metal Runtime & SSE Streaming (`aura-jarvis`, `aura-web`):**
+  - **What:** Added hardware-aware GGUF model catalog (`1.5B`–`32B`), CPU/RAM/Apple Silicon Metal detection (`qwen2.5-7b-q4_k_m` recommended for 16 GB macOS ARM64), admin-approved `llama.cpp` install & resumable SHA-256-verified GGUF download (`POST /api/v1/jarvis/runtime/install`, `POST /api/v1/jarvis/models/:id/download`), isolated `llama-server` process supervisor (`-ngl 99`), strict 5-state runtime reporting (`disabled`, `not_configured`, `loading`, `ready`, `failed`), real SSE token streaming (`POST /api/v1/jarvis/chat/stream`), per-request cancellation (`POST /api/v1/jarvis/chat/cancel`), explicit `ai_generated` / `response_mode` (`local_ai_inference` vs `deterministic_fallback`) attribution, and default `Monitor` autonomy mode.
+  - **Why:** Resolve RC2 acceptance feedback where Jarvis reported `not_configured` and returned structured summaries instead of real local LLM inference.
+  - **Affected components:** `AuraServer/crates/aura-jarvis/src/*`, `AuraServer/crates/aura-web/src/jarvis.rs`, `AuraServer/crates/aura-web/src/static/index.html`, `AuraServer/crates/aura-db/src/jarvis_store.rs`.
+  - **Compatibility:** Additive V1 Jarvis APIs (`AuraServer/docs/fixtures/auraamp_v1/08_smarthub_and_jarvis_v1.json`); AuraGuard enforcement remains independent when Jarvis is disabled or unavailable.
+  - **Migration requirements:** SQLite migration `V5` + `V6` (`jarvis_models` `download_url`/`recommended` columns); optional `llama-server` binary + GGUF model download authorized by admin.
+  - **Verification status:** Automated unit/integration tests and live isolated HTTPS E2E test verified concurrent HTTP `Range` media streaming during SSE token generation, remediation approval/rollback, and honest `not_configured` status without model. Real 7B GGUF download/inference benchmark on target hardware not bundled in CI.
+
+- **Independent Direct Matter Controller (`aura-smarthub`, `AuraServer/matter`):**
+  - **What:** Added standalone Matter 1.x controller sidecar (`AuraServer/matter/aura-matter-controller.mjs` powered by `@project-chip/matter.js` `0.18.1`) supervised over `127.0.0.1` with a per-run 256-bit Bearer token and `0700` fabric persistence, supporting `MT:...` QR and 11/21-digit manual setup codes, mDNS/DNS-SD discovery (`_matter._tcp`, `_matterc._udp`, `_meshcop._udp` Thread Border Routers), live attribute SSE updates, Multi-Admin commissioning windows (`openEnhancedCommissioningWindow`), and separate **Direct Matter** vs **Home Assistant (Optional)** UI cards.
+  - **Why:** Meet V1 requirement that SmartHub control Matter devices directly without requiring Home Assistant.
+  - **Affected components:** `AuraServer/matter/*`, `AuraServer/crates/aura-smarthub/src/matter_controller.rs`, `AuraServer/crates/aura-smarthub/src/lib.rs`, `AuraServer/crates/aura-web/src/smarthub.rs`, `AuraServer/crates/aura-db/src/smarthub_store.rs`.
+  - **Compatibility:** Normalized SmartHub entity schema (`direct_matter` vs `home_assistant` `protocol_source`); Home Assistant integration remains intact and optional.
+  - **Migration requirements:** SQLite migration `V6` (`matter_nodes`, `matter_discovered_peers`, `smarthub_config` extensions); requires Node.js `>= 20` and `npm install` in `AuraServer/matter` for Direct Matter.
+  - **Verification status:** Verified live against `AuraServer/matter/test/virtual-matter-device.mjs` (`matter.js` `ServerNode` virtual light commissioning with `34970112332`, `turn_on` `brightness: 75`, Multi-Admin `180s` code, restart persistence, and node removal) plus local mDNS discovery scan. Physical Thread/Wi-Fi Matter hardware commissioning pending.
+
+- **Shared `aura-sdk`, Native Packaging & Governance Workflow:**
+  - **What:** Added `crates/aura-sdk` (C-ABI + Swift wrapper + Kotlin JNA wrapper), native `launchd`/`systemd`/Windows service templates (`AuraServer/packaging/`), Ed25519 signed update verifier (`crates/aura-db/src/updates_store.rs`), and repository-wide `CHANGELOG.md`, `STATUS.md`, `ROADMAP.md`, `AGENTS.md`, `scripts/verify-changelog.sh`, and `.github/workflows/changelog-and-ci.yml`.
+  - **Why:** Provide shared client protocol foundations, non-Docker deployment, and automated changelog/CI enforcement across all Aura Systems contributions.
+  - **Affected components:** `AuraServer/crates/aura-sdk/*`, `AuraServer/packaging/*`, `CHANGELOG.md`, `AuraServer/CHANGELOG.md`, `STATUS.md`, `ROADMAP.md`, `AGENTS.md`, `scripts/verify-changelog.sh`, `.github/workflows/changelog-and-ci.yml`.
+  - **Compatibility:** Non-breaking for existing Go `AuraCompanion` release workflow (`.github/workflows/release.yml`).
+  - **Migration requirements:** Feature branches modifying production code must update `CHANGELOG.md` (`## [Unreleased]`) unless docs-only or labeled `skip-changelog`.
+  - **Verification status:** Swift C-ABI wrapper compiled/tested with `/usr/bin/swiftc`; Kotlin JNA compilation pending Android SDK/NDK; `scripts/verify-changelog.sh` and Rust CI gates verified locally.
+
+### Changed
+
+- **Unified Authenticated Streaming, Onboarding & Native Folder Selection (`aura-web`, `aura-media`):**
+  - **What:** Replaced cookie-only streaming bugs and browser file uploads with unified `Principal` authentication (HTTP-only session cookie + Bearer device tokens), atomic single-use onboarding (`setup_completed`), `Cache-Control: no-store` on HTML, macOS `osascript` folder picker (`POST /api/fs/pick-folder`), bounded HTTP `Range` (`206`/`416`) streaming, MusicBrainz audio enrichment, and TMDB video classification.
+  - **Why:** Fix broken mobile/TV Bearer streaming, eliminate hardcoded demo credentials/data, and prevent stale cached onboarding UI.
+  - **Affected components:** `AuraServer/crates/aura-web/src/*`, `AuraServer/crates/aura-media/src/lib.rs`, `AuraServer/crates/aura-web/src/static/index.html`.
+  - **Compatibility:** Preserves `AuraAmp` & `AuraBox` endpoints (`/api/v1/link/*`, `/api/music/search`, `/api/v1/media/:kind`, `/api/library/stream/:id`).
+  - **Migration requirements:** Fresh databases require first-run Onboarding before login.
+  - **Verification status:** Verified via `production_readiness_suite.rs`, `rc2_jarvis_smarthub_updates_suite.rs`, and live HTTPS `curl` E2E run.
+
+### Fixed
+
+- **Jarvis Runtime Installation Supervisor & Homebrew Process Execution (`aura-jarvis`, `index.html`):**
+  - **What:** Replaced stalling `brew install` process execution with a robust non-interactive supervisor (`NONINTERACTIVE=1`, `HOMEBREW_NO_AUTO_UPDATE=1`, explicit PATH containing `/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin`), 10-minute timeout, cancellation, non-blocking stdout/stderr log streaming, live elapsed time tracking, and explicit 10-stage state machine rendering with expandable log details in the web UI.
+  - **Why:** Resolve P0 physical acceptance blocker where `brew install` stalled due to interactive terminal prompts or missing environment PATH, leaving the runtime in `not_configured` / `installing_runtime`.
+  - **Affected components:** `crates/aura-jarvis/src/installer.rs`, `crates/aura-web/src/static/index.html`.
+  - **Compatibility:** Additive progress snapshot fields (`elapsed_secs`, `logs`); backward compatible with existing UI polling.
+  - **Verification status:** `cargo check`, `cargo clippy`, `cargo test` passing.
+
+- **Tailscale Dual-Mode Architecture & Connection State Transparency (`aura-connect`, `aura-web`, `index.html`):**
+  - **What:** Added explicit Mode A (Existing Host Daemon) vs Mode B (Managed Node) detection, exposing `mode`, `node_name`, and `magic_dns_name` in status APIs and settings UI, eliminating false "Connected" indicators when only configuration is saved.
+  - **Why:** Resolve P0 physical acceptance blocker where Tailscale connection state was unclear and user node identity was not accurately reflected.
+  - **Affected components:** `crates/aura-connect/src/discovery.rs`, `crates/aura-web/src/settings.rs`, `crates/aura-web/src/static/index.html`.
+  - **Compatibility:** Non-breaking schema extension (`tailscale_mode`, `tailscale_node_name`, `tailscale_magic_dns`).
+  - **Verification status:** Verified via workspace unit/integration tests and CLI status probing.
+  - **What:** Bounded `discover_commissionable()` with a 5s `tokio::time::timeout` in parallel `tokio::join!` with local mDNS scanning, added a 200ms subscription settle wait after cluster commands in `aura-matter-controller.mjs`, and sanitized `aura-smarthub` unit test mDNS fixture strings to generic lab identifiers.
+  - **Why:** Prevent `POST /api/v1/smarthub/matter/discover` from stalling requests and ensure `describeNode` reflects updated state immediately after `turn_on`/`brightness` commands while keeping repository test fixtures free of household LAN names.
+  - **Affected components:** `AuraServer/crates/aura-web/src/smarthub.rs`, `AuraServer/matter/aura-matter-controller.mjs`, `AuraServer/crates/aura-smarthub/src/lib.rs`.
+  - **Compatibility:** Transparent bug fixes; no wire schema changes.
+  - **Migration requirements:** None.
+  - **Verification status:** Verified via live virtual Matter commissioning/control test and `cargo test --workspace`.
+
+### Security
+
+- **Cryptographic Identity, Pairing Hardening & Encrypted Backups (`aura-guard`, `aura-db`, `aura-backup`):**
+  - **What:** Enforced Argon2id password hashing, CSPRNG 256-bit tokens stored as SHA-256 hashes, atomic single-use 6-digit pairing codes with strict 600s TTL, automatic `.aurabak` (`AURABAK1`: Gzip + AES-256-GCM with manifest AAD) backup on pairing, persistent server CA/TLS + SPKI pinning, X.509 device cert issuance/renewal (`application/pkix-cert`), P-256 ECDH/ECDSA challenge verification, `LocalSecretVault`, device revocation, and fail-closed admin onboarding.
+  - **Why:** Eliminate predictable timestamp credentials, fake DER responses, unauthenticated setup overwrites, and plaintext secret exposure.
+  - **Affected components:** `AuraServer/crates/aura-guard/src/lib.rs`, `AuraServer/crates/aura-db/src/*`, `AuraServer/crates/aura-backup/src/lib.rs`, `AuraServer/crates/aura-web/src/*`.
+  - **Compatibility:** Previously issued insecure/legacy tokens are rejected and require re-pairing.
+  - **Migration requirements:** Automatic via `V1`–`V6` SQLite migrations.
+  - **Verification status:** Verified via `aura-guard`, `aura-backup`, and `production_readiness_suite` integration tests.
