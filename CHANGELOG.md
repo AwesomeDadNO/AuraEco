@@ -9,6 +9,26 @@ For service-specific release notes, see also [AuraServer/CHANGELOG.md](AuraServe
 
 ## [Unreleased]
 
+### Added
+
+- **Independent Mode B Managed Tailscale `tsnet` Node & Vault Credential Sealing (`tsnet-helper`, `aura-connect`, `aura-web`):**
+  - **What:** Added an independent Go `tsnet` userspace node helper (`AuraServer/tsnet-helper`) and Rust process supervisor (`TsnetNodeSupervisor` in `aura-connect::discovery`) with isolated `0700` state persistence (`tailscale-tsnet/tailscaled.state`), stdin-only configuration delivery (zero CLI argument secret exposure), userspace TCP forwarding of AuraServer HTTPS (`:8443` and `:443`) without Funnel/exit-node/subnet-routing, automatic startup reconnect from persisted identity without re-entering an Auth Key, AES-256-GCM `LocalSecretVault` sealing (`vault_v1:`) for stored Tailscale keys, and explicit `Connect Node` (`POST /api/v1/tailscale/connect`), `Disconnect` (`POST /api/v1/tailscale/disconnect`), `Remove Node` (`POST /api/v1/tailscale/remove`), and `Status` (`GET /api/v1/tailscale/status`) controls in AuraWeb Settings while keeping Mode A host Tailscale detection strictly read-only.
+  - **Why:** Complete P0 Tailscale Mode A & Mode B acceptance requirements so AuraServer registers and operates as a genuinely independent tailnet node without requiring or modifying a host Tailscale installation.
+  - **Affected components:** `AuraServer/tsnet-helper/main.go`, `AuraServer/tsnet-helper/go.mod`, `AuraServer/crates/aura-connect/src/discovery.rs`, `AuraServer/crates/aura-web/src/settings.rs`, `AuraServer/crates/aura-web/src/lib.rs`, `AuraServer/crates/aura-web/src/health.rs`, `AuraServer/crates/aura-web/src/connect.rs`, `AuraServer/crates/aura-web/src/setup.rs`, `AuraServer/crates/aura-core/src/main.rs`, `AuraServer/crates/aura-web/src/static/index.html`.
+  - **Compatibility:** Additive `/api/v1/tailscale/*` endpoints and `ServerSettingsResponse` fields; preserves existing local LAN access when Tailscale is disabled or disconnected.
+  - **Migration requirements:** Legacy plaintext `tailscale_api_key` values in SQLite are automatically sealed with `LocalSecretVault` (`vault_v1:`) on read/write.
+  - **Verification status:** Verified via unit tests (`test_tailscale_vault_key_sealing_and_tsnet_lifecycle`), 41 passing workspace tests, and live `/api/v1/tailscale/*` execution against Tailscale control plane (verifying live `tsnet.Up` handshake and detection of expired/single-use key `kEQ7DSz8i421CNTRL`). Second-device tailnet streaming verification requires a fresh Auth Key and the product owner's second tailnet device.
+
+### Fixed
+
+- **Linux CI `StdPath` Unused Import in `filesystem.rs` (`aura-web`):**
+  - **What:** Gated `use std::path::Path as StdPath;` with `#[cfg(target_os = "macos")]` in `AuraServer/crates/aura-web/src/filesystem.rs`.
+  - **Why:** Resolve `-D unused-imports` Clippy failure on Linux GitHub Actions runners where `pick_os_folder` compiles the non-macOS branch.
+  - **Affected components:** `AuraServer/crates/aura-web/src/filesystem.rs`.
+  - **Compatibility:** No runtime behavior change.
+  - **Migration requirements:** None.
+  - **Verification status:** Verified via `cargo clippy --workspace --all-targets -- -D warnings` and GitHub Actions CI.
+
 ### Changed
 
 - **AuraServer RC2 Physical Acceptance Sign-Off & Baseline Lock (`STATUS.md`, `RC2_VERIFICATION_REPORT.md`):**
