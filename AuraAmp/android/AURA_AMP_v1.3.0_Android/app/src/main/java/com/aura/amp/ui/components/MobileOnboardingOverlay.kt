@@ -154,13 +154,20 @@ fun MobileOnboardingOverlay(
                                         scope.launch {
                                             busy = true
                                             val devId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
-                                            val res = AmcManager.claimCode(serverUrl, pinCode, deviceId = devId)
+                                            val devIdentity = UserPreferences.ensureAuraCoreDeviceIdentity(context)
+                                            val res = AmcManager.claimCode(
+                                                serverUrl,
+                                                pinCode,
+                                                deviceId = devId,
+                                                publicKeySpkiBase64 = devIdentity.publicKeySpkiBase64,
+                                            )
                                             if (res.isSuccess) {
                                                 val pair = res.getOrThrow()
                                                 UserPreferences.saveAuraCoreConnection(
                                                     context, pair.baseUrl, pair.token, pair.serverId, pair.serverName,
                                                     plainUrl = pair.plainUrl, pin = pair.pin,
                                                 )
+                                                AmcManager.renewDeviceCertificate(context)
                                                 AuraSyncManager.pullAndMerge(context, force = true)
                                                 AuraSyncManager.startRealtimeSync(context)
                                                 UserPreferences.setOnboardingCompleted(context, true)

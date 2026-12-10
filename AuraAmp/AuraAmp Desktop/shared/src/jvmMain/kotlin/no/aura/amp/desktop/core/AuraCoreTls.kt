@@ -1,15 +1,14 @@
 package no.aura.amp.desktop.core
 
+import no.aura.sdk.AuraSdkBridge
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URI
-import java.security.MessageDigest
 import java.security.cert.Certificate
 import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
-import java.util.Base64
 import javax.net.ssl.HostnameVerifier
 import javax.net.ssl.HttpsURLConnection
 import javax.net.ssl.SSLContext
@@ -23,9 +22,7 @@ import javax.net.ssl.X509TrustManager
  * so receivers (and libVLC/Coil) can fetch them seamlessly.
  */
 object AuraCoreTls {
-    fun pinOf(cert: Certificate): String = Base64.getEncoder().encodeToString(
-        MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded)
-    )
+    fun pinOf(cert: Certificate): String = AuraSdkBridge.computeSpkiPin(cert.publicKey.encoded)
 
     internal fun sameOrigin(first: URI, second: URI): Boolean =
         first.userInfo == null && second.userInfo == null && first.host != null && second.host != null &&
@@ -34,6 +31,40 @@ object AuraCoreTls {
 
     private fun effectivePort(uri: URI): Int =
         if (uri.port != -1) uri.port else if (uri.scheme.equals("https", ignoreCase = true)) 443 else 80
+
+    fun openPinned(uri: URI, pin: String): HttpsURLConnection {
+        require(validPin(pin)) { "AuraCore requires a valid 44-character SPKI pin." }
+        return openProtected(uri, pin)
+    }
+
+    fun validateClientCertificate(
+        certDer: ByteArray,
+        expectedSpkiBase64: String,
+        lastEpoch: Long,
+        presentedEpoch: Long,
+        nowUnix: Long = System.currentTimeMillis() / 1000L,
+        revoked: Boolean = false,
+    ): no.aura.sdk.SdkEpochValidation {
+        if (certDer.isEmpty()) {
+            return no.aura.sdk.SdkEpochValidation(false, "empty_certificate", lastEpoch)
+        }
+        val cert = runCatching {
+            java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(certDer.inputStream()) as X509Certificate
+        }.getOrNull() ?: return no.aura.sdk.SdkEpochValidation(false, "malformed_certificate", lastEpoch)
+
+        val validAtNow = runCatching { cert.checkValidity(java.util.Date(nowUnix * 1000L)) }.isSuccess
+        if (!validAtNow) {
+            return no.aura.sdk.SdkEpochValidation(false, "certificate_expired", lastEpoch)
+        }
+        val expectedPin = AuraSdkBridge.computeSpkiPin(expectedSpkiBase64)
+        val certPin = pinOf(cert)
+        if (expectedPin.isBlank() || certPin != expectedPin) {
+            return no.aura.sdk.SdkEpochValidation(false, "certificate_spki_mismatch", lastEpoch)
+        }
+        val notAfterUnix = cert.notAfter.time / 1000L
+        return AuraSdkBridge.validateEpoch(lastEpoch, presentedEpoch, notAfterUnix, nowUnix, revoked)
+    }
 
     fun openProtected(uri: URI, pin: String?): HttpsURLConnection {
         require(uri.scheme.equals("https", ignoreCase = true) && uri.host != null && uri.userInfo == null) {
@@ -111,10 +142,19 @@ object AuraCoreTls {
     fun mediaBase(plainUrl: String?, base: String): String =
         plainUrl?.takeIf { it.isNotBlank() && base.startsWith("https://") } ?: base
 
-    internal const val KEY_SERVER_URL = "auracore.url"
-    internal const val KEY_PLAIN_URL = "auracore.plainUrl"
-    internal const val KEY_ACCESS_TOKEN = "auracore.token"
-    internal const val KEY_SERVER_ID = "auracore.serverId"
-    internal const val KEY_SERVER_NAME = "auracore.serverName"
-    internal const val KEY_TLS_PIN = "auracore.tlsPin"
+    const val KEY_SERVER_URL = "auracore.url"
+    const val KEY_PLAIN_URL = "auracore.plainUrl"
+    const val KEY_ACCESS_TOKEN = "auracore.token"
+    const val KEY_SERVER_ID = "auracore.serverId"
+    const val KEY_SERVER_NAME = "auracore.serverName"
+    const val KEY_TLS_PIN = "auracore.tlsPin"
+    const val KEY_DEVICE_ID = "auracore.deviceId"
+    const val KEY_DEVICE_PKCS8 = "auracore.devicePkcs8"
+    const val KEY_DEVICE_SPKI = "auracore.deviceSpki"
+    const val KEY_DEVICE_PIN = "auracore.devicePin"
+    const val KEY_CERT_DER_B64 = "auracore.certDerB64"
+    const val KEY_CERT_EPOCH = "auracore.certEpoch"
+    const val KEY_CERT_NOT_AFTER = "auracore.certNotAfter"
+    const val KEY_CONN_STATE = "auracore.connState"
+    const val KEY_REPAIR_REQUIRED = "auracore.rePairRequired"
 }

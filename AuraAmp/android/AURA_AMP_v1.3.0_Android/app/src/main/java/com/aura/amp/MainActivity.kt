@@ -58,6 +58,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        scope.launch(Dispatchers.IO) {
+            val nativeLoaded = no.aura.sdk.AuraSdkBridge.isNativeLoaded
+            val protocolVersion = no.aura.sdk.AuraSdkBridge.protocolVersion()
+            android.util.Log.i(
+                "AuraSdkBridge",
+                "AuraSdkBridge runtime check: isNativeLoaded=$nativeLoaded protocolVersion=$protocolVersion",
+            )
+        }
+        com.aura.amp.data.UserPreferences.migrateAuraCoreTrustState(applicationContext)
         com.aura.amp.data.UserPreferences.publishAuraCoreProfile(this)
         com.aura.amp.repository.MobileAuraGuard.offerSiblingBroker(applicationContext)
         scope.launch {

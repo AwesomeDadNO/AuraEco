@@ -4,10 +4,12 @@ plugins {
 }
 
 apply(from = rootProject.file("../../AuraBox/gradle/auraguard-helper.gradle.kts"))
+apply(from = rootProject.file("../gradle/aura-sdk-android.gradle.kts"))
 
 android {
     packaging { jniLibs { useLegacyPackaging = true } }
     sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("auraguard-jni").get().asFile)
+    sourceSets.getByName("main").jniLibs.srcDir(layout.buildDirectory.dir("aura-sdk-jni").get().asFile)
     namespace = "no.aura.amp.tv"
     compileSdk { version = release(37) }
 

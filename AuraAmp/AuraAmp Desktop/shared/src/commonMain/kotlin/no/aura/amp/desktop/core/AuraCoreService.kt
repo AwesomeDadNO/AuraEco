@@ -42,6 +42,11 @@ data class AuraCoreConnectionInfo(
     val tailnetAddress: String? = null,
     val tailnetConfigured: Boolean = false,
     val tailnetEnabled: Boolean = true,
+    val connectionState: String = "DISCONNECTED",
+    val certEpoch: Long = 0L,
+    val certNotAfterUnix: Long = 0L,
+    val rePairRequired: Boolean = false,
+    val deviceIdentityPin: String = "",
 )
 
 data class AuraCorePlaylist(

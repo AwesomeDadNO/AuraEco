@@ -49,7 +49,7 @@ object AuraCoreTls {
     }
 
     fun pinOf(cert: Certificate): String =
-        Base64.getEncoder().encodeToString(MessageDigest.getInstance("SHA-256").digest(cert.publicKey.encoded))
+        no.aura.sdk.AuraSdkBridge.computeSpkiPin(cert.publicKey.encoded)
 
     private fun URL.effectivePort(): Int = if (port == -1) defaultPort else port
 
@@ -68,6 +68,40 @@ object AuraCoreTls {
         if (current == null || !current.matches(url) || current.pin != pin) {
             remembered = PinnedOrigin(url.host, url.effectivePort(), pin)
         }
+    }
+
+    fun openPinned(url: URL, pin: String): HttpsURLConnection {
+        require(validPin(pin)) { "AuraCore requires a valid 44-character SPKI pin." }
+        return openPairing(url, pin)
+    }
+
+    fun validateClientCertificate(
+        certDer: ByteArray,
+        expectedSpkiBase64: String,
+        lastEpoch: Long,
+        presentedEpoch: Long,
+        nowUnix: Long = System.currentTimeMillis() / 1000L,
+        revoked: Boolean = false,
+    ): no.aura.sdk.SdkEpochValidation {
+        if (certDer.isEmpty()) {
+            return no.aura.sdk.SdkEpochValidation(false, "empty_certificate", lastEpoch)
+        }
+        val cert = runCatching {
+            java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(certDer.inputStream()) as X509Certificate
+        }.getOrNull() ?: return no.aura.sdk.SdkEpochValidation(false, "malformed_certificate", lastEpoch)
+
+        val validAtNow = runCatching { cert.checkValidity(java.util.Date(nowUnix * 1000L)) }.isSuccess
+        if (!validAtNow) {
+            return no.aura.sdk.SdkEpochValidation(false, "certificate_expired", lastEpoch)
+        }
+        val expectedPin = no.aura.sdk.AuraSdkBridge.computeSpkiPin(expectedSpkiBase64)
+        val certPin = pinOf(cert)
+        if (expectedPin.isBlank() || certPin != expectedPin) {
+            return no.aura.sdk.SdkEpochValidation(false, "certificate_spki_mismatch", lastEpoch)
+        }
+        val notAfterUnix = cert.notAfter.time / 1000L
+        return no.aura.sdk.AuraSdkBridge.validateEpoch(lastEpoch, presentedEpoch, notAfterUnix, nowUnix, revoked)
     }
 
     /** Opens a credential-bearing request before headers or request bodies are attached. */
@@ -108,7 +142,7 @@ object AuraCoreTls {
         return (url.openConnection() as HttpURLConnection).apply { instanceFollowRedirects = true }
     }
 
-    private fun validPin(pin: String) = pin.length == 44 && pin.endsWith("=") &&
+    fun validPin(pin: String) = pin.length == 44 && pin.endsWith("=") &&
         pin.all { it.isLetterOrDigit() || it == '+' || it == '/' || it == '=' }
 
     class Encrypted(val url: String, val pin: String, val serverId: String)
