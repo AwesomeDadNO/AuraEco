@@ -7,10 +7,14 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.net.URI
+import java.security.KeyFactory
 import java.security.KeyPairGenerator
 import java.security.MessageDigest
 import java.security.SecureRandom
+import java.security.Signature
 import java.security.spec.ECGenParameterSpec
+import java.security.spec.PKCS8EncodedKeySpec
+import java.security.spec.X509EncodedKeySpec
 import java.util.Base64
 
 /**
@@ -34,7 +38,56 @@ interface AuraSdkNative : Library {
     ): Pointer?
     fun aura_sdk_parse_sse_frame_json(rawBlock: String): Pointer?
     fun aura_sdk_free_string(ptr: Pointer?)
+    fun aura_sdk_verify_spki_pin(expectedPin: String, spkiBase64: String): Int
+    fun aura_sdk_sign_p256_base64(pkcs8Base64: String, messageBase64: String): Pointer?
+    fun aura_sdk_verify_p256_signature(spkiBase64: String, messageBase64: String, sigBase64: String): Int
+    fun aura_sdk_build_cert_renew_request_json(
+        baseUrl: String,
+        token: String,
+        pkcs8Base64: String,
+        spkiBase64: String,
+        challengeBase64: String,
+    ): Pointer?
+    fun aura_sdk_validate_epoch_json(
+        lastEpoch: Long,
+        presentedEpoch: Long,
+        notAfterUnix: Long,
+        nowUnix: Long,
+        revoked: Int,
+    ): Pointer?
+    fun aura_sdk_build_hello_request_json(baseUrl: String, token: String): Pointer?
+    fun aura_sdk_build_link_me_request_json(baseUrl: String, token: String): Pointer?
+    fun aura_sdk_build_remote_devices_request_json(baseUrl: String, token: String): Pointer?
+    fun aura_sdk_build_remote_state_request_json(baseUrl: String, token: String, stateJson: String): Pointer?
+    fun aura_sdk_build_remote_command_request_json(
+        baseUrl: String,
+        token: String,
+        targetDeviceId: String,
+        action: String,
+        payloadJson: String?,
+        commandId: String?,
+        expectedQueueRevision: Long,
+    ): Pointer?
+    fun aura_sdk_build_remote_stream_request_json(baseUrl: String, token: String, lastEventId: String?): Pointer?
+    fun aura_sdk_next_reconnect_delay_ms(attempt: Int, baseMs: Long, maxMs: Long): Long
+    fun aura_sdk_prioritize_endpoints_json(endpointsJson: String): Pointer?
 }
+
+enum class SdkConnectionState {
+    DISCONNECTED,
+    DISCOVERING,
+    HANDSHAKING,
+    CONNECTED,
+    AUTHENTICATED,
+    RECONNECTING,
+    REVOKED,
+}
+
+data class SdkEpochValidation(
+    val valid: Boolean,
+    val reason: String?,
+    val nextEpoch: Long,
+)
 
 data class SdkDeviceIdentity(
     val pkcs8Base64: String,
@@ -282,5 +335,344 @@ object AuraSdkBridge {
         }
         if (dataLines.isEmpty()) return null
         return SdkSseEvent(id = id, event = event, data = dataLines.joinToString("\n"))
+    }
+
+    fun verifySpkiPin(expectedPin: String, spkiBase64: String): Boolean {
+        val exp = expectedPin.trim()
+        val spki = spkiBase64.trim()
+        if (exp.isEmpty() || spki.isEmpty()) return false
+        val native = nativeInstance()
+        if (native != null) {
+            return native.aura_sdk_verify_spki_pin(exp, spki) == 1
+        }
+        return computeSpkiPin(spki) == exp
+    }
+
+    fun signP256(pkcs8Base64: String, messageBytes: ByteArray): Result<String> = runCatching {
+        val msgB64 = Base64.getEncoder().encodeToString(messageBytes)
+        val native = nativeInstance()
+        if (native != null) {
+            val raw = takeAndFree(native, native.aura_sdk_sign_p256_base64(pkcs8Base64, msgB64))
+            val obj = JSONObject(raw)
+            if (obj.has("error")) throw IllegalArgumentException(obj.optString("error"))
+            return@runCatching obj.getString("signature_base64")
+        }
+        val keyBytes = Base64.getDecoder().decode(pkcs8Base64.trim())
+        val priv = KeyFactory.getInstance("EC").generatePrivate(PKCS8EncodedKeySpec(keyBytes))
+        val sig = Signature.getInstance("SHA256withECDSA").apply {
+            initSign(priv, SecureRandom())
+            update(messageBytes)
+        }.sign()
+        Base64.getEncoder().encodeToString(sig)
+    }
+
+    fun verifyP256Signature(spkiBase64: String, messageBytes: ByteArray, sigBase64: String): Boolean {
+        val msgB64 = Base64.getEncoder().encodeToString(messageBytes)
+        val native = nativeInstance()
+        if (native != null) {
+            return native.aura_sdk_verify_p256_signature(spkiBase64.trim(), msgB64, sigBase64.trim()) == 1
+        }
+        return runCatching {
+            val spkiDer = Base64.getDecoder().decode(spkiBase64.trim())
+            val sigBytes = Base64.getDecoder().decode(sigBase64.trim())
+            val pub = KeyFactory.getInstance("EC").generatePublic(X509EncodedKeySpec(spkiDer))
+            Signature.getInstance("SHA256withECDSA").run {
+                initVerify(pub)
+                update(messageBytes)
+                verify(sigBytes)
+            }
+        }.getOrDefault(false)
+    }
+
+    fun buildCertRenewRequest(
+        baseUrl: String,
+        token: String,
+        pkcs8Base64: String,
+        spkiBase64: String,
+        challengeBytes: ByteArray,
+    ): Result<SdkHttpRequestDescriptor> = runCatching {
+        val chB64 = Base64.getEncoder().encodeToString(challengeBytes)
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(
+                native,
+                native.aura_sdk_build_cert_renew_request_json(
+                    baseUrl,
+                    token,
+                    pkcs8Base64,
+                    spkiBase64,
+                    chB64,
+                ),
+            )
+        } else {
+            val trimmedBase = requireSecureHttps(baseUrl, token)
+            val sigB64 = signP256(pkcs8Base64, challengeBytes).getOrThrow()
+            val body = JSONObject()
+                .put("spki_base64", spkiBase64.trim())
+                .put("challenge_base64", chB64)
+                .put("signature_base64", sigB64)
+            JSONObject()
+                .put("method", "POST")
+                .put("url", "$trimmedBase/api/auraguard/certificate/renew")
+                .put(
+                    "headers",
+                    JSONObject()
+                        .put("Accept", "application/pkix-cert, application/json")
+                        .put("Content-Type", "application/json")
+                        .put("Authorization", "Bearer ${token.trim()}"),
+                )
+                .put("body_json", body.toString())
+                .toString()
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun validateEpoch(
+        lastEpoch: Long,
+        presentedEpoch: Long,
+        notAfterUnix: Long,
+        nowUnix: Long,
+        revoked: Boolean,
+    ): SdkEpochValidation {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(
+                native,
+                native.aura_sdk_validate_epoch_json(
+                    lastEpoch,
+                    presentedEpoch,
+                    notAfterUnix,
+                    nowUnix,
+                    if (revoked) 1 else 0,
+                ),
+            )
+        } else {
+            val (valid, reason, next) = when {
+                revoked -> Triple(false, "device_revoked", lastEpoch)
+                presentedEpoch < lastEpoch -> Triple(false, "epoch_downgrade", lastEpoch)
+                notAfterUnix <= nowUnix -> Triple(false, "certificate_expired", lastEpoch)
+                else -> Triple(true, null, presentedEpoch)
+            }
+            JSONObject()
+                .put("valid", valid)
+                .put("reason", reason ?: JSONObject.NULL)
+                .put("next_epoch", next)
+                .toString()
+        }
+        val obj = JSONObject(raw)
+        val reason = if (obj.isNull("reason")) null else obj.optString("reason").takeIf { it.isNotBlank() }
+        return SdkEpochValidation(
+            valid = obj.optBoolean("valid", false),
+            reason = reason,
+            nextEpoch = obj.optLong("next_epoch", lastEpoch),
+        )
+    }
+
+    fun buildHelloRequest(baseUrl: String, token: String): Result<SdkHttpRequestDescriptor> = runCatching {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(native, native.aura_sdk_build_hello_request_json(baseUrl, token))
+        } else {
+            buildSecureGetJsonFallback(baseUrl, token, "/api/auraconnect/hello")
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun buildLinkMeRequest(baseUrl: String, token: String): Result<SdkHttpRequestDescriptor> = runCatching {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(native, native.aura_sdk_build_link_me_request_json(baseUrl, token))
+        } else {
+            buildSecureGetJsonFallback(baseUrl, token, "/api/v1/link/me")
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun buildRemoteDevicesRequest(baseUrl: String, token: String): Result<SdkHttpRequestDescriptor> = runCatching {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(native, native.aura_sdk_build_remote_devices_request_json(baseUrl, token))
+        } else {
+            buildSecureGetJsonFallback(baseUrl, token, "/api/v1/remote/devices")
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun buildRemoteStateRequest(
+        baseUrl: String,
+        token: String,
+        stateJson: String,
+    ): Result<SdkHttpRequestDescriptor> = runCatching {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(native, native.aura_sdk_build_remote_state_request_json(baseUrl, token, stateJson))
+        } else {
+            val trimmedBase = requireSecureHttps(baseUrl, token)
+            val normalized = JSONObject(stateJson).toString()
+            JSONObject()
+                .put("method", "POST")
+                .put("url", "$trimmedBase/api/v1/remote/state")
+                .put(
+                    "headers",
+                    JSONObject()
+                        .put("Accept", "application/json")
+                        .put("Content-Type", "application/json")
+                        .put("Authorization", "Bearer ${token.trim()}"),
+                )
+                .put("body_json", normalized)
+                .toString()
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun buildRemoteCommandRequest(
+        baseUrl: String,
+        token: String,
+        targetDeviceId: String,
+        action: String,
+        payloadJson: String? = null,
+        commandId: String? = null,
+        expectedQueueRevision: Long? = null,
+    ): Result<SdkHttpRequestDescriptor> = runCatching {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(
+                native,
+                native.aura_sdk_build_remote_command_request_json(
+                    baseUrl,
+                    token,
+                    targetDeviceId,
+                    action,
+                    payloadJson,
+                    commandId,
+                    expectedQueueRevision ?: -1L,
+                ),
+            )
+        } else {
+            val trimmedBase = requireSecureHttps(baseUrl, token)
+            val body = JSONObject()
+                .put("target_device_id", targetDeviceId)
+                .put("action", action)
+                .put("payload", if (payloadJson.isNullOrBlank()) JSONObject() else JSONObject(payloadJson))
+                .put("command_id", commandId?.takeIf { it.isNotBlank() } ?: JSONObject.NULL)
+                .put("expected_queue_revision", expectedQueueRevision ?: JSONObject.NULL)
+            JSONObject()
+                .put("method", "POST")
+                .put("url", "$trimmedBase/api/v1/remote/command")
+                .put(
+                    "headers",
+                    JSONObject()
+                        .put("Accept", "application/json")
+                        .put("Content-Type", "application/json")
+                        .put("Authorization", "Bearer ${token.trim()}"),
+                )
+                .put("body_json", body.toString())
+                .toString()
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun buildRemoteStreamRequest(
+        baseUrl: String,
+        token: String,
+        lastEventId: String? = null,
+    ): Result<SdkHttpRequestDescriptor> = runCatching {
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(native, native.aura_sdk_build_remote_stream_request_json(baseUrl, token, lastEventId))
+        } else {
+            val trimmedBase = requireSecureHttps(baseUrl, token)
+            val headers = JSONObject()
+                .put("Accept", "text/event-stream")
+                .put("Authorization", "Bearer ${token.trim()}")
+            if (!lastEventId.isNullOrBlank()) headers.put("Last-Event-ID", lastEventId.trim())
+            JSONObject()
+                .put("method", "GET")
+                .put("url", "$trimmedBase/api/v1/remote/stream")
+                .put("headers", headers)
+                .put("body_json", JSONObject.NULL)
+                .toString()
+        }
+        parseDescriptorOrThrow(raw)
+    }
+
+    fun nextReconnectDelayMs(attempt: Int, baseMs: Long = 500L, maxMs: Long = 15_000L): Long {
+        val native = nativeInstance()
+        if (native != null) {
+            return native.aura_sdk_next_reconnect_delay_ms(attempt.coerceAtLeast(0), baseMs, maxMs)
+        }
+        val b = baseMs.coerceAtLeast(100L)
+        val m = maxMs.coerceAtLeast(b)
+        val shift = attempt.coerceIn(0, 10)
+        return (b * (1L shl shift)).coerceAtMost(m)
+    }
+
+    fun prioritizeEndpoints(endpoints: List<String>): List<String> {
+        if (endpoints.isEmpty()) return emptyList()
+        val native = nativeInstance()
+        val raw = if (native != null) {
+            takeAndFree(native, native.aura_sdk_prioritize_endpoints_json(JSONArray(endpoints).toString()))
+        } else {
+            val ranked = endpoints.mapIndexedNotNull { idx, item ->
+                val clean = item.trim().trimEnd('/')
+                val uri = runCatching { URI(clean) }.getOrNull() ?: return@mapIndexedNotNull null
+                val scheme = uri.scheme?.lowercase() ?: return@mapIndexedNotNull null
+                if (scheme != "https" && scheme != "http") return@mapIndexedNotNull null
+                val host = uri.host?.trim('[', ']')?.lowercase() ?: return@mapIndexedNotNull null
+                val isTailscale = host.endsWith(".ts.net") || host.startsWith("100.")
+                val isLan = host == "localhost" || host == "127.0.0.1" || host.endsWith(".local") ||
+                    host.startsWith("192.168.") || host.startsWith("10.")
+                val tier = when {
+                    isLan && !isTailscale && scheme == "https" -> 0
+                    isLan && !isTailscale -> 1
+                    !isTailscale && scheme == "https" -> 2
+                    !isTailscale -> 3
+                    scheme == "https" -> 4
+                    else -> 5
+                }
+                Triple(tier, idx, clean)
+            }.distinctBy { it.third }.sortedWith(compareBy({ it.first }, { it.second }))
+            JSONArray(ranked.map { it.third }).toString()
+        }
+        val arr = JSONArray(raw)
+        return List(arr.length()) { i -> arr.optString(i) }.filter { it.isNotBlank() }
+    }
+
+    private fun requireSecureHttps(baseUrl: String, token: String): String {
+        val trimmedBase = baseUrl.trim().trimEnd('/')
+        val uri = runCatching { URI(trimmedBase) }.getOrNull()
+        require(uri != null && uri.scheme.equals("https", ignoreCase = true) && !uri.host.isNullOrBlank()) {
+            "Secure endpoints require https:// with a valid host"
+        }
+        require(token.isNotBlank()) { "Credential-bearing request requires bearer token" }
+        return trimmedBase
+    }
+
+    private fun buildSecureGetJsonFallback(baseUrl: String, token: String, path: String): String {
+        val trimmedBase = requireSecureHttps(baseUrl, token)
+        return JSONObject()
+            .put("method", "GET")
+            .put("url", "$trimmedBase$path")
+            .put(
+                "headers",
+                JSONObject()
+                    .put("Accept", "application/json")
+                    .put("Authorization", "Bearer ${token.trim()}"),
+            )
+            .put("body_json", JSONObject.NULL)
+            .toString()
+    }
+
+    private fun parseDescriptorOrThrow(raw: String): SdkHttpRequestDescriptor {
+        val obj = JSONObject(raw)
+        if (obj.has("error")) throw IllegalArgumentException(obj.optString("error"))
+        val headersObj = obj.optJSONObject("headers") ?: JSONObject()
+        val headers = headersObj.keys().asSequence().associateWith { k -> headersObj.optString(k) }
+        return SdkHttpRequestDescriptor(
+            method = obj.optString("method", "GET"),
+            url = obj.optString("url"),
+            headers = headers,
+            bodyJson = if (obj.isNull("body_json")) null else obj.optString("body_json"),
+        )
     }
 }

@@ -1,7 +1,7 @@
 # Aura Systems — Project Status
 
 **Last updated:** 2026-12-09  
-**Release target:** Aura V1 Production Release Candidate 2 (RC2) — **`AuraAmp` V1 P0/P1/P1.1 Complete (Baseline Lock, Shared Rust `aura-sdk` & Native Android SDK Packaging)**  
+**Release target:** Aura V1 Production Release Candidate 2 (RC2) — **`AuraAmp` V1 P2.1 Complete (Secure Connection Foundation); P2.2–P6 In Progress**  
 **Baseline commit:** `0671dadfd0c5c7498248e80a9e4200f3613e4ce8` (tagged `auraamp-v1-p0-baseline`)  
 **Active feature branch:** `feat/auraamp-v1-core-integration`  
 **SQLite schema version:** `V6` (`v6_direct_matter_and_jarvis_installer`)
@@ -38,9 +38,9 @@
 | `AuraServer/crates/aura-backup` | Encrypted `AURABAK1` (Gzip + AES-256-GCM) snapshots, preview, restore | Baseline Locked (RC2) | Unit tests, automatic post-pairing & pre-patch trigger | — |
 | `AuraServer/crates/aura-jarvis` | Authoritative runtime status, model wizard, Apple Metal/`llama-server` supervisor, automatic model restart restoration, live SSE & chat inference | Baseline Locked (RC2) | Physical acceptance passed on Apple M2 host (`llama-server` + `Qwen2.5-1.5B-Instruct-Q4_K_M.gguf` `-ngl 99` auto-restored; unified `Ready (Apple Metal)` across all views) | Advanced Jarvis security verification & 7B model benchmark |
 | `AuraServer/crates/aura-smarthub` + `AuraServer/matter` | Direct Matter (`@project-chip/matter.js` `0.18.1`) + optional Home Assistant REST/WS | Baseline Locked (RC2) | Unit tests, live `ServerNode` virtual light commissioning + `brightness: 75` + Multi-Admin + removal + mDNS scan | Physical Matter hardware testing (Thread/Wi-Fi devices) |
-| `AuraServer/crates/aura-sdk` | Shared protocol client, C-ABI (`aura_sdk.h`), Swift & Kotlin JNA bindings | P1.1 Verified (Desktop DMG & Mobile physical runtime; TV packaged) | 8 frozen V1 golden fixture tests passed; reproducible `--locked` NDK build (`arm64-v8a` `0x4000` & `armeabi-v7a`); physical Samsung `SM_S948B` (`isNativeLoaded=true`) & macOS ARM64 DMG (`isNativeLoaded=true`) verified; both APKs pass `zipalign -c -P 16 -v 4` | Physical Android TV runtime verification, `x86_64` emulator ABI support (pending) & P2+ C-ABI exports |
+| `AuraServer/crates/aura-sdk` | Shared protocol client, C-ABI (`aura_sdk.h`), Swift & Kotlin JNA bindings | P2.1 Extended (Desktop, Mobile & TV APK `jniLibs`) | 4 Rust unit tests + 8 golden V1 fixtures + `production_readiness_suite` contract test passed; `cargo clippy --workspace --all-targets -- -D warnings` clean; Android `arm64-v8a` & `armeabi-v7a` cross-compile + macOS `.dylib` verified | P2.2/P2.3 integration & physical Android TV runtime |
 | `AuraServer/crates/aura-web` | Axum transport, auth middleware, bounded `Range` (`206`), web dashboard (`index.html`), onboarding, Aura Design System | Baseline Locked (RC2) | Physical acceptance passed, integration suites, official radial gradient theme verified | — |
-| `AuraAmp` (`AuraAmp Desktop`, `androidTv`, `android`) | Mobile, Google TV & Desktop clients | P0, P1 & P1.1 Signed Off (P2 Authorized) | Rollback tag `auraamp-v1-p0-baseline` locked; `:desktop:test` (32 ran: 31 passed, 1 pre-existing skip), `:app:testDebugUnitTest` (15/15); Product Owner physical regression: Mobile `1.3.7-alpha` (`10324`) **8/8 PASS**, macOS ARM64 DMG `1.0.8` **7/7 PASS**, Android TV `1.0.1` (`2`) deferred; Design Lock & user data intact | Physical Android TV runtime verification (deferred/pending), `x86_64` emulator ABI support (pending), and P2 (`P2.1`–`P2.3`) execution |
+| `AuraAmp` (`AuraAmp Desktop`, `androidTv`, `android`) | Mobile, Google TV & Desktop clients | P2.1 Complete (P2.2–P6 In Progress) | `:desktop:test` (37 ran: 36 passed, 1 pre-existing skip), `:desktop:snapshot` (23 PNGs), `:app:testDebugUnitTest` (20/20), `:androidTv:assembleDebug`, `:app:assembleDebug` passing; P2.1 security & HTTPS contract tests verified | Ambient Mode animation fix, P2.2, P2.3, P3–P6, physical Android TV testing |
 
 ## Remaining Blockers & Outstanding Tasks (Post-RC2 Baseline Lock)
 

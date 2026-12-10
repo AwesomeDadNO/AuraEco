@@ -56,9 +56,65 @@ class DesktopAuraCoreRepository(
     private val siblingBroker: CoreSiblingBrokerProvider? = null,
 ) : AuraCoreRepository {
 
-    private val _connectionInfo = MutableStateFlow(loadSavedInfo())
+    private val _connectionInfo = MutableStateFlow(migrateAndLoadSavedInfo())
 
     init { publishCoreProfile() }
+
+    private fun migrateAndLoadSavedInfo(): AuraCoreConnectionInfo {
+        migrateSavedTrustState()
+        return loadSavedInfo()
+    }
+
+    /**
+     * Migrates previously paired trusted server state safely:
+     * - Preserves valid `https://` + 44-char SPKI pin + token pairings.
+     * - Rejects legacy cleartext `http://` or unpinned entries and requires explicit re-pairing.
+     */
+    fun migrateSavedTrustState(): Boolean {
+        val url = vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()
+        val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
+        val pin = vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty()
+        if (url.isBlank() && token.isBlank()) return true
+        val compatible = url.startsWith("https://", ignoreCase = true) &&
+            AuraCoreTls.validPin(pin) && token.isNotBlank()
+        if (compatible) {
+            vault.put(AuraCoreTls.KEY_REPAIR_REQUIRED, "false")
+            if (vault.get(AuraCoreTls.KEY_CONN_STATE).isNullOrBlank()) {
+                vault.put(AuraCoreTls.KEY_CONN_STATE, no.aura.sdk.SdkConnectionState.CONNECTED.name)
+            }
+            return true
+        }
+        vault.remove(AuraCoreTls.KEY_ACCESS_TOKEN)
+        vault.remove(AuraCoreTls.KEY_CERT_DER_B64)
+        vault.put(AuraCoreTls.KEY_REPAIR_REQUIRED, "true")
+        vault.put(AuraCoreTls.KEY_CONN_STATE, no.aura.sdk.SdkConnectionState.REVOKED.name)
+        return false
+    }
+
+    fun ensureDeviceIdentity(): no.aura.sdk.SdkDeviceIdentity {
+        val existingPkcs8 = vault.get(AuraCoreTls.KEY_DEVICE_PKCS8).orEmpty()
+        val existingSpki = vault.get(AuraCoreTls.KEY_DEVICE_SPKI).orEmpty()
+        val existingPin = vault.get(AuraCoreTls.KEY_DEVICE_PIN).orEmpty()
+        if (existingPkcs8.isNotBlank() && existingSpki.isNotBlank() && AuraCoreTls.validPin(existingPin)) {
+            return no.aura.sdk.SdkDeviceIdentity(existingPkcs8, existingSpki, existingPin)
+        }
+        val generated = no.aura.sdk.AuraSdkBridge.generateDeviceIdentity().getOrThrow()
+        vault.put(AuraCoreTls.KEY_DEVICE_PKCS8, generated.pkcs8Base64)
+        vault.put(AuraCoreTls.KEY_DEVICE_SPKI, generated.publicKeySpkiBase64)
+        vault.put(AuraCoreTls.KEY_DEVICE_PIN, generated.spkiPin)
+        if (vault.get(AuraCoreTls.KEY_DEVICE_ID).isNullOrBlank()) {
+            vault.put(AuraCoreTls.KEY_DEVICE_ID, "auraamp_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12))
+        }
+        return generated
+    }
+
+    private fun getOrCreateDeviceId(): String {
+        ensureDeviceIdentity()
+        return vault.get(AuraCoreTls.KEY_DEVICE_ID)?.takeIf { it.isNotBlank() }
+            ?: ("auraamp_" + java.util.UUID.randomUUID().toString().replace("-", "").take(12)).also {
+                vault.put(AuraCoreTls.KEY_DEVICE_ID, it)
+            }
+    }
 
     private fun publishCoreProfile() {
         val store = sharedCoreProfiles ?: return
@@ -95,25 +151,38 @@ class DesktopAuraCoreRepository(
         val name = vault.get(AuraCoreTls.KEY_SERVER_NAME).orEmpty()
         val id = vault.get(AuraCoreTls.KEY_SERVER_ID).orEmpty()
         val plain = vault.get(AuraCoreTls.KEY_PLAIN_URL).orEmpty()
-        val connected = url.isNotBlank() && token.isNotBlank()
+        val repair = vault.get(AuraCoreTls.KEY_REPAIR_REQUIRED) == "true"
+        val epoch = vault.get(AuraCoreTls.KEY_CERT_EPOCH)?.toLongOrNull() ?: 0L
+        val notAfter = vault.get(AuraCoreTls.KEY_CERT_NOT_AFTER)?.toLongOrNull() ?: 0L
+        val devicePin = vault.get(AuraCoreTls.KEY_DEVICE_PIN).orEmpty()
+        val connected = !repair && url.startsWith("https://", ignoreCase = true) &&
+            AuraCoreTls.validPin(pin) && token.isNotBlank()
+        val connState = vault.get(AuraCoreTls.KEY_CONN_STATE)
+            ?.takeIf { it.isNotBlank() }
+            ?: if (connected) no.aura.sdk.SdkConnectionState.CONNECTED.name else no.aura.sdk.SdkConnectionState.DISCONNECTED.name
         return AuraCoreConnectionInfo(
             connected = connected,
             serverId = id,
             serverName = name.ifBlank { if (connected) "AuraCore" else "" },
             baseUrl = url,
             plainUrl = plain,
-            tlsPinned = pin.isNotBlank(),
-            guardAvailable = guardEndpoint != null && connected && pin.isNotBlank(),
+            tlsPinned = AuraCoreTls.validPin(pin),
+            guardAvailable = guardEndpoint != null && connected && AuraCoreTls.validPin(pin),
             guardActive = guardWanted() && vault.get(guardVaultKey(id, pin)) != null,
             guardWanted = guardWanted(),
             tailnetStatus = tailnet?.status?.value.orEmpty(),
             tailnetAddress = tailnet?.connectedAddress,
             tailnetConfigured = tailnet?.configured == true,
             tailnetEnabled = tailnet?.enabled != false,
-            statusMessage = if (connected) {
-                if (pin.isNotBlank()) "Tilkoblet (TLS-pinned HTTPS)" else "Tilkoblet AuraCore"
-            } else {
-                "Ikke tilkoblet AuraCore / AuraMusicEngine"
+            connectionState = connState,
+            certEpoch = epoch,
+            certNotAfterUnix = notAfter,
+            rePairRequired = repair,
+            deviceIdentityPin = devicePin,
+            statusMessage = when {
+                repair -> "Krever ny sikker paring"
+                connected -> "Tilkoblet (TLS-pinned HTTPS)"
+                else -> "Ikke tilkoblet AuraCore / AuraMusicEngine"
             },
         )
     }
@@ -189,7 +258,15 @@ class DesktopAuraCoreRepository(
 
             val twin = AuraCoreTls.encryptedTwin(normalizedInput)
             val cleanUrl = twin?.url ?: normalizedInput
-            val devId = "auraamp_" + (System.currentTimeMillis() % 1000000)
+            val requiredPin = twin?.pin ?: vault.get(AuraCoreTls.KEY_TLS_PIN)?.takeIf {
+                AuraCoreTls.sameOrigin(runCatching { URI(vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()) }.getOrNull() ?: URI("http://invalid.invalid"), URI(cleanUrl))
+            }.orEmpty()
+            if (!cleanUrl.startsWith("https://", ignoreCase = true) || !AuraCoreTls.validPin(requiredPin)) {
+                return@withContext Result.failure(Exception("AuraCore krever verifisert TLS-pin (HTTPS) for paring."))
+            }
+
+            val identity = ensureDeviceIdentity()
+            val devId = getOrCreateDeviceId()
             val devName = deviceName.ifBlank { DesktopStorage.deviceName }
             val sdkReq = no.aura.sdk.AuraSdkBridge.buildClaimRequest(
                 baseUrl = cleanUrl,
@@ -197,18 +274,20 @@ class DesktopAuraCoreRepository(
                 deviceId = devId,
                 name = devName,
                 deviceType = "DESKTOP",
-            ).getOrNull()
+                publicKeySpkiBase64 = identity.publicKeySpkiBase64,
+            ).getOrThrow()
 
-            val body = JSONObject(sdkReq?.bodyJson ?: "{}").apply {
+            val body = JSONObject(sdkReq.bodyJson ?: "{}").apply {
                 put("application", "auraamp")
                 put("code", cleanCode)
                 put("device_id", devId)
                 put("name", devName)
                 put("type", "DESKTOP")
+                put("public_key_base64", identity.publicKeySpkiBase64)
             }
 
             fun postClaim(base: String, path: String): Pair<Int, String> {
-                val conn = AuraCoreTls.openProtected(URI("$base$path"), twin?.pin).apply {
+                val conn = AuraCoreTls.openPinned(URI("$base$path"), requiredPin).apply {
                     requestMethod = "POST"
                     connectTimeout = 8_000
                     readTimeout = 8_000
@@ -258,15 +337,18 @@ class DesktopAuraCoreRepository(
             vault.put(AuraCoreTls.KEY_ACCESS_TOKEN, token)
             vault.put(AuraCoreTls.KEY_SERVER_ID, serverId)
             vault.put(AuraCoreTls.KEY_SERVER_NAME, serverName)
+            vault.put(AuraCoreTls.KEY_TLS_PIN, requiredPin)
+            vault.put(AuraCoreTls.KEY_REPAIR_REQUIRED, "false")
+            vault.put(AuraCoreTls.KEY_CONN_STATE, no.aura.sdk.SdkConnectionState.CONNECTED.name)
+            vault.put(AuraCoreTls.KEY_CERT_EPOCH, "0")
             if (twin != null) {
                 vault.put(AuraCoreTls.KEY_PLAIN_URL, normalizedInput)
-                vault.put(AuraCoreTls.KEY_TLS_PIN, twin.pin)
             } else {
                 vault.remove(AuraCoreTls.KEY_PLAIN_URL)
-                vault.remove(AuraCoreTls.KEY_TLS_PIN)
             }
 
             publishCoreProfile()
+            renewDeviceCertificate()
             val info = loadSavedInfo()
             _connectionInfo.value = info
             refreshTailnet()
@@ -1014,10 +1096,145 @@ class DesktopAuraCoreRepository(
         publishCoreProfile()
     }
 
+    /**
+     * Renews this device's X.509 client certificate with P-256 Proof-of-Possession over pinned HTTPS,
+     * validates SPKI match, expiry, and monotonic epoch, and marks revocation on 401/403.
+     */
+    suspend fun renewDeviceCertificate(
+        challengeBytes: ByteArray = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) },
+        nowUnix: Long = System.currentTimeMillis() / 1000L,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        val (baseUrl, token) = activeCredentials()
+            ?: return@withContext Result.failure(IllegalStateException("Not paired"))
+        val pin = vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty()
+        if (!baseUrl.startsWith("https://", ignoreCase = true) || !AuraCoreTls.validPin(pin)) {
+            return@withContext Result.failure(IllegalStateException("Pinned HTTPS pairing required"))
+        }
+        val identity = ensureDeviceIdentity()
+        val reqDesc = no.aura.sdk.AuraSdkBridge.buildCertRenewRequest(
+            baseUrl = baseUrl,
+            token = token,
+            pkcs8Base64 = identity.pkcs8Base64,
+            spkiBase64 = identity.publicKeySpkiBase64,
+            challengeBytes = challengeBytes,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        val conn = AuraCoreTls.openPinned(URI(reqDesc.url), pin).apply {
+            requestMethod = reqDesc.method
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            reqDesc.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            doOutput = true
+            outputStream.use { it.write((reqDesc.bodyJson ?: "{}").toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val bytes = runCatching {
+            (if (code in 200..299) conn.inputStream else conn.errorStream)?.readBytes() ?: ByteArray(0)
+        }.getOrDefault(ByteArray(0))
+        val epochHdr = conn.getHeaderField("X-AuraGuard-Epoch")?.toLongOrNull()
+        val notAfterHdr = conn.getHeaderField("X-AuraGuard-Cert-NotAfter")?.toLongOrNull()
+        conn.disconnect()
+
+        if (code == 401 || code == 403) {
+            markDeviceRevoked("Enhetstilgangen ble tilbakekalt av AuraCore")
+            return@withContext Result.failure(IllegalStateException("Device revoked (HTTP $code)"))
+        }
+        if (code !in 200..299 || bytes.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Certificate renewal failed: HTTP $code"))
+        }
+
+        val lastEpoch = vault.get(AuraCoreTls.KEY_CERT_EPOCH)?.toLongOrNull() ?: 0L
+        val presentedEpoch = epochHdr ?: (lastEpoch + 1L)
+        val validation = AuraCoreTls.validateClientCertificate(
+            certDer = bytes,
+            expectedSpkiBase64 = identity.publicKeySpkiBase64,
+            lastEpoch = lastEpoch,
+            presentedEpoch = presentedEpoch,
+            nowUnix = nowUnix,
+            revoked = false,
+        )
+        if (!validation.valid) {
+            return@withContext Result.failure(
+                SecurityException("Invalid client certificate: ${validation.reason ?: "rejected"}")
+            )
+        }
+        val certB64 = java.util.Base64.getEncoder().encodeToString(bytes)
+        val parsedNotAfter = notAfterHdr ?: runCatching {
+            (java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(bytes.inputStream()) as java.security.cert.X509Certificate).notAfter.time / 1000L
+        }.getOrDefault(0L)
+        vault.put(AuraCoreTls.KEY_CERT_DER_B64, certB64)
+        vault.put(AuraCoreTls.KEY_CERT_EPOCH, validation.nextEpoch.toString())
+        vault.put(AuraCoreTls.KEY_CERT_NOT_AFTER, parsedNotAfter.toString())
+        vault.put(AuraCoreTls.KEY_CONN_STATE, no.aura.sdk.SdkConnectionState.AUTHENTICATED.name)
+        vault.put(AuraCoreTls.KEY_REPAIR_REQUIRED, "false")
+        _connectionInfo.value = loadSavedInfo()
+        Result.success(validation.nextEpoch)
+    }
+
+    /** Verifies active session via `/api/v1/link/me` + local certificate epoch/expiry; handles revocation. */
+    suspend fun verifySessionAndEpoch(nowUnix: Long = System.currentTimeMillis() / 1000L): Result<no.aura.sdk.SdkConnectionState> =
+        withContext(Dispatchers.IO) {
+            val (baseUrl, token) = activeCredentials()
+                ?: return@withContext Result.success(no.aura.sdk.SdkConnectionState.DISCONNECTED)
+            val pin = vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty()
+            if (!baseUrl.startsWith("https://", ignoreCase = true) || !AuraCoreTls.validPin(pin)) {
+                markDeviceRevoked("Ugyldig eller manglende TLS-pin — ny paring kreves")
+                return@withContext Result.failure(SecurityException("Insecure or unpinned session"))
+            }
+            val req = no.aura.sdk.AuraSdkBridge.buildLinkMeRequest(baseUrl, token)
+                .getOrElse { return@withContext Result.failure(it) }
+            val conn = AuraCoreTls.openPinned(URI(req.url), pin).apply {
+                requestMethod = req.method
+                connectTimeout = 6_000
+                readTimeout = 6_000
+                req.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            }
+            val code = conn.responseCode
+            conn.disconnect()
+            if (code == 401 || code == 403) {
+                markDeviceRevoked("Enhetstilgangen ble tilbakekalt av AuraCore")
+                return@withContext Result.success(no.aura.sdk.SdkConnectionState.REVOKED)
+            }
+            if (code !in 200..299) {
+                return@withContext Result.failure(IllegalStateException("Session check HTTP $code"))
+            }
+
+            val certB64 = vault.get(AuraCoreTls.KEY_CERT_DER_B64).orEmpty()
+            val epoch = vault.get(AuraCoreTls.KEY_CERT_EPOCH)?.toLongOrNull() ?: 0L
+            val identity = ensureDeviceIdentity()
+            if (certB64.isBlank()) {
+                renewDeviceCertificate(nowUnix = nowUnix).getOrElse { return@withContext Result.failure(it) }
+            } else {
+                val der = runCatching { java.util.Base64.getDecoder().decode(certB64) }.getOrDefault(ByteArray(0))
+                val check = AuraCoreTls.validateClientCertificate(der, identity.publicKeySpkiBase64, epoch, epoch, nowUnix, false)
+                if (!check.valid) {
+                    renewDeviceCertificate(nowUnix = nowUnix).getOrElse { return@withContext Result.failure(it) }
+                }
+            }
+            vault.put(AuraCoreTls.KEY_CONN_STATE, no.aura.sdk.SdkConnectionState.AUTHENTICATED.name)
+            _connectionInfo.value = loadSavedInfo()
+            Result.success(no.aura.sdk.SdkConnectionState.AUTHENTICATED)
+        }
+
+    fun markDeviceRevoked(reason: String = "Enheten er tilbakekalt. Par på nytt.") {
+        vault.remove(AuraCoreTls.KEY_ACCESS_TOKEN)
+        vault.remove(AuraCoreTls.KEY_CERT_DER_B64)
+        vault.remove(activeGuardVaultKey())
+        vault.put(AuraCoreTls.KEY_REPAIR_REQUIRED, "true")
+        vault.put(AuraCoreTls.KEY_CONN_STATE, no.aura.sdk.SdkConnectionState.REVOKED.name)
+        publishCoreProfile()
+        _connectionInfo.value = loadSavedInfo().copy(statusMessage = reason)
+    }
+
     private fun activeCredentials(): Pair<String, String>? {
+        if (vault.get(AuraCoreTls.KEY_REPAIR_REQUIRED) == "true") return null
         val baseUrl = vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()
         val token = vault.get(AuraCoreTls.KEY_ACCESS_TOKEN).orEmpty()
-        return if (baseUrl.isNotBlank() && token.isNotBlank()) baseUrl to token else null
+        val pin = vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty()
+        return if (baseUrl.startsWith("https://", ignoreCase = true) && AuraCoreTls.validPin(pin) && token.isNotBlank()) {
+            baseUrl to token
+        } else null
     }
 
     private fun httpSend(baseUrl: String, path: String, method: String, token: String, body: JSONObject?): Boolean = runCatching {
@@ -1131,7 +1348,12 @@ class DesktopAuraCoreRepository(
     }
 
     private fun openAuthenticated(uri: URI, token: String): HttpURLConnection {
-        val paired = URI(vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty())
+        val pairedUrl = vault.get(AuraCoreTls.KEY_SERVER_URL).orEmpty()
+        val pin = vault.get(AuraCoreTls.KEY_TLS_PIN).orEmpty()
+        require(pairedUrl.startsWith("https://", ignoreCase = true) && AuraCoreTls.validPin(pin)) {
+            "AuraCore requires verified TLS pinning."
+        }
+        val paired = URI(pairedUrl)
         require(activeGuardRecord() == null) { "This device requires AuraGuard." }
         require(AuraCoreTls.sameOrigin(paired, uri) && vault.get(AuraCoreTls.KEY_ACCESS_TOKEN) == token) {
             "AuraCore pairing changed."
@@ -1140,7 +1362,7 @@ class DesktopAuraCoreRepository(
             val route = tailnet?.api(uri.toURL())
             if (route != null) return (route.openConnection() as HttpURLConnection).apply { instanceFollowRedirects = false }
         }
-        return AuraCoreTls.openProtected(uri, vault.get(AuraCoreTls.KEY_TLS_PIN))
+        return AuraCoreTls.openPinned(uri, pin)
     }
 
     private fun proxyGuardedMedia(base: String, token: String, path: String, key: String): String? {

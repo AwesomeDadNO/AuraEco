@@ -66,6 +66,7 @@ class MainActivity : ComponentActivity() {
                 "AuraSdkBridge runtime check: isNativeLoaded=$nativeLoaded protocolVersion=$protocolVersion",
             )
         }
+        com.aura.amp.data.UserPreferences.migrateAuraCoreTrustState(applicationContext)
         com.aura.amp.data.UserPreferences.publishAuraCoreProfile(this)
         com.aura.amp.repository.MobileAuraGuard.offerSiblingBroker(applicationContext)
         scope.launch {

@@ -155,7 +155,7 @@ object AmcManager {
         servers
     }
 
-    /** Claims a 6-digit pairing code from AuraCore / AMC via POST /api/link/claim. */
+    /** Claims a 6-digit pairing code from AuraCore / AMC via POST /api/v1/link/claim over pinned HTTPS. */
     suspend fun claimCode(
         baseUrl: String,
         code: String,
@@ -163,17 +163,21 @@ object AmcManager {
         deviceId: String? = null,
         qrOffer: CorePairingQr? = null,
         deviceType: no.aura.connect.tailnet.TailnetDeviceType = no.aura.connect.tailnet.TailnetDeviceType.Mobile,
+        publicKeySpkiBase64: String? = null,
     ): Result<AmcPairResult> = withContext(Dispatchers.IO) {
         try {
             val plainUrl = baseUrl.trim().trimEnd('/')
             val cleanCode = code.trim().replace(Regex("[^0-9]"), "")
             if (cleanCode.length != 6) return@withContext Result.failure(Exception("The pairing code must be 6 digits."))
-            // AuraCore with its own HTTPS port: remember its key now and send the code and the token encrypted.
+            // Enforce verified TLS-pinned HTTPS for all pairing & credential exchange (no insecure HTTP fallback).
             val twin = if (qrOffer == null) AuraCoreTls.encryptedTwin(plainUrl) else null
             val cleanUrl = qrOffer?.address ?: twin?.url ?: plainUrl
             val pin = qrOffer?.pin ?: twin?.pin
+            if (!cleanUrl.startsWith("https://", ignoreCase = true) || pin.isNullOrBlank() || !AuraCoreTls.validPin(pin)) {
+                return@withContext Result.failure(Exception("AuraCore pairing requires verified TLS pinning (HTTPS)."))
+            }
             if (qrOffer != null) {
-                val info = AuraCoreTls.openPairing(URL("$cleanUrl/api/v1/link/info"), pin).apply {
+                val info = AuraCoreTls.openPinned(URL("$cleanUrl/api/v1/link/info"), pin).apply {
                     connectTimeout = 8000
                     readTimeout = 8000
                 }
@@ -189,28 +193,52 @@ object AmcManager {
                 }
             }
 
-            val body = JSONObject().apply {
+            val resolvedDeviceId = deviceId?.takeIf { it.isNotBlank() }
+                ?: ("auraamp_mobile_" + (System.currentTimeMillis() % 100000))
+            val resolvedSpki = publicKeySpkiBase64?.takeIf { it.isNotBlank() }
+                ?: no.aura.sdk.AuraSdkBridge.generateDeviceIdentity().getOrNull()?.publicKeySpkiBase64
+            val sdkReq = no.aura.sdk.AuraSdkBridge.buildClaimRequest(
+                baseUrl = cleanUrl,
+                code = cleanCode,
+                deviceId = resolvedDeviceId,
+                name = deviceName,
+                deviceType = deviceType.coreType,
+                publicKeySpkiBase64 = resolvedSpki,
+            ).getOrThrow()
+
+            val body = JSONObject(sdkReq.bodyJson ?: "{}").apply {
                 put("application", "auraamp")
                 put("code", cleanCode)
-                put("device_id", deviceId?.takeIf { it.isNotBlank() } ?: ("auraamp_mobile_" + (System.currentTimeMillis() % 100000)))
+                put("device_id", resolvedDeviceId)
                 put("name", deviceName)
                 put("type", deviceType.coreType)
+                if (!resolvedSpki.isNullOrBlank()) put("public_key_base64", resolvedSpki)
             }
 
-            val conn = AuraCoreTls.openPairing(URL("$cleanUrl/api/link/claim"), pin).apply {
-                requestMethod = "POST"
-                connectTimeout = 8000
-                readTimeout = 8000
-                setRequestProperty("Content-Type", "application/json")
-                setRequestProperty("Accept", "application/json")
-                doOutput = true
-                outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            fun postClaim(path: String): Pair<Int, String> {
+                val conn = AuraCoreTls.openPinned(URL("$cleanUrl$path"), pin).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8000
+                    readTimeout = 8000
+                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    doOutput = true
+                    outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+                }
+                val rc = conn.responseCode
+                val text = try {
+                    (if (rc in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
+                } catch (_: Exception) { "" }
+                conn.disconnect()
+                return rc to text
             }
 
-            val responseCode = conn.responseCode
-            val responseText = try {
-                (if (responseCode in 200..299) conn.inputStream else conn.errorStream)?.bufferedReader()?.use { it.readText() }.orEmpty()
-            } catch (_: Exception) { "" }
+            var (responseCode, responseText) = postClaim("/api/v1/link/claim")
+            if (responseCode == 404) {
+                val fallback = postClaim("/api/link/claim")
+                responseCode = fallback.first
+                responseText = fallback.second
+            }
 
             if (responseCode !in 200..299) {
                 val errObj = try { JSONObject(responseText) } catch (_: Exception) { null }
@@ -239,6 +267,119 @@ object AmcManager {
         } catch (e: Exception) {
             Result.failure(Exception("Could not connect to AuraCore: ${e.message}"))
         }
+    }
+
+    /** Renews the mobile device X.509 certificate with P-256 PoP over pinned HTTPS. */
+    suspend fun renewDeviceCertificate(
+        context: Context,
+        challengeBytes: ByteArray = ByteArray(24).also { java.security.SecureRandom().nextBytes(it) },
+        nowUnix: Long = System.currentTimeMillis() / 1000L,
+    ): Result<Long> = withContext(Dispatchers.IO) {
+        if (!UserPreferences.isAuraCoreConnected(context)) {
+            return@withContext Result.failure(IllegalStateException("AuraCore is not securely paired"))
+        }
+        val baseUrl = UserPreferences.getAuraCoreServerUrl(context)
+        val token = UserPreferences.getAuraCoreAccessToken(context)
+        val pin = UserPreferences.getAuraCorePin(context)
+        val identity = UserPreferences.ensureAuraCoreDeviceIdentity(context)
+        val reqDesc = no.aura.sdk.AuraSdkBridge.buildCertRenewRequest(
+            baseUrl = baseUrl,
+            token = token,
+            pkcs8Base64 = identity.pkcs8Base64,
+            spkiBase64 = identity.publicKeySpkiBase64,
+            challengeBytes = challengeBytes,
+        ).getOrElse { return@withContext Result.failure(it) }
+
+        val conn = AuraCoreTls.openPinned(URL(reqDesc.url), pin).apply {
+            requestMethod = reqDesc.method
+            connectTimeout = 8_000
+            readTimeout = 8_000
+            reqDesc.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+            doOutput = true
+            outputStream.use { it.write((reqDesc.bodyJson ?: "{}").toByteArray(Charsets.UTF_8)) }
+        }
+        val code = conn.responseCode
+        val bytes = runCatching {
+            (if (code in 200..299) conn.inputStream else conn.errorStream)?.readBytes() ?: ByteArray(0)
+        }.getOrDefault(ByteArray(0))
+        val epochHdr = conn.getHeaderField("X-AuraGuard-Epoch")?.toLongOrNull()
+        val notAfterHdr = conn.getHeaderField("X-AuraGuard-Cert-NotAfter")?.toLongOrNull()
+        conn.disconnect()
+
+        if (code == 401 || code == 403) {
+            UserPreferences.markAuraCoreRevoked(context)
+            return@withContext Result.failure(SecurityException("Device revoked by AuraCore (HTTP $code)"))
+        }
+        if (code !in 200..299 || bytes.isEmpty()) {
+            return@withContext Result.failure(IllegalStateException("Certificate renewal failed: HTTP $code"))
+        }
+
+        val lastEpoch = UserPreferences.getAuraCoreCertEpoch(context)
+        val presentedEpoch = epochHdr ?: (lastEpoch + 1L)
+        val validation = AuraCoreTls.validateClientCertificate(
+            certDer = bytes,
+            expectedSpkiBase64 = identity.publicKeySpkiBase64,
+            lastEpoch = lastEpoch,
+            presentedEpoch = presentedEpoch,
+            nowUnix = nowUnix,
+            revoked = false,
+        )
+        if (!validation.valid) {
+            return@withContext Result.failure(
+                SecurityException("Invalid client certificate: ${validation.reason ?: "rejected"}")
+            )
+        }
+        val certB64 = java.util.Base64.getEncoder().encodeToString(bytes)
+        val parsedNotAfter = notAfterHdr ?: runCatching {
+            (java.security.cert.CertificateFactory.getInstance("X.509")
+                .generateCertificate(bytes.inputStream()) as java.security.cert.X509Certificate).notAfter.time / 1000L
+        }.getOrDefault(0L)
+        UserPreferences.saveAuraCoreCertificate(context, certB64, validation.nextEpoch, parsedNotAfter)
+        Result.success(validation.nextEpoch)
+    }
+
+    /** Verifies active session (`/api/v1/link/me`) + cert epoch/expiry; handles revocation. */
+    suspend fun verifySessionAndEpoch(
+        context: Context,
+        nowUnix: Long = System.currentTimeMillis() / 1000L,
+    ): Result<no.aura.sdk.SdkConnectionState> = withContext(Dispatchers.IO) {
+        UserPreferences.migrateAuraCoreTrustState(context)
+        if (!UserPreferences.isAuraCoreConnected(context)) {
+            return@withContext Result.success(
+                if (UserPreferences.isAuraCoreRePairRequired(context)) no.aura.sdk.SdkConnectionState.REVOKED
+                else no.aura.sdk.SdkConnectionState.DISCONNECTED
+            )
+        }
+        val baseUrl = UserPreferences.getAuraCoreServerUrl(context)
+        val token = UserPreferences.getAuraCoreAccessToken(context)
+        val pin = UserPreferences.getAuraCorePin(context)
+        val req = no.aura.sdk.AuraSdkBridge.buildLinkMeRequest(baseUrl, token)
+            .getOrElse { return@withContext Result.failure(it) }
+        val conn = AuraCoreTls.openPinned(URL(req.url), pin).apply {
+            requestMethod = req.method
+            connectTimeout = 6_000
+            readTimeout = 6_000
+            req.headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        }
+        val code = conn.responseCode
+        conn.disconnect()
+        if (code == 401 || code == 403) {
+            UserPreferences.markAuraCoreRevoked(context)
+            return@withContext Result.success(no.aura.sdk.SdkConnectionState.REVOKED)
+        }
+        if (code !in 200..299) {
+            return@withContext Result.failure(IllegalStateException("Session check failed: HTTP $code"))
+        }
+        val certB64 = UserPreferences.getAuraCoreCertDerB64(context)
+        val epoch = UserPreferences.getAuraCoreCertEpoch(context)
+        val identity = UserPreferences.ensureAuraCoreDeviceIdentity(context)
+        val der = if (certB64.isNotBlank()) runCatching { java.util.Base64.getDecoder().decode(certB64) }.getOrDefault(ByteArray(0)) else ByteArray(0)
+        val check = AuraCoreTls.validateClientCertificate(der, identity.publicKeySpkiBase64, epoch, epoch, nowUnix, false)
+        if (!check.valid) {
+            renewDeviceCertificate(context, nowUnix = nowUnix).getOrElse { return@withContext Result.failure(it) }
+        }
+        UserPreferences.setAuraCoreConnectionState(context, no.aura.sdk.SdkConnectionState.AUTHENTICATED.name)
+        Result.success(no.aura.sdk.SdkConnectionState.AUTHENTICATED)
     }
 
     /** Fetches server status (download availability, debrid service, etc.). */
