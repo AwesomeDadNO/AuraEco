@@ -1,8 +1,8 @@
 {
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/build.gradle": {
-    "mtime": 1796624725.5523896,
-    "seen": 1796624954.34676,
-    "ast_hash": "5cc7bd4688053efc14eb2b5549f959c3",
+    "mtime": 1796845830.1964176,
+    "seen": 1796852828.186777,
+    "ast_hash": "4c32b61dcce599f1b5d77bb3cb166601",
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraCastOptionsProvider.java": {
@@ -42,9 +42,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/MainActivity.kt": {
-    "mtime": 1796635249.9898186,
-    "seen": 1796639095.1938071,
-    "ast_hash": "678c84b0553018e1a9b882d029483503",
+    "mtime": 1796890582.9964187,
+    "seen": 1796895916.634721,
+    "ast_hash": "dcd5c682b69dbdd0180168bbb3114efa",
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/AndroidAutoSourceLoader.kt": {
@@ -108,9 +108,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/UserPreferences.kt": {
-    "mtime": 1796630256.1391044,
-    "seen": 1796639095.19382,
-    "ast_hash": "c9c20911345ccb8c6be012414f75f805",
+    "mtime": 1796889931.5266528,
+    "seen": 1796895916.634733,
+    "ast_hash": "20942761c326661cdf20f495fa6eb0b3",
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/player/AudioPlayerManager.kt": {
@@ -120,9 +120,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/AmcManager.kt": {
-    "mtime": 1796630187.2063804,
-    "seen": 1796639095.193831,
-    "ast_hash": "902abccb80cabaf22849b2f10e26e25f",
+    "mtime": 1796890067.2659435,
+    "seen": 1796895916.634742,
+    "ast_hash": "16dcc711cd1ff0e411a4f7703fd34742",
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/ArtistExtrasApi.kt": {
@@ -324,9 +324,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/SettingsScreen.kt": {
-    "mtime": 1796635159.8702075,
-    "seen": 1796639095.193887,
-    "ast_hash": "1391e4fde40a994291d7af7bd4ac7711",
+    "mtime": 1796890582.9986053,
+    "seen": 1796895916.634791,
+    "ast_hash": "776f54ba85e07719807beb1741a4fa2b",
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/screens/WelcomeScreen.kt": {
@@ -1914,9 +1914,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/AuraSyncManager.kt": {
-    "mtime": 1796481843.2583606,
-    "seen": 1796585064.7059462,
-    "ast_hash": "6d4ac4aff129be14c8d20585f8169037",
+    "mtime": 1796830620.6282897,
+    "seen": 1796831693.441083,
+    "ast_hash": "12e56268533ab70b3678aa300d1d3e75",
     "semantic_hash": ""
   },
   "AuraBox/android-tablet/src/main/kotlin/no/aura/box/tablet/TabletTrailer.kt": {
@@ -2796,9 +2796,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/repository/AuraCoreTls.kt": {
-    "mtime": 1796624904.9920058,
-    "seen": 1796624954.34691,
-    "ast_hash": "98b475f4b087334ec5db82e8a1b2e358",
+    "mtime": 1796856806.2955291,
+    "seen": 1796895916.6347451,
+    "ast_hash": "7e2d60a8dec357cfb88947c7846312fd",
     "semantic_hash": ""
   },
   "AuraBox/shared/src/androidMain/kotlin/no/aura/compat/AuraTrust.android.kt": {
@@ -3024,9 +3024,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/androidTv/build.gradle.kts": {
-    "mtime": 1796481225.8469255,
-    "seen": 1796585064.7058308,
-    "ast_hash": "17a879315bfad2d9e02eb009e8ae0991",
+    "mtime": 1796839891.9611542,
+    "seen": 1796844130.983972,
+    "ast_hash": "e16703e64d9cbb3fc68b5cb268bef6da",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/androidTv/src/main/kotlin/no/aura/amp/tv/AndroidTvAudioEngine.kt": {
@@ -3048,9 +3048,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/desktop/build.gradle.kts": {
-    "mtime": 1796627976.4608037,
-    "seen": 1796628183.251442,
-    "ast_hash": "63a0b81116f34ceea56344ad9c7c0882",
+    "mtime": 1796830944.8146064,
+    "seen": 1796831693.4409778,
+    "ast_hash": "7efb5d8a9fcbfe48716fc44bbfe5f96f",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/desktop/src/main/kotlin/no/aura/amp/desktop/DesktopLiveWallpaper.kt": {
@@ -3066,9 +3066,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/desktop/src/main/kotlin/no/aura/amp/desktop/Main.kt": {
-    "mtime": 1796635239.6353357,
-    "seen": 1796639095.192757,
-    "ast_hash": "42eff26e195a926877b83e6b550d27f7",
+    "mtime": 1796846489.1360881,
+    "seen": 1796852828.1867049,
+    "ast_hash": "9d91158420794761682253f05176c08b",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/desktop/src/main/kotlin/no/aura/amp/desktop/VlcAudioEngine.kt": {
@@ -3114,9 +3114,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/build.gradle.kts": {
-    "mtime": 1796389595.8776472,
-    "seen": 1796395510.024917,
-    "ast_hash": "61ff9654ca866a33d384acf2ea0d0e88",
+    "mtime": 1796839891.9603965,
+    "seen": 1796844130.983995,
+    "ast_hash": "da30c3465d42fe3227ad43ed8452c4e0",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/androidMain/kotlin/no/aura/amp/desktop/ui/components/AuraArtworkImage.android.kt": {
@@ -3144,9 +3144,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/commonMain/kotlin/no/aura/amp/desktop/core/AuraCoreService.kt": {
-    "mtime": 1796627944.2437792,
-    "seen": 1796628183.25149,
-    "ast_hash": "94aa98d1ae4bfed8765ce68655d49ce5",
+    "mtime": 1796856152.3544135,
+    "seen": 1796895916.634648,
+    "ast_hash": "600912c6bf3043a2364555429954176d",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/commonMain/kotlin/no/aura/amp/desktop/core/AuraPlayService.kt": {
@@ -3396,9 +3396,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/AuraCoreTls.kt": {
-    "mtime": 1796475720.0177612,
-    "seen": 1796585064.705899,
-    "ast_hash": "d958aa487fadb5ea29a0558225a74ed8",
+    "mtime": 1796891346.6113203,
+    "seen": 1796895916.63469,
+    "ast_hash": "9d9f6ba3e57b01b1f4e595eb893a4c4f",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/AuraPlayMediaServer.kt": {
@@ -3414,9 +3414,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/DesktopAuraCoreRepository.kt": {
-    "mtime": 1796635230.2737548,
-    "seen": 1796639095.193129,
-    "ast_hash": "220968d0192cf4e4c3f578455bf44b07",
+    "mtime": 1796857415.4734752,
+    "seen": 1796895916.6346939,
+    "ast_hash": "e4839df80f8e0660f7ecf308ff07b33c",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/DesktopAuraPlayGateway.kt": {
@@ -3462,9 +3462,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/DesktopStorage.kt": {
-    "mtime": 1796389595.9392161,
-    "seen": 1796395510.0249758,
-    "ast_hash": "f1ea9ef1954530991c9d06d3b6684109",
+    "mtime": 1796890769.8925421,
+    "seen": 1796895916.634702,
+    "ast_hash": "76c6383116d61eaef70309ad20619bb2",
     "semantic_hash": ""
   },
   "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/DesktopTopWidgetStore.kt": {
@@ -4278,9 +4278,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/ui/components/MobileOnboardingOverlay.kt": {
-    "mtime": 1796397921.4143424,
-    "seen": 1796585064.705965,
-    "ast_hash": "7126f73dd287691b029bdf47f14a8a3b",
+    "mtime": 1796890582.9975157,
+    "seen": 1796895916.63477,
+    "ast_hash": "4667d58cc6dc98be422d3d44e561414f",
     "semantic_hash": ""
   },
   "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/test/java/com/aura/amp/repository/AuraCoreTlsTest.kt": {
@@ -4746,20 +4746,20 @@
     "semantic_hash": ""
   },
   ".projectmem/issues/legacy_2054-legacy-issue-aurabox-smart-home-as-the-official.md": {
-    "mtime": 1796628155.972328,
-    "seen": 1796628183.252824,
+    "mtime": 1796895907.6972234,
+    "seen": 1796895916.635253,
     "ast_hash": "479e5e02ca5ce3042c6b9994f6422186",
     "semantic_hash": ""
   },
   ".projectmem/issues/legacy_649c-legacy-issue-auraconnect-tv-remote-photo-backup.md": {
-    "mtime": 1796628155.9722104,
-    "seen": 1796628183.252825,
+    "mtime": 1796895907.6971214,
+    "seen": 1796895916.635254,
     "ast_hash": "0d251d627dcfe2b33fdd03cea31954d3",
     "semantic_hash": ""
   },
   ".projectmem/issues/legacy_ba09-legacy-issue-aurasecurity-step-1-close-the-admin.md": {
-    "mtime": 1796628155.9720843,
-    "seen": 1796628183.252825,
+    "mtime": 1796895907.6968982,
+    "seen": 1796895916.635255,
     "ast_hash": "ad8a6137c89814340a41bf3993d4e3d7",
     "semantic_hash": ""
   },
@@ -4770,15 +4770,15 @@
     "semantic_hash": ""
   },
   ".projectmem/summary.md": {
-    "mtime": 1796628155.9718294,
-    "seen": 1796628183.252828,
-    "ast_hash": "bfe795f886040ae384edb120872fc6b9",
+    "mtime": 1796895907.696649,
+    "seen": 1796895916.635256,
+    "ast_hash": "9668de7a012e86afd31480404be4d74b",
     "semantic_hash": ""
   },
   "AGENTS.md": {
-    "mtime": 1796407891.2358503,
-    "seen": 1796585064.7065442,
-    "ast_hash": "593629d2a8a2c509493f5c98f6dd5dbb",
+    "mtime": 1796839619.9170964,
+    "seen": 1796844130.984619,
+    "ast_hash": "341f082ba70454a1ac5d45636221b724",
     "semantic_hash": ""
   },
   "AuraGuard/README.md": {
@@ -4800,9 +4800,9 @@
     "semantic_hash": ""
   },
   "AuraReleases/README.md": {
-    "mtime": 1796640796.6339273,
-    "seen": 1796642965.207787,
-    "ast_hash": "50009c07a34be5db072588bbb62ba09b",
+    "mtime": 1796847772.6051028,
+    "seen": 1796852828.187308,
+    "ast_hash": "d6802281999c98b1af772242fc15b70f",
     "semantic_hash": ""
   },
   "AuraWeb/index.html": {
@@ -5100,9 +5100,9 @@
     "semantic_hash": ""
   },
   "AuraAmp/gradle/tailscale.gradle": {
-    "mtime": 1796624725.463009,
-    "seen": 1796624954.347075,
-    "ast_hash": "f69bc80b49766e8834fd173d05ae8648",
+    "mtime": 1796830593.1169853,
+    "seen": 1796831693.441134,
+    "ast_hash": "395f139b5d65954ec5920ad3406716aa",
     "semantic_hash": ""
   },
   "AuraConnect/src/androidMain/kotlin/no/aura/connect/pairing/AndroidCoreProfiles.kt": {
@@ -5226,15 +5226,15 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-connect/Cargo.toml": {
-    "mtime": 1796756989.7489147,
-    "seen": 1796770221.586872,
-    "ast_hash": "1e26ce4fcc8c9b83201aa2ec5d9fca28",
+    "mtime": 1796823187.3387234,
+    "seen": 1796824054.5428338,
+    "ast_hash": "2e3340e764913ecd656498db3b4053e9",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-connect/src/discovery.rs": {
-    "mtime": 1796768518.462993,
-    "seen": 1796770221.586873,
-    "ast_hash": "bfda5162e9e3b69f7d0935b1ba3ad013",
+    "mtime": 1796823893.1222563,
+    "seen": 1796824054.542835,
+    "ast_hash": "738a98e3b1ac1f07efd8bb74276b6293",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-connect/src/events.rs": {
@@ -5268,9 +5268,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-core/src/main.rs": {
-    "mtime": 1796770951.348772,
-    "seen": 1796772979.26979,
-    "ast_hash": "26a813e3bc26c6a7afdded04fdb0aba4",
+    "mtime": 1796823549.4264052,
+    "seen": 1796824054.5428412,
+    "ast_hash": "48190f1a1051b08777979e5f24a34829",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/Cargo.toml": {
@@ -5280,21 +5280,21 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/src/lib.rs": {
-    "mtime": 1796771061.1444256,
-    "seen": 1796772979.269794,
-    "ast_hash": "e0e8089613189bd6658ad36056103eaa",
+    "mtime": 1796820365.284312,
+    "seen": 1796820654.6962051,
+    "ast_hash": "9a614138e66576c1ffafb3818df5172b",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/src/migrations.rs": {
-    "mtime": 1796770240.0285192,
-    "seen": 1796772979.2697952,
-    "ast_hash": "db5e092d5d1a2238fd23fef65faf0cad",
+    "mtime": 1796809601.8616304,
+    "seen": 1796809961.5372171,
+    "ast_hash": "30f0e1bcd5864474ca0d55e0adce1ff1",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/src/models.rs": {
-    "mtime": 1796770272.3346183,
-    "seen": 1796772979.2697961,
-    "ast_hash": "d8dad3806f10eacc603d2c3c9c3db26e",
+    "mtime": 1796809113.6452844,
+    "seen": 1796809961.537218,
+    "ast_hash": "dbdadc03f99f870872dd93c8c9d9149e",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-guard/Cargo.toml": {
@@ -5304,9 +5304,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-guard/src/lib.rs": {
-    "mtime": 1796771050.7052717,
-    "seen": 1796772979.2698,
-    "ast_hash": "410a1932ce1fa8059e8aa90eeab6a130",
+    "mtime": 1796820365.3061178,
+    "seen": 1796820654.69621,
+    "ast_hash": "cd86983904061189054e68c1f698e968",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-media/Cargo.toml": {
@@ -5316,9 +5316,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-media/src/lib.rs": {
-    "mtime": 1796768613.3800075,
-    "seen": 1796770221.5868852,
-    "ast_hash": "5ee988da61ae9a680838333e60700d0f",
+    "mtime": 1796820365.3403134,
+    "seen": 1796820654.696222,
+    "ast_hash": "5f148ea474d730e62125fab9e3dcf083",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sync/Cargo.toml": {
@@ -5352,9 +5352,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/connect.rs": {
-    "mtime": 1796771050.758047,
-    "seen": 1796772979.26983,
-    "ast_hash": "b28febb7db4ef108a54816b378ef3cbb",
+    "mtime": 1796823430.0101302,
+    "seen": 1796824054.542884,
+    "ast_hash": "7773188160101d47ec0acebafdda333c",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/errors.rs": {
@@ -5364,33 +5364,33 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/filesystem.rs": {
-    "mtime": 1796768647.4848495,
-    "seen": 1796770221.58689,
-    "ast_hash": "6b948cbaa34c003dbb57f1c2b6d77816",
+    "mtime": 1796823187.8891006,
+    "seen": 1796824054.5428858,
+    "ast_hash": "e4701a0128296226b7dae1e0cb1ca5c3",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/guard.rs": {
-    "mtime": 1796757697.7265353,
-    "seen": 1796770221.586891,
-    "ast_hash": "21ede0623cd972dd543a9584f4bc42dc",
+    "mtime": 1796819592.606559,
+    "seen": 1796820654.696244,
+    "ast_hash": "2342619a5087e8f7a8174aae879db760",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/health.rs": {
-    "mtime": 1796770950.770385,
-    "seen": 1796772979.269834,
-    "ast_hash": "a0bbeb53cff060428eee43e7600cad9f",
+    "mtime": 1796823602.3789124,
+    "seen": 1796824054.542887,
+    "ast_hash": "a9d2f0309dede3ed934c8d21de438637",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/lib.rs": {
-    "mtime": 1796771050.767052,
-    "seen": 1796772979.269836,
-    "ast_hash": "0fcc507f405963be5164c842428fef4b",
+    "mtime": 1796823428.8333478,
+    "seen": 1796824054.5428889,
+    "ast_hash": "5bd239a399c97f0297ba0f8026e8a7fe",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/media.rs": {
-    "mtime": 1796768518.5355039,
-    "seen": 1796770221.586893,
-    "ast_hash": "65b28a7087684bf734c584c8aad8d1f2",
+    "mtime": 1796820952.579191,
+    "seen": 1796821362.7850492,
+    "ast_hash": "3d2c39a21dc69997b4cb626a0899322b",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/remote.rs": {
@@ -5400,15 +5400,15 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/settings.rs": {
-    "mtime": 1796768518.5380373,
-    "seen": 1796770221.586895,
-    "ast_hash": "6f8dd4a5e9f97e0c779e2544f9986382",
+    "mtime": 1796823893.6769276,
+    "seen": 1796824054.542891,
+    "ast_hash": "ff308a7f2a9057724b27b7c2bef04d7b",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/setup.rs": {
-    "mtime": 1796771050.772757,
-    "seen": 1796772979.269839,
-    "ast_hash": "00ae3927636c2a823bf3ff8345a7cb8a",
+    "mtime": 1796823603.0200593,
+    "seen": 1796824054.542892,
+    "ast_hash": "ed19848f749219cfad9d2a305bbdec2a",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/static_assets.rs": {
@@ -5436,9 +5436,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/static/index.html": {
-    "mtime": 1796771031.9899695,
-    "seen": 1796772979.2698822,
-    "ast_hash": "1c8023bfc852175ec9b5264bb30a0eca",
+    "mtime": 1796823484.7313602,
+    "seen": 1796824054.542944,
+    "ast_hash": "93e669c0040731e0caa965a85643a949",
     "semantic_hash": ""
   },
   "AuraServer/docs/AGENT_COORDINATION.md": {
@@ -5454,9 +5454,9 @@
     "semantic_hash": ""
   },
   "AuraServer/docs/PROTOCOL_CONTRACTS.md": {
-    "mtime": 1796772813.4530716,
-    "seen": 1796772979.2698932,
-    "ast_hash": "eb34949834a43f81b0071e625ed2e8fe",
+    "mtime": 1796809580.2276146,
+    "seen": 1796809961.537319,
+    "ast_hash": "dbb6679f0e53007eb9e62c466c5b8d6d",
     "semantic_hash": ""
   },
   "docs/phase0-reference-extraction.md": {
@@ -5466,15 +5466,15 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/src/jarvis_store.rs": {
-    "mtime": 1796770507.2993102,
-    "seen": 1796772979.269792,
-    "ast_hash": "2ea2d0afd58c0425b0182e6302d9dd33",
+    "mtime": 1796809138.6687248,
+    "seen": 1796809961.537215,
+    "ast_hash": "8e3cd8df5353ed7f164e6c2b9c9bd108",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/src/smarthub_store.rs": {
-    "mtime": 1796770315.4166698,
-    "seen": 1796772979.269797,
-    "ast_hash": "1ab345e08c91c0a53e75dfd624d257d8",
+    "mtime": 1796809601.866037,
+    "seen": 1796809961.537219,
+    "ast_hash": "3af3acaefff3afa2d98249c00894472b",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-db/src/updates_store.rs": {
@@ -5490,9 +5490,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/assistant.rs": {
-    "mtime": 1796771050.7091794,
-    "seen": 1796772979.269801,
-    "ast_hash": "cf4f7f3d7fa584d80287ff99bf791218",
+    "mtime": 1796809601.886635,
+    "seen": 1796809961.5372229,
+    "ast_hash": "0a44de4bc8383ec3dd8f78268d572f42",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/baseline.rs": {
@@ -5502,9 +5502,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/catalog.rs": {
-    "mtime": 1796771050.7123232,
-    "seen": 1796772979.269803,
-    "ast_hash": "49c2534a74a12b993b1aba836875569d",
+    "mtime": 1796819417.6548145,
+    "seen": 1796820654.696214,
+    "ast_hash": "10e7f170e3facad28fb2b39032ae0a3c",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/knowledge.rs": {
@@ -5514,15 +5514,15 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/lib.rs": {
-    "mtime": 1796771050.7160668,
-    "seen": 1796772979.269804,
-    "ast_hash": "64fb5d5a1b41c25ada965e2b4b07255e",
+    "mtime": 1796820365.3252356,
+    "seen": 1796820654.696217,
+    "ast_hash": "101a262a9069e3401efb3d673d5dfc82",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/models.rs": {
-    "mtime": 1796771050.7164686,
-    "seen": 1796772979.269805,
-    "ast_hash": "30c2862d001c5f8d8be524712312a88a",
+    "mtime": 1796819417.6553662,
+    "seen": 1796820654.696218,
+    "ast_hash": "4dfa3e1bf46749ed8f504a663b014f15",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/remediation.rs": {
@@ -5532,9 +5532,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/runtime.rs": {
-    "mtime": 1796771664.102867,
-    "seen": 1796772979.269807,
-    "ast_hash": "3aaf971a556a8c30968bcd0c440425f3",
+    "mtime": 1796809601.900526,
+    "seen": 1796809961.53723,
+    "ast_hash": "398c656a5a3efcada228ce74b363c8c2",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-jarvis/src/security_ai.rs": {
@@ -5556,9 +5556,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/bindings/aura_sdk.h": {
-    "mtime": 1796770785.3719416,
-    "seen": 1796772979.2698119,
-    "ast_hash": "17dd7c18e12ae7c28b9cb439845ed97a",
+    "mtime": 1796853740.191575,
+    "seen": 1796895916.635202,
+    "ast_hash": "6de5c3b8eda0bcf783bb13564cd2373d",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/bindings/kotlin/AuraSdkBridge.kt": {
@@ -5580,9 +5580,9 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/src/client.rs": {
-    "mtime": 1796771050.730023,
-    "seen": 1796772979.269815,
-    "ast_hash": "2bc459f34a27c8452f9a8d059413ae82",
+    "mtime": 1796853581.3379347,
+    "seen": 1796895916.635206,
+    "ast_hash": "3c3ac2774264dd89b40c2a35363caabf",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/src/crypto.rs": {
@@ -5592,21 +5592,21 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/src/ffi.rs": {
-    "mtime": 1796770775.7669086,
-    "seen": 1796772979.269817,
-    "ast_hash": "1a538b3c8bed0c62d3d6cd96b8cee4bc",
+    "mtime": 1796853934.749074,
+    "seen": 1796895916.635208,
+    "ast_hash": "c282c3620dc120c769f20ce9132e66d7",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/src/lib.rs": {
-    "mtime": 1796771050.7321236,
-    "seen": 1796772979.269818,
-    "ast_hash": "743e78cf9bb450e4396e26e068059977",
+    "mtime": 1796854379.3759968,
+    "seen": 1796895916.635208,
+    "ast_hash": "329aa2e46f755af7f19b8f303af4326c",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/src/protocol.rs": {
-    "mtime": 1796770755.2561548,
-    "seen": 1796772979.2698188,
-    "ast_hash": "c0812655ea35e90bd8288095b04b930b",
+    "mtime": 1796853934.750698,
+    "seen": 1796895916.6352088,
+    "ast_hash": "b085b5f2c6d189dbd5679cf4602a493d",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-sdk/src/session.rs": {
@@ -5628,15 +5628,15 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-smarthub/src/lib.rs": {
-    "mtime": 1796771050.7388008,
-    "seen": 1796772979.269822,
-    "ast_hash": "585fcc31f62218133b865c25df41d53a",
+    "mtime": 1796810331.513577,
+    "seen": 1796811658.6716118,
+    "ast_hash": "e93488ecdfb81e0fdd2b054ae44783a4",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-smarthub/src/models.rs": {
-    "mtime": 1796770600.944757,
-    "seen": 1796772979.269823,
-    "ast_hash": "88904ddbc1c1a3ff800bd4d2c3872a1a",
+    "mtime": 1796809401.6598182,
+    "seen": 1796809961.537248,
+    "ast_hash": "5f09a2de2df9ddf4435ba246aae9f4f2",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-smarthub/src/normalizer.rs": {
@@ -5646,21 +5646,21 @@
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-smarthub/src/security.rs": {
-    "mtime": 1796771050.740404,
-    "seen": 1796772979.269824,
-    "ast_hash": "47e2bb399adbeefc14cefbb961028173",
+    "mtime": 1796809402.3458433,
+    "seen": 1796809961.537249,
+    "ast_hash": "281f22e7983471555a08dc43d6e94e69",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/jarvis.rs": {
-    "mtime": 1796771050.7620766,
-    "seen": 1796772979.269835,
-    "ast_hash": "ff8c362ac5ef0854d3b319d836ea4144",
+    "mtime": 1796820365.3871105,
+    "seen": 1796820654.696245,
+    "ast_hash": "7141946d0b93ce0d671f51e7d3e83ba8",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/smarthub.rs": {
-    "mtime": 1796770926.717075,
-    "seen": 1796772979.2698398,
-    "ast_hash": "4fa064b372029513e3170cdf19d53e64",
+    "mtime": 1796809766.9933815,
+    "seen": 1796809961.5372632,
+    "ast_hash": "240760222b721a812464ce36d47df6cd",
     "semantic_hash": ""
   },
   "AuraServer/crates/aura-web/src/updates.rs": {
@@ -5676,9 +5676,9 @@
     "semantic_hash": ""
   },
   "AuraServer/packaging/scripts/package-release.sh": {
-    "mtime": 1796770883.3720753,
-    "seen": 1796772979.2698472,
-    "ast_hash": "8ddb66382afc950719414029470ceb02",
+    "mtime": 1796825646.2652524,
+    "seen": 1796825855.013665,
+    "ast_hash": "08cf39b67e785dc01f04e66dea997777",
     "semantic_hash": ""
   },
   "AuraServer/packaging/windows/install-auraserver-service.ps1": {
@@ -5694,9 +5694,9 @@
     "semantic_hash": ""
   },
   "AuraServer/docs/AURAAMP_NEXT_STEPS.md": {
-    "mtime": 1796772849.9196825,
-    "seen": 1796772979.2698839,
-    "ast_hash": "4bdf81a2b313d5a8551b7ed88b030776",
+    "mtime": 1796809579.5225968,
+    "seen": 1796809961.53731,
+    "ast_hash": "cf2b386faa8d8da3c43722009c10efa8",
     "semantic_hash": ""
   },
   "AuraServer/docs/AURA_SDK.md": {
@@ -5742,21 +5742,21 @@
     "semantic_hash": ""
   },
   "AuraServer/docs/MATTER_SUPPORT.md": {
-    "mtime": 1796772834.8320222,
-    "seen": 1796772979.269891,
-    "ast_hash": "4abf6a50fca2c810eea1f7d3e1165d15",
+    "mtime": 1796809578.7228196,
+    "seen": 1796809961.537317,
+    "ast_hash": "453fb809605cecd7624f196d8bfd4ab5",
     "semantic_hash": ""
   },
   "AuraServer/docs/OPERATIONS.md": {
-    "mtime": 1796772851.728311,
-    "seen": 1796772979.269892,
-    "ast_hash": "a9886cf9b69ccb98c1dae7d3bd9073c1",
+    "mtime": 1796810291.4034493,
+    "seen": 1796811658.671696,
+    "ast_hash": "033959f08730c33c69a27bebe0e015a9",
     "semantic_hash": ""
   },
   "AuraServer/docs/RC2_VERIFICATION_REPORT.md": {
-    "mtime": 1796772852.3061333,
-    "seen": 1796772979.269894,
-    "ast_hash": "bfe7e4e745745d47f16d272a67822819",
+    "mtime": 1796825826.6984472,
+    "seen": 1796825855.013709,
+    "ast_hash": "b7fcef0fe9bdd8b5b3f1b8244f8787ad",
     "semantic_hash": ""
   },
   "AuraServer/docs/SECURITY.md": {
@@ -5775,6 +5775,210 @@
     "mtime": 1796772850.503613,
     "seen": 1796772979.269896,
     "ast_hash": "1f96d2475c127f37e1992843daf32348",
+    "semantic_hash": ""
+  },
+  "AuraServer/crates/aura-jarvis/src/installer.rs": {
+    "mtime": 1796819417.6528978,
+    "seen": 1796820654.6962152,
+    "ast_hash": "dc34fa86abbc43f3528a0a33822dcc3b",
+    "semantic_hash": ""
+  },
+  "AuraServer/crates/aura-sdk/tests/auraamp_golden_fixtures.rs": {
+    "mtime": 1796809577.596829,
+    "seen": 1796809961.537243,
+    "ast_hash": "82d1c0b9c1ccc637cb0c37f1e103cd70",
+    "semantic_hash": ""
+  },
+  "AuraServer/crates/aura-smarthub/src/matter_controller.rs": {
+    "mtime": 1796809611.2205026,
+    "seen": 1796809961.537247,
+    "ast_hash": "481d31379f31c87b5bd90f6b99298c7e",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/01_link_info_response.json": {
+    "mtime": 1796809560.1890714,
+    "seen": 1796809961.537268,
+    "ast_hash": "8aaba184dfb924efc348fe40ad2b0904",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/02_link_claim_request_response.json": {
+    "mtime": 1796809560.9421566,
+    "seen": 1796809961.5372689,
+    "ast_hash": "d88ca37c268b75623d3d3fc289006954",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/03_auraguard_cert_renew.json": {
+    "mtime": 1796809561.6821015,
+    "seen": 1796809961.53727,
+    "ast_hash": "2362554be3ef6b6720d043342d12fb4c",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/04_auraconnect_hello_and_sse.json": {
+    "mtime": 1796809562.386981,
+    "seen": 1796809961.53727,
+    "ast_hash": "ba45281446b7ed4a5533b1fed188f1ce",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/05_remote_playback_and_queue.json": {
+    "mtime": 1796809563.052123,
+    "seen": 1796809961.537271,
+    "ast_hash": "96be1a206dee2bcf8c6ab8b3ffcddfaf",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/06_aurasync_snapshot_and_delta.json": {
+    "mtime": 1796809563.7875884,
+    "seen": 1796809961.537272,
+    "ast_hash": "585e41814718d8bef5b520827043658a",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/07_music_search_and_range_stream.json": {
+    "mtime": 1796809564.4676158,
+    "seen": 1796809961.5372732,
+    "ast_hash": "2837dd9f436019565f1efd28ae0a60b2",
+    "semantic_hash": ""
+  },
+  "AuraServer/docs/fixtures/auraamp_v1/08_smarthub_and_jarvis_v1.json": {
+    "mtime": 1796809565.130167,
+    "seen": 1796809961.5372732,
+    "ast_hash": "fb0eb0f2874874ea8d609fe0bf4aae7c",
+    "semantic_hash": ""
+  },
+  "AuraServer/matter/aura-matter-controller.mjs": {
+    "mtime": 1796809890.8010213,
+    "seen": 1796809961.5372741,
+    "ast_hash": "1e050b6b2deb13f25f96624314269da5",
+    "semantic_hash": ""
+  },
+  "AuraServer/matter/package.json": {
+    "mtime": 1796809358.8839934,
+    "seen": 1796809961.5372741,
+    "ast_hash": "04c14f401c89d0e23df0b1f11ab19c9f",
+    "semantic_hash": ""
+  },
+  "AuraServer/matter/test/virtual-matter-device.mjs": {
+    "mtime": 1796809360.552262,
+    "seen": 1796809961.5372748,
+    "ast_hash": "b5ea0e11653d3d14aacdce089b0efb4e",
+    "semantic_hash": ""
+  },
+  ".github/workflows/changelog-and-ci.yml": {
+    "mtime": 1796810306.1036043,
+    "seen": 1796811658.6709561,
+    "ast_hash": "6c5e1b76d87a6943dd2e174161f0524b",
+    "semantic_hash": ""
+  },
+  "scripts/verify-changelog.sh": {
+    "mtime": 1796810304.6731846,
+    "seen": 1796811658.67165,
+    "ast_hash": "919332bfca43d8e75e521c7050a726a5",
+    "semantic_hash": ""
+  },
+  "AuraServer/CHANGELOG.md": {
+    "mtime": 1796825767.8921852,
+    "seen": 1796825855.013697,
+    "ast_hash": "c7c6db5e45237fc0a605512c0b9f07b4",
+    "semantic_hash": ""
+  },
+  "CHANGELOG.md": {
+    "mtime": 1796892340.0745847,
+    "seen": 1796895916.6353421,
+    "ast_hash": "5e6abd19770e2e5546038126a4b5daed",
+    "semantic_hash": ""
+  },
+  "ROADMAP.md": {
+    "mtime": 1796810288.744339,
+    "seen": 1796811658.671707,
+    "ast_hash": "ae93065ff120b9adee5254054bfbc919",
+    "semantic_hash": ""
+  },
+  "STATUS.md": {
+    "mtime": 1796892691.137279,
+    "seen": 1796895916.635346,
+    "ast_hash": "08b52165e5ee13d6937e009cbf778f2f",
+    "semantic_hash": ""
+  },
+  "DESIGN_SYSTEM.md": {
+    "mtime": 1796820060.6914928,
+    "seen": 1796820654.696312,
+    "ast_hash": "ea81a7876a0df54493e0f169798b9d89",
+    "semantic_hash": ""
+  },
+  "AuraServer/tsnet-helper/go.mod": {
+    "mtime": 1796823089.9621122,
+    "seen": 1796824054.542911,
+    "ast_hash": "0f539dce2efc4273348db894d987465d",
+    "semantic_hash": ""
+  },
+  "AuraServer/tsnet-helper/main.go": {
+    "mtime": 1796823892.5434024,
+    "seen": 1796824054.542912,
+    "ast_hash": "7c56b27810513fefa7c40868ee0bef5e",
+    "semantic_hash": ""
+  },
+  "AuraAmp/AuraAmp Desktop/desktop/src/test/kotlin/no/aura/amp/desktop/AuraSdkIntegrationTest.kt": {
+    "mtime": 1796830676.3379922,
+    "seen": 1796831693.4409862,
+    "ast_hash": "73b7fc385a82fec28936b8b5bc30cf07",
+    "semantic_hash": ""
+  },
+  "AuraAmp/AuraAmp Desktop/shared/src/desktopMain/kotlin/no/aura/amp/desktop/core/DesktopSiblingAdapters.kt": {
+    "mtime": 1796830388.235013,
+    "seen": 1796831693.4410298,
+    "ast_hash": "eb8f4036ee16ae0ad8a319f06f9e85bc",
+    "semantic_hash": ""
+  },
+  "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/amp/desktop/core/CoreSiblingProviders.kt": {
+    "mtime": 1796830388.234539,
+    "seen": 1796831693.441036,
+    "ast_hash": "8c5c37c05402b9bba81110144eaf9e24",
+    "semantic_hash": ""
+  },
+  "AuraAmp/AuraAmp Desktop/shared/src/jvmMain/kotlin/no/aura/sdk/AuraSdkBridge.kt": {
+    "mtime": 1796854784.2188494,
+    "seen": 1796895916.634706,
+    "ast_hash": "345619938b8918ff58766d81eb35e02c",
+    "semantic_hash": ""
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/no/aura/sdk/AuraSdkBridge.kt": {
+    "mtime": 1796854784.2194347,
+    "seen": 1796895916.6347961,
+    "ast_hash": "0ee8e909d318ba3343356539b85dfa0b",
+    "semantic_hash": ""
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/test/java/com/aura/amp/repository/AuraSdkIntegrationTest.kt": {
+    "mtime": 1796830676.3385007,
+    "seen": 1796831693.44113,
+    "ast_hash": "43053d90da7e0672974867e3f3f1f404",
+    "semantic_hash": ""
+  },
+  "AuraAmp/gradle/aura-sdk-android.gradle.kts": {
+    "mtime": 1796843464.0899365,
+    "seen": 1796844130.984153,
+    "ast_hash": "5470b0a5cf14e59a237c66a140f8004d",
+    "semantic_hash": ""
+  },
+  "AuraAmp/AuraAmp Desktop/desktop/src/test/kotlin/no/aura/amp/desktop/P2SecurityConnectionTest.kt": {
+    "mtime": 1796891667.341153,
+    "seen": 1796895916.634636,
+    "ast_hash": "2794ccb65db338ab1a78fdeaeacd0870",
+    "semantic_hash": ""
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/data/AndroidSecureVault.kt": {
+    "mtime": 1796855679.8997788,
+    "seen": 1796895916.6347232,
+    "ast_hash": "f242d43835c5d814da2ba1383ab46257",
+    "semantic_hash": ""
+  },
+  "AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/test/java/com/aura/amp/repository/P2SecurityConnectionTest.kt": {
+    "mtime": 1796891024.4334512,
+    "seen": 1796895916.6348019,
+    "ast_hash": "9259cc787e9351b7421da89928e98311",
+    "semantic_hash": ""
+  },
+  "AuraServer/matter/package-lock.json": {
+    "mtime": 1796809358.8869503,
+    "seen": 1796809961.537525,
+    "ast_hash": "b571d543da7388446543cc2e6d4c6768",
     "semantic_hash": ""
   }
 }

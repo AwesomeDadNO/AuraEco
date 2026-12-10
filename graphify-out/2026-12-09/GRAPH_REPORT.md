@@ -1,319 +1,321 @@
-# Graph Report - AuraSystems   (2026-12-08)
+# Graph Report - AuraSystems   (2026-12-09)
 
 ## Corpus Check
-- 711 files · ~585,520 words
+- 793 files · ~642,238 words
 - Verdict: corpus is large enough that graph structure adds value.
-- Unclassified: 90 file(s) not represented in the graph (top: .xml 43, (none) 10, .properties 10)
+- Unclassified: 92 file(s) not represented in the graph (top: .xml 43, (none) 10, .properties 10)
 
 ## Summary
-- 10761 nodes · 32434 edges · 571 communities (278 shown, 293 thin omitted)
-- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 2780 edges (avg confidence: 0.81)
+- 11690 nodes · 34919 edges · 641 communities (326 shown, 315 thin omitted)
+- Extraction: 91% EXTRACTED · 9% INFERRED · 0% AMBIGUOUS · INFERRED: 2988 edges (avg confidence: 0.81)
 - Token cost: 0 input · 0 output
 
 ## Graph Freshness
-- Built from commit: `6f3795c5`
+- Built from commit: `508c6c99`
 - Run `git rev-parse HEAD` and compare to check if the graph is stale.
 - Run `graphify update .` after code changes (no API cost).
 
 ## Community Hubs (Navigation)
 - auraguard-client/main.go
-- AuraPlay & Media Envelopes
-- NodeEndpoint
+- AuraNavigationRail.kt
+- AuraConnectNode
 - Aura Identity & Status
 - Tailnet Device Transport
-- MultiRoomSpeakerIntegrationTest.kt
+- JSONArray
 - Color.kt
 - AuraSnapshot
-- AuraGuard Device Registry & HTTP
-- Node Discovery Provider
+- testing.T
+- SmartHubError
 - AuraScaffold.kt
-- Track
-- AndroidAuraGuardKey
-- t
+- AuraConnectManager
+- AndroidCoreProfiles.kt
+- .item
 - DesktopAuraCoreRepository
 - Component 15
-- CryptoEngine.kt
+- steps
 - JvmExtensions.kt
 - BoxConnections.kt
-- Component 19
+- EncryptedChannel.kt
 - Component 20
 - Component 21
-- Component 22
-- AuraLauncher
-- BoxConnections
+- AuraAmpApp
+- AuraBoxPlayer
+- aura-jarvis/src/lib.rs
 - tv/MainActivity.kt
 - Component 26
 - AuraExtensions
 - DeviceRegistry
 - keychain.swift
+- SmartHome.kt
 - run
 - UserPreferences
-- Text
-- dispatchers
-- Component 36
+- FootballSettings
+- ContextHeaderRow.kt
+- AuraTvPlaybackService.kt
 - AndroidRemoteKeys.kt
 - AuraApp
-- amp/desktop/Main.kt
-- Component 40
-- base64
-- JSONObject
+- BoxConnections
+- AuraGuardProcess.kt
+- IptvChannelWithEpg
+- ServerLibraryPlayback
 - assertequals
-- TrackItem
-- AuraAmpApp.kt
+- UserPlaylist
+- MobileAuraGuard
 - codepairing.go
 - AuraGuardEndpoint
-- EventKind
-- dp
+- NodeRole
+- MultiRoomSpeakerIntegrationTest.kt
 - CoreGuardTransport
-- AuraAmpWidgetState
-- relayAuraGuardMedia
+- AuraCoreClient.kt
+- EventKind
 - Component 54
-- AuraBoxPlayer
+- path
 - DesktopAuraCoreTlsTest.kt
 - aura-guard/src/lib.rs
 - AuraCoreClient
 - Database
-- AuraConnectManager
-- Sports
-- DownloadManager
-- Profiles
-- Net.ios.kt
 - AuraPlayGateway
-- aura-web/src/lib.rs
-- SmartHome.kt
+- Sports
+- AuraPlayCastService.kt
+- Profiles
+- Platform.kt
+- AuraMediaService
+- AuraAmpCompanion
+- box/Weather.kt
 - AuraAmpApp
-- PlexDeviceJwtClient
-- AuraUpdateAgent
+- aura-web/src/lib.rs
+- desktop/ui/screens/ProfileScreen.kt
 - ApiError
-- AudioPlayerManager
+- AppState
 - aura-media/src/lib.rs
 - JvmEnv
-- JSONArray
+- JSONObject
 - AppState
-- AuraTvPlaybackService.kt
-- AuraAmpDesktopTest.kt
-- AuraMediaService.java
+- AndroidSonosBridge
+- AuraDesktopState
+- MenuEditor
 - PlaylistManager
 - AuraEqualizerManager
 - bridge.mjs
-- DesktopCatalogGateway
-- AuraSyncManager
+- TrackItem
+- JarvisError
 - pairing.rs
 - aura-backup/src/lib.rs
-- DesktopLiveWallpaper.kt
+- BufferFormatCallback
 - SonosLanBridge
 - NativePlayer
 - aura-sync/src/lib.rs
-- WelcomeScreen.kt
-- AuraCoreRepository
-- InMemorySecureStorage
-- IosEnv.kt
-- Pill
+- ApiError
+- LocalAuraPlaybackBridge
+- AuraCoreLinkTest.kt
+- SecureStorage
+- t
 - HomeRow
 - kotlin/no/aura/os/v2/tmdb/TmdbModels.kt
-- LocalAuraPlaybackBridge
+- DownloadManager
 - DesktopMediaServersGateway
 - TailnetHelper
 - synchronized
 - Catalog
 - discovery.rs
 - CatalogGateway
-- FootballSettings
+- FootballFavoritesTest
 - MediaServerService
-- aura-db/src/lib.rs
+- .pair
 - .currentTimeMillis
-- kotlin/no/aura/os/v2/mediaserver/MediaServerCore.kt
+- .append
 - TmdbRepository
 - MediaServerService
 - TmdbRepository
 - AuraWidgetEngine
 - LocalProfiles
-- MobileAuraGuard
-- Box
+- AuraSyncSettings
+- AndroidKeystoreStorage
 - AuraHomeEngine
-- ProfileAvatars.kt
-- AmcManager
-- desktop/ui/screens/ProfileScreen.kt
+- MainViewController.kt
+- aura-db/src/lib.rs
+- AuraScaffold
 - WeatherKind
 - keychain_windows.go
 - TopWidgetType
-- MainScreen.kt
+- ScreensaverOverlay.kt
 - PluginProfiles
 - VlcAudioEngine
+- SportsWidget
 - JellyfinEmbyClient
-- JellyfinEmbyClient
-- ServerLibraryPlayback
+- PluginDocumentPage
 - media.rs
 - AppleMusicSource
-- ServerLibraryPlayback
-- Override
-- SecureRandom
+- JellyfinEmbyClient
+- VideoSession
+- Base64
 - PluginDocumentPage
 - AuraGuardLauncherBridge
 - YouTubeMusicSource
-- desktop/ui/screens/AboutScreen.kt
 - Destination
 - VlcPlayer
-- java/no/aura/os/v2/mediaserver/MediaServerCore.kt
+- SportsWidget
 - HomeSettings.kt
 - AppleMusicAuthActivity.kt
 - NotificationsSheet
 - MusicSource
-- AudioEngine
+- Status 2026-11-20 23:49
 - ProfileOptions
 - java/no/aura/os/v2/tmdb/TmdbModels.kt
-- AuraCoreTls
+- ProfileAvatarImage.android.kt
+- SpotifyAuthManager
 - AudioMetadataReader
 - tailscale/main.go
 - MediaServers
-- DeezerHiFiProxy
+- Java.kt
 - SourceResult
-- AndroidSonosBridge
-- AndroidTvAudioEngine
+- dispatchers
+- Override
 - AuraAmpEntry
-- MenuEditor
+- repository/AuraCoreTls.kt
 - MediaServers
 - amp/AuraAmpCompanionProvider.kt
 - LocalAudioManager
-- TabletPlatform
-- MainViewController.kt
-- SportsWidget
+- DesktopEqualizerStore
+- tsnet-helper/main.go
+- TvApps.kt
 - Simkl
 - authenticate_principal
-- PhotoBackup
-- AndroidEnv
+- TabletPlatform
+- Prefs
 - AuraPlayMediaServer
 - CoreMedia
 - KeystoreMediaAccountStore
 - VideoControlsVisibility
 - AuraCarPlaySceneDelegate.swift
 - Language
-- .Configure
+- protocol.rs
 - AuraTrust.ios.kt
-- VlcPlayer.kt
+- HdrBlackBackdrop.kt
 - Fixture
 - DesktopStore
 - Bad
 - AuraStreamsConfig
-- ModuleSettings
-- Bad
-- aura-connect/src/lib.rs
-- NativeBridge.swift
-- EclipseManager
-- StaticAudioEngine
-- error
-- Status 2026-11-20 23:49
 - Destination
+- Bad
+- AuraSdkBridge
+- DeviceRegistry
+- NativeBridge.swift
+- AuraSdkBridge
+- PhotoBackup
+- error
+- runtime.rs
+- AuraSettingsSection
 - 2. API Endpoint Reference
-- AuraDream.kt
-- syncAuraVideoNow
-- AndroidKeystoreStorage
-- .reimportCorrectsTheAgeOfAnExistingRestrictedProfile
-- KeystoreUltraCodeStore
-- models.rs
+- PageHeroTest
+- Text
+- .remove
+- EditorialShelf
+- base64
+- PlexDeviceJwtClient
 - AuraPlayMediaServer
-- .verifyAndAcceptCommand
-- build-deb.py
+- crypto.rs
+- publicPluginUrl
 - .client
 - MediaError
 - AuraStoreApi
-- PageHeroTest
+- .encode
 - ConfinedMediaDataSource
 - with
-- AuraAmpCompanionProvider
+- KeystoreUltraCodeStore
 - ListeningStatsManager
-- PlaybackStatus
-- SentinelJarvisClient
+- serialize
+- AuraUpdateAgent.java
 - Home, AuraSports og AuraAmp – konsistent navigasjon og innhold
 - MemoryPrefs
-- MediaError
-- filesystem.rs
-- ProfileAvatarImage.android.kt
-- FollowManager
-- AndroidKeystoreStorage
-- AuraBox – AuraOS for PC, Mac, nettbrett og iPad
-- publicPluginUrl
-- Simkl
+- AuraCredentialVault
+- AuraAmpCompanionProvider
+- AndroidAuraAmpCompanion
+- Track
 - ServerAddress
-- IptvSourceType
-- Fremdrift
+- AuraBox – AuraOS for PC, Mac, nettbrett og iPad
+- android.content.Context
+- Simkl
+- ModuleFlags
+- .onCreate
+- AuraAmpWidgetState
 - migrations.rs
 - Phase 0 — Reference Extraction & Compatibility Report
 - AppBridge
 - SourceTrack
-- AuraGuardBridge
+- DesktopAuraAmpCompanion
 - StreamProxy
 - StreamSource
 - ServerAddress
 - linux-flatpak.yml
-- AuraWidgetCompact.kt
-- AuraWidgetLarge.kt
-- AuraAmpExtras.kt
-- LyricsBottomSheet
-- SpotifyAuthManager
-- DesktopMediaKeys.kt
-- MemoryStore
+- AuraStoreNetwork
+- AndroidLocalHandoffProvider.kt
+- MyServicesControls
+- AuraLyricsLookup
+- package.json
+- Http.kt
+- AuraDream
 - AuraStreamsRepository
 - KeystoreMediaAccountStore
-- MediaRequest
-- settings.rs
+- java/no/aura/os/v2/ultramax/UltraMax.kt
+- TvMusicPlatform
 - Tailscale reliability and connection visibility
 - AuraSystems Master Architecture Framework (`Framework.md`)
-- AuraStoreLocalPluginTest
-- EmbyManager
-- AuraTrust.android.kt
-- AuraOS v2.0.1 – Editorial TV Design
-- .encode
-- CategoryFeed
-- synchronized
-- MemoryUltraCodeStore
+- UrlConnectionTmdbHttp
+- AuraSdkNative
 - AuraStoreTouchTest.kt
+- AuraOS v2.0.1 – Editorial TV Design
+- AuraGuardBridge
 - CategoryFeed
-- TmdbError
-- AuraStore – API og pluginformat
+- Video.kt
+- MemoryUltraCodeStore
+- EmbyManager
+- CategoryFeed
+- FollowManager
+- .reimportCorrectsTheAgeOfAnExistingRestrictedProfile
 - Part 1: AuraCore Master Hub APIs (`/api/v1/...`)
-- PhotoBackup.kt
-- jvmtarget
+- Pill
+- DesktopCoreBroker.kt
 - AuraAmpCompanionSnapshot
 - Review Focus
-- Notifications.kt
-- VaultSimklTokens
-- AuraStoreApi
-- AuraStoreNetwork
+- ArtistDetailScreen
+- desktop/ui/screens/AboutScreen.kt
+- MediaError
+- EntryType
 - .parseSingleStream
 - Listener
-- WatchlistFilter
-- Role
+- aura-matter-controller.mjs
+- UltraMaxPluginCard
 - with
 - parsePairingQr
 - SearchItem
-- .select
+- SharedProfiles.kt
 - I18nTest
-- ScreensaverWeatherKind
-- MainActivity
-- MainActivity
+- AuraSdkClient
+- ClientConnectionState
+- AuraStore – API og pluginformat
 - Review Focus
 - AMC and Entertainment Shell Design
 - r
-- URLEncoder
-- Prefs
+- [Unreleased]
+- filesystem.rs
 - Fixture
 - Listener
-- SettingsInputModel
+- MediaRequest
 - SettingsSection
-- health.rs
+- ScreensaverWeatherKind
 - Aura Protocol Contracts (Canonical Wire Reference)
 - tag_name
-- Phase
+- AuraCastOptionsProvider.java
 - r
 - Foundation
-- parsePairingQr
+- JellyfinManager
 - Review Focus
-- .pendingChangesRetainOfflineAdditionsAndRemovals
-- VideoLibraryModelTest.kt
-- TvViewport
-- EditorialVideoTest.kt
-- Phase 0 — Reference Extraction & Compatibility Report
+- DesktopMediaKeys.kt
+- SettingsInputModel
+- MainActivity
+- PlaybackMedium
+- AuraConnectManager
 - Automatic AuraGuard and Tailscale preference
 - steps
 - env
@@ -321,56 +323,59 @@
 - steps
 - aura-web
 - projectmem - AuraSystems
-- BedsideScreen
+- .genreFont
 - Sports, Library and AMC Search Design
-- AuraPluginPage
-- MediaServerLogo.kt
+- ffi.rs
+- Fremdrift
 - ConfigFieldType
 - StreamHdrType
 - StreamResolution
-- launcher/MediaServers.kt
+- TmdbError
 - TtlCache
 - flatpak
 - include
 - release.yml
 - include
 - AuraSystems  — plan
-- AuraListeningStatsStorage
+- no
 - AuraAmp Mobile Audio API Integration Guide (`API.md`)
-- .append
-- MediaRequest
-- FootballSearchState
+- VlcPlayer.kt
+- AuraStoreLocalPluginTest
+- WatchlistFilter
+- updates.rs
 - AuraGuard 0.1
 - build-auracore
-- Listener
+- build_sealed.mjs
 - MobileOnboardingStep
 - AURA AMP v1.3.7 Alpha — Queues, Cast & UI Fixes
 - OnboardingStep
 - Navigation and Sportmonks Design
 - build-ipa.sh
-- .prefs
-- NetworkCallback
+- URLEncoder
+- .approvedAppsRecheckPermissionAtLaunch
 - BoxOnboardingStep
-- JvmPrefs
+- AuraSdkIntegrationTest
 - PortablePin.jvm.kt
-- moveFavoriteApp
-- MainActivity
-- seekVideoPosition
+- AuraSdkIntegrationTest
+- [Unreleased]
+- kotlin/no/aura/os/v2/mediaserver/MediaServerCore.kt
 - AIOStreams (local) – AuraStore test plugin
 - Aura Agent Coordination & Verification Standard
 - AuraCore connection and synchronization implementation plan
 - release
 - publish-release
 - ARCHITECTURE.md
+- .pendingChangesRetainOfflineAdditionsAndRemovals
 - AuraAmp Desktop
-- AURA AMP — Apple CarPlay integration handoff
+- AuraJarvis Security Model
 - build-installers.sh
-- encodeProfilePhoto
+- MediaServerLogo.kt
 - CuePhase
-- ServerPlaybackEvent
+- Phase
 - Project Map - AuraSystems
-- ROADMAP-V1.md
-- DesktopAuraGuardHello
+- Aura Systems — Ecosystem Roadmap
+- Home Assistant Setup for AuraSmartHub
+- AuraListeningStatsStorage
 - PlatformBack.android.kt
 - PlatformBack.desktop.kt
 - PlatformBack.ios.kt
@@ -378,7 +383,7 @@
 - setup.sh
 - AuraReleases
 - env
-- AGENTS.md
+- Mandatory Changelog and Git Workflow
 - build-macos.sh
 - resources/README.md
 - AuraBox.sh
@@ -392,352 +397,397 @@
 - legacy_2054-legacy-issue-aurabox-smart-home-as-the-official.md
 - legacy_649c-legacy-issue-auraconnect-tv-remote-photo-backup.md
 - legacy_ba09-legacy-issue-aurasecurity-step-1-close-the-admin.md
+- editorialCardDimensions
+- MediaServerVisibilityTest.kt
+- SimklProfileTokens
+- EditorialVideoTest.kt
 - auraguard
+- AuraJarvis Local Model Catalog & Verification
+- AuraServer Operations Runbook
+- AuraServer Security Architecture
+- health.rs
+- VideoPlayerControls
+- JvmPrefs
+- moveFavoriteApp
+- AuraServer Deployment Guide (Native, Zero-Docker)
+- AuraJarvis Autonomy Modes & 13-Step Self-Healing Pipeline
+- AuraServer RC2 Verification Report
+- Secure Update & Recovery Architecture
+- FootballSearchState
+- ModuleSettings
+- AuraSmartHub Architecture
+- Matter Support in AuraServer (Independent Direct Matter + Optional Home Assistant)
+- package-release.sh
+- aura-sdk
+- MediaRequest
+- launcher/MainActivity.kt
+- synchronized
+- LibraryType
+- ServerKind
+- Aura Design System & Visual Identity
+- TitleRef
+- .change
+- EditorialLandscapeShelf
+- verify-changelog.sh
+- seekVideoPosition
+- parsePairingQr
+- DiscoveryLayout
+- nextEpisodeWindow
+- copyPlaylistCover
+- GeneralDetail
+- tvViewportDensity
+- encodeProfilePhoto
+- settings.rs
+- TmdbImages
+- AuraAmp Next Steps (Physical Android & Google TV Integration Readiness)
+- ArtSizes
+- github.com/AwesomeDadNO/AuraSystem/AuraServer/tsnet-helper
+- AuraStoreBuiltInPlugin
 
 ## God Nodes (most connected - your core abstractions)
 1. `Text` - 334 edges
-2. `JSONObject` - 270 edges
+2. `JSONObject` - 284 edges
 3. `t()` - 244 edges
 4. `Track` - 175 edges
-5. `TrackItem` - 160 edges
-6. `tr()` - 158 edges
-7. `AuraAmpApp()` - 141 edges
-8. `Database` - 114 edges
-9. `DbError` - 114 edges
-10. `JSONArray` - 112 edges
+5. `DbError` - 169 edges
+6. `Database` - 166 edges
+7. `tr()` - 158 edges
+8. `TrackItem` - 155 edges
+9. `ApiError` - 154 edges
+10. `AppState` - 152 edges
 
 ## Surprising Connections (you probably didn't know these)
+- `Fixed` --references--> `describeNode()`  [INFERRED]
+  CHANGELOG.md → AuraServer/matter/aura-matter-controller.mjs
+- `Subsystem & Crate Verification Matrix` --references--> `AuraGuardLibraryGateTest`  [INFERRED]
+  STATUS.md → AuraAmp/AuraAmp Desktop/desktop/src/test/kotlin/no/aura/amp/desktop/AuraGuardLibraryGateTest.kt
 - `1.4 AuraRemote (ARC) Protocol API` --references--> `SessionState`  [INFERRED]
   collected-api.md → AuraConnect/src/commonMain/kotlin/no/aura/connect/model/SessionState.kt
 - `Core Design Principles:` --references--> `SessionState`  [INFERRED]
   Framework.md → AuraConnect/src/commonMain/kotlin/no/aura/connect/model/SessionState.kt
-- `4. AuraGuard Cryptographic Formats (`AuraGuard/`)` --references--> `codeCipher()`  [INFERRED]
-  AuraServer/docs/PROTOCOL_CONTRACTS.md → AuraGuard/codepairing.go
-- `6. Required Protocol Fixtures & Integration Tests (Before Phase 1 Coding)` --references--> `PairingOffer`  [INFERRED]
-  AuraServer/docs/PHASE_0_REFERENCE_EXTRACTION.md → AuraGuard/pairing.go
-- `3. Go Reference Inventory (`AuraGuard/`)` --references--> `issueDeviceCertificate()`  [INFERRED]
-  AuraServer/docs/PHASE_0_REFERENCE_EXTRACTION.md → AuraGuard/enrollment.go
+- `Added` --references--> `AuraConnectManager`  [INFERRED]
+  CHANGELOG.md → AuraAmp/android/AURA_AMP_v1.3.0_Android/app/src/main/java/com/aura/amp/AuraConnectManager.kt
 
 ## Import Cycles
-- None detected.
+- 1-file cycle: `AuraServer/crates/aura-web/src/media.rs -> AuraServer/crates/aura-web/src/media.rs`
 
-## Communities (571 total, 293 thin omitted)
+## Communities (641 total, 315 thin omitted)
 
-### Community 1 - "AuraPlay & Media Envelopes"
+### Community 0 - "auraguard-client/main.go"
+Cohesion: 0.12
+Nodes (12): message, main(), readLine(), run(), CodePairedIdentity, VerifyPairingCode(), TestTransportPolicy(), loopbackDialTarget() (+4 more)
+
+### Community 1 - "AuraNavigationRail.kt"
 Cohesion: 0.07
-Nodes (26): AuraPlayModule, CastRequest, IncomingCastEvent, IncomingPlayCommandEvent, PlayAction, NEXT, PAUSE, PLAY (+18 more)
+Nodes (11): AuraNavigationRail(), RailIconItem(), RailProfileItem(), openAlert(), I18n, ReleaseAlert, releaseAlerts(), videoReleaseAlerts() (+3 more)
 
-### Community 2 - "NodeEndpoint"
-Cohesion: 0.04
-Nodes (31): AuraConnectNode, SystemHelloPayload, UniversalEndpointProfile, ConnectedPeer, DeviceInfo, NodeEndpoint, PairedPeer, SessionState (+23 more)
+### Community 2 - "AuraConnectNode"
+Cohesion: 0.05
+Nodes (29): AuraConnectNode, SystemHelloPayload, ConnectedPeer, DeviceInfo, NodeEndpoint, PairedPeer, SessionState, Connected (+21 more)
 
 ### Community 3 - "Aura Identity & Status"
 Cohesion: 0.06
-Nodes (27): remoteTvs(), RemoteTvTarget, AuraConnectProtocolTest, DesktopAuraConnectProtocolTest, BoxPairedDevice, AuraConnectionStatus, DIRECT_AURACORE, LOCAL_LAN (+19 more)
+Nodes (26): AuraConnectProtocolTest, DesktopAuraConnectProtocolTest, BoxPairedDevice, AuraConnectionStatus, DIRECT_AURACORE, LOCAL_LAN, OFFLINE, AuraIdentityManager (+18 more)
 
 ### Community 4 - "Tailnet Device Transport"
 Cohesion: 0.11
 Nodes (8): TailnetDeviceType, Desktop, Mobile, Tablet, AppTailnet, Reply, Route, AppTailnetTest
 
-### Community 5 - "MultiRoomSpeakerIntegrationTest.kt"
-Cohesion: 0.14
-Nodes (20): AudioOutputDescriptor, AudioOutputKind, BLUETOOTH, HDMI, INTERNAL, JACK_3_5MM, OPTICAL_SPDIF, USB_DAC (+12 more)
+### Community 5 - "JSONArray"
+Cohesion: 0.06
+Nodes (17): AudioQuality, HIGH_320, LOSSLESS_FLAC, STANDARD_128, EclipseManager, DeezerSession, PlexManager, PlexPinResponse (+9 more)
 
 ### Community 6 - "Color.kt"
-Cohesion: 0.06
-Nodes (14): AmcServerInfo, back(), navigate(), open(), openPlugin(), Metrics, metricsFor(), GenreLettering (+6 more)
+Cohesion: 0.08
+Nodes (10): ArtistNavigator, AmcServerInfo, ContextMenuNavigator, playlistCollectionKey(), QuickMixCard(), AuraPaletteColors, GenreLettering, genreLettering() (+2 more)
 
 ### Community 7 - "AuraSnapshot"
 Cohesion: 0.05
-Nodes (38): LocalSnapshotPublicationTest, AndroidHandoffRegistry, AndroidLocalHandoffProvider, createDefaultLocalHandoffProvider(), createDefaultLocalHandoffProvider(), EncryptedHandoffEnvelope, HandoffCrypto, HandoffImportOptions (+30 more)
+Nodes (37): LocalSnapshotPublicationTest, AndroidLocalHandoffProvider, createDefaultLocalHandoffProvider(), createDefaultLocalHandoffProvider(), EncryptedHandoffEnvelope, HandoffCrypto, HandoffImportOptions, HandoffSnapshotMerger (+29 more)
 
-### Community 8 - "AuraGuard Device Registry & HTTP"
-Cohesion: 0.14
-Nodes (27): NewDeviceHTTP(), TestDeviceRevocationClosesLiveTLS(), testDeviceCA(), TestDeviceCertificate(), ClientTLS(), hybridTLS(), PublicKeyPin(), ServerTLS() (+19 more)
+### Community 8 - "testing.T"
+Cohesion: 0.15
+Nodes (15): TestDeviceRevocationClosesLiveTLS(), testDeviceCA(), TestDeviceCertificate(), epochSessionFromTLS(), newEpochSession(), TestEpochHandoff(), TestEpochRejectsUnauthenticatedTransport(), testCertificate() (+7 more)
 
-### Community 9 - "Node Discovery Provider"
-Cohesion: 0.09
-Nodes (13): NodeRole, CLIENT, CORE, SPEAKER, createPlatformDiscoveryProvider(), DiscoveredNode, DiscoveryProvider, InMemoryDiscoveryBus (+5 more)
+### Community 9 - "SmartHubError"
+Cohesion: 0.04
+Nodes (50): MatterDiscoveredPeerRecord, MatterNodeRecord, SmartHubEntityRecord, SmartHubProfilePrefsRecord, SmartHubRoomRecord, ha_rest_call_service(), ha_rest_get(), run_ha_websocket_once() (+42 more)
 
 ### Community 10 - "AuraScaffold.kt"
 Cohesion: 0.04
-Nodes (43): AuraAmpI18n, t(), formatDuration(), AuraColors, AuraAmpOnboardingOverlay(), OnboardingChoiceCard(), OnboardingPill(), OnboardingTextField() (+35 more)
+Nodes (55): linesFor(), LyricsBottomSheet(), LyricsLine, Message(), parseSyncedLine(), AuraAmpI18n, t(), formatDuration() (+47 more)
 
-### Community 11 - "Track"
-Cohesion: 0.03
-Nodes (89): AlbumInfo, ArtistEvent, ArtistInfo, ArtistLinks, MusicVideo, RelatedArtist, Release, ArtistNavigator (+81 more)
+### Community 11 - "AuraConnectManager"
+Cohesion: 0.05
+Nodes (17): AudioPlayerManager, Listener, LocalSnapshot, RepeatMode, ALL, OFF, ONE, QueueBottomSheet() (+9 more)
 
-### Community 12 - "AndroidAuraGuardKey"
-Cohesion: 0.24
-Nodes (5): AndroidAuraGuardKey, Protection, HARDWARE, STRONGBOX, TRUSTED_ENVIRONMENT
-
-### Community 13 - "t"
+### Community 13 - ".item"
 Cohesion: 0.04
-Nodes (76): Availability, Catalog, message(), Sections, titles(), today(), WatchProvider, sharedHomeRows() (+68 more)
+Nodes (69): readCompanion(), Availability, Catalog, message(), Sections, titles(), today(), WatchProvider (+61 more)
 
 ### Community 14 - "DesktopAuraCoreRepository"
-Cohesion: 0.06
-Nodes (7): AuraGuardLibraryGateTest, DesktopAuraCoreRepository, ScopedFileSecureStorage, VaultMediaAccountStore, Vault, LocalSecureStorage, LocalSecureStorage
+Cohesion: 0.11
+Nodes (3): AuraGuardLibraryGateTest, DesktopAuraCoreRepository, Added
 
 ### Community 15 - "Component 15"
-Cohesion: 0.13
-Nodes (9): sentinel_hybrid_rekey(), sentinel_hybrid_sign(), sentinel_hybrid_sign_v2(), sentinel_hybrid_verify(), sentinel_hybrid_verify_v2(), sentinel_revoke_device(), signPayload(), verifyPayload() (+1 more)
+Cohesion: 0.12
+Nodes (11): sentinel_hybrid_rekey(), sentinel_hybrid_sign(), sentinel_hybrid_sign_v2(), sentinel_hybrid_verify(), sentinel_hybrid_verify_v2(), sentinel_revoke_device(), signPayload(), verifyPayload() (+3 more)
 
-### Community 16 - "CryptoEngine.kt"
+### Community 16 - "steps"
 Cohesion: 0.08
-Nodes (8): deriveProfilePin(), newPortableParentalPin(), validProfilePin(), verifyPortableParentalPin(), isPortableParentalPin(), ParentalPinAccess, PinAttempts, deriveProfilePin()
+Nodes (29): name, runs-on, steps, name, runs-on, steps, GITHUB_BASE_REF, SKIP_CHANGELOG (+21 more)
 
 ### Community 17 - "JvmExtensions.kt"
-Cohesion: 0.03
-Nodes (72): coreMediaId(), DesktopAuraGuardHello, main(), AuraConnectPrompts(), PluginSharing, applyPortableConnections(), AuraProgress, AuraStorePage() (+64 more)
+Cohesion: 0.06
+Nodes (45): coreMediaId(), applyPortableConnections(), AuraProgress, BindLocalProfiles(), CoreMediaPage(), coreMediaSources(), coreVideoUrl(), hasAuraStoreSourceFor() (+37 more)
 
 ### Community 18 - "BoxConnections.kt"
-Cohesion: 0.04
-Nodes (33): BoxBackupOfferPayload, BoxVideoPayload, Envelope, AuraBackupModule, BackupRestoreResult, BackupSnapshot, EncryptedBackupBlob, AuraRemoteModule (+25 more)
+Cohesion: 0.05
+Nodes (46): AuraMediaModule, MediaKind, EPISODE, LIVE, MOVIE, MUSIC_VIDEO, MediaLibraryRequest, MediaLibraryResponse (+38 more)
 
-### Community 19 - "Component 19"
-Cohesion: 0.14
-Nodes (21): AuraMediaModule, MediaKind, EPISODE, LIVE, MOVIE, MUSIC_VIDEO, MediaLibraryRequest, MediaLibraryResponse (+13 more)
+### Community 19 - "EncryptedChannel.kt"
+Cohesion: 0.04
+Nodes (16): BoxBackupOfferPayload, BoxVideoPayload, Envelope, EncryptedChannel, EncryptedFrame, EnvelopeCipher, KtorWebSocketClientChannel, send() (+8 more)
 
 ### Community 20 - "Component 20"
-Cohesion: 0.11
-Nodes (6): AuraCrypto, AuraSecurityException, PairingEngine, ActiveHostSession, PendingHandover, PairingSession
+Cohesion: 0.18
+Nodes (5): AuraBackupModule, BackupRestoreResult, BackupSnapshot, EncryptedBackupBlob, AuraCrypto
 
 ### Community 21 - "Component 21"
-Cohesion: 0.14
-Nodes (10): epochSession, OpenRecordTransport(), ServeRecordTransport(), ServeRecordTransportForDevice(), startRecordTransport(), RecordClient, recordTransport, newSession() (+2 more)
+Cohesion: 0.17
+Nodes (6): epochSession, RecordClient, recordTransport, newSession(), TestRecordVector(), TestSession()
 
-### Community 23 - "AuraLauncher"
-Cohesion: 0.04
-Nodes (63): Task 3: Felles filterstil og Film/TV-filter i Min liste, refreshAuraSync(), EditorialLandscapeShelf(), EditorialPosterShelf(), GenreEntryShelf(), editorialItems(), EditorialPage, EditorialShelf (+55 more)
+### Community 22 - "AuraAmpApp"
+Cohesion: 0.08
+Nodes (8): AuraCoreConnectionInfo, AuraCoreLibraryData, AuraCorePlaylist, AuraCoreRepository, AuraMusicEngineStatus, DiscoveredCoreServer, NoOpAuraCoreRepository, AuraSyncSnapshot
 
-### Community 24 - "BoxConnections"
-Cohesion: 0.05
-Nodes (17): BoxConnections, BoxPairingInfo, LocalProfileSync, Offer, Profiles, SimklOffer, LocalProfileSyncSettings(), SyncPanel() (+9 more)
+### Community 23 - "AuraBoxPlayer"
+Cohesion: 0.06
+Nodes (11): source(), AuraBoxPlayer(), ConfinedPlayerSource, defaultTrueBlackBars(), PlaybackSettings, PlaySelection, sortStreamsForDisplay(), VideoControls() (+3 more)
+
+### Community 24 - "aura-jarvis/src/lib.rs"
+Cohesion: 0.08
+Nodes (25): JarvisConfigRecord, JarvisModelRecord, default_curated_models(), detect_cpu_brand(), detect_hardware_profile(), detect_total_ram_bytes(), ensure_catalog_seeded_with_dir(), verify_local_gguf_file() (+17 more)
 
 ### Community 25 - "tv/MainActivity.kt"
-Cohesion: 0.04
-Nodes (5): AuraAmpTheme(), darkScheme(), auraBackdrop(), newPlayer(), isDisplayDolbyVisionSupported()
+Cohesion: 0.05
+Nodes (5): Vlc, newPlayer(), preferredVideoTrack(), videoControlsMouse(), isDisplayDolbyVisionSupported()
 
 ### Community 26 - "Component 26"
 Cohesion: 0.11
 Nodes (16): AuraLanguage, DA, DE, EN, ES, FR, JA, KO (+8 more)
 
 ### Community 27 - "AuraExtensions"
-Cohesion: 0.03
-Nodes (40): AuraProfileManagement(), duplicateOf(), AuraBackupProfile, AuraManagedProfiles, AuraProfileBackupResult, Failed, Loaded, AuraSyncSettings() (+32 more)
+Cohesion: 0.06
+Nodes (3): ParentalPinAccess, AuraExtensions, RemoteVideo
 
 ### Community 28 - "DeviceRegistry"
-Cohesion: 0.16
-Nodes (14): DeviceRegistry, deviceState, issueDeviceCertificate(), P256PairingProof, BeginQRPairing(), newQRPairing(), p256PairingDigest(), signP256Pairing() (+6 more)
+Cohesion: 0.15
+Nodes (20): issueDeviceCertificate(), P256PairingProof, BeginQRPairing(), newQRPairing(), p256PairingDigest(), signP256Pairing(), supportedDevicePublicKey(), pairingMessage() (+12 more)
 
 ### Community 29 - "keychain.swift"
-Cohesion: 0.22
-Nodes (6): GuardKeyError, invalidRequest, unavailable, privateKey(), run(), Security
+Cohesion: 0.33
+Nodes (3): privateKey(), run(), Security
+
+### Community 30 - "SmartHome.kt"
+Cohesion: 0.18
+Nodes (18): dbl(), DoorbellAlerts(), eventClock(), eventLabel(), HomeDev, HomeEvt, homeFocusable(), HomePill() (+10 more)
 
 ### Community 31 - "run"
-Cohesion: 0.10
-Nodes (8): command, signingChannel, main(), readLine(), run(), CodePairedIdentity, VerifyPairingCode(), DeviceHTTP
+Cohesion: 0.12
+Nodes (3): command, signingChannel, DeviceHTTP
 
 ### Community 32 - "UserPreferences"
-Cohesion: 0.06
-Nodes (24): AndroidAutoSourceLoader, UserPreferences, DailyQuote, PlexManager, PlexPinResponse, MobileOnboardingOverlay(), OnboardingCardButton(), ProfileSetupDialog() (+16 more)
-
-### Community 33 - "Text"
-Cohesion: 0.04
-Nodes (76): EditorField(), fieldColors(), LocalTrackEditorDialog(), sectionHeader(), PlayerScreen(), WaveformScrobbler(), ContextItem(), LocalMetadataEditorDialog() (+68 more)
-
-### Community 35 - "dispatchers"
 Cohesion: 0.05
-Nodes (8): cached(), screensaverWeatherKind(), fetchScreensaverWeather(), httpGetText(), lanBroadcastProbe(), LocalSecureStorage, SecureStorage, AuraGuardRenewal
+Nodes (22): AndroidAutoSourceLoader, UserPreferences, DailyQuote, AuraCoreProfile, AuraSyncManager, DeviceLinkProfileInfo, AuraSyncStatus, MobileOnboardingOverlay() (+14 more)
 
-### Community 36 - "Component 36"
-Cohesion: 0.25
-Nodes (3): DesktopCoreBroker, Endpoint, Request
+### Community 33 - "FootballSettings"
+Cohesion: 0.11
+Nodes (17): Global Constraints, Home, AuraSports og AuraAmp Consistency Implementation Plan, Review Focus, Task 2: Sportmonks-søk, favoritter, terminvindu og tilbydersnarveier, Task 4: AuraAmp-filtre og ikonbasert minispiller, Task 5: Integrasjon og 1080p-emulatorverifisering, FootballFavourite, footballJson() (+9 more)
+
+### Community 35 - "ContextHeaderRow.kt"
+Cohesion: 0.07
+Nodes (12): remoteTvs(), RemoteTvTarget, TvRemoteButton(), ContextHeaderRow(), EditWidgetsToggleButton(), HistoryArrowButton(), iconForCard(), MerOverflowButton() (+4 more)
+
+### Community 36 - "AuraTvPlaybackService.kt"
+Cohesion: 0.15
+Nodes (4): AuraAmpTvRuntime, AuraTvPlaybackService, DesktopLyricsFetcher, DesktopStorage
 
 ### Community 38 - "AuraApp"
-Cohesion: 0.09
-Nodes (10): AndroidCoreProfiles, Broker, AuraApp, Amp, Box, SharedCoreProfile, SiblingRegistration, SharedCoreProfileStore (+2 more)
-
-### Community 39 - "amp/desktop/Main.kt"
-Cohesion: 0.05
-Nodes (7): runAuraGuardCheck(), main(), readProfilePhoto(), AuraStoreDeveloper, parseObject(), toJson(), toValue()
-
-### Community 41 - "base64"
 Cohesion: 0.08
-Nodes (4): KeystoreUltraCodeStore, System, PlexPin, PlexPin
+Nodes (16): DesktopCoreBrokerAdapter, DesktopSharedCoreProfileAdapter, CoreSiblingBrokerProvider, SharedCoreProfileProvider, Broker, AuraApp, Amp, Box (+8 more)
 
-### Community 42 - "JSONObject"
+### Community 39 - "BoxConnections"
 Cohesion: 0.05
-Nodes (32): JellyfinConnectionResult, JellyfinManager, JellyfinUser, jsonObjToMap(), BindLocalProfiles(), readPluginArchive(), readPortableConnections(), restorePluginArchive() (+24 more)
+Nodes (18): AuraConnectPrompts(), BoxConnections, BoxPairingInfo, ConnectPrompts(), LocalProfileSync, Offer, Profiles, SimklOffer (+10 more)
+
+### Community 40 - "AuraGuardProcess.kt"
+Cohesion: 0.08
+Nodes (4): AuraStoreDeveloper, parseObject(), toJson(), toValue()
+
+### Community 41 - "IptvChannelWithEpg"
+Cohesion: 0.05
+Nodes (15): info(), HdHomerunClient, IptvChannel, IptvChannelWithEpg, IptvProgram, IptvSourceType, HDHOMERUN, M3U (+7 more)
 
 ### Community 43 - "assertequals"
-Cohesion: 0.05
-Nodes (11): DesktopAuraGuardHelloTest, nextEpisodeWindow(), UltraMaxPluginTest, fakeHelper(), joinsRoutesAndForgets(), EpisodeCuesTest, NetworkSmokeTest, StreamProxyTest (+3 more)
+Cohesion: 0.06
+Nodes (8): DesktopAuraGuardHelloTest, UltraMaxPluginTest, fakeHelper(), joinsRoutesAndForgets(), NetworkSmokeTest, StreamProxyTest, mediaShelfOrder(), VideoLibraryModelTest
 
-### Community 44 - "TrackItem"
-Cohesion: 0.04
-Nodes (30): defaultSamplePlaylists(), InMemoryPlaylistStore, PlaylistStore, UserPlaylist, TrackItem, AuraScaffold(), OutputDevicePopover(), QuickPlaylistPopover() (+22 more)
+### Community 44 - "UserPlaylist"
+Cohesion: 0.14
+Nodes (5): defaultSamplePlaylists(), InMemoryPlaylistStore, PlaylistStore, UserPlaylist, DesktopPlaylistStore
 
-### Community 45 - "AuraAmpApp.kt"
-Cohesion: 0.04
-Nodes (66): main(), renderSnapshot(), MusicVideoItem, ArtistReleaseAlert, ArtistShowcaseData, BrowseGenre, CatalogSearchResults, defaultBrowseGenres() (+58 more)
+### Community 45 - "MobileAuraGuard"
+Cohesion: 0.13
+Nodes (6): MobileAuraGuard, AuraPalette, AuraPaletteId, CLASSIC, SLATE, tailnetDeviceType()
 
 ### Community 46 - "codepairing.go"
-Cohesion: 0.10
-Nodes (21): CodeAnswer, CodeChallenge, CodeConfirmation, AnswerCodePairing(), codeAAD(), codeCipher(), codeClient(), NewCodePairing() (+13 more)
+Cohesion: 0.11
+Nodes (16): CodeAnswer, CodeChallenge, CodeConfirmation, AnswerCodePairing(), codeAAD(), codeCipher(), codeClient(), NewCodePairing() (+8 more)
 
 ### Community 47 - "AuraGuardEndpoint"
-Cohesion: 0.15
-Nodes (6): AuraGuardEnrollmentDurabilityTest, createGuardTransport(), AuraGuardEndpoint, AuraGuardProcess, DesktopAuraGuardKeys, send()
+Cohesion: 0.10
+Nodes (9): AuraGuardEnrollmentDurabilityTest, AuraGuardMediaContinuationTest, AuraGuardEndpoint, relayAuraGuardMedia(), writeAuraGuardMediaResponse(), AuraGuardProcess, AuraGuardRenewal, DesktopAuraGuardKeys (+1 more)
 
-### Community 48 - "EventKind"
-Cohesion: 0.03
-Nodes (53): EVENT_PROTOCOL_VERSION, EventBus, EventEnvelope, EventKind, BackupCompleted, DeviceConnected, DeviceDisconnected, DeviceUpdated (+45 more)
+### Community 48 - "NodeRole"
+Cohesion: 0.08
+Nodes (14): NodeRole, CLIENT, CORE, SPEAKER, createPlatformDiscoveryProvider(), DiscoveredNode, DiscoveryProvider, InMemoryDiscoveryBus (+6 more)
 
-### Community 49 - "dp"
-Cohesion: 0.06
-Nodes (10): localId(), I18n, AuraAppearance, Classic, Slate, AuraAppearanceTheme(), auraBackdrop(), ServiceMatches (+2 more)
+### Community 49 - "MultiRoomSpeakerIntegrationTest.kt"
+Cohesion: 0.12
+Nodes (20): AudioOutputDescriptor, AudioOutputKind, BLUETOOTH, HDMI, INTERNAL, JACK_3_5MM, OPTICAL_SPDIF, USB_DAC (+12 more)
 
 ### Community 50 - "CoreGuardTransport"
 Cohesion: 0.11
-Nodes (5): CoreGuardTransport, Peer, AuraGuardTransport, secureRandomBytes(), synchronized()
+Nodes (8): CoreGuardTransport, Peer, CoreJson, parseCoreJson(), error(), AuraGuardTransport, secureRandomBytes(), synchronized()
 
-### Community 51 - "AuraAmpWidgetState"
-Cohesion: 0.07
-Nodes (14): DesktopAuraAmpCompanion, Detection, readAuraAmpWidget(), AuraAmpWidgetTest, AndroidAuraAmpCompanion, AuraAmpAction, Next, Pause (+6 more)
+### Community 51 - "AuraCoreClient.kt"
+Cohesion: 0.14
+Nodes (5): tailnetDisplayUrl(), CoreGuardAutomation, key(), readWanted(), MainActivity
 
-### Community 52 - "relayAuraGuardMedia"
+### Community 52 - "EventKind"
 Cohesion: 0.06
-Nodes (12): DesktopProfilePhotoPicker, Manifest, Movie, UltraCode, UltraRoute, AuraGuardMediaContinuationTest, Manifest, Movie (+4 more)
+Nodes (25): EVENT_PROTOCOL_VERSION, EventBus, EventEnvelope, EventKind, BackupCompleted, DeviceConnected, DeviceDisconnected, DeviceUpdated (+17 more)
 
-### Community 55 - "AuraBoxPlayer"
-Cohesion: 0.03
-Nodes (35): NetworkCallback, source(), PlaybackSettings, UltraMaxPluginCard(), UltraMaxPluginState, VideoActivity, FootballFavouriteSearch(), AuraBoxPlayer() (+27 more)
+### Community 55 - "path"
+Cohesion: 0.08
+Nodes (5): runAuraGuardCheck(), checkAuraGuardVideo(), MediaPlayerEventAdapter, main(), main()
 
 ### Community 56 - "DesktopAuraCoreTlsTest.kt"
 Cohesion: 0.04
 Nodes (12): AuraCoreTlsTest, DesktopAuraCoreTlsTest, AuraCoreTls, Encrypted, X509TrustManager, auraHttpClient(), AuraTrust, Endpoint (+4 more)
 
 ### Community 57 - "aura-guard/src/lib.rs"
-Cohesion: 0.05
-Nodes (37): derive_pin_auth_key(), aes_256_gcm_open(), aes_256_gcm_seal(), build_qr_pairing_p256_signed_input(), check_sensitive_file_permissions(), collect_guard_status(), encode_p256_spki_der(), EpochRecordSession (+29 more)
+Cohesion: 0.04
+Nodes (44): derive_pin_auth_key(), aes_256_gcm_open(), aes_256_gcm_seal(), AURA_MANIFEST_CONTEXT, build_qr_pairing_p256_signed_input(), check_sensitive_file_permissions(), collect_guard_status(), encode_p256_spki_der() (+36 more)
 
 ### Community 58 - "AuraCoreClient"
 Cohesion: 0.06
-Nodes (12): AuraCoreClient, Pairing, CoreEventStream, CoreJson, CoreResult, Error, Ok, CoreServer (+4 more)
+Nodes (9): AuraCoreClient, CoreEventStream, CoreResult, Error, Ok, encoded(), AuraPhotosPage(), CorePhoto (+1 more)
 
 ### Community 59 - "Database"
-Cohesion: 0.06
-Nodes (20): Database, .MEDIA_SELECT_COLS, unix_now_ms(), BackupRecord, DbError, DeviceConflict, DeviceRevoked, Forbidden (+12 more)
+Cohesion: 0.04
+Nodes (35): Database, constant_time_str_eq(), Database, .MEDIA_SELECT_COLS, generate_six_digit_code(), hash_pairing_code(), sha256_hex(), test_pairing_single_use_rate_limit_device_conflict_and_revocation() (+27 more)
 
-### Community 60 - "AuraConnectManager"
-Cohesion: 0.06
-Nodes (14): AuraConnectManager, Device, IncomingRequest, PairedTv, QueueItem, NetworkCallback, RemoteState, AuraConnectRemoteSheet() (+6 more)
+### Community 60 - "AuraPlayGateway"
+Cohesion: 0.04
+Nodes (22): AuraPlayDevice, AuraPlayGateway, AuraPlayPhase, AWAITING_APPROVAL, CONFIRM_SAS, CONNECTED, CONNECTING, FAILED (+14 more)
 
 ### Community 61 - "Sports"
 Cohesion: 0.05
-Nodes (27): EmbeddedSports, EuroApiKeySetting(), EuroFixtures, parseEuroFixture(), remoteTrack(), FootballEvent, number(), parseSportApiEvents() (+19 more)
-
-### Community 62 - "DownloadManager"
-Cohesion: 0.06
-Nodes (4): AuraPlayCastService, DownloadManager, OfflineCollection, DownloadService
+Nodes (28): EmbeddedSports, EuroApiKeySetting(), EuroFixtures, parseEuroFixture(), remoteTrack(), FootballEvent, number(), parseSportApiEvents() (+20 more)
 
 ### Community 63 - "Profiles"
-Cohesion: 0.06
-Nodes (14): decodeAuraProfiles(), PlaybackMedium, Movie, Music, Series, RecordPlayback(), AuraProfileAvatar(), ProfileAvatarPicker() (+6 more)
+Cohesion: 0.08
+Nodes (11): decodeAuraProfiles(), requiresParentalProfilePin(), AuraAppearance, Classic, Slate, PinField(), ProfileAvatar(), ProfileControls() (+3 more)
 
-### Community 64 - "Net.ios.kt"
-Cohesion: 0.04
-Nodes (13): CoreGuardAutomation, key(), readWanted(), lanBroadcastProbe(), checkTorBox(), Http, HttpExchange, createGuardTransport() (+5 more)
+### Community 64 - "Platform.kt"
+Cohesion: 0.09
+Nodes (12): portablePlayback(), AppCatalog, AppEntry, AuraPlatform, AuraPlaybackPreferences, Device, DESKTOP, IPAD (+4 more)
 
-### Community 65 - "AuraPlayGateway"
-Cohesion: 0.05
-Nodes (14): AuraPlayDevice, AuraPlayGateway, AuraPlayPhase, AWAITING_APPROVAL, CONFIRM_SAS, CONNECTED, CONNECTING, FAILED (+6 more)
+### Community 66 - "AuraAmpCompanion"
+Cohesion: 0.31
+Nodes (10): IosAuraAmpCompanion, AuraAmpCompanion, AuraAmpHomeWidget(), AuraAmpNowPlayingCard(), AuraAmpPlaylistCard(), AuraAmpTrackCard(), AuraBackdropScrim(), AuraMetadataBackdrop() (+2 more)
 
-### Community 66 - "aura-web/src/lib.rs"
-Cohesion: 0.05
-Nodes (14): main(), resolve_default_data_dir(), SseConnectionGuard, build_explicit_local_cors(), create_router(), run_server(), resolve_byte_range(), STREAM_CHUNK_CAPACITY (+6 more)
-
-### Community 67 - "SmartHome.kt"
-Cohesion: 0.06
-Nodes (37): SmartHomeLink, AuraHomeOptions, dbl(), DeviceTile(), DoorbellAlert(), eventClock(), eventLabel(), HomeData (+29 more)
+### Community 67 - "box/Weather.kt"
+Cohesion: 0.13
+Nodes (16): LocalWeather, parseOpenMeteo(), TodayWeather, weatherIcon(), WeatherKind, weatherKind(), CLEAR, CLOUDY (+8 more)
 
 ### Community 68 - "AuraAmpApp"
+Cohesion: 0.10
+Nodes (13): defaultFollowedArtists(), defaultProfiles(), FollowedArtist, InMemoryUserProfileStore, PreferredAudioQuality, AUTO, HIGH, LOSSLESS (+5 more)
+
+### Community 69 - "aura-web/src/lib.rs"
+Cohesion: 0.05
+Nodes (17): Json, ErrorBody, api_not_found_handler(), static_asset_handler(), WebAssets, collect_authorized_roots(), resolve_byte_range(), STREAM_CHUNK_CAPACITY (+9 more)
+
+### Community 70 - "desktop/ui/screens/ProfileScreen.kt"
 Cohesion: 0.09
-Nodes (15): defaultFollowedArtists(), defaultProfiles(), FollowedArtist, InMemoryUserProfileStore, PreferredAudioQuality, AUTO, HIGH, LOSSLESS (+7 more)
-
-### Community 69 - "PlexDeviceJwtClient"
-Cohesion: 0.07
-Nodes (11): PlexUser, PlexDeviceJwt, PlexDeviceJwtClient, PlexDeviceSigningKey, PlexModernClient, KeystorePlexDeviceKeys, PlexDeviceSigningKey, PlexDeviceJwt (+3 more)
-
-### Community 70 - "AuraUpdateAgent"
-Cohesion: 0.06
-Nodes (6): AuraCastOptionsProvider, AuraCredentialVault, AuraUpdateAgent, BroadcastReceiver, AuraWidget, desktopTailnetBinary()
+Nodes (15): EqBandRow(), EqualizerPanel(), formatDb(), AuraProfileAvatarImage(), decodeBase64Photo(), loadBundledProfileAvatar(), ScreensaverSelectionMode, PHOTO_SLIDESHOW (+7 more)
 
 ### Community 71 - "ApiError"
-Cohesion: 0.09
-Nodes (34): build_session_cookie_header(), clear_session_cookie_header(), enforce_same_origin_for_cookie_mutation(), extract_session_cookie(), is_local_loopback_request(), LEGACY_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, ApiError (+26 more)
+Cohesion: 0.16
+Nodes (19): build_session_cookie_header(), clear_session_cookie_header(), extract_session_cookie(), is_local_loopback_request(), LEGACY_SESSION_COOKIE_NAME, SESSION_COOKIE_NAME, change_password_handler(), ChangePasswordRequest (+11 more)
 
-### Community 72 - "AudioPlayerManager"
-Cohesion: 0.07
-Nodes (9): AuraPlayReceiver, AudioPlayerManager, LocalSnapshot, RepeatMode, ALL, OFF, ONE, deleteLocalTrack() (+1 more)
+### Community 72 - "AppState"
+Cohesion: 0.30
+Nodes (21): AppState, activate_smarthub_scene(), commission_matter(), CommissionMatterRequest, configure_matter(), configure_smarthub(), ConfigureDirectMatterRequest, ConfigureSmartHubRequest (+13 more)
 
 ### Community 73 - "aura-media/src/lib.rs"
-Cohesion: 0.06
-Nodes (29): MediaLibraryRecord, apply_tmdb_json(), classify_video_file(), curl_get_json(), enrich_tmdb_cached(), extract_audio_record(), extract_video_record(), fallback_artwork_svg() (+21 more)
+Cohesion: 0.05
+Nodes (47): GuardKeyError, invalidRequest, unavailable, GuardEventRecord, GuardFindingRecord, MediaArtworkRecord, MediaItemRecord, MediaLibraryRecord (+39 more)
 
 ### Community 74 - "JvmEnv"
-Cohesion: 0.05
-Nodes (10): CoreDiscovery, coreDiscovery(), DesktopEnv, createAuraCore(), CoreEventStream, createGuardTransport(), findAuraCore(), JvmEnv (+2 more)
+Cohesion: 0.06
+Nodes (10): DesktopEnv, AndroidEnv, androidTvMusicRuntime(), JvmEnv, createGuardTransport(), AndroidAuraGuardKey, Protection, HARDWARE (+2 more)
 
-### Community 75 - "JSONArray"
-Cohesion: 0.09
-Nodes (10): jsonArrToList(), unwrapJsonValue(), localResume(), booleanOf(), JSONArray, JSONException, JSONTokener, JsonWrite (+2 more)
+### Community 75 - "JSONObject"
+Cohesion: 0.05
+Nodes (38): AmcAlbumItem, AmcDownloadJob, AmcLibrarySummary, AmcManager, AmcMusicSearchItem, AmcMusicStatus, AmcPairResult, AmcSearchResult (+30 more)
 
 ### Community 76 - "AppState"
-Cohesion: 0.11
-Nodes (26): detect_tailscale_status(), ConnectHelloResponse, LinkClaimRequest, LinkCodeStartResponse, auraconnect_dispatch(), auraconnect_hello(), auraconnect_stream_sse(), cancel_pairing_code_handler() (+18 more)
-
-### Community 77 - "AuraTvPlaybackService.kt"
 Cohesion: 0.06
-Nodes (18): AuraAmpTvRuntime, AuraTvPlaybackService, MainActivity, TvLiveWallpaper(), TvMusicVideoPlayerOverlay(), CompanionShelf, CompanionTrack, nextCompanionTracks() (+10 more)
+Nodes (33): build_qr_payload(), ClaimDeviceInfo, ClaimServerInfo, ConnectHelloResponse, Envelope, LinkClaimRequest, LinkClaimResponse, LinkCodeStartResponse (+25 more)
 
-### Community 78 - "AuraAmpDesktopTest.kt"
-Cohesion: 0.09
-Nodes (8): AuraAmpDesktopTest, builtInEqualizerPresets(), EqualizerPreset, EqualizerState, EqualizerStore, InMemoryEqualizerStore, LocalAudioLoader, DesktopEqualizerStore
+### Community 78 - "AuraDesktopState"
+Cohesion: 0.05
+Nodes (56): TvLiveWallpaper(), TvMusicVideoPlayerOverlay(), main(), renderSnapshot(), MusicVideoItem, ArtistReleaseAlert, LyricLine, LyricsFetcher (+48 more)
+
+### Community 79 - "MenuEditor"
+Cohesion: 0.16
+Nodes (9): FloatingMenu(), FloatingMenuButton(), MenuEditor(), menuEntries(), MenuEntry, MenuOrder, menuVisibilityLabel(), MenuOrderTest (+1 more)
 
 ### Community 80 - "PlaylistManager"
-Cohesion: 0.12
-Nodes (9): PlaylistManager, UnsentPlaylistSync, ContextMenuItem(), TrackContextMenuSheet(), Playlist, UserStats, copyPlaylistCover(), deletePlaylistCover() (+1 more)
+Cohesion: 0.13
+Nodes (7): PlaylistManager, UnsentPlaylistSync, ContextMenuItem(), TrackContextMenuSheet(), Playlist, UserStats, PlaylistDetailScreen()
 
 ### Community 81 - "AuraEqualizerManager"
-Cohesion: 0.10
-Nodes (9): AuraEqualizerManager, EqBand, EqPreset, EqState, EqPresetChip(), EqualizerSheet(), createHdrBlackBackdrop(), hdrLetterboxRects() (+1 more)
+Cohesion: 0.20
+Nodes (6): AuraEqualizerManager, EqBand, EqPreset, EqState, EqPresetChip(), EqualizerSheet()
 
 ### Community 82 - "bridge.mjs"
-Cohesion: 0.06
-Nodes (34): AIO_PORT, aioJSON(), applyValues(), buildConfig(), DEBRID, DEFAULT_SOURCES, forward(), HERE (+26 more)
-
-### Community 83 - "DesktopCatalogGateway"
 Cohesion: 0.09
-Nodes (4): EclipseStatus, ResolvedAudioStream, DesktopCatalogGateway, DeezerSession
+Nodes (27): AIO_PORT, aioJSON(), applyValues(), buildConfig(), DEBRID, DEFAULT_SOURCES, forward(), HERE (+19 more)
 
-### Community 84 - "AuraSyncManager"
-Cohesion: 0.13
-Nodes (6): AuraCoreInfo, AuraCoreProfile, AuraSyncManager, DeviceLinkProfileInfo, AuraSyncStatus, tailnetAddresses()
+### Community 83 - "TrackItem"
+Cohesion: 0.06
+Nodes (13): ArtistShowcaseData, CatalogGateway, CatalogSearchResults, EclipseStatus, NoOpCatalogGateway, ResolvedAudioStream, TrendingArtistItem, AlbumItem (+5 more)
+
+### Community 84 - "JarvisError"
+Cohesion: 0.04
+Nodes (61): generate_random_hex(), JarvisMessageRecord, JarvisRemediationRecord, JarvisSecurityEventRecord, JarvisAssistant, JarvisStreamChunk, Done, Error (+53 more)
 
 ### Community 85 - "pairing.rs"
 Cohesion: 0.07
 Nodes (28): test_direct_p2p_ecdh_pin_pairing_without_auraserver(), ActivePinWindow, client_complete_p2p_challenge(), compute_pairing_proof(), DeviceInfo, NodeRole, Client, Core (+20 more)
 
 ### Community 86 - "aura-backup/src/lib.rs"
-Cohesion: 0.10
-Nodes (19): BACKUP_FORMAT_VERSION, BACKUP_MAGIC, BackupArtifactSummary, BackupError, Crypto, Db, IntegrityVerificationFailed, InvalidFormat (+11 more)
+Cohesion: 0.12
+Nodes (15): BACKUP_FORMAT_VERSION, BACKUP_MAGIC, BackupArtifactSummary, BackupError, Crypto, Db, IntegrityVerificationFailed, InvalidFormat (+7 more)
 
-### Community 87 - "DesktopLiveWallpaper.kt"
-Cohesion: 0.08
-Nodes (10): DesktopLiveWallpaper(), BufferFormatCallbackAdapter, RenderCallback, DesktopLiveWallpaperResourceAnchor, extractBundledWallpaper(), checkAuraGuardVideo(), MediaPlayerEventAdapter, Vlc (+2 more)
+### Community 87 - "BufferFormatCallback"
+Cohesion: 0.10
+Nodes (7): DesktopLiveWallpaper(), BufferFormatCallbackAdapter, RenderCallback, DesktopLiveWallpaperResourceAnchor, extractBundledWallpaper(), main(), BufferFormatCallback
 
 ### Community 88 - "SonosLanBridge"
 Cohesion: 0.10
@@ -748,260 +798,268 @@ Cohesion: 0.07
 Nodes (4): NativePlayer, NativePlayerListener, NativeTrack, FakePlayer
 
 ### Community 90 - "aura-sync/src/lib.rs"
-Cohesion: 0.12
-Nodes (22): Principal, SyncRevisionRecord, AuraProfileWire, AuraSnapshot, canonical_profile_id(), CoreBundle, default_idle(), default_lang() (+14 more)
-
-### Community 91 - "WelcomeScreen.kt"
-Cohesion: 0.08
-Nodes (9): HeadphonesArtwork(), WelcomeScreen(), auraBackground(), GreetingUtils, AuraAmpIcon(), AuraAmpLogoBadge(), AuraArtworkCanvas(), EqualizerBars() (+1 more)
-
-### Community 92 - "AuraCoreRepository"
 Cohesion: 0.09
-Nodes (13): AuraCoreConnectionInfo, AuraCoreLibraryData, AuraCorePlaylist, AuraCoreRepository, AuraMusicEngineStatus, DiscoveredCoreServer, NoOpAuraCoreRepository, AuraSyncSnapshot (+5 more)
+Nodes (33): FavoriteRecord, PlaylistItemRecord, PlaylistRecord, Principal, Role, Admin, TrustedDevice, User (+25 more)
 
-### Community 93 - "InMemorySecureStorage"
-Cohesion: 0.11
-Nodes (10): PluginProfilesTest, Prefs, AuraCoreLinkTest, CoreEventStream, MediaHttp, CoreEventStream, MediaHttp, CoreEventStream (+2 more)
+### Community 91 - "ApiError"
+Cohesion: 0.10
+Nodes (52): ensure_catalog_seeded(), enforce_same_origin_for_cookie_mutation(), require_admin(), BackupFileRequest, get_backup_status(), preview_restore_handler(), restore_backup_handler(), trigger_backup() (+44 more)
 
-### Community 94 - "IosEnv.kt"
-Cohesion: 0.07
-Nodes (9): IosEnv, JvmPrefs, KeychainStorage, IpadVideoView(), NativePlayerListener, NativeBridge, StartupTest, FakeBridge (+1 more)
+### Community 93 - "AuraCoreLinkTest.kt"
+Cohesion: 0.12
+Nodes (9): error(), AuraCoreLinkTest, CoreEventStream, MediaHttp, CoreEventStream, MediaHttp, CoreEventStream, MediaHttp (+1 more)
 
-### Community 95 - "Pill"
-Cohesion: 0.11
-Nodes (20): AndroidProfilePhotoPicker(), AuraStoreApi, PluginFieldRow(), PluginSettingsContent(), SharePluginButton(), UltraMaxStoreListing(), AuraStoreBuiltInPlugin, AuraStoreModule (+12 more)
+### Community 94 - "SecureStorage"
+Cohesion: 0.05
+Nodes (12): IosEnv, JvmPrefs, KeychainStorage, NativeBridge, StartupTest, FakeBridge, SimklTokens, VaultSimklTokens (+4 more)
+
+### Community 95 - "t"
+Cohesion: 0.04
+Nodes (51): TabletTrailer(), AndroidProfilePhotoPicker(), t(), AuraHomeProfileSettings, AuraIptvProfileSettings, parsePluginSettings(), plain(), PluginField (+43 more)
 
 ### Community 96 - "HomeRow"
-Cohesion: 0.09
-Nodes (24): approvedHomeApps(), AppCatalog, HomeAppPicker(), HomeAppsRow(), HomeFavorites, HomeLayout, HomeLayoutEditor(), HomeRow (+16 more)
+Cohesion: 0.14
+Nodes (21): approvedHomeApps(), AppCatalog, HomeAppPicker(), HomeAppsRow(), HomeFavorites, HomeLayout, HomeLayoutEditor(), HomeRow (+13 more)
 
 ### Community 97 - "kotlin/no/aura/os/v2/tmdb/TmdbModels.kt"
 Cohesion: 0.06
 Nodes (27): ArtSizes, Certification, MediaType, MOVIE, TV, TitleRef, TmdbAiredEpisode, TmdbConfig (+19 more)
 
+### Community 98 - "DownloadManager"
+Cohesion: 0.19
+Nodes (5): DownloadManager, OfflineCollection, albumCollectionKey(), OfflineSwitchCard(), rememberNotificationPermissionRequest()
+
 ### Community 99 - "DesktopMediaServersGateway"
-Cohesion: 0.13
-Nodes (9): MediaServerKind, EMBY, JELLYFIN, PLEX, MediaServersGateway, MediaServerStatus, NoOpMediaServersGateway, PlexPinState (+1 more)
+Cohesion: 0.10
+Nodes (14): MediaServerKind, EMBY, JELLYFIN, PLEX, MediaServersGateway, MediaServerStatus, NoOpMediaServersGateway, PlexPinState (+6 more)
 
 ### Community 100 - "TailnetHelper"
-Cohesion: 0.09
-Nodes (5): AndroidTailnet, TailnetLink, TailnetHelper, Route, TimerTask
+Cohesion: 0.08
+Nodes (5): AndroidTailnet, NetworkCallback, TailnetLink, TailnetHelper, Route
 
 ### Community 101 - "synchronized"
-Cohesion: 0.08
+Cohesion: 0.09
 Nodes (8): I18nParts, I18nTables, AtomicBoolean, ConcurrentHashMap, ConcurrentSet, synchronized(), TtlCache, Entry
 
 ### Community 102 - "Catalog"
-Cohesion: 0.10
-Nodes (8): Availability, Catalog, Sections, titles(), HttpResponse, TmdbHttp, UrlConnectionTmdbHttp, DiskCache
+Cohesion: 0.18
+Nodes (3): Availability, Catalog, Sections
 
 ### Community 103 - "discovery.rs"
-Cohesion: 0.06
-Nodes (21): ConnectionState, Authenticating, Connected, Connecting, Discovered, Error, Offline, Ready (+13 more)
+Cohesion: 0.04
+Nodes (32): CombinedTailscaleStatus, ConnectionState, Authenticating, Connected, Connecting, Discovered, Error, Offline (+24 more)
 
 ### Community 104 - "CatalogGateway"
 Cohesion: 0.14
-Nodes (8): CatalogGateway, NoOpSpotifyImportGateway, SpotifyAuthStatus, SpotifyImportGateway, SpotifyImportResult, SpotifyPlaylistSummary, DesktopSpotifyImportGateway, RawSpotifyTrack
-
-### Community 105 - "FootballSettings"
-Cohesion: 0.10
-Nodes (18): Global Constraints, Home, AuraSports og AuraAmp Consistency Implementation Plan, Review Focus, Task 2: Sportmonks-søk, favoritter, terminvindu og tilbydersnarveier, Task 4: AuraAmp-filtre og ikonbasert minispiller, Task 5: Integrasjon og 1080p-emulatorverifisering, FootballFavourite, footballJson() (+10 more)
+Nodes (7): NoOpSpotifyImportGateway, SpotifyAuthStatus, SpotifyImportGateway, SpotifyImportResult, SpotifyPlaylistSummary, DesktopSpotifyImportGateway, RawSpotifyTrack
 
 ### Community 106 - "MediaServerService"
-Cohesion: 0.12
+Cohesion: 0.11
 Nodes (4): AccountCodec, MediaAccountStore, MediaServerService, MemoryMediaAccountStore
 
-### Community 107 - "aura-db/src/lib.rs"
-Cohesion: 0.10
-Nodes (12): constant_time_str_eq(), generate_random_hex(), generate_six_digit_code(), hash_pairing_code(), sha256_hex(), test_atomic_onboarding_and_no_password_overwrite(), test_legacy_v0_migration_upgrade_preserves_data_and_invalidates_plaintext_tokens(), test_pairing_single_use_rate_limit_device_conflict_and_revocation() (+4 more)
-
 ### Community 108 - ".currentTimeMillis"
-Cohesion: 0.10
-Nodes (7): main(), AuraBoxNowPlayingPublisher, AuraStreamProxy, Route, AuthenticatedHttp, DeezerStriped, Guarded
-
-### Community 109 - "kotlin/no/aura/os/v2/mediaserver/MediaServerCore.kt"
-Cohesion: 0.07
-Nodes (27): EntryType, ALBUM, ARTIST, EPISODE, MOVIE, OTHER, SERIES, TRACK (+19 more)
+Cohesion: 0.06
+Nodes (11): DeezerHiFiProxy, DeezerRoute, GuardedRoute, desktopTailnetBinary(), main(), AuraBoxNowPlayingPublisher, AuraStreamProxy, Route (+3 more)
 
 ### Community 110 - "TmdbRepository"
 Cohesion: 0.09
 Nodes (13): CachingTmdbRepository, Feed, AIRING_TV, NOW_PLAYING, POPULAR_MOVIE, POPULAR_TV, TOP_MOVIE, TOP_TV (+5 more)
 
 ### Community 111 - "MediaServerService"
-Cohesion: 0.12
-Nodes (4): AccountCodec, MediaAccountStore, MediaServerService, MemoryMediaAccountStore
+Cohesion: 0.07
+Nodes (11): AccountCodec, MediaAccountStore, MediaServerService, MemoryMediaAccountStore, ServerLibraryPlayback, ServerPlayback, ServerPlaybackEvent, PROGRESS (+3 more)
 
 ### Community 112 - "TmdbRepository"
 Cohesion: 0.09
 Nodes (13): CachingTmdbRepository, Feed, AIRING_TV, NOW_PLAYING, POPULAR_MOVIE, POPULAR_TV, TOP_MOVIE, TOP_TV (+5 more)
 
 ### Community 113 - "AuraWidgetEngine"
-Cohesion: 0.17
-Nodes (5): AuraWidgetEngine, WidgetSize, COMPACT, LARGE, MEDIUM
+Cohesion: 0.06
+Nodes (8): AuraWidgetCompact, AuraWidgetEngine, WidgetSize, COMPACT, LARGE, MEDIUM, AuraWidgetLarge, DesktopAuraGuardHello
 
 ### Community 114 - "LocalProfiles"
-Cohesion: 0.17
-Nodes (8): ProfilePortrait, LocalProfile, LocalProfiles, KeyValueStore, ProfileManager(), SharedProfileGate(), AuraPlatform, AuraPlatform
+Cohesion: 0.12
+Nodes (10): AuraPortableSettings, ProfilePortrait, LocalProfile, LocalProfiles, KeyValueStore, ProfileManager(), ProfileVideoExtensions, SharedProfileGate() (+2 more)
 
-### Community 116 - "Box"
-Cohesion: 0.11
-Nodes (27): launchAuraBox(), IosAuraAmpCompanion, AuraAmpCompanion, AuraAmpHomeWidget(), AuraAmpNowPlayingCard(), AuraAmpPlaylistCard(), AuraAmpTrackCard(), AuraBackdropScrim() (+19 more)
+### Community 115 - "AuraSyncSettings"
+Cohesion: 0.13
+Nodes (11): AuraProfileManagement(), duplicateOf(), AuraBackupProfile, AuraManagedProfiles, AuraProfileBackupResult, Failed, Loaded, AuraProfileRestore() (+3 more)
+
+### Community 116 - "AndroidKeystoreStorage"
+Cohesion: 0.10
+Nodes (5): TabletStore, JvmPrefs, JvmPrefs, JvmPrefs, AndroidKeystoreStorage
 
 ### Community 117 - "AuraHomeEngine"
 Cohesion: 0.09
 Nodes (16): AuraHomeEngine, DeviceKind, CAMERA, DOOR_LOCK, LIGHT, SMART_PLUG, THERMOSTAT, HomeDevice (+8 more)
 
-### Community 118 - "ProfileAvatars.kt"
-Cohesion: 0.08
-Nodes (16): LocalWeather, parseOpenMeteo(), TodayWeather, weatherIcon(), WeatherKind, weatherKind(), CLEAR, CLOUDY (+8 more)
+### Community 118 - "MainViewController.kt"
+Cohesion: 0.14
+Nodes (3): IpadPlatform, IpadStore, MainViewController()
 
-### Community 119 - "AmcManager"
-Cohesion: 0.16
-Nodes (9): AmcDownloadJob, AmcLibrarySummary, AmcManager, AmcMusicStatus, AmcPairResult, AmcDownloadJobCard(), AmcServerScreen(), equalsIgnoreCase() (+1 more)
-
-### Community 120 - "desktop/ui/screens/ProfileScreen.kt"
+### Community 119 - "aura-db/src/lib.rs"
 Cohesion: 0.09
-Nodes (15): EqBandRow(), EqualizerPanel(), formatDb(), AuraProfileAvatarImage(), decodeBase64Photo(), loadBundledProfileAvatar(), ScreensaverSelectionMode, PHOTO_SLIDESHOW (+7 more)
+Nodes (8): test_atomic_onboarding_and_no_password_overwrite(), test_legacy_v0_migration_upgrade_preserves_data_and_invalidates_plaintext_tokens(), test_rc1_v4_to_v5_upgrade_and_stores(), test_remote_onboarding_requires_bootstrap_token(), JarvisAuditRecord, JarvisConversationRecord, JarvisNotificationRecord, SmartHubConfigRecord
+
+### Community 120 - "AuraScaffold"
+Cohesion: 0.11
+Nodes (15): BrowseGenre, defaultBrowseGenres(), AuraScaffold(), OutputDevicePopover(), QuickPlaylistPopover(), ScreensaverWallpaper, BISON_WILD_WEST, CITYSCAPE (+7 more)
 
 ### Community 121 - "WeatherKind"
 Cohesion: 0.08
 Nodes (22): isLiveApp(), LocalWeather, parseGeocode(), parseOpenMeteo(), readNBytesCompat(), roundCoordinate(), timeZoneCity(), TodayWeather (+14 more)
 
 ### Community 122 - "keychain_windows.go"
-Cohesion: 0.09
-Nodes (16): OpenDeviceRegistry(), TestDeviceRegistryRejectsInvalidState(), TestDeviceRegistryRestarts(), TestStoreWriteFailure(), loadKey(), main(), publicKey(), run() (+8 more)
+Cohesion: 0.17
+Nodes (10): loadKey(), main(), publicKey(), run(), wchar(), allowedPrivateOwner(), currentSID(), PrivatePath() (+2 more)
 
 ### Community 123 - "TopWidgetType"
 Cohesion: 0.12
 Nodes (16): defaultTopWidgets(), InMemoryTopWidgetStore, TopWidgetStore, TopWidgetType, ACTIVE_SOURCE, AUDIO_OUTPUT, CHARTS, DISCOVER_MIX (+8 more)
 
-### Community 124 - "MainScreen.kt"
-Cohesion: 0.07
-Nodes (4): setActivityBrightness(), SleepIcon(), FloatingMiniPlayerCard(), PlaybackProgressButton()
+### Community 124 - "ScreensaverOverlay.kt"
+Cohesion: 0.04
+Nodes (15): findScreensaverVideos(), getUpcomingAlarm(), setActivityBrightness(), SleepIcon(), HeadphonesArtwork(), auraBackground(), GreetingUtils, AuraAmpIcon() (+7 more)
 
 ### Community 125 - "PluginProfiles"
 Cohesion: 0.20
 Nodes (8): pluginJson(), adoptLegacySmartHome(), identity(), pluginIdentity(), PluginProfiles, Field, JvmPrefs, pluginRows()
 
-### Community 127 - "JellyfinEmbyClient"
-Cohesion: 0.20
-Nodes (3): JellyfinEmbyClient, QuickConnect, ServerInfo
+### Community 126 - "VlcAudioEngine"
+Cohesion: 0.04
+Nodes (19): AndroidTvAudioEngine, VlcAudioEngine, VlcRuntime, main(), writeTestWav(), AudioEngine, AudioFormatInfo, PlaybackStatus (+11 more)
+
+### Community 127 - "SportsWidget"
+Cohesion: 0.22
+Nodes (4): SportsHomeCard, sportsHomeCard(), SportsWidget(), broadcasterApp()
 
 ### Community 128 - "JellyfinEmbyClient"
 Cohesion: 0.20
 Nodes (3): JellyfinEmbyClient, QuickConnect, ServerInfo
 
-### Community 129 - "ServerLibraryPlayback"
-Cohesion: 0.20
-Nodes (3): ServerLibraryPlayback, ServerPlayback, ServerPlaybackPolicy
+### Community 129 - "PluginDocumentPage"
+Cohesion: 0.15
+Nodes (11): PluginCard(), PluginDocumentPage(), PluginItem, tmdbPath(), color(), EntryRow(), PasswordConnect(), PlexConnect() (+3 more)
 
 ### Community 130 - "media.rs"
-Cohesion: 0.22
-Nodes (21): require_admin(), add_media_library_handler(), AddLibraryRequest, cancel_media_scan_handler(), ClassifyRequest, get_core_media_detail_client(), get_media_files(), get_media_overview() (+13 more)
+Cohesion: 0.21
+Nodes (19): add_media_library_handler(), AddLibraryRequest, cancel_media_scan_handler(), ClassifyRequest, get_core_media_detail_client(), get_media_files(), get_media_overview(), import_media_entries() (+11 more)
 
-### Community 134 - "SecureRandom"
-Cohesion: 0.12
-Nodes (8): createAuraImageHttpClient(), Base64, Decoder, Encoder, digest(), SecureRandom, secureRandomBytes(), AndroidBase64
+### Community 131 - "AppleMusicSource"
+Cohesion: 0.20
+Nodes (4): AppleMusicSource, SourceResult, Err, Ok
+
+### Community 132 - "JellyfinEmbyClient"
+Cohesion: 0.20
+Nodes (3): JellyfinEmbyClient, QuickConnect, ServerInfo
+
+### Community 133 - "VideoSession"
+Cohesion: 0.11
+Nodes (6): DesktopAuraGuardHello, main(), IpadVideoView(), NativePlayerListener, VideoSession, VideoFallbackTest
+
+### Community 134 - "Base64"
+Cohesion: 0.18
+Nodes (4): Base64, Decoder, Encoder, AndroidBase64
 
 ### Community 135 - "PluginDocumentPage"
-Cohesion: 0.10
-Nodes (10): PluginCard(), PluginDocumentPage(), PluginItem, tmdbPath(), Net, roundCoordinate(), timeZoneCity(), HttpResponse (+2 more)
+Cohesion: 0.14
+Nodes (6): Net, roundCoordinate(), timeZoneCity(), HttpResponse, KtorTmdbHttp, TmdbHttp
 
 ### Community 136 - "AuraGuardLauncherBridge"
-Cohesion: 0.11
-Nodes (6): AuraGuardLauncherBridge, Peer, createAuraCore(), CoreEventStream, launcherGuard(), CoreGuardTransport
+Cohesion: 0.08
+Nodes (12): CoreDiscovery, coreDiscovery(), createAuraCore(), CoreEventStream, findAuraCore(), AuraGuardLauncherBridge, Peer, createAuraCore() (+4 more)
 
 ### Community 137 - "YouTubeMusicSource"
 Cohesion: 0.23
 Nodes (4): SourceHttp, Response, YouTubeMusicSource, Auth
 
-### Community 138 - "desktop/ui/screens/AboutScreen.kt"
-Cohesion: 0.15
-Nodes (10): AboutQualityBullet(), AboutScreen(), AppOverviewCard(), LosslessFlacExplanationCard(), AboutBulletCard(), AboutCard(), AboutMetaChip(), AboutScreen() (+2 more)
-
 ### Community 139 - "Destination"
-Cohesion: 0.08
-Nodes (19): main(), AuraBoxApp(), ConfigureAuraImages(), Destination, Anime, Apps, ComingSoon, Home (+11 more)
+Cohesion: 0.10
+Nodes (18): AuraBoxApp(), ConfigureAuraImages(), Destination, Anime, Apps, ComingSoon, Home, Likes (+10 more)
 
-### Community 141 - "java/no/aura/os/v2/mediaserver/MediaServerCore.kt"
-Cohesion: 0.09
-Nodes (25): EntryType, ALBUM, ARTIST, EPISODE, MOVIE, OTHER, SERIES, TRACK (+17 more)
+### Community 141 - "SportsWidget"
+Cohesion: 0.15
+Nodes (14): Task 1: Home-rader for fortsett og AuraAmp-spillelister, HomeShelfColumns, homeShelfColumns(), shouldShowSportsWidget(), featuredFootballMatches(), FootballCard(), FootballMatch, FootballProviderRow() (+6 more)
 
 ### Community 142 - "HomeSettings.kt"
 Cohesion: 0.17
 Nodes (9): androidHomePackage(), androidHomeRoleHeld(), androidRequestHomeRole(), openAndroidHomeSettings(), AuraHomeService, bootCount(), homePreferences(), HomeSettings() (+1 more)
 
 ### Community 143 - "AppleMusicAuthActivity.kt"
-Cohesion: 0.14
+Cohesion: 0.12
 Nodes (4): AppleMusicAuthActivity, Bridge, WebChromeClient, WebChromeClient
 
 ### Community 144 - "NotificationsSheet"
-Cohesion: 0.16
+Cohesion: 0.17
 Nodes (5): AuraNotificationManager, MainActivity, AuraNotification, NotificationRowItem(), NotificationsSheet()
 
 ### Community 145 - "MusicSource"
-Cohesion: 0.15
-Nodes (11): MusicSource, MusicSources, SourceImporter, Outcome, Done, Failed, brandColor(), ImportRow() (+3 more)
+Cohesion: 0.11
+Nodes (13): MusicSource, MusicSources, SourcePlaylist, SourceImporter, Outcome, Done, Failed, brandColor() (+5 more)
 
-### Community 146 - "AudioEngine"
-Cohesion: 0.10
-Nodes (5): AudioEngine, RepeatMode, ALL, OFF, ONE
+### Community 146 - "Status 2026-11-20 23:49"
+Cohesion: 0.15
+Nodes (8): popularShelfIds(), NavigationFocusTest, PopularPageModelTest, AuraOS v2.0.1 Implementation Plan, Global Constraints, Resultat, Review Focus, Status 2026-11-20 23:49
 
 ### Community 147 - "ProfileOptions"
-Cohesion: 0.10
-Nodes (16): selectAuraStoreProfile(), decodeProfileOptions(), explicitProfileAge(), ProfileAge, ADULT, CHILD, TEEN, ProfileIdentity (+8 more)
+Cohesion: 0.12
+Nodes (15): decodeProfileOptions(), explicitProfileAge(), ProfileAge, ADULT, CHILD, TEEN, ProfileIdentity, BOY (+7 more)
 
 ### Community 148 - "java/no/aura/os/v2/tmdb/TmdbModels.kt"
-Cohesion: 0.10
-Nodes (14): ArtSizes, Certification, MediaType, MOVIE, TV, TitleRef, TmdbConfig, TmdbDetails (+6 more)
+Cohesion: 0.16
+Nodes (8): Certification, TmdbConfig, TmdbDetails, TmdbEpisode, TmdbLanguage, TmdbPage, TmdbPerson, TmdbTitle
 
-### Community 150 - "AuraCoreTls"
-Cohesion: 0.15
-Nodes (3): AuraCoreTls, Encrypted, PinnedOrigin
+### Community 149 - "ProfileAvatarImage.android.kt"
+Cohesion: 0.19
+Nodes (6): decodeBase64Photo(), loadBundledProfileAvatar(), object@L15, decodeBase64Photo(), loadBundledProfileAvatar(), object@L15
 
 ### Community 151 - "AudioMetadataReader"
 Cohesion: 0.18
 Nodes (5): EditableTrackMetadata, LocalMetadataStore, AudioFileMetadata, AudioMetadataReader, LocalMetadataStore
 
 ### Community 152 - "tailscale/main.go"
-Cohesion: 0.11
+Cohesion: 0.14
 Nodes (16): allowedHost(), cleanHostname(), configureDNS(), main(), noResolvConf(), openGuardTCPRoutes(), run(), safeJoinError() (+8 more)
 
 ### Community 153 - "MediaServers"
-Cohesion: 0.13
-Nodes (6): MediaServers, ServerMatch, StreamProxy, UUID, Value, ClientIdentity
+Cohesion: 0.07
+Nodes (4): MediaServers, ServerMatch, StreamProxy, ClientIdentity
 
-### Community 154 - "DeezerHiFiProxy"
-Cohesion: 0.17
-Nodes (3): DeezerHiFiProxy, DeezerRoute, GuardedRoute
+### Community 154 - "Java.kt"
+Cohesion: 0.16
+Nodes (5): createAuraImageHttpClient(), createAuraImageHttpClient(), auraHttpClient(), digest(), auraHttpClient()
 
-### Community 155 - "SourceResult"
-Cohesion: 0.18
-Nodes (5): SourcePlaylist, SourceResult, Err, Ok, SpotifySource
+### Community 156 - "dispatchers"
+Cohesion: 0.06
+Nodes (5): AuraCoreInfo, screensaverWeatherKind(), fetchScreensaverWeather(), httpGetText(), lanBroadcastProbe()
 
 ### Community 158 - "AuraAmpEntry"
 Cohesion: 0.13
 Nodes (8): AuraAmpEntry, AuraAmpProvider, AuraAmpWidget, .body, AuraAmpWidgetView, .body, AuraAmp on iOS and iPadOS, WidgetKit
 
-### Community 159 - "MenuEditor"
-Cohesion: 0.16
-Nodes (9): FloatingMenu(), FloatingMenuButton(), MenuEditor(), menuEntries(), MenuEntry, MenuOrder, menuVisibilityLabel(), MenuOrderTest (+1 more)
+### Community 159 - "repository/AuraCoreTls.kt"
+Cohesion: 0.18
+Nodes (4): cached(), AuraCoreTls, Encrypted, PinnedOrigin
 
 ### Community 160 - "MediaServers"
-Cohesion: 0.15
-Nodes (4): MediaServers, rememberServerMatches(), ServerMatch, ClientIdentity
+Cohesion: 0.11
+Nodes (9): MediaServers, rememberServerMatches(), ServerMatch, stableVideoServerState(), VideoServerState, AVAILABLE, UNAVAILABLE, UNKNOWN (+1 more)
 
 ### Community 162 - "LocalAudioManager"
-Cohesion: 0.26
+Cohesion: 0.22
 Nodes (3): ImportSummary, LocalAudioManager, Tags
 
-### Community 164 - "MainViewController.kt"
-Cohesion: 0.11
-Nodes (5): IpadPlatform, IpadStore, MainViewController(), genreFontCandidates(), genreFontWeight()
+### Community 163 - "DesktopEqualizerStore"
+Cohesion: 0.09
+Nodes (8): AuraAmpDesktopTest, builtInEqualizerPresets(), EqualizerPreset, EqualizerState, EqualizerStore, InMemoryEqualizerStore, LocalAudioLoader, DesktopEqualizerStore
 
-### Community 165 - "SportsWidget"
+### Community 164 - "tsnet-helper/main.go"
 Cohesion: 0.15
-Nodes (10): Task 1: Home-rader for fortsett og AuraAmp-spillelister, HomeShelfColumns, homeShelfColumns(), shouldShowSportsWidget(), SportsHomeCard, sportsHomeCard(), SportsWidget(), selectHomeContinue() (+2 more)
+Nodes (12): OpenDeviceRegistry(), TestDeviceRegistryRejectsInvalidState(), TestDeviceRegistryRestarts(), TestStoreWriteFailure(), cleanHostname(), emitStatus(), forwardTCPListener(), hasExistingTsnetIdentity() (+4 more)
+
+### Community 165 - "TvApps.kt"
+Cohesion: 0.15
+Nodes (11): FavoriteAppsRow(), AllAppsPage(), AppBannerCard(), AppCardColors, appCardColors(), launchTvApp(), LiveChannelCard(), LivePage() (+3 more)
 
 ### Community 166 - "Simkl"
 Cohesion: 0.16
@@ -1011,13 +1069,9 @@ Nodes (4): Simkl, PlaybackUpdate, SimklSettings(), SimklProfileTokens
 Cohesion: 0.28
 Nodes (14): authenticate_principal(), create_or_update_profile_handler(), DeltaQuery, get_profile_state_handler(), get_profile_tmdb_rules(), get_snapshot_handler(), get_sync_delta_handler(), list_profiles_handler() (+6 more)
 
-### Community 168 - "PhotoBackup"
-Cohesion: 0.27
-Nodes (4): PhotoBackup, Item, Status, PhotoBackupCard()
-
-### Community 169 - "AndroidEnv"
-Cohesion: 0.15
-Nodes (3): AndroidEnv, androidTvMusicRuntime(), SimklProfileTokens
+### Community 170 - "AuraPlayMediaServer"
+Cohesion: 0.13
+Nodes (4): AuraPlayMediaServer, Share, SecureRandom, secureRandomBytes()
 
 ### Community 171 - "CoreMedia"
 Cohesion: 0.18
@@ -1028,32 +1082,28 @@ Cohesion: 0.16
 Nodes (3): KeystoreMediaAccountStore, KeystorePlexDeviceKeys, PlexDeviceSigningKey
 
 ### Community 173 - "VideoControlsVisibility"
-Cohesion: 0.20
-Nodes (4): rememberVideoControlsVisibility(), videoControlsMouse(), VideoControlsVisibility, VideoControlsVisibilityTest
+Cohesion: 0.28
+Nodes (3): rememberVideoControlsVisibility(), VideoControlsVisibility, VideoControlsVisibilityTest
 
 ### Community 174 - "AuraCarPlaySceneDelegate.swift"
-Cohesion: 0.17
-Nodes (6): AuraCarPlayIntegration, AuraCarPlayMusicLibrary, AuraCarPlayPlaylist, AuraCarPlaySceneDelegate, AuraCarPlayTrack, CarPlay
+Cohesion: 0.13
+Nodes (9): AuraCarPlayIntegration, AuraCarPlayMusicLibrary, AuraCarPlayPlaylist, AuraCarPlaySceneDelegate, AuraCarPlayTrack, AURA AMP — Apple CarPlay integration handoff, Required before CarPlay can run, Safety and scope (+1 more)
 
 ### Community 175 - "Language"
-Cohesion: 0.10
-Nodes (17): AuraPortableSettings, Language, DA, DE, EN, ES, FR, JA (+9 more)
+Cohesion: 0.12
+Nodes (16): Language, DA, DE, EN, ES, FR, JA, KO (+8 more)
 
-### Community 176 - ".Configure"
-Cohesion: 0.20
-Nodes (8): AuraHomeProfileSettings, AuraIptvProfileSettings, parsePluginSettings(), plain(), PluginField, PluginSection, PluginSettings, AuraStreamsProfileSettings
+### Community 176 - "protocol.rs"
+Cohesion: 0.12
+Nodes (17): test_protocol_negotiation_and_request_builders(), AuraSnapshot, ClaimDeviceInfo, ClaimServerInfo, Envelope, JarvisChatRequest, LinkClaimRequest, LinkClaimResponse (+9 more)
 
-### Community 178 - "VlcPlayer.kt"
-Cohesion: 0.14
-Nodes (5): preferredVideoTrack(), EpisodeActionButtons(), EpisodeChapter, isSkipChapter(), rememberNextEpisodeCue()
+### Community 178 - "HdrBlackBackdrop.kt"
+Cohesion: 0.17
+Nodes (3): createHdrBlackBackdrop(), hdrLetterboxRects(), HdrLetterboxTest
 
 ### Community 179 - "Fixture"
-Cohesion: 0.17
+Cohesion: 0.20
 Nodes (4): CoreCodePairingTest, Fixture, CoreEventStream, MediaHttp
-
-### Community 180 - "DesktopStore"
-Cohesion: 0.15
-Nodes (4): JvmPrefs, JvmPrefs, DesktopPlatform, DesktopStore
 
 ### Community 181 - "Bad"
 Cohesion: 0.21
@@ -1063,53 +1113,81 @@ Nodes (4): Json, Bad, Reader, obj()
 Cohesion: 0.20
 Nodes (5): AuraStreamsConfig, AuraStreamsStorage, DebridAccountConfig, InMemoryAuraStreamsStorage, StreamProviderConfig
 
-### Community 183 - "ModuleSettings"
-Cohesion: 0.23
-Nodes (5): ModuleFlags, ModuleSettings, safeDestination(), visibleDestinations(), ModuleSettingsTest
+### Community 183 - "Destination"
+Cohesion: 0.12
+Nodes (16): Destination, Anime, ComingSoon, CoreMedia, Home, Likes, List, Live (+8 more)
 
 ### Community 184 - "Bad"
 Cohesion: 0.21
 Nodes (4): Json, Bad, Reader, obj()
 
-### Community 186 - "aura-connect/src/lib.rs"
-Cohesion: 0.14
-Nodes (8): build_qr_payload(), ClaimDeviceInfo, ClaimServerInfo, Envelope, LinkClaimResponse, LinkInfoResponse, qr_payload_contains_resolvable_address_pin_and_code(), TlsDiscoveryTwin
+### Community 185 - "AuraSdkBridge"
+Cohesion: 0.15
+Nodes (5): AuraSdkBridge, AuraSdkNative, SdkDeviceIdentity, SdkHttpRequestDescriptor, SdkSseEvent
+
+### Community 186 - "DeviceRegistry"
+Cohesion: 0.15
+Nodes (16): NewDeviceHTTP(), DeviceRegistry, deviceState, ClientTLS(), hybridTLS(), PublicKeyPin(), ServerTLS(), verifyPin() (+8 more)
 
 ### Community 187 - "NativeBridge.swift"
 Cohesion: 0.14
 Nodes (8): ContentView, iOSApp, .body, AuraBoxIpad, AVFoundation, MobileVLCKit, SwiftUI, UIKit
 
-### Community 188 - "EclipseManager"
-Cohesion: 0.18
-Nodes (6): AudioQuality, HIGH_320, LOSSLESS_FLAC, STANDARD_128, EclipseManager, DeezerSession
+### Community 188 - "AuraSdkBridge"
+Cohesion: 0.16
+Nodes (5): AuraSdkBridge, AuraSdkNative, SdkDeviceIdentity, SdkHttpRequestDescriptor, SdkSseEvent
+
+### Community 189 - "PhotoBackup"
+Cohesion: 0.22
+Nodes (5): PhotoBackup, Item, Status, PhotoBackupJob, PhotoBackupCard()
 
 ### Community 190 - "error"
-Cohesion: 0.21
-Nodes (5): error(), CoreGuardRoutingTest, CoreEventStream, MediaHttp, GuardFixture
+Cohesion: 0.24
+Nodes (4): CoreGuardRoutingTest, CoreEventStream, MediaHttp, GuardFixture
 
-### Community 191 - "Status 2026-11-20 23:49"
-Cohesion: 0.14
-Nodes (8): EditorialCardDimensions, editorialCardDimensions(), heroAfterFocusDelay(), popularShelfIds(), EditorialFocusTest, NavigationFocusTest, PopularPageModelTest, Status 2026-11-20 23:49
+### Community 191 - "runtime.rs"
+Cohesion: 0.07
+Nodes (13): deriveProfilePin(), test_cloud_inference_url_rejected(), execute_backend_stream(), InferenceBackend, LlamaCliSubprocess, LlamaServerHttp, TestDouble, Unavailable (+5 more)
 
-### Community 192 - "Destination"
-Cohesion: 0.11
-Nodes (17): Destination, Anime, ComingSoon, CoreMedia, Home, Likes, List, Live (+9 more)
+### Community 192 - "AuraSettingsSection"
+Cohesion: 0.13
+Nodes (14): AuraIntegrationSection, Connect, Connections, Core, Playback, AuraSettingsSection, About, Connections (+6 more)
 
 ### Community 193 - "2. API Endpoint Reference"
 Cohesion: 0.12
 Nodes (16): 1. Overview & Architecture, 2.1 Fetch App Settings & Debrid Accounts, 2.2 Profile-Based User Preferences (Minimal UI & Secrets Hidden), 2.3 Fetch Synced Device Profile (On Pairing), 2.3 TMDB Age Rating & Kids Profile Filtering, 2.4 Resolve Playable Stream Links, 2.4 Update Global Settings from App (Admin), 2.5 Admin Stream Resolver Test (+8 more)
 
-### Community 195 - "syncAuraVideoNow"
-Cohesion: 0.15
-Nodes (8): readCompanion(), AuraSyncResume, AuraVideoSync, parseAuraVideoSync(), fetchAuraVideoSync(), AuraVideoChange, mixedWatchlist(), syncAuraVideoNow()
+### Community 194 - "PageHeroTest"
+Cohesion: 0.23
+Nodes (5): heroMeta(), homeHeroItems(), mostViewed(), nextHeroIndex(), PageHeroTest
 
-### Community 198 - "KeystoreUltraCodeStore"
-Cohesion: 0.21
-Nodes (3): KeystoreUltraCodeStore, MemoryUltraCodeStore, UltraCodeStore
+### Community 195 - "Text"
+Cohesion: 0.04
+Nodes (80): AboutQualityBullet(), AboutScreen(), AppOverviewCard(), LosslessFlacExplanationCard(), sectionHeader(), WaveformScrobbler(), launchAuraBox(), Task 3: Felles filterstil og Film/TV-filter i Min liste (+72 more)
 
-### Community 199 - "models.rs"
+### Community 196 - ".remove"
+Cohesion: 0.06
+Nodes (6): ScopedFileSecureStorage, VaultMediaAccountStore, Vault, AndroidKeystoreStorage, LocalSecureStorage, LocalSecureStorage
+
+### Community 197 - "EditorialShelf"
+Cohesion: 0.33
+Nodes (10): editorialItems(), EditorialPage, EditorialShelf, EditorialShelfLayout, GENRE, LANDSCAPE, POSTER, mediaEditorialPage() (+2 more)
+
+### Community 198 - "base64"
+Cohesion: 0.08
+Nodes (4): KeystoreUltraCodeStore, System, PlexPin, PlexPin
+
+### Community 199 - "PlexDeviceJwtClient"
+Cohesion: 0.07
+Nodes (11): PlexUser, PlexDeviceJwt, PlexDeviceJwtClient, PlexDeviceSigningKey, PlexModernClient, KeystorePlexDeviceKeys, PlexDeviceSigningKey, PlexDeviceJwt (+3 more)
+
+### Community 201 - "crypto.rs"
 Cohesion: 0.16
-Nodes (14): ActivePairingCodeInfo, FavoriteRecord, GuardEventRecord, GuardFindingRecord, MediaArtworkRecord, MediaItemRecord, MediaPage, PlaylistItemRecord (+6 more)
+Nodes (13): compute_spki_pin_base64(), DeviceIdentityBundle, generate_p256_device_identity(), P256_SPKI_PREFIX, sign_p256_message(), verify_p256_spki_signature(), verify_spki_pin(), test_p256_identity_spki_pin_and_signature_roundtrip() (+5 more)
+
+### Community 202 - "publicPluginUrl"
+Cohesion: 0.20
+Nodes (5): publicPluginRedirect(), publicPluginUrl(), publicStoreAddress(), AuraStoreAddressTest, iosStoreJson()
 
 ### Community 203 - ".client"
 Cohesion: 0.18
@@ -1119,69 +1197,65 @@ Nodes (4): CoreMedia, CoreMediaTest, CoreEventStream, MediaHttp
 Cohesion: 0.12
 Nodes (15): MediaError, AUTH_FAILED, BAD_RESPONSE, EXPIRED, FORBIDDEN, IDENTITY_MISMATCH, INSECURE_ADDRESS, NOT_FOUND (+7 more)
 
-### Community 206 - "PageHeroTest"
-Cohesion: 0.23
-Nodes (5): heroMeta(), homeHeroItems(), mostViewed(), nextHeroIndex(), PageHeroTest
+### Community 205 - "AuraStoreApi"
+Cohesion: 0.17
+Nodes (9): AuraPluginPage, homePage(), iptvPage(), itemUrl(), manifestPages(), pluginText(), safePagePath(), AuraStoreApi (+1 more)
+
+### Community 206 - ".encode"
+Cohesion: 0.20
+Nodes (4): URLDecoder, UUID, Value, CompatTest
 
 ### Community 208 - "with"
 Cohesion: 0.12
 Nodes (16): with, bundle, cache-dependency-path, cache-key, distribution, files, go-version-file, java-version (+8 more)
 
-### Community 210 - "ListeningStatsManager"
-Cohesion: 0.36
-Nodes (4): AuraListeningStatsSnapshot, ListeningStatsManager, ListeningStatsSnapshot, RawListeningStatsState
-
-### Community 211 - "PlaybackStatus"
-Cohesion: 0.14
-Nodes (9): main(), writeTestWav(), PlaybackStatus, BUFFERING, ENDED, ERROR, IDLE, PAUSED (+1 more)
-
-### Community 212 - "SentinelJarvisClient"
+### Community 209 - "KeystoreUltraCodeStore"
 Cohesion: 0.21
-Nodes (7): SentinelJarvisClient, QoSPriority, BACKGROUND_BACKUP, REALTIME_AUDIO, REALTIME_CONTROL, VIDEO_STREAM, Registration
+Nodes (3): KeystoreUltraCodeStore, MemoryUltraCodeStore, UltraCodeStore
+
+### Community 210 - "ListeningStatsManager"
+Cohesion: 0.17
+Nodes (8): AuraDailyQuoteClient, AuraListeningStats, AuraListeningStatsSnapshot, AuraListeningStatsStorage, AuraQuote, ListeningStatsManager, ListeningStatsSnapshot, RawListeningStatsState
+
+### Community 211 - "serialize"
+Cohesion: 0.07
+Nodes (30): ActivePlaybackSession, COMMAND_DEDUP_CAPACITY, gen_short_id(), now_ms(), PlaybackError, Forbidden, InvalidCommand, QueueRevisionConflict (+22 more)
 
 ### Community 213 - "Home, AuraSports og AuraAmp – konsistent navigasjon og innhold"
 Cohesion: 0.13
 Nodes (14): AuraAmp, AuraSports, Data og lagring, Feiltilstander, Fokus og visuell regel, Hensikt, Home, Home, AuraSports og AuraAmp – konsistent navigasjon og innhold (+6 more)
 
-### Community 215 - "MediaError"
-Cohesion: 0.13
-Nodes (13): error(), MediaError, AUTH_FAILED, BAD_RESPONSE, EXPIRED, FORBIDDEN, IDENTITY_MISMATCH, INSECURE_ADDRESS (+5 more)
+### Community 217 - "AndroidAuraAmpCompanion"
+Cohesion: 0.20
+Nodes (6): AndroidAuraAmpCompanion, AuraAmpAction, Next, Pause, Play, Previous
 
-### Community 216 - "filesystem.rs"
-Cohesion: 0.37
-Nodes (7): authorize_filesystem_access(), create_fs_dir(), FsDirEntry, FsDirsQuery, FsMkdirRequest, list_fs_dirs(), pick_os_folder()
+### Community 218 - "Track"
+Cohesion: 0.04
+Nodes (49): tr(), twoTone(), DeezerApi, MusicRepository, AuraConnectRemoteSheet(), DeviceSwitcher(), SwitchRow(), CreatePlaylistDialog() (+41 more)
 
-### Community 217 - "ProfileAvatarImage.android.kt"
-Cohesion: 0.19
-Nodes (6): decodeBase64Photo(), loadBundledProfileAvatar(), object@L15, decodeBase64Photo(), loadBundledProfileAvatar(), object@L15
+### Community 219 - "ServerAddress"
+Cohesion: 0.20
+Nodes (6): map(), ServerAddress, Parse, NeedsLanHttpApproval, Ok, Rejected
 
 ### Community 220 - "AuraBox – AuraOS for PC, Mac, nettbrett og iPad"
 Cohesion: 0.14
 Nodes (13): Android-nettbrett og -mobil (`android-tablet/`), AuraAmp, AuraBox – AuraOS for PC, Mac, nettbrett og iPad, Bygging, Design (desktop og nettbrett), Felles, ikke med ennå, Hvorfor Compose Multiplatform, Integrasjoner fra AuraOS (beholdt) (+5 more)
 
-### Community 221 - "publicPluginUrl"
-Cohesion: 0.22
-Nodes (5): publicPluginRedirect(), publicPluginUrl(), publicStoreAddress(), AuraStoreAddressTest, iosStoreJson()
-
 ### Community 222 - "Simkl"
 Cohesion: 0.26
 Nodes (3): ResumeItem, Simkl, PlaybackUpdate
 
-### Community 223 - "ServerAddress"
-Cohesion: 0.20
-Nodes (6): map(), ServerAddress, Parse, NeedsLanHttpApproval, Ok, Rejected
+### Community 223 - "ModuleFlags"
+Cohesion: 0.39
+Nodes (4): ModuleFlags, safeDestination(), visibleDestinations(), ModuleSettingsTest
 
-### Community 224 - "IptvSourceType"
-Cohesion: 0.15
-Nodes (6): IptvProgram, IptvSourceType, HDHOMERUN, M3U, XTREAM, XmltvParser
-
-### Community 225 - "Fremdrift"
-Cohesion: 0.14
-Nodes (13): AuraOS v2.0.1 Implementation Plan, Fremdrift, Global Constraints, Resultat, Review Focus, Task 10: Samlet spillerdesign, Task 11: Full verifisering og bygg, Task 12: Overlevering (+5 more)
+### Community 225 - "AuraAmpWidgetState"
+Cohesion: 0.30
+Nodes (6): readAuraAmpWidget(), AuraAmpWidgetTest, auraAmpArtwork(), AuraAmpAvailability, AuraAmpUpcomingTrack, AuraAmpWidgetState
 
 ### Community 226 - "migrations.rs"
-Cohesion: 0.37
-Nodes (10): apply_v1(), apply_v2(), apply_v3(), apply_v4(), column_exists(), ensure_column(), generate_server_id(), LATEST_SCHEMA_VERSION (+2 more)
+Cohesion: 0.38
+Nodes (12): apply_v1(), apply_v2(), apply_v3(), apply_v4(), apply_v5(), apply_v6(), column_exists(), ensure_column() (+4 more)
 
 ### Community 227 - "Phase 0 — Reference Extraction & Compatibility Report"
 Cohesion: 0.14
@@ -1191,45 +1265,41 @@ Nodes (13): 10. Open Architectural Decisions, 1. Existing Rust Architecture (`Au
 Cohesion: 0.36
 Nodes (3): DeezerMatcher, MatchReport, SourceTrack
 
-### Community 230 - "AuraGuardBridge"
-Cohesion: 0.28
-Nodes (3): AuraGuardBridge, HybridSession, SignedEnvelope
-
 ### Community 232 - "StreamSource"
 Cohesion: 0.23
 Nodes (3): StreamRequest, StreamSource, toStreamRequest()
 
 ### Community 233 - "ServerAddress"
-Cohesion: 0.22
-Nodes (5): ServerAddress, Parse, NeedsLanHttpApproval, Ok, Rejected
+Cohesion: 0.20
+Nodes (6): map(), ServerAddress, Parse, NeedsLanHttpApproval, Ok, Rejected
 
 ### Community 234 - "linux-flatpak.yml"
 Cohesion: 0.15
 Nodes (12): name, runs-on, name, runs-on, env, VERSION, jobs, aurabox-files (+4 more)
 
-### Community 237 - "AuraAmpExtras.kt"
-Cohesion: 0.23
-Nodes (4): AuraDailyQuoteClient, AuraListeningStats, AuraListeningStatsStorage, AuraQuote
+### Community 237 - "MyServicesControls"
+Cohesion: 0.22
+Nodes (3): MyServices, MyServicesControls(), rememberServiceMatches()
 
-### Community 238 - "LyricsBottomSheet"
-Cohesion: 0.21
-Nodes (10): AuraLyricsClient, AuraLyricsLookup, Failed, Found, RateLimited, linesFor(), LyricsBottomSheet(), LyricsLine (+2 more)
+### Community 238 - "AuraLyricsLookup"
+Cohesion: 0.40
+Nodes (5): AuraLyricsClient, AuraLyricsLookup, Failed, Found, RateLimited
 
-### Community 240 - "DesktopMediaKeys.kt"
-Cohesion: 0.26
-Nodes (3): DesktopMediaKeys(), MacMediaCallback, MacMediaLibrary
+### Community 239 - "package.json"
+Cohesion: 0.13
+Nodes (16): dependencies, @matter/main@0.18.1, @matter/types@0.18.1, @project-chip/matter.js@0.18.1, description, engines, node, license (+8 more)
+
+### Community 240 - "Http.kt"
+Cohesion: 0.04
+Nodes (13): createGuardTransport(), lanBroadcastProbe(), checkTorBox(), Http, HttpExchange, AuraStreamsProfileSettingsTest, Prefs, createGuardTransport() (+5 more)
 
 ### Community 242 - "AuraStreamsRepository"
 Cohesion: 0.30
 Nodes (7): AuraStreamPluginContract, ConfigField, ConfigOption, ConfigValidationResult, PluginEndpoints, PluginManifest, AuraStreamsRepository
 
-### Community 244 - "MediaRequest"
-Cohesion: 0.29
-Nodes (5): JsonOut, MediaHttp, MediaRequest, MediaResponse, UrlConnectionMediaHttp
-
-### Community 245 - "settings.rs"
-Cohesion: 0.47
-Nodes (7): get_home_devices(), get_settings(), get_v1_home_status(), reject_unconfigured_home_action(), ServerSettingsResponse, update_settings(), UpdateSettingsRequest
+### Community 244 - "java/no/aura/os/v2/ultramax/UltraMax.kt"
+Cohesion: 0.08
+Nodes (9): DesktopProfilePhotoPicker, Manifest, Movie, UltraCode, UltraRoute, Manifest, Movie, UltraCode (+1 more)
 
 ### Community 246 - "Tailscale reliability and connection visibility"
 Cohesion: 0.17
@@ -1239,53 +1309,77 @@ Nodes (11): Active diagnostic state, Build 99: Wi-Fi to cellular recovery, Final
 Cohesion: 0.17
 Nodes (11): 1. System Philosophy & High-Level Architecture, 2. AuraConnect Protocol & Device Pairing Lifecycle, 3. AuraRemote (ARC) Protocol & Session State Engine, 4. Integrated AIOStreams & Debrid Engine, 5. SQLite Delta Synchronization (`sync_events`), 6. Remote Access via Tailscale (`tsnet`), AuraSystems Master Architecture Framework (`Framework.md`), Core Design Principles: (+3 more)
 
-### Community 249 - "EmbyManager"
-Cohesion: 0.35
-Nodes (3): EmbyConnectionResult, EmbyManager, EmbyUser
-
-### Community 250 - "AuraTrust.android.kt"
+### Community 248 - "UrlConnectionTmdbHttp"
 Cohesion: 0.24
-Nodes (3): createAuraImageHttpClient(), auraHttpClient(), auraHttpClient()
+Nodes (4): HttpResponse, TmdbHttp, UrlConnectionTmdbHttp, DiskCache
 
 ### Community 251 - "AuraOS v2.0.1 – Editorial TV Design"
 Cohesion: 0.18
 Nodes (10): AuraOS v2.0.1 – Editorial TV Design, Feiltilstander, Filmer og TV-serier, Home og sport, Ikke en del av v2.0.1, Innstillinger og navigasjon, Intent, Populært og nytt (+2 more)
 
+### Community 252 - "AuraGuardBridge"
+Cohesion: 0.11
+Nodes (11): AuraGuardBridge, HybridSession, SignedEnvelope, SentinelJarvisClient, QoSPriority, BACKGROUND_BACKUP, REALTIME_AUDIO, REALTIME_CONTROL (+3 more)
+
 ### Community 253 - "CategoryFeed"
 Cohesion: 0.24
 Nodes (6): CategoryFeed, NEW, POPULAR, TOP_RATED, TRENDING, CategoryQueries
+
+### Community 254 - "Video.kt"
+Cohesion: 0.24
+Nodes (8): chooseQuality(), PlaybackQuality, FULL_HD, HD, HIGHEST, SD, preferenceOrder(), preferredSource()
+
+### Community 256 - "EmbyManager"
+Cohesion: 0.35
+Nodes (3): EmbyConnectionResult, EmbyManager, EmbyUser
 
 ### Community 257 - "CategoryFeed"
 Cohesion: 0.24
 Nodes (6): CategoryFeed, NEW, POPULAR, TOP_RATED, TRENDING, CategoryQueries
 
-### Community 258 - "TmdbError"
-Cohesion: 0.18
-Nodes (11): TmdbError, BAD_RESPONSE, NETWORK, NOT_CONFIGURED, NOT_FOUND, RATE_LIMITED, SERVER, UNAUTHORIZED (+3 more)
+### Community 258 - "FollowManager"
+Cohesion: 0.31
+Nodes (4): FollowedArtist, FollowManager, FollowedArtistGridCell(), FollowedArtistsScreen()
 
-### Community 259 - "AuraStore – API og pluginformat"
-Cohesion: 0.18
-Nodes (11): API-er vi har i dag, AuraStore – API og pluginformat, AuraStore JSON v1, Innføring og publisering, Kildevalg, profiler og nettverk, Manifest, Offisiell katalog, Oppslag (+3 more)
+### Community 259 - ".reimportCorrectsTheAgeOfAnExistingRestrictedProfile"
+Cohesion: 0.11
+Nodes (10): deriveProfilePin(), newPortableParentalPin(), validProfilePin(), verifyPortableParentalPin(), isPortableParentalPin(), PinAttempts, LocalProfileArchiveTest, MemoryStore (+2 more)
 
 ### Community 260 - "Part 1: AuraCore Master Hub APIs (`/api/v1/...`)"
 Cohesion: 0.18
 Nodes (10): 1.1 System & Onboarding Status, 1.2 AuraConnect Device Pairing Protocol, 1.3 AIOStreams & Debrid Configuration API, 1.4 AuraRemote (ARC) Protocol API, 1.4 User Profiles & TMDB Rules API, 1.5 Delta Synchronization API (`sync_events`), Collected API Specification for AuraSystems (`collected-api.md`), Part 1: AuraCore Master Hub APIs (`/api/v1/...`) (+2 more)
 
+### Community 261 - "Pill"
+Cohesion: 0.05
+Nodes (50): AuraBoxOnboardingGate(), BoxOnboardingOption(), AuraCoreMediaPage(), AuraRemoteApp(), ChooseVideo(), interleave(), maps(), RemoteCircleAction() (+42 more)
+
 ### Community 264 - "Review Focus"
 Cohesion: 0.20
 Nodes (9): AMC and Entertainment Shell Implementation Plan, Global Constraints, Review Focus, Task 1: Close release blockers from the sports/home review, Task 2: AMC authenticated music API, Task 3: AuraOS AMC discovery, pairing and persistence, Task 4: AuraAmp server library and discovery, Task 5: Content navigation, focus hero and shared player strip (+1 more)
 
-### Community 265 - "Notifications.kt"
-Cohesion: 0.31
-Nodes (4): openAlert(), ReleaseAlert, releaseAlerts(), videoReleaseAlerts()
+### Community 265 - "ArtistDetailScreen"
+Cohesion: 0.08
+Nodes (32): AlbumInfo, ArtistEvent, ArtistInfo, ArtistLinks, MusicVideo, RelatedArtist, Release, ArtistRef (+24 more)
 
-### Community 271 - "WatchlistFilter"
-Cohesion: 0.27
-Nodes (6): filterWatchlistKeys(), WatchlistFilter, ALL, MOVIES, TV, WatchlistFilterTest
-
-### Community 272 - "Role"
+### Community 266 - "desktop/ui/screens/AboutScreen.kt"
 Cohesion: 0.24
-Nodes (5): Role, Admin, TrustedDevice, User, User
+Nodes (6): AboutBulletCard(), AboutCard(), AboutMetaChip(), AboutScreen(), HelpRow(), ShortcutRow()
+
+### Community 267 - "MediaError"
+Cohesion: 0.12
+Nodes (15): MediaError, AUTH_FAILED, BAD_RESPONSE, EXPIRED, FORBIDDEN, IDENTITY_MISMATCH, INSECURE_ADDRESS, NOT_FOUND (+7 more)
+
+### Community 268 - "EntryType"
+Cohesion: 0.20
+Nodes (10): EntryType, ALBUM, ARTIST, EPISODE, MOVIE, OTHER, SERIES, TRACK (+2 more)
+
+### Community 271 - "aura-matter-controller.mjs"
+Cohesion: 0.23
+Nodes (15): broadcastSse(), collectEndpoints(), commission(), controller, decodeSetupCode(), describeNode(), executeCommand(), fabricLabel (+7 more)
+
+### Community 272 - "UltraMaxPluginCard"
+Cohesion: 0.18
+Nodes (3): PlaybackSettings, UltraMaxPluginCard(), UltraMaxPluginState
 
 ### Community 273 - "with"
 Cohesion: 0.20
@@ -1299,13 +1393,13 @@ Nodes (4): CorePairingQr, parsePairingQr(), QrCameraPermissionRequired, CorePair
 Cohesion: 0.31
 Nodes (9): parseAlbums(), parseArtists(), parsePlaylists(), SearchItem, AlbumItem, AmcDownloadableItem, ArtistItem, PlaylistItem (+1 more)
 
-### Community 276 - ".select"
-Cohesion: 0.25
-Nodes (5): AuraPalette, AuraPaletteColors, AuraPaletteId, CLASSIC, SLATE
+### Community 279 - "ClientConnectionState"
+Cohesion: 0.13
+Nodes (12): test_sse_parser_and_backoff(), ClientConnectionState, Authenticated, Connected, Disconnected, Discovering, Handshaking, Reconnecting (+4 more)
 
-### Community 278 - "ScreensaverWeatherKind"
-Cohesion: 0.22
-Nodes (9): ScreensaverWeatherKind, CLEAR, CLOUDY, DRIZZLE, FOG, PARTLY_CLOUDY, RAIN, SNOW (+1 more)
+### Community 280 - "AuraStore – API og pluginformat"
+Cohesion: 0.18
+Nodes (11): API-er vi har i dag, AuraStore – API og pluginformat, AuraStore JSON v1, Innføring og publisering, Kildevalg, profiler og nettverk, Manifest, Offisiell katalog, Oppslag (+3 more)
 
 ### Community 281 - "Review Focus"
 Cohesion: 0.22
@@ -1315,45 +1409,57 @@ Nodes (8): Global Constraints, Review Focus, Sports, Library and AMC Search Impl
 Cohesion: 0.22
 Nodes (8): AMC and Entertainment Shell Design, Approach, AuraMusic Companion, Intent, Navigation and home, Playback controls, Security and reliability, Verification
 
-### Community 284 - "URLEncoder"
-Cohesion: 0.22
-Nodes (6): URLEncoder, ServerPlaybackEvent, PROGRESS, START, STOP, ServerPlaybackPolicy
+### Community 284 - "[Unreleased]"
+Cohesion: 0.20
+Nodes (9): Added, Added, AuraServer Changelog, Changed, Changed, Fixed, Fixed, Security (+1 more)
+
+### Community 285 - "filesystem.rs"
+Cohesion: 0.37
+Nodes (7): authorize_filesystem_access(), create_fs_dir(), FsDirEntry, FsDirsQuery, FsMkdirRequest, list_fs_dirs(), pick_os_folder()
+
+### Community 288 - "MediaRequest"
+Cohesion: 0.29
+Nodes (5): JsonOut, MediaHttp, MediaRequest, MediaResponse, UrlConnectionMediaHttp
 
 ### Community 289 - "SettingsSection"
 Cohesion: 0.22
 Nodes (9): SettingsSection, About, Connections, Core, General, Playback, Plugins, Store (+1 more)
 
-### Community 291 - "Aura Protocol Contracts (Canonical Wire Reference)"
+### Community 290 - "ScreensaverWeatherKind"
 Cohesion: 0.22
-Nodes (8): 1. Device Pairing & Link Contracts, 2. AuraConnect Hub (`AuraBox/.../AuraCoreClient.kt:364-382`), 3. Media & HTTP Range Streaming, 4. AuraGuard Cryptographic Formats (`AuraGuard/`), Aura Protocol Contracts (Canonical Wire Reference), `GET /api/v1/link/info` (`AuraBox/.../AuraCoreClient.kt:579-585`), `GET /api/v1/link/me`, `POST /api/v1/link/claim` (`AuraAmp/API.md:12-22`)
+Nodes (9): ScreensaverWeatherKind, CLEAR, CLOUDY, DRIZZLE, FOG, PARTLY_CLOUDY, RAIN, SNOW (+1 more)
+
+### Community 291 - "Aura Protocol Contracts (Canonical Wire Reference)"
+Cohesion: 0.18
+Nodes (10): 1. Device Pairing & Link Contracts, 2. AuraConnect Hub (`AuraBox/.../AuraCoreClient.kt:364-382`), 3. Media & HTTP Range Streaming, 4. AuraGuard Cryptographic Formats, 5. SmartHub & Jarvis RC2 Endpoints (`/api/v1/...`), Aura Protocol Contracts (Canonical Wire Reference), `GET /api/v1/link/info` (`AuraBox/.../AuraCoreClient.kt:579-585`), `GET /api/v1/link/me` (+2 more)
 
 ### Community 292 - "tag_name"
 Cohesion: 0.22
 Nodes (9): tag_name, on, push, workflow_dispatch, tags, default, description, required (+1 more)
 
-### Community 293 - "Phase"
-Cohesion: 0.25
-Nodes (8): Phase, AWAITING_APPROVAL, CONFIRM_SAS, CONNECTED, CONNECTING, FAILED, IDLE, SCANNING
-
 ### Community 295 - "Foundation"
-Cohesion: 0.32
-Nodes (4): hex(), record(), CryptoKit, Foundation
+Cohesion: 0.15
+Nodes (6): hex(), record(), AuraSdk, SmokeTest, CryptoKit, Foundation
 
-### Community 296 - "parsePairingQr"
-Cohesion: 0.39
-Nodes (3): CorePairingQr, parsePairingQr(), CorePairingQrTest
+### Community 296 - "JellyfinManager"
+Cohesion: 0.35
+Nodes (3): JellyfinConnectionResult, JellyfinManager, JellyfinUser
 
 ### Community 297 - "Review Focus"
 Cohesion: 0.25
 Nodes (7): Global Constraints, Navigation and Sportmonks Implementation Plan, Review Focus, Task 1: Detail hero focus, Task 2: Amp mini-player route, Task 3: Sportmonks live data, Task 4: Final verification
 
-### Community 300 - "TvViewport"
-Cohesion: 0.36
-Nodes (3): TvViewport(), tvViewportDensity(), TvViewportTest
+### Community 298 - "DesktopMediaKeys.kt"
+Cohesion: 0.26
+Nodes (3): DesktopMediaKeys(), MacMediaCallback, MacMediaLibrary
 
-### Community 302 - "Phase 0 — Reference Extraction & Compatibility Report"
-Cohesion: 0.25
-Nodes (7): 1. Git Repository Inventory, 2. Existing Rust Workspace Architecture (`AuraServer/crates/`), 4. Client Implementations (`AuraAmp` & `AuraBox`), 5. Security Findings & Required Hardening, 6. Required Protocol Fixtures & Integration Tests (Before Phase 1 Coding), Phase 0 — Reference Extraction & Compatibility Report, Source-Declared vs. Runtime-Active Endpoints
+### Community 301 - "PlaybackMedium"
+Cohesion: 0.24
+Nodes (5): PlaybackMedium, Movie, Music, Series, RecordPlayback()
+
+### Community 302 - "AuraConnectManager"
+Cohesion: 0.04
+Nodes (36): AuraConnectManager, Device, IncomingRequest, PairedTv, QueueItem, NetworkCallback, RemoteState, AuraPlayReceiver (+28 more)
 
 ### Community 303 - "Automatic AuraGuard and Tailscale preference"
 Cohesion: 0.25
@@ -1376,24 +1482,24 @@ Cohesion: 0.36
 Nodes (8): steps, steps, id, name, run, shell, uses, working-directory
 
 ### Community 308 - "aura-web"
-Cohesion: 0.57
-Nodes (8): aura-backup, aura-connect, aura-core, aura-db, aura-guard, aura-media, aura-sync, aura-web
+Cohesion: 0.53
+Nodes (10): aura-backup, aura-connect, aura-core, aura-db, aura-guard, aura-jarvis, aura-media, aura-smarthub (+2 more)
 
 ### Community 309 - "projectmem - AuraSystems"
 Cohesion: 0.25
 Nodes (7): Decisions, Key files, Notes, Open questions, Project purpose, projectmem - AuraSystems, Recent issues
 
-### Community 310 - "BedsideScreen"
-Cohesion: 0.38
-Nodes (5): AlternatingClockDisplay(), BedsideScreen(), findScreensaverVideos(), getFormattedTime(), getUpcomingAlarm()
-
 ### Community 311 - "Sports, Library and AMC Search Design"
 Cohesion: 0.29
 Nodes (6): Approach, Constraints, Intent, Non-goals, Sports, Library and AMC Search Design, Success
 
-### Community 312 - "AuraPluginPage"
-Cohesion: 0.48
-Nodes (7): AuraPluginPage, homePage(), iptvPage(), itemUrl(), manifestPages(), pluginText(), safePagePath()
+### Community 312 - "ffi.rs"
+Cohesion: 0.28
+Nodes (7): aura_sdk_build_claim_request_json(), aura_sdk_compute_spki_pin(), aura_sdk_free_string(), aura_sdk_generate_device_identity_json(), aura_sdk_parse_sse_frame_json(), to_c_string(), SDK_PROTOCOL_VERSION
+
+### Community 313 - "Fremdrift"
+Cohesion: 0.20
+Nodes (10): Fremdrift, Task 10: Samlet spillerdesign, Task 11: Full verifisering og bygg, Task 12: Overlevering, Task 3: Populært og nytt, Task 4: Film- og TV-sider, Task 6: Home-hero og AuraSports, Task 7: Valgfrie moduler (+2 more)
 
 ### Community 314 - "ConfigFieldType"
 Cohesion: 0.29
@@ -1407,9 +1513,9 @@ Nodes (6): StreamHdrType, DOLBY_VISION, HDR10, HDR10_PLUS, HLG, SDR
 Cohesion: 0.29
 Nodes (6): StreamResolution, R1080P, R2160P, R480P, R720P, UNKNOWN
 
-### Community 317 - "launcher/MediaServers.kt"
-Cohesion: 0.33
-Nodes (5): stableVideoServerState(), VideoServerState, AVAILABLE, UNAVAILABLE, UNKNOWN
+### Community 317 - "TmdbError"
+Cohesion: 0.18
+Nodes (11): TmdbError, BAD_RESPONSE, NETWORK, NOT_CONFIGURED, NOT_FOUND, RATE_LIMITED, SERVER, UNAUTHORIZED (+3 more)
 
 ### Community 319 - "flatpak"
 Cohesion: 0.29
@@ -1431,17 +1537,25 @@ Nodes (7): archive, ext, goarch, goos, os_label, runner, include
 Cohesion: 0.29
 Nodes (6): Active plans, AuraSystems  — plan, Ideas, Next, Shipped, Someday / maybe
 
+### Community 324 - "no"
+Cohesion: 0.13
+Nodes (16): AuraSyncResume, AuraVideoSync, parseAuraVideoSync(), PluginSharing, AuraStorePage(), backupAuraProfile(), fetchAuraProfileBackup(), fetchAuraVideoSync() (+8 more)
+
 ### Community 325 - "AuraAmp Mobile Audio API Integration Guide (`API.md`)"
 Cohesion: 0.33
 Nodes (5): 1. Device Pairing (AuraConnect Sender Protocol), 2. Music Search & Streaming via AMC, 3. AuraRemote (ARC) – Smart Remote Control for TV, 4. Playback Progress & List Syncing, AuraAmp Mobile Audio API Integration Guide (`API.md`)
 
-### Community 328 - "MediaRequest"
-Cohesion: 0.53
-Nodes (4): MediaHttp, MediaRequest, MediaResponse, UrlConnectionMediaHttp
+### Community 326 - "VlcPlayer.kt"
+Cohesion: 0.04
+Nodes (13): I18n, AuraAmpTheme(), darkScheme(), MainActivity, readProfilePhoto(), AuraAppearanceTheme(), auraBackdrop(), EpisodeActionButtons() (+5 more)
 
-### Community 329 - "FootballSearchState"
-Cohesion: 0.33
-Nodes (6): FootballSearchState, footballSearchState(), EMPTY, ERROR, MISSING_TOKEN, RESULTS
+### Community 328 - "WatchlistFilter"
+Cohesion: 0.27
+Nodes (6): filterWatchlistKeys(), WatchlistFilter, ALL, MOVIES, TV, WatchlistFilterTest
+
+### Community 329 - "updates.rs"
+Cohesion: 0.40
+Nodes (4): get_updates_status(), rollback_update_handler(), verify_update_handler(), VerifyUpdateRequest
 
 ### Community 330 - "AuraGuard 0.1"
 Cohesion: 0.33
@@ -1450,6 +1564,10 @@ Nodes (5): AuraGuard 0.1, Oppdagelse og beskyttelse ved innpass, Senere klient- 
 ### Community 331 - "build-auracore"
 Cohesion: 0.33
 Nodes (6): name, runs-on, strategy, build-auracore, fail-fast, matrix
+
+### Community 332 - "build_sealed.mjs"
+Cohesion: 0.15
+Nodes (7): __dirname, OUT_INDEX, OUT_VAULT, passIdx, sealedIndex, src, SRC_PATH
 
 ### Community 333 - "MobileOnboardingStep"
 Cohesion: 0.40
@@ -1471,9 +1589,25 @@ Nodes (4): Approach, Constraints, Intent, Navigation and Sportmonks Design
 Cohesion: 0.40
 Nodes (4): ANDROID_HOME, DEVELOPER_DIR, JAVA_HOME, build-ipa.sh script
 
+### Community 338 - "URLEncoder"
+Cohesion: 0.22
+Nodes (6): URLEncoder, ServerPlaybackEvent, PROGRESS, START, STOP, ServerPlaybackPolicy
+
+### Community 339 - ".approvedAppsRecheckPermissionAtLaunch"
+Cohesion: 0.24
+Nodes (3): HomeLayoutTest, AppCatalog, MemoryStore
+
 ### Community 340 - "BoxOnboardingStep"
 Cohesion: 0.40
 Nodes (5): BoxOnboardingStep, CHOOSE, FRESH, RESTORE_CORE, TRANSFER
+
+### Community 344 - "[Unreleased]"
+Cohesion: 0.22
+Nodes (8): Added, Changed, Changed, Changelog, Fixed, Fixed, Security, [Unreleased]
+
+### Community 345 - "kotlin/no/aura/os/v2/mediaserver/MediaServerCore.kt"
+Cohesion: 0.10
+Nodes (21): EntryType, ALBUM, ARTIST, EPISODE, MOVIE, OTHER, SERIES, TRACK (+13 more)
 
 ### Community 346 - "AIOStreams (local) – AuraStore test plugin"
 Cohesion: 0.40
@@ -1503,9 +1637,9 @@ Nodes (3): 1. Kjerneprinsipp\, 2. Rollene i treet\, 3. Regler for kode og oppryd
 Cohesion: 0.50
 Nodes (3): AuraAmp Desktop, Kjøre appen, Rendre skjermbilder (off-screen snapshot)
 
-### Community 356 - "AURA AMP — Apple CarPlay integration handoff"
-Cohesion: 0.50
-Nodes (3): AURA AMP — Apple CarPlay integration handoff, Required before CarPlay can run, Safety and scope
+### Community 356 - "AuraJarvis Security Model"
+Cohesion: 0.33
+Nodes (5): 1. Local-Only Inference Enforcement, 2. Prompt-Injection Defenses, 3. Anti-Poisoning Baseline Protection, 4. Hard Safety Prohibitions, AuraJarvis Security Model
 
 ### Community 357 - "build-installers.sh"
 Cohesion: 0.50
@@ -1515,17 +1649,21 @@ Nodes (3): ANDROID_HOME, JAVA_HOME, build-installers.sh script
 Cohesion: 0.50
 Nodes (4): CuePhase, Finished, Visible, Waiting
 
-### Community 361 - "ServerPlaybackEvent"
-Cohesion: 0.50
-Nodes (4): ServerPlaybackEvent, PROGRESS, START, STOP
+### Community 361 - "Phase"
+Cohesion: 0.25
+Nodes (8): Phase, AWAITING_APPROVAL, CONFIRM_SAS, CONNECTED, CONNECTING, FAILED, IDLE, SCANNING
 
 ### Community 363 - "Project Map - AuraSystems"
 Cohesion: 0.50
 Nodes (3): Project Map - AuraSystems, Stack, Structure
 
-### Community 364 - "ROADMAP-V1.md"
-Cohesion: 0.50
-Nodes (3): Fase 1: Kjerne, Fjernstyring & Smarthus\, Fase 2: Personlig Sky & Familiedeling p\'e5 `AuraCore`\, Fase 3: Sosial Opplevelsesmotor\
+### Community 364 - "Aura Systems — Ecosystem Roadmap"
+Cohesion: 0.13
+Nodes (12): Aura Systems — Ecosystem Roadmap, Core Foundation (Active — AuraServer Rust RC2), Phase 1 — Core, Remote Control & SmartHub, Phase 2 — Personal Cloud & Family Sharing (`AuraCore` + `AuraSync`), Phase 3 — Social & Shared Client Unification (`aura-sdk`), Fase 1: Kjerne, Fjernstyring & Smarthus\, Fase 2: Personlig Sky & Familiedeling p\'e5 `AuraCore`\, Fase 3: Sosial Opplevelsesmotor\ (+4 more)
+
+### Community 365 - "Home Assistant Setup for AuraSmartHub"
+Cohesion: 0.40
+Nodes (4): Connecting in AuraServer, Creating a Long-Lived Access Token, Home Assistant Setup for AuraSmartHub, Prerequisites
 
 ### Community 370 - "StreamRequestType"
 Cohesion: 0.67
@@ -1535,25 +1673,129 @@ Nodes (3): StreamRequestType, MOVIE, SERIES
 Cohesion: 0.67
 Nodes (3): GOARCH, GOOS, env
 
+### Community 374 - "Mandatory Changelog and Git Workflow"
+Cohesion: 0.22
+Nodes (8): Automated Enforcement, Changelog Requirements, Git Workflow (Pre-Push Checklist), Mandatory Changelog and Git Workflow, Project Continuity, Release artifacts, Release Management, Token Efficiency Policy
+
+### Community 398 - "editorialCardDimensions"
+Cohesion: 0.36
+Nodes (4): EditorialCardDimensions, editorialCardDimensions(), heroAfterFocusDelay(), EditorialFocusTest
+
+### Community 399 - "MediaServerVisibilityTest.kt"
+Cohesion: 0.33
+Nodes (3): hasConnectedVideoServer(), MediaServerVisibilityTest, Task 5: Medieserverinnhold og serverikon
+
+### Community 571 - "AuraJarvis Local Model Catalog & Verification"
+Cohesion: 0.40
+Nodes (4): AuraJarvis Local Model Catalog & Verification, Connecting a Local Runtime, Hardware-Aware Tiers, Verification Pipeline (`POST /api/v1/jarvis/models/verify`)
+
+### Community 572 - "AuraServer Operations Runbook"
+Cohesion: 0.33
+Nodes (5): AuraServer Operations Runbook, Backups & Restore, Changelog, Status & CI Gate, Device Revocation & Certificate Renewal, Health & Readiness
+
+### Community 573 - "AuraServer Security Architecture"
+Cohesion: 0.40
+Nodes (4): AuraServer Security Architecture, Authentication & Secret Storage, Authorization & Web Defenses, Transport & Device Identity (`AuraGuard`)
+
+### Community 575 - "VideoPlayerControls"
+Cohesion: 0.43
+Nodes (3): videoFocusRing(), VideoOptionMenu(), VideoPlayerControls()
+
+### Community 578 - "AuraServer Deployment Guide (Native, Zero-Docker)"
+Cohesion: 0.50
+Nodes (3): AuraServer Deployment Guide (Native, Zero-Docker), Environment Variables, Packaging & Service Templates (`packaging/`)
+
+### Community 579 - "AuraJarvis Autonomy Modes & 13-Step Self-Healing Pipeline"
+Cohesion: 0.50
+Nodes (3): 13-Step Isolated Self-Healing Pipeline (`self_healing.rs`), AuraJarvis Autonomy Modes & 13-Step Self-Healing Pipeline, Autonomy Modes
+
+### Community 580 - "AuraServer RC2 Verification Report"
+Cohesion: 0.20
+Nodes (9): AuraServer RC2 Verification Report, Automated Test Results & Release Packaging, Outstanding Tasks (Deferred Beyond RC2 Baseline Lock), P0 — Authoritative Jarvis Runtime Status & Restart Persistence (`e7fba766`), P0 — Jarvis Runtime Installation, P0 — Media Library Empty `year=` Query Deserialization Regression (`e3821208`), P0 — Tailscale Integration (Mode A Read-Only Host & Mode B Independent `tsnet` Node), Product Owner Physical Acceptance Sign-Off (All Retest Criteria & Tailscale Mode B Passed) (+1 more)
+
+### Community 581 - "Secure Update & Recovery Architecture"
+Cohesion: 0.50
+Nodes (3): Rollback, Secure Update & Recovery Architecture, Verification Pipeline (`POST /api/v1/updates/verify`)
+
+### Community 582 - "FootballSearchState"
+Cohesion: 0.33
+Nodes (6): FootballSearchState, footballSearchState(), EMPTY, ERROR, MISSING_TOKEN, RESULTS
+
+### Community 591 - "MediaRequest"
+Cohesion: 0.53
+Nodes (4): MediaHttp, MediaRequest, MediaResponse, UrlConnectionMediaHttp
+
+### Community 592 - "launcher/MainActivity.kt"
+Cohesion: 0.05
+Nodes (11): auraBackdrop(), ConfigureAuraImageLoader(), createAuraImageHttpClient(), back(), navigate(), open(), openPlugin(), AnimeSplash() (+3 more)
+
+### Community 594 - "LibraryType"
+Cohesion: 0.33
+Nodes (6): LibraryType, MOVIES, MUSIC, OTHER, SHOWS, MediaLibrary
+
+### Community 595 - "ServerKind"
+Cohesion: 0.33
+Nodes (5): ServerAccount, ServerKind, EMBY, JELLYFIN, PLEX
+
+### Community 596 - "Aura Design System & Visual Identity"
+Cohesion: 0.33
+Nodes (5): Aura Design System & Visual Identity, Background Gradients, Cards, Navigation & Headers, Color Tokens, Global Body Background
+
+### Community 597 - "TitleRef"
+Cohesion: 0.40
+Nodes (4): MediaType, MOVIE, TV, TitleRef
+
+### Community 599 - "EditorialLandscapeShelf"
+Cohesion: 0.70
+Nodes (3): EditorialLandscapeShelf(), GenreEntryShelf(), Task 2: Stabil hero og felles hyller
+
+### Community 600 - "verify-changelog.sh"
+Cohesion: 0.83
+Nodes (3): is_exempt_doc_file(), verify-changelog.sh script, validate_changelog_file()
+
+### Community 602 - "parsePairingQr"
+Cohesion: 0.39
+Nodes (3): CorePairingQr, parsePairingQr(), CorePairingQrTest
+
+### Community 603 - "DiscoveryLayout"
+Cohesion: 0.67
+Nodes (3): DiscoveryLayout, GRID, LIST
+
+### Community 610 - "GeneralDetail"
+Cohesion: 0.50
+Nodes (4): GeneralDetail, Language, Launcher, Weather
+
+### Community 614 - "settings.rs"
+Cohesion: 0.25
+Nodes (18): connect_tailscale_handler(), disconnect_tailscale_handler(), get_home_devices(), get_settings(), get_tailscale_status_handler(), get_v1_home_status(), mask_tailscale_key(), open_tailscale_key() (+10 more)
+
+### Community 618 - "AuraAmp Next Steps (Physical Android & Google TV Integration Readiness)"
+Cohesion: 0.50
+Nodes (3): 1. Frozen Server Contracts Ready for Physical Testing, 2. Physical Android / Google TV Checklist, AuraAmp Next Steps (Physical Android & Google TV Integration Readiness)
+
+### Community 636 - "AuraStoreBuiltInPlugin"
+Cohesion: 0.09
+Nodes (7): AuraStoreApi, auraStoreSources(), AuraStoreBuiltInPlugin, AuraStoreModule, AuraStoreSource, AuraStoreApi, toAuraStoreSource()
+
 ## Knowledge Gaps
-- **603 isolated node(s):** `IDLE`, `BUFFERING`, `PLAYING`, `PAUSED`, `ENDED` (+598 more)
-  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2337 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
-- **293 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
+- **668 isolated node(s):** `Err`, `Ok`, `Disconnected`, `Discovering`, `Pairing` (+663 more)
+  These have ≤1 connection - possible missing edges or undocumented components. (Counts symbols only; 2601 node(s) total have ≤1 connection when file, concept and rationale nodes are included.)
+- **315 thin communities (<3 nodes) omitted from report** — run `graphify query` to explore isolated nodes.
 
 ## Suggested Questions
 _Questions this graph is uniquely positioned to answer:_
 
-- **Why does `JSONObject` connect `JSONObject` to `AppleMusicSource`, `Color.kt`, `AuraSnapshot`, `YouTubeMusicSource`, `Track`, `DesktopAuraCoreRepository`, `NotificationsSheet`, `JvmExtensions.kt`, `parsePairingQr`, `SearchItem`, `AuraCoreTls`, `AuraLauncher`, `BoxConnections`, `SourceResult`, `UserPreferences`, `Text`, `LocalAudioManager`, `dispatchers`, `Simkl`, `assertequals`, `TrackItem`, `AuraAmpApp.kt`, `dp`, `DesktopAuraCoreTlsTest.kt`, `AuraCoreClient`, `EclipseManager`, `DownloadManager`, `Profiles`, `AuraAmpApp`, `.reimportCorrectsTheAgeOfAnExistingRestrictedProfile`, `AuraUpdateAgent`, `JSONArray`, `AuraAmpDesktopTest.kt`, `PlaylistManager`, `AuraEqualizerManager`, `DesktopCatalogGateway`, `AuraSyncManager`, `FollowManager`, `Simkl`, `WeatherKind`, `DesktopMediaServersGateway`, `TailnetHelper`, `CatalogGateway`, `FootballSettings`, `SpotifyAuthManager`, `LocalProfiles`, `MobileAuraGuard`, `AmcManager`, `EmbyManager`?**
-  _High betweenness centrality (0.048) - this node is a cross-community bridge._
+- **Why does `t()` connect `t` to `AuraStoreBuiltInPlugin`, `PluginDocumentPage`, `AuraNavigationRail.kt`, `VideoSession`, `Color.kt`, `Pill`, `PluginDocumentPage`, `.item`, `HomeSettings.kt`, `UltraMaxPluginCard`, `JvmExtensions.kt`, `ProfileOptions`, `SharedProfiles.kt`, `AuraBoxPlayer`, `tv/MainActivity.kt`, `AuraExtensions`, `SmartHome.kt`, `TvApps.kt`, `BoxConnections`, `TabletPlatform`, `Language`, `DesktopStore`, `AuraCoreClient`, `Sports`, `VideoPlayerControls`, `Profiles`, `AuraAmpCompanion`, `Text`, `no`, `box/Weather.kt`, `VlcPlayer.kt`, `EditorialShelf`, `AuraStoreApi`, `MenuEditor`, `launcher/MainActivity.kt`, `Simkl`, `HomeRow`, `TailnetHelper`, `MyServicesControls`, `Http.kt`, `LocalProfiles`, `AuraSyncSettings`, `MainViewController.kt`, `ScreensaverOverlay.kt`, `Video.kt`?**
+  _High betweenness centrality (0.047) - this node is a cross-community bridge._
 - **Are the 331 inferred relationships involving `Text` (e.g. with `AuraConnectRemoteSheet()` and `DeviceSwitcher()`) actually correct?**
   _`Text` has 331 INFERRED edges - model-reasoned connections that need verification._
-- **What connects `IDLE`, `BUFFERING`, `PLAYING` to the rest of the system?**
-  _603 weakly-connected nodes found - possible documentation gaps or missing edges._
-- **Should `AuraPlay & Media Envelopes` be split into smaller, more focused modules?**
-  _Cohesion score 0.07256894049346879 - nodes in this community are weakly interconnected._
-- **Why does `t()` connect `t` to `Color.kt`, `PluginDocumentPage`, `Notifications.kt`, `AuraScaffold.kt`, `HomeSettings.kt`, `JvmExtensions.kt`, `BoxConnections.kt`, `AuraLauncher`, `BoxConnections`, `tv/MainActivity.kt`, `AuraExtensions`, `MenuEditor`, `Text`, `TabletPlatform`, `MainViewController.kt`, `dispatchers`, `amp/desktop/Main.kt`, `Language`, `.Configure`, `dp`, `VlcPlayer.kt`, `DesktopStore`, `AuraBoxPlayer`, `Sports`, `Profiles`, `Net.ios.kt`, `SmartHome.kt`, `WelcomeScreen.kt`, `IosEnv.kt`, `Pill`, `HomeRow`, `Simkl`, `TailnetHelper`, `LocalProfiles`, `Box`, `ProfileAvatars.kt`?**
-  _High betweenness centrality (0.046) - this node is a cross-community bridge._
-- **Are the 69 inferred relationships involving `JSONObject` (e.g. with `.check()` and `.saveStoredNotifications()`) actually correct?**
-  _`JSONObject` has 69 INFERRED edges - model-reasoned connections that need verification._
-- **Should `NodeEndpoint` be split into smaller, more focused modules?**
-  _Cohesion score 0.037580739870816206 - nodes in this community are weakly interconnected._
+- **What connects `Err`, `Ok`, `Disconnected` to the rest of the system?**
+  _668 weakly-connected nodes found - possible documentation gaps or missing edges._
+- **Should `auraguard-client/main.go` be split into smaller, more focused modules?**
+  _Cohesion score 0.11627906976744186 - nodes in this community are weakly interconnected._
+- **Why does `JSONObject` connect `JSONObject` to `EmbyManager`, `FollowManager`, `AppleMusicSource`, `.reimportCorrectsTheAgeOfAnExistingRestrictedProfile`, `JSONArray`, `Color.kt`, `AuraSnapshot`, `ArtistDetailScreen`, `YouTubeMusicSource`, `DesktopAuraCoreRepository`, `NotificationsSheet`, `JvmExtensions.kt`, `parsePairingQr`, `SearchItem`, `SharedProfiles.kt`, `SpotifyAuthManager`, `AuraBoxPlayer`, `SourceResult`, `dispatchers`, `repository/AuraCoreTls.kt`, `UserPreferences`, `FootballSettings`, `LocalAudioManager`, `DesktopEqualizerStore`, `Simkl`, `BoxConnections`, `JellyfinManager`, `assertequals`, `UserPlaylist`, `MobileAuraGuard`, `AuraGuardEndpoint`, `CoreGuardTransport`, `AuraCoreClient.kt`, `DesktopAuraCoreTlsTest.kt`, `AuraSdkBridge`, `AuraSdkBridge`, `Profiles`, `Text`, `AuraAmpApp`, `no`, `AuraDesktopState`, `PlaylistManager`, `AuraEqualizerManager`, `TrackItem`, `AuraUpdateAgent.java`, `AuraSdkIntegrationTest`, `AuraSdkIntegrationTest`, `Track`, `Simkl`, `DownloadManager`, `DesktopMediaServersGateway`, `TailnetHelper`, `CatalogGateway`, `LocalProfiles`, `WeatherKind`?**
+  _High betweenness centrality (0.045) - this node is a cross-community bridge._
+- **Are the 83 inferred relationships involving `JSONObject` (e.g. with `.check()` and `.saveStoredNotifications()`) actually correct?**
+  _`JSONObject` has 83 INFERRED edges - model-reasoned connections that need verification._
+- **Should `AuraNavigationRail.kt` be split into smaller, more focused modules?**
+  _Cohesion score 0.07171717171717172 - nodes in this community are weakly interconnected._
