@@ -1,6 +1,6 @@
 # AuraReleases
 
-Sist oppdatert 7. desember 2026.
+Sist oppdatert 9. desember 2026.
 
 Her ligger ferdige, lokale installasjonsfiler per app. Byggnumrene under viser de nyeste pakkene som er funnet for hver plattform. Installert status viser hva som ble bekreftet ved siste installasjon i denne arbeidsøkten.
 
@@ -12,10 +12,10 @@ Her ligger ferdige, lokale installasjonsfiler per app. Byggnumrene under viser d
 | AuraAmp | Android release | [1.3.0 release](AuraAmp/AuraAmp_v1.3.0_Android_release.apk) | Verifisert release-bygg med LocalIdentity, UDP Broadcast, ScopeRegistry (CRDT/HLC) og LAN-first fallback. |
 | AuraBox | Windows | [1.1.0 · bygg 71](AuraBox/AuraBox-Setup-1.1.0-build71.exe) | Eldre arkivpakke |
 | AuraBox | Linux, CachyOS / Arch, x86-64 | [1.1.0 · bygg 69](AuraBox/aurabox-1.1.0-69-x86_64.pkg.tar.xz) | Eldre arkivpakke |
-| AuraAmp | Mac, macOS x64 / ARM64 | [Desktop 1.0.8](AuraAmp/AuraAmp_v1.0.8_macOS_x64_arm64.dmg) | Verifisert DMG-bygg med AuraPlay Sonos-styring, demping av lokal lyd og oppdatert spiller-UI. |
+| AuraAmp | Mac, macOS ARM64 (P1.1) | [Desktop 1.0.8 · P1.1](AuraAmp/AuraAmp-Desktop-1.0.8-macOS-ARM64-p1.1.dmg) | Verifisert DMG-bygg med bundlet `libaura_sdk.dylib` (`arm64`), `libvlc`, `libauraamp-media-keys.dylib`, `auraguard-client`/`keychain` og `auraamp-tailscale`; fysisk oppstart bekreftet (`AuraSdkBridge: isNativeLoaded=true`). |
 | AuraAmp | Windows x64 | [1.0.0 release ZIP](AuraAmp/AuraAmp-windows-x64-release-v1.0.0.zip) | Ferdig pakket (Uber-JAR + `Run-AuraAmp.bat`) |
-| AuraAmp | Google TV / Android TV | [1.0.0 release](AuraAmp/AuraAmp-androidTv-release-v1.0.0.apk) | Bekreftet på Google TV Streamer (fast rail, Back-hierarki, D-pad playlists, lyttestatistikk) |
-| AuraAmp | Android | [1.3.7-alpha · bygg 10322](AuraAmp/AuraAmp-Android-1.3.7-build10322-device-tags.apk) | Signert og installert på Galaxy. Enhetstype-tagger ved ny Tailscale-innmelding med oppdatert AuraCore. |
+| AuraAmp | Google TV / Android TV (P1.1) | [1.0.1 · bygg 2 (P1.1)](AuraAmp/AuraAmp-AndroidTV-1.0.1-build2-p1.1.apk) | Signert release-APK med bundlet `libaura_sdk.so` + `libjnidispatch.so` (`arm64-v8a`, `armeabi-v7a`) og `zipalign -c -P 16 -v 4` verifisert (`Android Debug`-signatur; fysisk TV-kjøring avventer enhet). |
+| AuraAmp | Android (P1.1) | [1.3.7-alpha · bygg 10324 (P1.1)](AuraAmp/AuraAmp-Android-1.3.7-build10324-p1.1.apk) | Signert med `CN=AURA AMP` og oppgradert in-place på Samsung `SM_S948B` (`adb install -r` fra `10323` med bevarte appdata); fysisk kjøring bekreftet (`isNativeLoaded=true`). |
 | AuraCore | Mac, Apple silicon | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-macOS-AppleSilicon.dmg) | Ferdig pakket 4. desember (også som PKG og ZIP, ny AuraConnect + Matter) |
 | AuraCore | Windows x64 | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-x64.zip) | Ferdig pakket 4. desember (`AuraCore.exe` + Matter `node.exe`) |
 | AuraCore | Windows ARM64 | [1.0.42-alpha](AuraCore/1.0.42-alpha/AuraCore-1.0.42-alpha-Windows-ARM64.zip) | Ferdig pakket 4. desember (`AuraCore.exe`) |

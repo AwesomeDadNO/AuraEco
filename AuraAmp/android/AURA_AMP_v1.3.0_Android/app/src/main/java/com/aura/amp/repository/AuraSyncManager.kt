@@ -624,10 +624,20 @@ object AuraSyncManager {
                     if (conn.responseCode in 200..299) {
                         backoffMs = 4_000L
                         val reader = BufferedReader(InputStreamReader(conn.inputStream, Charsets.UTF_8))
+                        val blockBuf = StringBuilder()
                         while (currentCoroutineContext().isActive) {
                             val line = reader.readLine() ?: break
-                            if (line.startsWith("data:")) {
-                                scheduleDebouncedPull(appContext)
+                            if (line.isBlank()) {
+                                val block = blockBuf.toString()
+                                blockBuf.setLength(0)
+                                if (no.aura.sdk.AuraSdkBridge.parseSseFrame(block) != null) {
+                                    scheduleDebouncedPull(appContext)
+                                }
+                            } else {
+                                blockBuf.appendLine(line)
+                                if (line.startsWith("data:")) {
+                                    scheduleDebouncedPull(appContext)
+                                }
                             }
                         }
                     } else if (conn.responseCode == 401 || conn.responseCode == 403) {

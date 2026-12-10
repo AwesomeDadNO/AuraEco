@@ -428,12 +428,18 @@ fun SettingsScreen(
                                     isPairingAuraCore = true
                                     auraCoreStatusMsg = tr("Connecting to AuraCore …")
                                     val stableDeviceId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
-                                    val res = AmcManager.claimCode(offer.address, offer.code, deviceId = stableDeviceId, qrOffer = offer, deviceType = no.aura.connect.tailnet.tailnetDeviceType(context))
+                                    val devIdentity = UserPreferences.ensureAuraCoreDeviceIdentity(context)
+                                    val res = AmcManager.claimCode(
+                                        offer.address, offer.code, deviceId = stableDeviceId, qrOffer = offer,
+                                        deviceType = no.aura.connect.tailnet.tailnetDeviceType(context),
+                                        publicKeySpkiBase64 = devIdentity.publicKeySpkiBase64,
+                                    )
                                     isPairingAuraCore = false
                                     if (res.isSuccess) {
                                         val pair = res.getOrThrow()
                                         UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName,
                                             plainUrl = pair.plainUrl, pin = pair.pin)
+                                        AmcManager.renewDeviceCertificate(context)
                                         guardActive = MobileAuraGuard.ensureEnrolled(context)
                                         auraCoreConnected = true
                                         auraCoreServerUrl = pair.baseUrl
@@ -549,12 +555,18 @@ fun SettingsScreen(
                                 isPairingAuraCore = true
                                 auraCoreStatusMsg = tr("Connecting to AuraCore …")
                                 val stableDeviceId = UserPreferences.getOrCreateAuraCoreDeviceId(context)
-                                val res = AmcManager.claimCode(auraCoreUrlInput, auraCoreCodeInput, deviceId = stableDeviceId, deviceType = no.aura.connect.tailnet.tailnetDeviceType(context))
+                                val devIdentity = UserPreferences.ensureAuraCoreDeviceIdentity(context)
+                                val res = AmcManager.claimCode(
+                                    auraCoreUrlInput, auraCoreCodeInput, deviceId = stableDeviceId,
+                                    deviceType = no.aura.connect.tailnet.tailnetDeviceType(context),
+                                    publicKeySpkiBase64 = devIdentity.publicKeySpkiBase64,
+                                )
                                 isPairingAuraCore = false
                                 if (res.isSuccess) {
                                     val pair = res.getOrThrow()
                                     UserPreferences.saveAuraCoreConnection(context, pair.baseUrl, pair.token, pair.serverId, pair.serverName,
                                         plainUrl = pair.plainUrl, pin = pair.pin)
+                                    AmcManager.renewDeviceCertificate(context)
                                     guardActive = MobileAuraGuard.ensureEnrolled(context)
                                     auraCoreConnected = true
                                     auraCoreServerUrl = pair.baseUrl
