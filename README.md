@@ -1,3 +1,49 @@
+## AuraAmp
+
+### Music Without Boundaries.
+
+Your music. Your atmosphere. Your experience.
+
+AuraAmp combines powerful music discovery, connected playback and a distinctive visual identity in one beautifully designed application.
+
+![AuraAmp — Desktop Experience](docs/screenshots/auraamp-home.png)
+
+### Discover More
+
+Explore new releases, trending music, genres and your favorite artists through an intuitive and visually rich discovery experience.
+
+![AuraAmp — Music Discovery](docs/screenshots/auraamp-discover.png)
+
+### More Than Music. An Atmosphere.
+
+With Aura Ambient, your screen becomes part of the listening experience.
+
+Choose from atmospheric environments, animated landscapes and relaxing backgrounds, designed to complement your music without distracting from it.
+
+| Forest Snowfall | Wild West Bison |
+|---|---|
+| ![Forest Snowfall](docs/screenshots/auraamp-ambient-forest.png) | ![Wild West Bison](docs/screenshots/auraamp-ambient-western.png) |
+
+*Functionality without compromise. Design with personality.*
+
+---
+
+## AuraBox
+
+### Entertainment, Your Way.
+
+A cinematic experience built around your movies, television series and personal media collections.
+
+![AuraBox — Home Experience](docs/screenshots/aurabox-home.png)
+
+### Your Personal Entertainment Library
+
+Discover, organize and enjoy your favorite entertainment through a beautiful, responsive interface that puts your content first.
+
+![AuraBox — Personal Library](docs/screenshots/aurabox-library.png)
+
+*Your entertainment. Your collection. Your experience.*
+
 # Aura Systems
 
 ### The system for everything and everyone. Privacy first.
