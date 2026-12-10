@@ -644,7 +644,7 @@ Building and maintaining an independent software ecosystem takes time, dedicatio
 
 If you believe in what we are building and would like to support continued development, you can help us through Buy Me a Coffee.
 
-[![Buy Me a Coffee](https://img.shields.io/badge/Buy%20Me%20a%20Coffee-Support%20Aura%20Systems-FFDD00?style=for-the-badge&logo=buymeacoffee&logoColor=black)](https://buymeacoffee.com/aurasystems)
+<a href="https://www.buymeacoffee.com/aurasystems" target="_blank"><img src="https://cdn.buymeacoffee.com/buttons/v2/default-yellow.png" alt="Buy Me a Coffee" style="height: 60px !important;width: 217px !important;" ></a>
 
 **https://buymeacoffee.com/aurasystems**
 
